@@ -335,47 +335,19 @@ to the module requires a decision entry here.
 
 #### Disaster Recovery Engine Boundary Contract {#disaster-recovery-engine-boundary-contract-f5--m10}
 
-**Rule:** Platform-level backup/restore orchestration lives in a centrally owned DR engine; the
-embeddable `backups` module keeps only thin Django-facing surfaces, reached through a typed adapter.
+**Ownership.** The central CLI/core DR engine owns custom-dump capture and archive packaging,
+restore validation and sequencing, destructive-operation gates, verification records, rollback
+pins, sidecar assembly, remote storage, route/environment resolution and cross-route promotion.
+The embeddable `backups` module owns Django-facing records and migrations (`BackupArtifact`,
+`BackupPolicy`), their admin UI including guarded local-file restore, and a single documented
+adapter exposing database connections/settings, `MEDIA_ROOT` and app/settings introspection.
 
-**Target ownership split:**
-
-1. **Centrally owned DR engine (CLI/core layer)** — owns all platform-level
-   orchestration:
-   - Snapshot and archive primitives (database custom-dump capture, archive
-     packaging).
-   - Restore and orchestration flow (validation, ordered execution sequencing,
-     destructive-operation gating).
-   - Verification logic and verification-record assembly.
-   - Rollback-pin lifecycle and pin handling.
-   - Sidecar payload assembly (environment-variable manifests, release metadata,
-     verification records).
-   - Remote-storage orchestration.
-   - Route/environment resolution and cross-route promotion sequencing.
-
-2. **Embeddable `backups` module (thin Django-facing surfaces)** — owns only what
-   genuinely requires Django/project context:
-   - ORM models `BackupArtifact` and `BackupPolicy` (project-local DR records) and
-     their migrations.
-   - Admin UI for those models, including the guarded local-file restore surface.
-   - A thin, explicitly documented Django adapter that exposes project-bound
-     capabilities the engine needs (database connection/settings, `MEDIA_ROOT`,
-     app/settings introspection).
-   - No platform-level orchestration logic.
-
-**Boundary interface:**
-- The engine MUST NOT be reached through implicit management-command +
-  environment-variable + stdout-JSON coupling. Replace it with an explicit
-  internal boundary:
-  - **Typed requests** (snapshot, restore — carrying an explicit destructive-op
-    flag —, media-sync, verification) instead of environment-variable passing.
-  - **Typed results** (snapshot descriptor, per-surface results, sidecar
-    payloads, rollback pin) instead of parsing stdout JSON.
-  - The embeddable module exposes a single documented adapter that the engine
-    calls for project-bound operations. Management commands, if retained, become
-    thin wrappers over this boundary rather than the protocol itself.
-- Destructive restore stays gated; the gate becomes an explicit parameter on the
-  restore request rather than the `QS_BACKUPS_ALLOW_RESTORE` env var.
+**Boundary.** Snapshot, restore, media sync and verification MUST use typed requests. The
+restore request MUST carry an explicit destructive-operation flag. Snapshot descriptors,
+per-surface results, sidecars and rollback pins MUST use typed results. Retained management
+commands are thin wrappers over the adapter. The engine MUST NOT use a management command,
+environment-variable exchange or stdout JSON as its protocol or read `QS_BACKUPS_ALLOW_RESTORE`
+as its gate.
 
 **Invariants preserved across the split:**
 - The Backups contract rule (above) remains authoritative: PostgreSQL 18 native
@@ -411,8 +383,25 @@ operation, and MUST refuse an unreadable history or matching report, an unreacha
 a purge with no database history, unless the request explicitly acknowledges that the recorded source database is
 lost by typing its name; that acknowledgement MUST skip the source read, ignore any declared
 `QS_BACKUPS_SOURCE_DB_URL`, apply the target's, retained reports' and artifact's history, and record the
-post-newest-capture window; it MUST NOT be implied by another flag. Media sync MUST
+latest recovery point supported by matching, readable evidence. When the source and its catalog
+are both gone and no matching retained report is available, the restored artifact's capture is
+the recovery point the operator can rely on. The acknowledgement MUST be explicit. Media sync MUST
 copy the captured set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+
+**Disaster recovery policy.** The ability to restore after total database loss is the primary
+requirement. Apply all available, verified purge history. An acknowledged lost-source restore
+MAY proceed when deletion records newer than the available evidence were lost with the source.
+The operator MUST be told that the restore can bring back organizations deleted after the
+recovery point. A separate copy of every purge record is optional. Each recovery plan MUST
+define a frequent backup schedule based on its acceptable data-loss window and include
+event-driven backups, including a capture after a completed organization purge. Use the
+existing backup workflow for those captures.
+
+**Interrupted restore recovery.** QuickScale MUST provide a documented, operator-run check and
+reconciliation tool. The tool MAY clear the deploy-blocking replay marker under the target
+lifecycle lease when it proves that the restore rolled back safely or that all required recovery
+steps completed. Deployment MUST stay blocked while the outcome is ambiguous or mandatory
+schema, history or replay work remains.
 
 ---
 
@@ -696,6 +685,12 @@ every verb; only a per-handler `method_decorator(csrf_exempt, name='<handler>')`
 - Runtime backend selection stays on Django's console email backend until live Resend delivery is fully configured. If the live Resend backend is active anyway and the placeholder sender or resolved API key is still missing, queued deliveries fail explicitly rather than degrading silently.
 - Delivery tracking is recipient-granular. A multi-recipient send fans out into one tracked provider send/message ID per recipient delivery record.
 - **Post-commit sender failure policy.** A sender whose database write commits keeps that write when the send fails: it catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning); any other exception stays visible. Orgs' invitation flow is the first adopter; the recorded policy is best-effort (Q2).
+- **Public forms exception.** Forms keep best-effort notification behavior and the existing
+  `notification_status` values. The optional email tells the form's configured recipients
+  that a new submission arrived. Public confirmation copy MUST make clear that the submission
+  was saved and the submitter does not need to resubmit or wait for an email confirmation.
+  Any explanation of notification status MUST identify whose email it refers to and MUST avoid
+  promising delivery or a reply. Delivery failures remain available to operators through logs.
 - Provider-visible tags/metadata are optional and limited to a tiny non-sensitive allowlist. Internal correlation identifiers stay local to QuickScale-owned records.
 
 **Provider choice.** Resend is the only first-class sender, delivered through Django Anymail

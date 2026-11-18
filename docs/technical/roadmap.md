@@ -2,19 +2,20 @@
 
 > Related docs: [Architecture audit](../others/arch-audit.md) | [Technical audit](../others/tech-audit.md) | [Coherence audit](../others/coherence-audit.md) | [Architecture](module_architecture.md) | [Technical guide](development.md) | [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
 >
-> Findings basis: the wave-B re-audits of `fbe6bda98e699f9d412b32154fd3c1b1b5934e5f` (2026-11-18):
-> `arch-audit/v12` and `tech-audit` `run: complete`, `coherence-audit/v4` `run: partial` (24 pairs
-> still sampled). Wave B (SA429–SA449) is landed; this schedule addresses the 2026-11-18 findings
-> (wave C), then a fresh audit round (SA458, SA459) before the M5 quality checks.
+> Wave D follows the 2026-11-18 audits at `c0fbb0d5b27fbb88f663e7edd0ebcc474c3b949f`.
+> Architecture and technical report complete. Coherence completed the full census of the 24
+> sampled pairs and retains three named coverage limits. SA458 and SA459 are closed. The next
+> audit round joins wave D before M5.
 >
-> Open work only. Closed work is one line in the CHANGELOG; evidence for each finding lives in the audits.
+> Checkboxes record ticket closure. The audits retain finding evidence and the CHANGELOG records releases.
 
 ## Goal and finish line
 
 1. The env-var rename ships; naming slices N2+ stay out of scope.
-2. The wave-C fixes, the SA458 audits and SA459's schedule, SA448, SA441 and both site migrations
-   pass in order; then SA397 ships v0.90.
-3. SA339 production activation stays a watch until the first real upload or erasure.
+2. Wave D, its re-audit and follow-up schedule, SA448, SA441 and both site migrations pass in order.
+   SA397 then ships v0.90.
+3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
+   requires a recovery decision.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
 **Invariants kept:** frozen module migration history (schema changes append migrations); immutable
@@ -49,7 +50,7 @@ references identify source findings, not evidence that their proposed checks hav
 - **Execution model.** Each task goes to an AI session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload.
-- **Closeout.** Each task closes at the gate its **Gate:** line names, from the `change`/`task` tiers
+- **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
   generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
   `make release-gate`) runs only in SA448, SA441 and SA397, and on a task that touches shared build,
@@ -74,8 +75,10 @@ references identify source findings, not evidence that their proposed checks hav
 | Logging and report redaction (2026-11-15) | arch `log-redaction-absent`, tech `kit-report-sink-unthrottled-unredacted` | One policy: a report-field allowlist plus a shared redaction filter at the formatter boundary; no full URL, query token or email address in logs. |
 | Tenant M2M through tables (2026-11-15) | arch `tenant-m2m-through-unprotected` | Derive the classification from relation endpoints now (SA421). The database protection is a one-way schema change and waits for the migration release (MIG) so the tables migrate once; see Deferred and monitored. |
 | Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged. Chosen 2026-11-17. Every remaining site is a rule 37 exception with a reason and a revisit trigger, and the debt is tracked under Deferred and monitored. |
-| Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Goals: back up and restore in Railway and locally without resurrecting a purged organization, and copy a production database to staging or local for testing. Purge history moves into the database (a table restore never overwrites) and every backup carries its history as of capture (B+C). Precedence: no history wins; a restore applies the **union** of the target's current history, the backup's history and, for a cross-database restore, the source database's current history, so a purge is never undone by a restore. The lifecycle lease becomes a PostgreSQL advisory lock on the target. The file journal retires after the cutover (SA436, SA437, SA442–SA444b). Replaces the option 2 plan; SA339's other preconditions (media identity, retention authority) are unchanged. |
-| Database-loss recovery (2026-11-18, user answers in tech audit) | tech `dr-cross-db-restore-blocked-when-source-lost`, `restore-reapply-not-guaranteed-after-pg-restore`; arch `purge-history-shares-database-fate` option 2 | Disaster recovery into a replacement database is critical and outranks purge continuity. A lost source is an explicit, typed, recorded override on the restore request (never implied by `--yes`), read by backups and passed to core like `allow_restore`; core reads no new env var. The restore unions the captured history of every retained report, not just the restored one. Arch option 1 (an out-of-database purge record) waits for the SA339 activation watch. 0.89 upgrades are unsupported; PgBouncer/pooling is unsupported. |
+| Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. The database history replaces the file journal (SA436, SA437, SA442–SA444b). SA339 still covers media identity and retention authority. |
+| Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus event-driven captures after completed organization purges. SA468 delivers operator guidance. |
+| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA469 establishes proof. SA470 provides operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. Clarify that the submission was saved, who receives the optional email and whether the submitter needs to act. SA466 implements the wording. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
@@ -96,85 +99,80 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA458 | Re-run the architecture, technical and coherence audits after wave C | 1 | — | Required |
-| SA459 | Schedule the SA458 findings (wave D) | 1 | SA458 | Required |
-| SA448 | M5: general quality check and fix iteration after the SA458 audit | 1 | SA459 | Required |
-| SA441 | M5: third quality check and fresh base project | 1 | SA448 | Required |
-| SA395 | M5: migrate experto-ai-web (step 15) | 1 | SA441 | Required |
-| SA396 | M5: migrate bap-web (step 15) | 1 | SA395 | Required |
-| SA397 | M5: release v0.90 | 1 | SA396 | Required |
+| SA460 | Correct manual examples and the adapter census | 1 | — | Required |
+| SA461 | Fix page landmarks and role selector names | 1 | — | Required |
+| SA462 | Remove shadowed admin template copies | 1 | — | Required |
+| SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
+| SA464 | Remove blog/social reader coercion and copied defaults | 2 | — | Required |
+| SA465 | Stabilize collection pagination | 2 | — | Required |
+| SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
+| SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
+| SA468 | Document lost-source recovery and post-purge backups | 3 | — | Required |
+| SA469 | Establish proof for interrupted restore outcomes | 3 | SA468 | Required |
+| SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA460, SA461, SA462, SA463, SA464, SA467, SA470 | Required |
+| SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
+| SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
+| SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
+| SA395 | M5 migrate experto-ai-web | 1 | SA441 | Required |
+| SA396 | M5 migrate bap-web | 1 | SA395 | Required |
+| SA397 | M5 release v0.90 | 1 | SA396 | Required |
 
 A dash means independent of every other row. Table order adds no implicit edges.
 
 Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`. Integration goes into
 `v90`.
 
-```text
-         Wave C (2026-11-18 audit fixes)                Audit round       M5
-Track 1: ✓ SA455 ───────────────────────────────────┐
-Track 2: ✓ SA452 ─► ✓ SA454 (queue complete)        │
-Track 3: ✓ SA456 ─► ✓ SA451 ─► ✓ SA453 ───────────────┴─► SA458 ─► SA459 ─► SA448 ─► SA441 ─► SA395 ─► SA396 ─► SA397
-Cross-track: none; wave C landed.
-Next ready work: SA458 (Track 1); Track 3 has no queued item and Track 2 waits for SA459.
-```
-
-Arrows show queue order. Only the tables' dependencies require a predecessor to complete and merge.
-Waves are a preferred capacity schedule, not a global barrier. If a task blocks, skip its dependents
-and continue with ready independent work on that track. Mark landed tasks with ✓.
-
 ### Track board
 
-**Track queues.**
+| Track | Preferred queue | Cross-track join | Production and test ownership |
+|---|---|---|---|
+| 1 | SA460 → SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
+| 3 | SA468 → SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-| Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
-|---|---|---|---|---|
-| 1 | SA458 → SA459 → SA448 → SA441 → SA395 → SA396 → SA397 | — | — | Owns release stations and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`, `e2e.yml`), the workspace roster, `security_suppressions.json`, the vintage gate; audit rounds and M5 closeouts |
-| 2 | — | — | — | Owns `_purge_replay.py`, orgs `_purge_history.py` and its system check; SA452 and SA454 have landed, so `_restore.py` passes to Track 3. SA454 owned `runtime/_env_retirement.py`, the five `module.yml` env-var options and `quickscale_cli/.../_deploy_service_config.py` (moved from Track 1; disjoint from SA455's E2E trigger work) |
-| 3 | — | — | — | Owns `_cross_database.py`, the backups restore command, `quickscale dr` restore wiring, `_lock.py`, `recovery.py`, the DR runbook sections of `railway-operations.md`/`module_architecture.md`, `rules_identity.py`'s rule 37 table and `_purge_barrier.py`'s listed-site text; SA453 landed its restore lock-release fix |
-
-**Track states.**
-
-| Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
-|---|---|---|---|---|---|---|
-| 1 | SA458 | yes | — | after its gate | after review, serialized queue | — |
-| 2 | — | — | — | — | — | no queued item; SA459 schedules wave D |
-| 3 | — | — | — | — | — | queue complete |
+**Ready together** SA460, SA464 and SA468. SA465 can also proceed if SA464 is waiting on its own
+environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
+the confirmation through the redirect. SA469 follows SA468 because both use the restore acceptance
+fixtures. The independent Track 1 fixes can advance while restore evidence is gathered.
+SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
+SA448.
 
 ### Audit integration — tiering, tracks and batches
 
-| Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
-|---|---|---|---|---|---|
-| SA458 | next audit round; coherence full census of the 24 sampled pairs and `packages/U` | 2-full | 1 | — | audit |
-| SA459 | schedule SA458's findings | 2-full | 1 | SA458 | audit |
-| SA448 | general quality check and fix iteration (as SA394) | 2-full | 1 | SA459 and its wave | M5 |
-| SA441 | third quality check and fresh base (as SA400) | 2-full | 1 | SA448 | M5 |
+| Task | Audit finding or gap | Tier | Track | Sizing basis |
+|---|---|---|---|---|
+| SA460 | coherence `user-manual-plan-section`, gap 57 | 2-full | 1 | Discover documented commands and exceptions |
+| SA461 | coherence `module-page-main-landmark`, `kit-select-accessible-name`, gap 56 | 2-full | 1 | One page accessibility concern with render and detector coverage |
+| SA462 | coherence `generator-shadowed-admin-templates`, gap 55 | 2-full | 1 | Derive effective template precedence and prove emitted parity |
+| SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
+| SA464 | coherence `settings-reader-coercion-defaults`, gap 52 | 2-full | 2 | Two existing readers and one rule with source controls |
+| SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
+| SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
+| SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
+| SA468 | arch `purge-history-shares-database-fate`, immediate containment | 2-full | 3 | Trace report callers and test a replacement database |
+| SA469 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, evidence | 2-full | 3 | Isolated PostgreSQL outcome and failure-path investigation |
+| SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
+| SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
+| SA472 | Schedule SA471 findings | 2-full | 1 | Reconcile findings, write ownership and the release join |
 
-**Sizing.** No wave-C task is Tier 3. The restore batch (tech batch H) is landed: SA450 delivered
-the lost-source override, SA451 the retained-report union, and SA452 the post-commit re-apply.
-Neither transition was incompatible: the override is additive and opt-in, the union only adds
-purges, and the marker plus check only refuse. The three env-guard S4s are one Tier 2-full concern
-(batch I landed with SA454: one guard, its manifest grammar and its one reuse) rather than three
-Tier 1 tasks. SA453 was a single bounded fix (Tier 1) and has landed. Watch-only items (arch
-watchlist, tech watchlist, arch Finding 2) stay in Deferred and monitored.
-
-**Parallelism.** Wave C is complete: SA453 landed the restore command's lock-release fix, so Track 1
-starts SA458; Track 3 has no queued item, and Track 2 has no queued item until SA459 schedules wave
-D. SA454's env-guard files (`runtime/_env_retirement.py`, the five `module.yml` env-var options and
-`quickscale_cli/.../_deploy_service_config.py`) were disjoint from SA455's E2E trigger generator and
-workflow. SA450 delivered the source-lost override, SA451 the retained-report union and SA452 the
-durable replay marker. SA458 joins every track. These are the complete task dependencies.
+The Tier 3 scope in the architecture findings is a production switch to independent purge
+authority or a tenant through-table schema conversion. Both remain behind their activation
+decisions. The compatible steps and isolated verification are listed under Deferred and monitored.
+For the restore marker, SA469 separates evidence from SA470's bounded mutation. A recovery action
+that could erase valid history or mark an incomplete restore safe re-enters the risk assessment.
 
 ### Ownership and merge coordination
 
-- Track 1 owns: the workspace roster and its export, release stations (`.github/workflows/publish.yml`, `ci.yml`, `e2e.yml`, `scripts/check_release_published.py`, `prepare_publish.py`, `publish.sh`, `_installed_wheel_venv.sh`, `install_global.sh`) and the E2E trigger generator (`scripts/_sync_ci_gate_e2e.py`), `security_suppressions.json` and its checker, `project_contract.yml` checks other than the log-redaction step and the vintage gate, kit templatetags; audit rounds and M5 closeouts.
-- Track 2 owns: listings services; the orgs purge-history table, its writer, `_purge_history.py`, its replay-pending marker and system check, and SA444a's import command; `dr_engine/_purge_replay.py`; the runtime retired-env refusal (`runtime/_env_retirement.py`), the modules' `*_env_var` manifest options and `quickscale_cli/.../_deploy_service_config.py` (SA454).
-- Track 3 owns: `dr_engine/_connection.py`, `_cross_database.py`, `_restore.py` (SA452's edit has landed), `_lock.py`, `adapter.py`, `recovery.py`; the backups restore command and admin path; `quickscale dr` restore wiring (`dr_commands.py`, `_dr_adapter.py`); `runtime/purge_authority.py`; orgs/backups `apps.py` registrations; rule 5 detectors, `module_conventions.md` and the log-redaction contract check; the DR runbook (`railway-operations.md`).
-- One active delivery per track. Reviewed merges into `v90` go one at a time.
-- **Conflict surface:** this roadmap, CHANGELOG, audits, `project_contract.yml`, `decisions.md`,
-  `module_conventions.md`, `.github/workflows/`, convention/gate tests and generated-project locks
-  serialize at merge. SA397 owns shared guides, CHANGELOG, audit status, this roadmap and generated docs.
-- Parallel work requires disjoint write ownership and isolated databases, Compose projects and ports
-  ([execution policy](validation_policy.md#candidate-review-and-integration)). Run shared checks after the join.
+- One active delivery per track. Merge reviewed changes into `v90` one at a time.
+- Keep SA460's architecture edits to the adapter table. SA468 owns the DR runbook. SA461 owns
+  orgs templates and rendered accessibility tests. SA469 and SA470 own the orgs replay checks and
+  restore fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
+- Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
+  `module_conventions.md` and shared gate files. If two tasks discover they need the same file,
+  reconcile ownership before both edit it.
+- Use separate PostgreSQL databases, Compose projects and ports for parallel suites.
+  Run shared checks after the join. See the [execution policy](validation_policy.md#candidate-review-and-integration).
 
 ### Resuming a track
 
@@ -209,70 +207,73 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 ### Track 1 — Generated frontend, guidance and org API
 
-- [x] **SA370 — Verify and document the combined release.**
-
-#### Milestone M2 — kit and base (design system steps 4–5)
-
-- [x] **SA389 — Declare the kit version and stamp the kit stylesheet.**
-
-#### Milestone M2 — module templates (steps 6–8, 10)
-
-- [x] **SA385 — Verify and document milestone M2.**
-
-#### Milestone M4 — SPA retirement, islands, dark mode, drift guard (steps 11–14)
-
-- [x] **SA402 — Add the public caching helper.**
-
-#### Audit fixes — kit shell, generated frontend, gates (wave A)
-
-- [x] **SA412 — Gate per-step contract identity.**
-- [x] **SA414 — Make the generated Vitest lane collect its tests.**
-- [x] **SA426 — Derive the closed-ticket and count pins.**
-- [x] **SA425 — Derive gate package roots and gate the kit version.**
-- [x] **SA415 — Move kit wiring into kit-owned shell fragments.**
-- [x] **SA416 — Give htmx a CSRF token under the HttpOnly cookie.**
-- [x] **SA417 — Render the VIEW-AS banner from the shell.**
-
-#### Re-audit fixes — release roster and contract checks (wave B)
-
-- [x] **SA429 — Export the workspace roster; the publish path reads it.**
-- [x] **SA430 — CI and install stations read the roster.**
-- [x] **SA431 — Key kit Bandit suppressions by file and test ID.**
-
-#### Milestone M5 — audit rounds and wave-B close (step 15 preparation)
-
-- [x] **SA394 — Run the full quality check.**
-- [x] **SA398 — Run the architecture, technical and coherence audits.**
-- [x] **SA399 — Schedule the audit findings.**
-- [x] **SA400 — Rerun the full quality check and build a fresh base project.**
-- [x] **SA427 — Re-run the architecture, technical and coherence audits.**
-- [x] **SA428 — Schedule the re-audit findings.**
-- [x] **SA443a — Capture records the source purge history in the artifact metadata.**
-- [x] **SA443b — Cross-database restore applies the captured purge history.**
-- [x] **SA449 — Align the contract-vintage package minimums with SA439.**
-
-#### Wave-B audit fixes — E2E triggers (wave C)
-
-- [x] **SA455 — Make the E2E triggers cover the roster inputs. Tier 1; Track 1.**
-
 #### Audit round after wave C
 
-- [ ] **SA458 — Re-run the architecture, technical and coherence audits after wave C. Tier 2-full; Track 1.**
-  **Scope:** as SA427: on the commit where every wave-C task has merged, re-run the three audits
-  (current prompts) with a fix-regression pass over SA450–SA456 and re-verification of every open
-  ID and watch. The coherence run is the dedicated **full census** its 2026-11-18 pass asked for: the
-  24 pairs at `runs_sampled: 3` (`modules` B–V, `commands/J`, `docs-content/O`,
-  `project-contract-steps` R/L, `theme` P/Q, `generator-templates/L`), then `packages/U`, and arch
-  `frontend-interaction-a11y`. Read-only on product code. **Files:** the three audit files.
-  **Acceptance:** each audit is `run: complete` on one clean commit. **Dependencies:** — (SA453,
-  SA454, SA455 and SA456 landed). **Gate:** none (read-only); the roadmap
-  consistency suite. **Why:** wave C changed the restore path again; the audit confirms it before M5.
-- [ ] **SA459 — Schedule the SA458 findings. Tier 2-full; Track 1.**
-  **Scope:** as SA428: integrate every open SA458 finding into this roadmap as Tier 1/Tier 2 tasks
-  (split any Tier 3), with tracks, dependencies and parallelism; add every new sink as a dependency
-  of SA448; a finding with no fix becomes a watch with a trigger. **Files:** this roadmap.
-  **Acceptance:** the roadmap consistency suite passes; every open finding maps to a task or watch.
-  **Dependencies:** SA458. **Gate:** the roadmap consistency suite. **Why:** finish-line goal 4.
+- [x] **SA458 — Re-run the architecture, technical and coherence audits after wave C. Tier 2-full, Track 1.**
+- [x] **SA459 — Schedule the SA458 findings. Tier 2-full, Track 1.**
+
+SA458 covers product source at `c0fbb0d5`. Architecture and technical report complete. Coherence
+censused all 24 formerly sampled pairs and recorded its remaining limits under Deferred and monitored.
+
+#### Wave-D audit fixes — guidance, accessibility and contract checks
+
+- [ ] **SA460 — Align the manual with the shipped commands and generated project. Tier 2-full, Track 1.**
+  **Scope** Correct the plan overwrite workflow, orgs/module list, backup command names, required
+  runtime DB URL, managed islands files, subtree recovery guidance and adapter census. Use the
+  CLI, command discovery, generated settings, managed-path table and module catalog as authorities.
+  **Files** `user_manual.md`, the adapter table in `module_architecture.md`, and docs-parity tests.
+  **Acceptance** Focused checks reject the stale flag and command, accept real examples and allow
+  clearly illustrative placeholders. Review required settings and lists against their owners.
+  **Dependencies** —. **Gate** Core unit suite and documentation parity checks.
+
+- [ ] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
+  **Scope** Keep the shell as the main landmark on analytics pages and give each member-row role
+  selector a contextual accessible name. Check module templates without making kit tag arguments
+  mandatory for downstream callers. **Files** analytics `dashboard.html`, orgs `members.html`,
+  `test_module_page_style_contract.py` and rendered module tests.
+  **Acceptance** One visible main and each role selector named, with pre-fix templates as rejecting
+  controls and conforming templates as accepting controls. **Dependencies** —.
+  **Gate** Core unit suite and analytics/orgs integration.
+
+- [ ] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
+  **Scope** Keep the emitted `common/templates/admin/` pair, remove the shadowed root pair and
+  point the generator and tests at the actual winner. Check shadowing against generator precedence
+  and preserve intentional theme overrides. **Files** `generator.py`, the admin template pairs
+  and `tests/generator/test_themes.py`. **Acceptance** A shadowed root copy fails the guard,
+  intentional overrides pass and generated admin output stays byte-identical.
+  **Dependencies** —. **Gate** Core unit and generated-project lanes.
+
+- [ ] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
+  **Scope** Reissue `sa373b-scheduled-enabled-setting` under a new ID and fix the vintage
+  classifier to see shipped module runtime changes. Use `package` and a package minimum only
+  where the lockstep pin proves the behavior. Where the embedded module update is independently
+  required, bind its existing module-vintage evidence so a new core pin alone cannot mark a
+  stale checkout adopted. **Files** `data/project_contract.yml`, `scripts/_vintage_classes.py`,
+  vintage tests and the relevant module manifest only if its adoption declaration needs revision.
+  **Acceptance** Reject the old informational classification and stale adoption, accept updated
+  consumers and informational docs/lockfile-only controls, and preserve existing recorded IDs.
+  **Dependencies** —. **Gate** Core unit, adoption replay and the vintage gate. Apply release-tier
+  checks if shared gate infrastructure changes.
+
+#### Audit round after wave D
+
+- [ ] **SA471 — Re-run the architecture, technical and coherence audits after wave D. Tier 2-full, Track 1.**
+  **Scope** Review wave D fix regressions and re-verify open findings and fired watches on one
+  merged product commit. Close the six-module export census (`modules/D`), the deployment
+  runbook and architecture MUST-rule census (`docs-content/O`), and `packages/U` using local
+  0.90 candidate artifacts or CI evidence for that same commit. Use the roster-driven
+  installed-wheel lifecycle when suitable evidence is missing. **Files** The three audit reports.
+  **Acceptance** Each report names the same product basis and records the tested controls,
+  coverage and any specific limits with their next check. Check fresh-target DR evidence and
+  distinguish observed results from source-only claims.
+  **Dependencies** SA460, SA461, SA462, SA463, SA464, SA467, SA470.
+  **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
+
+- [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**
+  **Scope** Map open findings to bounded Tier 1 or Tier 2 tasks or triggered watches. Validate
+  ownership and dependencies, and attach each release-required sink to SA448.
+  **Files** This roadmap. **Acceptance** All findings are accounted for and every required fix
+  reaches the M5 join. **Dependencies** SA471. **Gate** Roadmap consistency suite.
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -281,15 +282,16 @@ fixed in QuickScale with its test, never by a site-only workaround; the site cha
 code. After a QuickScale fix in SA395/SA396, rerun the SA441 checks. Every push, deploy, restore and
 deletion is operator-gated.
 
-- [ ] **SA448 — Run the general quality check and fix iteration after the SA458 audit. Tier 2-full; Track 1.**
-  **Scope:** as SA394: after SA459 and every task it schedules (wave D) have merged, run
-  `make ci-e2e`, then `make release-gate`; generate a project from the candidate with every module
-  and walk its public and logged-in pages JS-off and JS-on, including a DR drill that restores into a
-  fresh database (in place, cross-database and source-lost). Fix every failure in QuickScale with
+- [ ] **SA448 — Run the general quality check and fix iteration after the wave-D audits. Tier 2-full; Track 1.**
+  **Scope:** as SA394: after the wave-D re-audit, SA472 and any release-required follow-up have
+  merged, run `make ci-e2e`, then `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same
+  bytes. Generate a project from the candidate with every module and walk its public and logged-in
+  pages JS-off and JS-on. Drill in-place, cross-database and source-lost restores, using a genuinely
+  empty replacement database for the last case. Fix every failure in QuickScale with
   its test and rerun until both the gates and the base project pass (a fix past Tier 2 splits into
   its own ticket first). **Files:** whatever the failures name.
   **Acceptance:** gates green and every page renders on one commit.
-  **Dependencies:** SA459 (with every task it schedules). **Gate:** release tier.
+  **Dependencies:** SA472. **Gate:** release tier.
   **Why:** waves B–D changed restore, purge, env and release tooling; their fallout is fixed before
   the confirming pass.
 - [ ] **SA441 — Rerun the full quality check and build a fresh base project. Tier 2-full; Track 1.**
@@ -298,7 +300,7 @@ deletion is operator-gated.
   continuing); generate a project with every module and walk its public and logged-in pages JS-off
   and JS-on. **Files:** whatever the failures name. **Acceptance:** gates green and every page
   renders. **Dependencies:** SA448. **Gate:** release tier.
-  **Why:** the M5 entry gate again, on the wave-B commit SA395 starts from.
+  **Why:** the M5 entry gate again, on the candidate SA395 starts from.
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full; Track 1.**
   **Scope:** step 15, smallest site first. (a) port pages, logged-in screens and tokens to Tailwind 4
   locally, green. (b) operator-gated deploy after a tested deploy-revert drill. **Files:** the site
@@ -325,57 +327,55 @@ deletion is operator-gated.
 
 ### Track 2 — Module service and model behavior
 
-- [x] **SA386 — Split `qs_ui.py` under the large-file limit.**
-
-#### Module extension standardization
-
-- [x] **SA406 — Rewrite the extension contract to the four-surface model.**
-
-#### Audit fixes — module behavior and declarations (wave A)
-
-- [x] **SA418 — Save only changed CRM fields and refuse protected deletes as 409.**
-- [x] **SA419 — Validate listing price and forms date filters; keep derived fields on partial saves.**
-- [x] **SA420 — Keep the original error when tenant-scope cleanup fails.**
-- [x] **SA421 — Derive the tenant M2M through-table classification.**
-- [x] **SA422 — Declare the orgs kit dependency and name real template answers.**
-- [x] **SA423 — Retire the inert `spa_routes` manifest field.**
-- [x] **SA424 — Clean SPA-retirement residue and resolve rule references.**
-
-#### Re-audit fixes — listings, env retirement, recovery location (wave B)
-
-- [x] **SA433 — Report only price errors as price errors on listing publish.**
-- [x] **SA434 — Refuse leftover retired QuickScale env vars at startup.**
-- [x] **SA436 — Record purge history in the database.**
-- [x] **SA437 — In-place restore re-applies the database purge history.**
-- [x] **SA442 — Replace the lifecycle lease file with a database advisory lock.**
-- [x] **SA444a — Import an existing file journal into the database purge history.**
-
 #### Wave-B audit fixes — restore re-apply and env guard (wave C)
 
 - [x] **SA452 — Guarantee the purge re-apply after `pg_restore` commits.**
 - [x] **SA454 — Align the retired-env guard with manifests, decouple and deploy preflight.**
 
+#### Wave-D audit fixes — module settings and forms
+
+- [ ] **SA464 — Read blog and social settings without coercion or copied defaults. Tier 2-full, Track 2.**
+  **Scope** Use validated booleans for blog RSS and manifest-owned inputs for social's
+  missing-configuration path. Add a targeted rule 3 detector for coercing readers and copied
+  option defaults. **Files** blog `urls.py`, social `services.py`, `rules_settings.py` and tests.
+  **Acceptance** Existing valid settings work, invalid or missing configuration remains explicit,
+  the old sites fail the detector, and a raw reader passes. **Dependencies** —.
+  **Gate** Blog/social integration and module conventions.
+
+- [ ] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
+  **Scope** Keep the existing primary sort and add a unique tie-breaker wherever effective
+  ordering is tie-prone in CRM and forms, including CRM's client-selected sorts. Reuse DRF's
+  ordering validation and the current paginator. **Files** CRM and forms `views.py`, focused API
+  tests and the collection contract check. **Acceptance** Static tied data appears once across
+  page boundaries for default and client ordering. Check every routed `PlainListPagination`
+  collection and accept existing keys that are unique in their result scope.
+  **Dependencies** —. **Gate** Core unit and CRM/forms PostgreSQL integration.
+
+- [ ] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
+  **Scope** Use plain submission confirmation in public HTML and clarify the existing
+  `notification_status` for API consumers. The optional email alerts the people who receive
+  submissions for the form. Existing values describe the send workflow and carry no promise
+  of delivery or a reply. Preserve custom success messages, best-effort sends and operator
+  failure logging. **Files** Forms `views.py`, confirmation templates, forms README and
+  API/HTML tests.
+  **Acceptance** The submitter can tell the submission was saved and they need neither to
+  resubmit nor wait for a confirmation email. Any notification copy names its purpose and
+  recipient role without exposing addresses. Example copy is “Your submission was saved. You
+  don’t need to send it again or wait for a confirmation email.” Cover configured and absent recipients, a send
+  failure and the preserved API status values. Reconcile gap 53 with the recorded forms
+  exception and retain the orgs sender-policy check.
+  **Dependencies** SA465 (forms `views.py`). **Gate** Forms/orgs integration.
+
+- [ ] **SA467 — Redirect after successful public form submissions. Tier 2-full, Track 2.**
+  **Scope** Use post/redirect/get when no destination is configured and carry the success
+  message through the redirect. Keep the configured redirect and 422
+  validation rendering. **Files** Forms `views.py`, public form/thanks templates and HTML tests.
+  **Acceptance** Successful POSTs redirect in both configurations, refreshing the resulting
+  GET creates no submission or notification, and the rejecting control is the old 200-on-POST
+  path. Keep the JSON response contract. **Dependencies** SA466 (forms response handling).
+  **Gate** Forms integration.
+
 ### Track 3 — Lifecycle, DR and CLI contracts
-
-- [x] **SA387 — Bring the convention guards under CC 21.**
-
-#### Audit fixes — logging, DR, purge and CLI (wave A)
-
-- [x] **SA413 — Redact logs and bound the client-report sink.**
-- [x] **SA407 — Redact DR URL errors and verify the backup database identity.**
-- [x] **SA408 — Share one lifecycle lease between purge, restore and media sync.**
-- [x] **SA409 — Keep the purge completion time on a no-op heal.**
-- [x] **SA410 — Refuse ephemeral purge-journal locations.**
-- [x] **SA411 — Refuse unsafe update resume; `remove` refuses an open journal.**
-
-#### Re-audit fixes — DR connection guards, module names and contract checks (wave B)
-
-- [x] **SA435 — Guard the backup connection on restore and post-restore.**
-- [x] **SA438 — Make the restore gate an explicit request parameter.**
-- [x] **SA432 — Contract check that every LOGGING handler redacts.**
-- [x] **SA439 — Declare purge-journal applicability as a capability.**
-- [x] **SA440 — Detect string-form module names in core and kit.**
-- [x] **SA444b — Retire the file purge journal.**
 
 #### Wave-B audit fixes — lost-source restore and module-name listing (wave C)
 
@@ -384,6 +384,49 @@ deletion is operator-gated.
 
 - [x] **SA451 — Union the purge history of every retained report on restore.**
 - [x] **SA453 — Keep a lock-release error from masking a completed restore.**
+
+#### Wave-D audit fixes — database loss and interrupted restore
+
+- [ ] **SA468 — Document lost-source recovery and post-purge backups. Tier 2-full, Track 3.**
+  **Scope** Correct the source-lost warning, reports and operator text to reflect the restored
+  capture's window when a replacement target has no same-source catalog. Qualify any narrower
+  window with readable, matching evidence. Keep the typed acknowledgement and union behavior.
+  Document frequent scheduled backups based on acceptable data loss and an event-driven
+  capture after a completed organization purge using the existing capture workflow.
+  **Files** `dr_engine/_cross_database.py` and `_restore.py`, backups restore command/help,
+  `railway-operations.md` and focused report/drill tests.
+  **Acceptance** An isolated empty-target drill has no surviving catalog, reports the verified
+  limit and still restores successfully. Distinguish that result from the surviving-catalog
+  case. The runbook explains when to take and verify a post-purge backup. **Dependencies** —.
+  **Gate** Core unit and backups/orgs integration including the replacement-target drill.
+
+- [ ] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
+  **Scope** Use isolated PostgreSQL fixtures to distinguish rolled back, committed-but-unacknowledged,
+  and committed-but-unreplayed restores. Include a cross-database case with live target orgs and
+  source-derived pending rows. Trace lease ownership and the ordering of migration, source
+  refresh, history replay and marker writes. **Files** Restore acceptance tests and DR guidance.
+  **Acceptance** Record the durable evidence that distinguishes each outcome, checks still
+  block unknown outcomes, and no failure test needs a live database. A non-zero runner exit
+  and absence of E006 are individually insufficient proof. **Dependencies** SA468 (restore tests).
+  **Gate** Core unit and isolated backups/orgs integration.
+
+- [ ] **SA470 — Give operators a safe way to reconcile a replay marker. Tier 2-full, Track 3.**
+  **Scope** Add a documented operator command that checks restore recovery state, explains
+  what remains blocked and provides an explicit reconciliation action for a proved-safe case.
+  Use the proof from SA469 and provide a read-only diagnostic mode.
+  Take the target lifecycle lease, recheck the exact attempt and the full replay and E006
+  invariants, and make the verified marker transition idempotent. Use additive attempt evidence
+  if needed. Keep deployment blocked while proof is missing, while required history or schema
+  work remains, or while an organization that should be purged is live. Marker clearance
+  requires the explicit operator action.
+  **Files** Orgs `_purge_history.py`, `checks.py`, management command and README, plus restore
+  attempt evidence in the owning DR seam if needed.
+  **Acceptance** Diagnostics report what blocks deployment without writing state.
+  An isolated proven-safe case clears E005 without a second restore, and
+  ambiguous commit, stale attempt, lease contention and unreconciled cross-database history
+  refuse without losing purge records. If the verified proof requires changing restore or purge
+  authority, keep refusal and rescope through the risk stop rule before authorizing mutation.
+  **Dependencies** SA469. **Gate** Core unit and orgs/backups PostgreSQL integration.
 
 ## Out of scope for this release
 
@@ -434,16 +477,24 @@ No slice migrates or deletes durable records except the accepted naming table re
 |---|---|---|
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457). Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
-| Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`, re-verified 2026-11-17; check slice SA421 landed; tech watch `tenant-m2m-mixed-through-unclassified`) | 2 | The migration release (MIG re-freeze) or a new tenant M2M a project needs. Then pick explicit org-scoped through models with RLS or a same-org trigger, as appended migrations or inside the re-freeze; Tier 2-full per module after the decision. |
-| SA339 production activation (arch `media-ownership-unmodeled`; purge authority is in the database since SA444b) | 1–3 | First real upload/erasure. The purge-history store is delivered by wave B; still establish retention authority, media identity, fail-closed coverage of every restore entry and a tested recovery path; then decompose into Tier 1/2 tasks or keep out of scope. Arch `purge-history-shares-database-fate` option 1 (each purge writes an immutable record to the backup store) is promoted with this watch; SA450 delivered the source-lost override and SA451 the retained-report remainder. Until then, refuse recovery that cannot prove recorded purges survive. |
+| Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
+| SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. The recovery window documented by SA468 is accepted. |
+| Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
+| Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
+| Production local media (arch `production-local-media-flag`) | 1 | Ask whether experto-ai-web stores uploads at SA395 intake. Revisit the exception at first real upload or a second media-bearing project. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit snapshot no-op casts if rule 42 enforcement expands (Track 2), the contract `minimum` interpretation before any historical pin sweep (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a claimed billing action or kit accessibility regression in the M5 walkthrough (Track 1). |
 
-**Audit-side watches** (not scheduled until their triggers fire): the
-[architecture](../others/arch-audit.md), [technical](../others/tech-audit.md) and
-[coherence](../others/coherence-audit.md) audits own deferred findings, watch notes and growth triggers.
+**Audit-side watches.** The [architecture](../others/arch-audit.md),
+[technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
+watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447 and
+SA457 above.
 
-**Coverage limits:** see [decisions](decisions.md) and [validation policy](validation_policy.md#candidate-review-and-integration).
-Not `complete`: coherence pairs at `runs_sampled: 2` (`modules` B–V, `commands/J`, `docs-content/O`, `project-contract-steps` R/L, `theme` P/Q, `generator-templates/L`) and `packages/U`; arch `frontend-interaction-a11y` sampled. SA458 must promote them (full census).
-The closeout task does not turn these into blanket closure claims.
+**Coverage limits.** SA458's architecture and technical runs are complete on their stated source
+basis. Coherence reset all 24 sampling counters. Its remaining partial coverage is the six export
+bodies in `modules/D`, runbook prose and architecture MUST-rules in `docs-content/O`, and the
+absence of current built-artifact evidence in `packages/U`. SA471 owns those checks. The prior
+sampled arch accessibility pair was already censused. Hosted or deployed behavior requires
+same-basis evidence.
 
 ## References
 

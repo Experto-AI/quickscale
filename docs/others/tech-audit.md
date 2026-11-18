@@ -1,135 +1,120 @@
-Audited: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f (v90) · 2026-11-18 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
+Audited: c0fbb0d5 (v90) · 2026-11-18 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
 
-Source snapshot: HEAD `fbe6bda9`. The staged diff is empty. The unstaged source diff, excluding both audit deliverables, is empty (SHA-256 `e3b0c442…b855`). There are no untracked inputs, and the snapshot did not drift during the pass. A same-snapshot orientation artifact was written to the session scratchpad, outside the repository. No private companion was needed, because no open finding is an exploitable security defect.
+Source snapshot: HEAD `c0fbb0d5`. The staged diff is empty. Excluding both audit deliverables, the unstaged source diff is empty, and there are no untracked inputs. The snapshot did not drift during the pass. The same-snapshot orientation artifact from the prior pass (`fbe6bda9`) was read as a lead and then re-derived for the delta. No private companion was needed, because the one open finding is not an exploitable security defect.
 
 ## Orientation summary
 
-**What QuickScale is.** A Python 3.14 / Django 6 code generator. It ships with a CLI, a runtime library (including `dr_engine`), a first-party UI kit, and a monorepo of twelve embedded Django modules. The orientation is unchanged from the prior pass, except for the database-only purge history (SA436/SA444b) and the cross-database restore (SA443).
+**What QuickScale is.** A Python 3.14 / Django 6 code generator with a CLI, a runtime library (including `dr_engine`), a first-party UI kit and twelve embedded Django modules. Nothing about the archetype changed in this delta.
 
-**Deployment realities (two):**
+**Deployment realities.** Unchanged:
 - (a) the developer CLI and the maintainer release toolchain;
-- (b) the generated applications: Django, PostgreSQL 18 with FORCE RLS, multi-tenant orgs, Railway production and Docker development.
+- (b) the generated applications: Django, PostgreSQL 18 with FORCE RLS, multi-tenant orgs, Railway in production and Docker in development.
 
 **Visibility.** The repository is public, and there is no `SECURITY.md`.
 
-**Entry points.** Unchanged from the prior pass. New this pass:
-- the `quickscale_orgs_import_journal_history` command;
-- cross-database restore through `QS_BACKUPS_SOURCE_DB_URL`;
-- the startup refusal of retired environment variables, which runs inside every generated Django process.
+**New entry points this pass:**
+- `--source-lost SOURCE_DATABASE` on `quickscale_backups_restore` and on `quickscale dr execute --database` (SA450);
+- `requires_system_checks = []` on the restore and DR-bridge commands, so both run while the new deploy-blocking check is red;
+- the orgs system check `check_purge_history_reconciled` (E005/E006), which runs in `manage.py check` and in the pre-deploy `migrate`;
+- the Railway deploy preflight, which now applies the startup env guard to the live variable map (SA454).
 
-**Crown jewels.** Tenant data, credentials and keys, billing payloads, media, full database and media backups, the database purge history (the sole erasure authority since SA444b), local project files, and the release pipeline.
+**Crown jewels.** Unchanged: tenant data, credentials and keys, billing payloads, media, database and media backups, the database purge history (now also carrying the replay-pending marker), local project files and the release pipeline.
 
-**Configuration axes.** The prior axes, plus:
-- same-database vs cross-database restore;
-- an artifact captured before vs after SA443a;
-- an install upgraded from 0.89 (tombstones only) vs a fresh 0.90 install;
-- custom `*_env_var` names in `quickscale.yml`.
-
-**Released baseline.** The newest release is 0.89.0. It ships `OrganizationTombstone` and the purge command, but no file journal, no purge history and no lifecycle file lease. The file journal and the file lease existed only on unreleased v90 commits.
+**Configuration axes, new this pass:**
+- a source declared vs acknowledged lost;
+- a retained-report catalog that is empty vs populated;
+- a forward restore (`post_restore`) vs an exact restore;
+- a PostgreSQL vs a file lifecycle lease when the release fails.
 
 **Declared oracles checked:**
-- A destructive restore MUST apply the union of the target's, the restored artifact's, every retained report's and the source's purge history. It MUST re-apply every recorded purge inside the same guarded operation, and it MUST refuse when the history records no database row for a purge (`module_architecture.md:155-167`).
-- Purge history in the target database is the sole authority (SA444b).
-- Lifecycle exclusion is a target-database session advisory lock (SA442).
-- Every retired `QUICKSCALE_*` or unprefixed `RUNTIME_*` name is refused at startup (SA434, ENV rules 1–4).
-- Every `LOGGING` handler lists redaction (SA432).
-- The workspace roster drives the CI, install and publish stations (SA429/SA430).
-- Bandit suppressions are keyed by file and test ID (SA431).
+- A destructive restore MUST union the target's, the artifact's, every same-source retained report's and the source's history, and MUST refuse on an unreadable retained report (`module_architecture.md:157-174`, SA451).
+- The source-lost acknowledgement MUST name the recorded source database, MUST skip the source read, MUST ignore a declared URL and MUST NOT be implied by another flag (SA450).
+- A durable replay-pending marker is written before `pg_restore` and cleared only after a complete re-apply; the orgs check blocks deploys while it is set (SA452, orgs README).
+- A release-only lock failure reports the completed restore (SA453).
+- The env guard, the manifests and the deploy preflight agree (SA454).
 
-**Data sensitivity.** Unchanged. The purge history holds organization IDs and timestamps only.
+**Data sensitivity.** Unchanged. The marker row holds the nil organization UUID, a fixed purge UUID and a timestamp.
 
-**Guarantees and platforms:**
-- Django 6.0.x and PostgreSQL 18.
-- A single-transaction `pg_restore`, followed by separate migrate and re-apply steps.
-- A session advisory lock held over a direct connection. A transaction-mode pooler is unsupported.
+**Guarantees and platforms.** Unchanged: Django 6.0.x and PostgreSQL 18. `pg_restore --single-transaction` runs at `primitives.py:397`, and a transaction-mode pooler is unsupported.
 
-**Rerun delta:** `68d55acb..fbe6bda9` has 40 non-merge commits and 26 merges; it touches 143 files, with about +13.4k/−6.4k lines, of which about 10.7k are test lines.
-- Every behavioural commit is review-tracked (SA429–SA444b).
-- Roadmap and audit commits are housekeeping. `bcb54af8` (a roadmap commit) also rewrote all three audit deliverables, and the prior deliverable carried post-delivery edits citing SA442 and SA444b under its `68d55acb` header.
-- `236ba3f6` ("SA448 — … refine purge history handling") touches only the roadmap.
-- One merge carries resolutions of its own (`580bfc99`); its remerge diff resolves only the roadmap by hand.
+**Rerun delta.** `fbe6bda9..c0fbb0d5` has 14 non-merge commits and 8 merges, touching 85 files (+5.1k/−1.0k). About 1.6k lines of that are production code.
+- Behavioural commits: SA450 through SA456. All are review-tracked (roadmap entry plus CHANGELOG).
+- Housekeeping: five roadmap rebalances, `a7a1292f`, and SA452's matrix reconciliation `c9762799`.
+- The merges only integrate track branches; none carries hand resolutions in production code.
+- Several delivery commits (SA450, SA452–SA455) edited this deliverable under the old `fbe6bda9` header to mark their own closures. This pass treated those edits as claims and verified each one in code.
 - No unreviewed behavioural commit was found.
 
 ### Coverage and residual risk
 
-- **Delegation.** Enumeration ran on four parallel workers: DR lifecycle, purge history and authority, runtime/generator/contract, and the release pipeline. They produced 29 cards. The main agent decided every fate and severity, and re-read both S3s and every S4 at its anchors (§1b).
-- **Read in full (across workers):**
-  - `dr_engine/_lock.py`, `_connection.py`, `_cross_database.py`, `purge_barrier.py`, `_purge_barrier.py`, `_purge_replay.py` and `_restore.py`;
-  - `purge_authority.py`;
-  - orgs `_purge_history.py`, migrations 0002/0003, the import command and `apps.py`;
-  - `runtime/_env_retirement.py`;
-  - backups `_restore_gate.py` and the adapter-call command;
-  - `install_global.sh`;
-  - every in-scope pipeline delta.
-- **Sampled:**
-  - `_capture.py`, `_metadata.py`, `_media.py`, `_report.py`, `adapter.py` and `recovery.py` (delta plus anchors);
-  - `_purge_support.py` and the purge command;
-  - `publish.sh` and `publish.yml`;
-  - the Makefile recipe blocks;
-  - the generated settings templates and `adoption_checks.py`;
-  - test bodies, through their diffs and assertion counts.
-- **Skipped:**
-  - `_sidecar`, `_state`, `_prune`, `_remote`, `_paths`, `persistence` and `verification`, because the delta does not touch them;
-  - live PostgreSQL, Docker, Railway, CI and CVE feeds.
-- **Tools.** zizmor 1.30.1 ran offline over the workflows. It reported 59 hits, none on a line the delta added; the earlier cache-poisoning and template-injection leads stay pending. actionlint and shellcheck are not installed. `bash -n` passed on all three changed shell scripts.
+- **Delegation.** None. The delta was small enough to read serially in full; the ledger is in the session scratchpad.
+- **Read in full:**
+  - the production diffs of `_restore.py`, `_purge_replay.py`, `_lock.py`, `_cross_database.py`, `_report.py`, `recovery.py`, `adapter.py`, `persistence.py` (core and backups) and `purge_authority.py`;
+  - orgs `_purge_history.py`, `models.py`, migration 0004, `apps.py` and `checks.py:741-890`;
+  - `_env_retirement.py`, `settings.py`, `_deploy_service_config.py` and `deployment_commands.py`;
+  - `dr_commands.py`, `_dr_adapter.py` and both backups commands;
+  - the `e2e.yml`, `gate_registry.json` and rule-37 deltas.
+- **Sampled:** `check_gate_parity.py`, and the test bodies (through their diffs and removed-assertion grep).
+- **Skipped:** every module with no production delta (CRM, billing, auth, notifications, social, forms, blog, the UI kit), plus live PostgreSQL, Docker, Railway, CI and CVE feeds.
+- **Tools.** No scanner was re-run, because the pipeline delta is six path-filter lines and a JSON list.
 - **Empirical checks:**
-  - `redact_sensitive_text` on `"a."*n` took 0.011 s, 0.045 s and 0.18 s at n = 2000, 4000 and 8000. It is still quadratic and unchanged.
-  - `require_no_retired_env_vars` was probed with a custom `QUICKSCALE_*` name. It refused, and named a `QS_*` replacement that no setting reads. A sentinel value was not echoed.
-  - The pinned orgs 0002/0003 migration hashes match the files.
-  - Two pipeline guard unit tests passed.
-  - No PostgreSQL-backed test, migration or generator ran.
-- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, service, multi-tenant, deploy-config · produced: I, II, VI, VII`.
-- **Sibling sweep.** Every module manifest's `*_env_var` options were checked against the SA434 prefix rule (11 patterns in 5 modules). CRM, billing, auth, notifications, social, forms, blog, the CLI and the UI kit have no production delta.
-- **Variant analysis:**
-  - SA435's guarded resolver: no bare-resolver call remains.
-  - SA437/SA443's media-sync path reads the destination's live tombstones (`_media.py:555`), but the restore path never reads the source's. That is the unfixed sibling behind `legacy-tombstones-not-carried-into-purge-history`.
-  - SA434's prefix rule was compared with the manifests' option grammar, which produced `retired-env-guard-refuses-manifest-accepted-names`.
-  - SA433: there is still one `DataError` mapping site, and it is closed.
+  - `poetry run pytest` on `test_dr_engine_restore_purge_replay.py`, `test_dr_engine_lock.py`, `test_env_retirement_contract.py` and `test_purge_history_registry.py`: **132 passed**. The coverage threshold failure is expected for a partial run, and no tracked file changed.
+  - No PostgreSQL-backed test ran.
+- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, service, multi-tenant, deploy-config · produced: VI`.
+- **Sibling sweep:**
+  - Every reader of the purge-history table was checked for the new nil-UUID marker row: the ORM reader (`_purge_history.py:148`), the source and routed-media reader (`_cross_database.py:654-686`), the capture path (through the ORM reader), the check (`checks.py:856`) and the purge writer (`_purge_support.py`). All of them filter it or never read it.
+  - Every command that must run while E005 is red was checked: the restore command, the DR bridge, and the post-restore `migrate --skip-checks`.
+- **Variant analysis.**
+  - SA452's pattern is "durable state written before a destructive step". Its sibling question is "who clears it when the destructive step itself fails?", and that produced F16.
+  - SA453's pattern was checked on the file-lease path too: a body failure re-raises the original error, and a release-only failure raises `BackupLockReleaseError`.
+  - SA451's retained-report reader was checked against an alias host. A mismatched identity makes the restore cross-database, and that path fails closed.
 - **Fix-regression pass:**
-  - SA437 turned a restore refusal into a re-apply, which opened a new crash window (`restore-reapply-not-guaranteed-after-pg-restore`).
-  - SA442 is verified, with the caveats on the watchlist (`dr-advisory-lock-loss-unfenced`, `dr-advisory-lock-zombie-session`).
-  - SA444b is verified as the sole authority for production paths. The legacy reader is reached only by the import.
-- **Test-diff pass.** No weakened test was found.
-  - The 480-line shrink of `test_durable_purge_record.py` is mostly journal tests retired by design, with database-backed replacements.
-  - The legacy reader's fail-closed tests were deleted while the reader still feeds the import (watchlist `journal-import-legacy-reader-untested`).
-  - The replaced Bandit and CI-command tests are equivalent.
-  - No skip or xfail was added.
-- **Chains.** `legacy-tombstones-not-carried-into-purge-history` is the lead. It needs no partner, and no pairing raises a severity.
+  - SA452 adds a marker that no non-destructive path can clear (F16). Its fallback replay can run on an older schema (watchlist).
+  - SA450 compares only the database name (watchlist).
+  - SA451, SA453, SA454 and SA455 are verified with no new failure mode.
+- **Test-diff pass.** No test got weaker.
+  - The four removed assertions were replaced by stricter equivalents: the `--skip-checks` argv, the pattern-and-retired-name pair, and `metadata_updates` in the persistence call.
+  - The eight added lines matching "skip" are test names, not `skip` markers.
+- **Chains.** F16 combined with `dr-advisory-lock-zombie-session` can wedge deploys while the lock is still held. No pairing raises the severity.
 - **Failure scenarios (§3b):**
-  - Interrupted between steps: produced `restore-reapply-not-guaranteed-after-pg-restore`.
-  - Versions differ: an upgrade from 0.89 produced `legacy-tombstones-not-carried-into-purge-history`.
-  - Old work resumes: a dropped lock session leaves the writes unfenced (watch).
-  - Dependency unavailable: a lost source blocks a cross-database restore (watch, plus a question).
-  - Authority withdrawn: the in-place barrier re-runs inside the lock (verified).
+  - Interrupted between steps: SA452 is verified for a death after `pg_restore`; a death *in* `pg_restore` produced F16.
+  - Committed, reply lost: if a `pg_restore` commit acknowledgement is lost, keeping the marker is the right fail-closed call; F16 asks only for a non-destructive clear path.
+  - Versions differ: migration 0004 is recorded only when the preserved table already has the column (`_purge_history.py:122-127`). Verified.
+  - Authority withdrawn: no delta.
   - Live interleavings were not run.
-- **What this silence does not license.** No claim about runtime lock behaviour on Railway or behind a pooler, live `pg_restore` interruption, CI cache poisoning, or dependency advisories.
+- **What this silence does not license.** No claim about live `pg_restore` interruption on Railway, about how Railway handles a pre-deploy `migrate` blocked by E005, about the unread modules, or about dependency advisories.
 
 ## Machine-readable index
 
 ```yaml
 schema: tech-audit/v7
-audited: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f
+audited: c0fbb0d5
 run: complete
 continuation:
   units:
-    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: fbe6bda9, note: "advisory lock, re-apply ordering, cross-db refresh read"}
-    - {id: III-security, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: IV-resources, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: V-performance, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: delta adds no hot path; redaction regex re-measured, unchanged"}
-    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: zizmor run offline, no delta-line hits; no CVE feed available offline"}
-    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: matrix, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: fix-regression, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: test-diff, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: fbe6bda9}
-    - {id: failure-scenarios, state: sampled, runs_sampled: 3, last_basis: fbe6bda9, note: "justified: paper traces found two S3s; live interruption needs a scratch PostgreSQL drill"}
+    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: c0fbb0d5, note: "marker vs lease, release-only failure"}
+    - {id: III-security, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: IV-resources, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: V-performance, state: sampled, runs_sampled: 4, last_basis: c0fbb0d5, note: "justified: delta adds no hot path; the retained-report scan runs once per restore"}
+    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 4, last_basis: c0fbb0d5, note: "justified: pipeline delta is path filters only; no CVE feed offline"}
+    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: matrix, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: fix-regression, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: test-diff, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
+    - {id: failure-scenarios, state: sampled, runs_sampled: 4, last_basis: c0fbb0d5, note: "justified: paper traces cover every SA452 step boundary; a live interruption needs a scratch PostgreSQL drill"}
 items:
+  - {id: restore-marker-wedges-deploy-after-failed-pg-restore, status: open, severity: S3, category: VI,
+     title: "A failed pg_restore leaves the deploy-blocking replay marker with only a destructive clear path",
+     effort: Small, confidence: High, reality: generated-app,
+     anchors: [quickscale_core/src/quickscale_core/dr_engine/recovery.py, quickscale_core/src/quickscale_core/dr_engine/_restore.py],
+     fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/README.md],
+     depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-18}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-18}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-18}
@@ -170,159 +155,116 @@ items:
   - {id: bandit-file-keyed-suppression-absorbs-new-findings, status: watchlist, last_verified: 2026-11-18}
   - {id: rule37-string-site-allowlist-file-wide, status: watchlist, last_verified: 2026-11-18}
   - {id: logging-redaction-gate-shape-only, status: watchlist, last_verified: 2026-11-18}
+  - {id: source-lost-name-only-confirmation, status: watchlist, last_verified: 2026-11-18}
+  - {id: post-restore-failure-replays-on-old-schema, status: watchlist, last_verified: 2026-11-18}
 ```
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 0 · S4 0**. All seven new findings are resolved after the re-run. The watchlist has **40** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 1 · S4 0**. The watchlist has **42** entries, and there are no accepted items.
 
-| ID | Sev | Cat | Effort | Conf | Since |
-|---|---|---|---|---|---|
+| ID | Sev | Cat | Title | Effort | Conf | Since |
+|---|---|---|---|---|---|---|
+| `restore-marker-wedges-deploy-after-failed-pg-restore` | S3 | VI | A failed `pg_restore` leaves the deploy-blocking marker with only a destructive clear path | Small (quick win) | High | new |
 
 ## Findings
 
-Finding numbers 1–12 are retired and stay reserved. Numbering continues at 13.
+Finding numbers 1–15 are retired and stay reserved: F13 was withdrawn; F14 and F15 are resolved and verified this pass (see the reconciliation log). Numbering continues at 16.
 
-### Finding 13 — withdrawn
-
-`legacy-tombstones-not-carried-into-purge-history` is withdrawn: every trigger depends on 0.89 tombstones or artifacts, and the team does not support upgrades from 0.89 (answer, 2026-11-18). The number stays reserved.
-
-### Finding 15 — `dr-cross-db-restore-blocked-when-source-lost` (S2) — resolved
-
-Resolved by SA450 after the re-run: a cross-database restore accepts an explicit, typed `--source-lost <recorded source database>` acknowledgement on the backups restore command and `quickscale dr execute --database`, applies the target's, the retained reports' and artifact's history without the source read, re-applies it after `pg_restore`, and warns that purges completed on the source after the newest retained capture cannot be re-applied. The backups command records the acknowledgement on the restored artifact's metadata, and the DR execute report stores it in the promotion-verification record. The normal copy path and the fail-closed refusal without the acknowledgement remain. The number stays reserved; the fix-regression evidence is in the reconciliation log.
-
-### Finding 14 — `restore-reapply-not-guaranteed-after-pg-restore` (S3)
-
-**Status:** resolved by SA452. The durable replay-pending marker, the re-apply-before-raise path and the orgs deploy-blocking check below are in code, and the fault-injection and live-organization tests pin them. The audit re-run (SA458) verifies the fix independently.
+### Finding 16 — `restore-marker-wedges-deploy-after-failed-pg-restore` (S3)
 
 - **Severity:** S3.
-  - Rubric cell: High × Rare. The trigger is a process death, a forward-migration failure, or a source re-read failure between the committed `pg_restore` and the re-apply.
-  - Preconditions: none are speculative, because a failed migration or an unreachable source on an ordinary retry suffices.
-  - Reality: the generated app.
-  - It violates the oracle "MUST re-apply every recorded purge inside the same guarded operation".
-- **Location.** `dr_engine/_restore.py:390-421`, in `_run()`: `prepare_recorded_purge_history()` (:394), then `post_restore()` (:399), then `cross_database_history.refresh()` (:408), then `reapply_recorded_purges(purge_history)` (:421).
-- **Defect.** `pg_restore` commits in one transaction and the served database is replaced at that point. The re-apply comes later, and three earlier steps can raise first:
-  - the forward migration;
-  - the reconciliation of the history table;
-  - in a cross-database restore, the source re-read. On a re-read failure, `BackupError` is raised *before* the purges already known (`first_decision.replay_history`) are re-applied.
-
-  The re-apply itself runs one transaction per org. Nothing durable records "re-apply pending", nothing refuses at startup, and nothing checks for a live `Organization` whose ID is in `OrganizationPurgeHistory`. The only guard is the in-process error text "retry the restore before serving it".
+  - Rubric cell: Moderate × Rare is S4. It is raised one step because the only documented recovery is destructive: another full restore, or a hand edit the check's hint forbids.
+  - Trigger: `pg_restore` exits non-zero after the marker was written (connection drop, disk full, a dump error under `--exit-on-error`).
+  - Reality: the generated app. It violates no oracle. The orgs README lists only "a process death, a failed forward migration or an unreachable source" as marker-leaving cases.
+- **Category:** VI (failure-path default), with a §4.I partial-failure angle.
+- **Confidence:** High. The path was read end to end, and no clear path exists outside `clear_organization_purge_replay_pending`.
+- **Location.**
+  - `recovery.py:626-628`: `before_restore()` is called, then `runner(command, env=env)`.
+  - `_restore.py:428-453`: the marker callback, and the `_execute_restore_for_resolved_source` call that sits outside the try at `:483`.
+  - `_purge_history.py:176` (the marker writer) and `:219` (the only clearer).
+  - `checks.py:849` (E005) and `:885` (E006).
+- **Defect.** The marker is written immediately before `pg_restore`. When `pg_restore` fails, `--single-transaction` rolls the database back, but the `BackupError` from `primitives.py:193-195` escapes `_run()` before the SA452 try block. So nothing clears the marker, even though the database was never replaced. E005 then fails `manage.py check` and the pre-deploy `migrate`. Two other effects:
+  - In a cross-database restore, the marker writer has also upserted the source's history rows for organizations that are still live on the target, so E006 fires as well.
+  - The check's hint ("Run the restore again… Do not delete the marker by hand") leaves a destructive restore as the only sanctioned way to unblock deploys.
 - **Failure scenario (paper).**
-  1. An in-place restore runs with a recovery point that predates purge P of org X.
-  2. `pg_restore` commits.
-  3. One of these happens: the declared source URL times out on the re-read; or `post_restore` migrate fails; or the Railway one-off job is killed.
-  - Result: the command exits non-zero, and org X's data is live and served. A web replica that serves meanwhile shows it. The operator has to retry; the preserved history table makes a retry heal it.
+  1. An operator runs `quickscale_backups_restore <id> --execute` against production during an incident.
+  2. The validations pass and the marker row (nil UUID) is written.
+  3. `pg_restore` loses its connection, rolls back and exits non-zero. The command reports failure, and the production data is intact.
+  4. The operator decides not to restore after all, and pushes a hotfix instead.
+  - Result: the Railway pre-deploy `migrate` fails with `quickscale_orgs.E005` on every deploy, until a full destructive restore succeeds or someone deletes the row against the documented guidance.
+- **Evidence.** `before_restore()` is followed by `runner(command, env=env)` (`recovery.py:626-628`). `_restore.py:483` wraps only the steps after `result.executed`. No test covers a failing runner after the marker is written: `test_marker_is_recorded_before_pg_restore`, `test_reapply_failure_leaves_the_marker_set` and `test_marker_failure_refuses_before_pg_restore` all assume `pg_restore` succeeds or never starts.
 - **Refutation.**
-  - The lifecycle lock excludes a concurrent purge or media sync, but it does not stop serving.
-  - The history table survives `pg_restore`, so the data needed to heal is present; only the trigger to heal is missing.
-  - Before SA437 such a restore was refused outright, so the window is new in this delta.
-- **Fix.**
-  - On a refresh failure, re-apply `purge_history` before raising.
-  - Write a durable "replay pending" marker into the preserved history table before `pg_restore`, and clear it after the re-apply.
-  - Add an orgs system check (or readiness gate) that errors while a marker is present, or while a live org has a completed history row.
+  - *"An ambiguous commit justifies keeping the marker."* It does, for a lost acknowledgement. But a non-zero `pg_restore` exit with `--single-transaction` means rollback in the common case, and keeping the marker is defensible only if a non-destructive way to prove and clear it exists. None does.
+  - *"The retry heals it."* Only by replacing the database.
+  - *"`requires_system_checks = []` keeps the restore runnable."* True, but that does not help a deploy.
+- **Fix.** Two parts:
+  - Add a non-destructive clear path. For example, a `quickscale_orgs_clear_replay_marker` command, run under the lifecycle lease, that refuses while any live organization has a history row (the E006 query) and otherwise clears the marker. Document it in the hint.
+  - Optionally, when the runner raises a definite failure (a non-zero exit, as opposed to an ambiguous commit), clear only the restore-level row that this attempt wrote, and keep the per-row flags.
 
-  **Effort:** Medium.
-- **Fix files.** `_restore.py`, `_purge_replay.py`, orgs `_purge_history.py` / `apps.py` (the check).
+  **Effort:** Small.
+- **Fix files.** `_restore.py` (optional clear on a definite failure), orgs `_purge_history.py` plus a new management command, and the orgs README and check hint.
 - **Verification.**
-  - A test where `refresh()` raises after `pg_restore`: the known purges must still be applied.
-  - A test that seeds a history row plus a live org: the check must error.
-- **Fix risk.** A startup check that errors would block a project whose history row is stale for a legitimate reason, such as an org re-created with the same UUID (unlikely). Make it a deploy-blocking check, not a request-time 500.
-- **Detection signal.** The restore command's non-zero exit with "Retry the restore before serving it". Nothing durable records it after that.
-- **Deliberate?** The error text shows the authors knew about the window. No durable guard was chosen. Age: SA437 `68c42828`.
-
-### S4 findings
-
-- **`retired-env-guard-refuses-manifest-accepted-names` — resolved (SA454).** Every `*_env_var`
-  pattern in the five manifests refuses the `^QUICKSCALE_` prefix and the `_DATABASE_` marker, so
-  `plan` refuses a name the startup guard would refuse, and the guard reads the module manifests'
-  `retired_settings` rename maps before the prefix rewrite (`QUICKSCALE_MODE` names
-  `QS_ORGS_MODE`). The manifest-option conformance test cross-checks each pattern against the
-  guard's own refusal and pins the accepting controls.
-- **`retired-env-guard-reads-only-project-dotenv` — resolved (SA454).** The guard resolves the
-  configuration file through decouple's `AutoConfig` search path from the settings package
-  directory (`settings.ini` before `.env`; nearest directory first, then parents), so it reads the
-  file decouple reads and no other.
-- **`deploy-preflight-misses-guard-refused-vars` — resolved (SA454).** `quickscale deploy railway`
-  calls the shared `require_no_retired_env_vars` on the live Railway variable map before its first
-  remote mutation; the runtime-role names keep their rotation-specific message first, and every
-  other retired name is refused with its replacement.
-- **`restore-release-error-masks-completed-restore` — resolved (SA453).** The lifecycle lease
-  raises a dedicated `BackupLockReleaseError` when its body completed and only the release
-  failed; the restore wrapper converts it into a `lifecycle_lock_release_failed` warning on the
-  completed result, so every warning the restore already carried survives and the backups restore
-  command reports the completed restore and the replaced database without marking the artifact
-  failed. A body failure still re-raises the original error with the release failure as a note,
-  so a real restore failure still marks the artifact failed. Tests pin both directions and the
-  release-only file-lease path.
+  - A test where the restore runner raises after `before_restore`: the marker must be clearable without a restore, and the clear command must refuse while E006 holds.
+  - An orgs test where E005 clears after the command runs.
+- **Fix risk.** Clearing after an ambiguous commit would hide a real replaced database. Gate the clear on the E006 query, and on the fact that no history row exists that the target lacks.
+- **Detection signal.** The pre-deploy `migrate` fails with `quickscale_orgs.E005` right after a restore command that exited with "Command failed: pg_restore …".
+- **Deliberate?** No sign of it. The README and the SA452 commit name only post-`pg_restore` failures. Age: SA452 `7c8bfacc` (this delta).
 
 ## Safeguard matrix
 
-V = verified at the named layer; U = unverified (the missing evidence is named); N/A = inapplicable. Rows the delta did not touch keep their 2026-11-15 and 2026-11-17 basis.
+V = verified at the named layer; U = unverified (the missing evidence is named); N/A = inapplicable. Rows the delta did not touch keep their earlier basis.
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history, retained reports and tombstone corroboration (SA451) | V advisory lock (SA442); watch unfenced loss | V re-apply after commit; durable replay-pending marker and deploy-blocking check (SA452); a release-only failure reports completion (SA453) |
-| DR restore, cross-db | V read-only source session | V source history and retained reports; F15 override delivered (SA450, SA451) | V lock on target only | V refresh failure replays the known history; marker retained (SA452); a release-only failure reports completion (SA453) |
-| DR capture | V identity (SA407/SA443a) | V captured history and identity | V creation lock | V migration identity |
-| Media sync | V privileged role | V destination tombstones and history | V lock; watch the routed fallback | V effects proof required |
-| Orgs purge | V exact confirmation | V database history sole authority (SA444b) | V advisory lock | V heal keeps completion time (SA409) |
-| Journal import | V operator-only command | U legacy reader tests deleted (watch) | V lease check | V idempotent rerun |
-| Startup env guard | N/A | V every *_env_var pattern refuses prefix/marker names; decouple search path; deploy preflight refuses first (SA454) | N/A | V names only, no values echoed |
-| LOGGING handlers | N/A | U the gate checks the filter name, not the class (watch) | N/A | V generated settings redact |
-| Gates / CI / publish | V roster fails closed | U Bandit file-scope suppressions (watch) | N/A | V E2E path filter covers every wheel-build input (SA455) |
+| DR restore, in place | V privileged role (SA435) | V target history, retained reports (SA451) | V advisory lock (SA442); watch unfenced loss | V marker and re-apply after commit (SA452); release-only failure reported (SA453); **F16** marker left by a failed `pg_restore` |
+| DR restore, cross-db | V read-only source session | V source, retained reports, typed `--source-lost` (SA450); watch name-only match | V lock on target only | V refresh failure replays known history; **F16** also leaves E006 rows |
+| DR capture | V identity (SA407/SA443a) | V captured history (marker row filtered) | V creation lock | V migration identity |
+| Media sync | V privileged role | V destination history (marker row filtered at `_cross_database.py:686`) | V lock; watch routed fallback | V effects proof required |
+| Orgs purge | V exact confirmation | V database history sole authority | V advisory lock | V heal keeps completion time |
+| Orgs deploy check (new) | N/A | V E005 marker / E006 live-purged | N/A | U clear path after a failed `pg_restore` (F16) |
+| Journal import | V operator-only | U legacy reader tests deleted (watch) | V lease check | V idempotent rerun |
+| Startup env guard | N/A | V manifests, decouple search path, deploy preflight (SA454) | N/A | V names only, no values echoed |
+| LOGGING handlers | N/A | U gate checks the filter name (watch) | N/A | V generated settings redact |
+| Gates / CI / publish | V roster fails closed | U Bandit file-scope suppressions (watch) | N/A | V E2E path filter covers wheel inputs (SA455) |
 
 ## Fix order and batching
 
-- **Batch H (restore):**
-  1. `dr-cross-db-restore-blocked-when-source-lost` (S2): **delivered by SA450** (typed `--source-lost`, capture-only history, warning and artifact record); the retained-report union was delivered by SA451.
-  2. `restore-reapply-not-guaranteed-after-pg-restore`.
-
-  Both touch the restore path, so land them in that order to avoid conflicts.
-- **Batch I (env guard):** `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`. They share `_env_retirement.py`, and the preflight reuses the guard. **Delivered by SA454**: the manifests refuse the prefix and marker shapes at `plan`, the guard reads decouple's file and the module rename maps, and the deploy preflight applies the guard to the live variable map.
-- **Batch J:** `restore-release-error-masks-completed-restore`. **Delivered by SA453**; it was independent.
-
-Batches H–J can run in parallel.
+- **Batch K:** `restore-marker-wedges-deploy-after-failed-pg-restore`, on its own. It touches the restore path and the orgs module, and conflicts with nothing open.
 
 ## Per-subsystem verdicts
 
-- **DR engine:** produced F14 and F15 (F13 withdrawn).
-  - The SA435 and SA442 closures are verified.
-  - The lock and cross-database edge cases are on the watchlist.
-- **Orgs purge history:** clean. The unique constraints, the exclusion from `pg_dump`, the control-plane classification and the idempotent import were all verified.
-- **Runtime / generator:** produced the three env-guard S4s.
-  - SA432 holds for generated settings; the gate's weakness is on the watchlist.
-  - SA433 is verified.
-- **Pipeline:** produced the E2E S4. The roster stations agree today; their divergent path rewrites are handed off as coherence.
-- **CRM, billing, auth, notifications, social, forms, blog, CLI and UI kit:** no production delta.
+- **DR engine:** produced F16. SA450, SA451, SA452 and SA453 are verified; F14 and F15 are resolved.
+- **Orgs purge history and checks:** read in full. They contribute to F16 (the clear path); otherwise clean.
+- **Runtime env guard and Railway preflight:** clean. All three SA454 S4s are verified closed.
+- **Pipeline (`e2e.yml`, gate parity, rule 37):** clean. SA455 and SA456 are verified.
+- **CRM, billing, auth, notifications, social, forms, blog, CLI (outside DR and deploy) and UI kit:** no production delta.
 
 ## Clean sweeps and rejected candidates
 
-- **SA435 bare-resolver regression:** killed. The only bare calls are inside `resolve_guarded_backup_connection`.
-- **SA434 error echoing a secret value:** killed. A sentinel probe printed names only.
-- **History row deleted by purge, or overwritten by an older dump:** killed. The table is control-plane, has no RLS and no FK, is excluded from `pg_dump`, and has unique `organization_id` and `purge_id`.
-- **`legacy file lease is one-directional during rolling upgrade`:** rejected. No release ever shipped the file lease (0.89.0 has only the creation lock and the restore advisory lock).
-- **`check_release_published` accepts an empty release set:** rejected. The build step's empty-roster check aborts first, and module constraints still fail.
-- **Coverage-list `$(…|tr)` without pipefail:** rejected. It affects coverage upload only, with no defect consequence.
-- **zizmor's 59 hits:** none are on delta lines. The earlier leads stay pending, not findings.
+- **The marker row is re-applied as a purge of the nil UUID:** killed. All three readers filter it (`_purge_history.py:148`, `_cross_database.py:686`, `checks.py:856`), and capture reads through the ORM reader.
+- **The marker write erases the target's `effects_completed_at`:** killed. `merge_purge_history` keeps the later non-null effects time.
+- **The retained-report catalog is lost after `pg_restore`, so a retry misses newer reports:** killed. The marker writer persists every known record into the preserved history table before `pg_restore`.
+- **A retained report under a host alias is silently excluded:** killed. The same alias makes the target cross-database, and that path fails closed.
+- **E005 blocks the restore's own migrate or the retry:** killed. `--skip-checks` is passed (`adapter.py:381-405`), and `requires_system_checks = []` is set on both commands.
+- **The `assert result is not None` after `BackupLockReleaseError` is stripped under `-O`:** rejected. The lease raises that error only after the body assigned `result`.
+- **The deploy preflight refuses Railway-injected names:** killed. Only `QUICKSCALE_*`, unprefixed `RUNTIME_*` and marker-bearing `QS_*` names match, and `DATABASE_URL` is exempt.
 - **Weakened tests:** none (see coverage).
-- **Merge `580bfc99`:** only the roadmap was resolved by hand, and the contract loads 130 unique steps.
 
 ## Structural smells
 
-- **Restore is a multi-step, non-atomic sequence over a served database.** `pg_restore`, migrate and re-apply run on separate connections, outside the lock session. F14 is the ticket-sized repair; a restore-then-swap (restore into a new database, then cut over) is the structural option.
-- **The gate roster drives section lists but not recipes or path rewrites.** This is carried; see `gate-recipes-not-roster-derived` and the coherence hand-off.
+- **Restore is a multi-step, non-atomic sequence over a served database.** Carried. SA452 added durable detection; F16 is its remaining edge. Restore-then-swap remains the structural option.
+- **The gate roster drives section lists but not recipes or path rewrites.** Carried.
 
 ## Tooling gaps
 
-- **A DR drill test that restores into a fresh database with the source offline.** It would have caught F15. Partially delivered by SA451: the orgs acceptance restores an older report into a target with no purge evidence while a newer retained report supplies the only purge record, and the source read is asserted off; the fresh-database/source-offline end-to-end drill remains open.
-- **A fault-injection unit test that raises at each post-`pg_restore` step** and asserts the re-apply or the marker. It would have caught F14.
-- **A manifest-option check that every `*_env_var` pattern excludes the names the SA434 guard refuses.** It would have caught the env-guard S4.
-- **A release-only lock fault test.** It would have caught the lock-release S4: fail only the lifecycle release after a successful restore and assert the command reports completion with a warning and leaves the artifact restored. Delivered by SA453.
-- **A Bandit suppression `max_count`, or a line-hash key**, so a new finding in a suppressed file is not absorbed.
+- **A fault test that fails the restore runner after the marker write.** It would have caught F16.
+- **A fresh-database, source-offline end-to-end DR drill.** Still open; SA451 covered the retained-report half.
+- **A Bandit suppression `max_count` or line-hash key.** Carried.
 
 ## Watchlist and accepted trade-offs
 
-No team-accepted items. "Not fired" means the mechanism remains and no trigger evidence was found.
+No team-accepted items. "Not fired" means the mechanism remains and no trigger evidence was found in the `fbe6bda9..c0fbb0d5` delta, which touched only the DR restore path, orgs purge history and checks, the env guard and deploy preflight, and pipeline path filters.
 
 | ID | Concern / why not a finding | Trigger | This pass |
 |---|---|---|---|
@@ -347,7 +289,7 @@ No team-accepted items. "Not fired" means the mechanism remains and no trigger e
 | `auth-account-deletion-no-reauth` | deletion needs no re-authentication | the threat model requires it | not fired |
 | `notifications-pre-signature-db-read` | settings read before the signature check | sustained abusive traffic | not fired |
 | `media-storage-orphans` | direct row deletion orphans objects; a re-apply for orgs the archive already omits runs no media pass | an erasure obligation | not fired; surface noted |
-| `backups-artifact-path-trust` | trusts a restored row's paths; `source_purge_history` in an artifact row now drives the re-apply, and malformed capture keys on the report path degrade to legacy in-place | a crafted row reaches the admin | not fired; surface grew |
+| `backups-artifact-path-trust` | trusts a restored row's paths; `source_purge_history` in an artifact row now drives the re-apply, and malformed capture keys on the report path degrade to legacy in-place | a crafted row reaches the admin | not fired; surface grew again: a restored artifact's `metadata_json` now also receives `source_lost_acknowledgement`, and every retained report's `metadata_json` now feeds the restore union (SA451) |
 | `media-sync-secrets-on-argv` | cloud secrets on argv; the bridge's `--dry-run` also prints its kwargs | a shared host or CI runner | not fired |
 | `restore-lock-tmp-predictable` | an unconfigured process falls back to a `/tmp` lease | a supported run without project state | not fired |
 | `log-redaction-email-regex-quadratic` | quadratic redaction (re-measured, unchanged); SA432 added no log site | tens of KB of request-controlled text logged | not fired |
@@ -356,25 +298,24 @@ No team-accepted items. "Not fired" means the mechanism remains and no trigger e
 | `kit-csrf-meta-render-time-decision` | the CSRF meta is decided at render time (fails safe) | a marked view with an htmx action outside a form | not fired |
 | `tenant-m2m-mixed-through-unclassified` | a mixed M2M has no org column | a module adds one | not fired |
 | `gate-recipes-not-roster-derived` | Make keeps one recipe block per section, unchecked against the roster; SA429/SA430 did not close it | a sixth workspace package | not fired (five sections) |
-| `purge-authority-check-blocks-manage-commands` | the retired-name refusal now blocks every Django process, including the import (documented in the step) | an operator who cannot remove a platform-injected variable | carried; it was missing from the prior index |
+| `purge-authority-check-blocks-manage-commands` | the retired-name refusal now blocks every Django process, including the import (documented in the step) | an operator who cannot remove a platform-injected variable | carried; SA454 widened the refusal to the decouple search path and the Railway deploy preflight, which refuses before any remote mutation |
 | `session-advisory-lock-pooling` | a transaction-mode pooler cannot hold a session lock; pooling is unsupported today (team answer, 2026-11-18) | pooler or PgBouncer support is added | not fired; it was missing from the prior index |
-| `dr-advisory-lock-loss-unfenced` | the lock session can drop while writes on other connections continue; the loss is found only at unlock | a connection drop mid-restore while a purge starts | **new** |
-| `dr-advisory-lock-zombie-session` | a dead holder keeps the lock until the server's TCP timeout; no keepalive or diagnostics | a host loss during an operation | **new** |
-| `dr-routed-media-sync-target-url-fallback` | with no target URL, a routed media sync uses the source's lock and history (documented refusal on Railway's private URL) | a supported route with no target URL | **new** |
-| `journal-import-legacy-reader-untested` | SA444b deleted the reader's fail-closed tests; an empty journal directory imports 0 and reports success | any install with a pre-release v90 journal | **new** (no released journal exists) |
-| `replay-tombstone-restore-time` | a tombstone recreated on re-apply gets the restore time; history keeps the true time | the tombstone time is used for a decision | **new** |
-| `bandit-file-keyed-suppression-absorbs-new-findings` | a file-scope suppression absorbs every future hit of its test ID in six kit files | a new `mark_safe` in a suppressed file | **new** |
-| `rule37-string-site-allowlist-file-wide` | SA440 allowlist entries are file-wide, with no orphan check | a second string-form identity in an allowed file | **new** |
-| `logging-redaction-gate-shape-only` | the SA432 check proves a filter *named* "redaction" and passes a no-op class or `from .x import LOGGING`; a `local.py` that inherits `LOGGING` reads as missing (a fail-closed wedge) | a project handler defined in an unprovable form | **new** |
+| `dr-advisory-lock-loss-unfenced` | the lock session can drop while writes on other connections continue; the loss is found only at unlock | a connection drop mid-restore while a purge starts | not fired; SA453 now reports a release-only failure as a warning, which does not change the unfenced-loss window |
+| `dr-advisory-lock-zombie-session` | a dead holder keeps the lock until the server's TCP timeout; no keepalive or diagnostics | a host loss during an operation | not fired; no keepalive added |
+| `dr-routed-media-sync-target-url-fallback` | with no target URL, a routed media sync uses the source's lock and history (documented refusal on Railway's private URL) | a supported route with no target URL | not fired (no media-sync delta) |
+| `journal-import-legacy-reader-untested` | SA444b deleted the reader's fail-closed tests; an empty journal directory imports 0 and reports success | any install with a pre-release v90 journal | not fired (carried; no delta on its anchors) |
+| `replay-tombstone-restore-time` | a tombstone recreated on re-apply gets the restore time; history keeps the true time | the tombstone time is used for a decision | not fired; the SA452 fallback replay recreates tombstones the same way |
+| `bandit-file-keyed-suppression-absorbs-new-findings` | a file-scope suppression absorbs every future hit of its test ID in six kit files | a new `mark_safe` in a suppressed file | not fired (carried; no delta on its anchors) |
+| `rule37-string-site-allowlist-file-wide` | SA440 allowlist entries are file-wide, with no orphan check | a second string-form identity in an allowed file | not fired (carried; no delta on its anchors) |
+| `logging-redaction-gate-shape-only` | the SA432 check proves a filter *named* "redaction" and passes a no-op class or `from .x import LOGGING`; a `local.py` that inherits `LOGGING` reads as missing (a fail-closed wedge) | a project handler defined in an unprovable form | not fired (carried; no delta on its anchors) |
+| `source-lost-name-only-confirmation` | the `--source-lost` acknowledgement compares only the recorded database `name`; on Railway every PostgreSQL database is named `railway`, so the typed value adds friction but no discrimination. The identity check has already proved the source is a different database, so nothing wrong is restored | a second lost-source mode that skips the identity comparison, or an automation that types the name | **new** |
+| `post-restore-failure-replays-on-old-schema` | when `post_restore` (the forward migration) fails, the SA452 fallback re-applies the known purges against the recovery point's older schema, which the in-lease guard otherwise refuses; each org's re-apply is one transaction, so a mismatch rolls back and the marker stays set, and the migration error is demoted to a note on the replay error | a purge re-applier that is not atomic per organization, or a schema change that makes a partial purge commit | **new** |
 
 ## Questions that would change severity
 
-All five questions from this pass were answered on 2026-11-18:
-1. Upgrades from 0.89 are not supported. Effect: F13 withdrawn; `dr-legacy-artifact-cross-db-silent-inplace` retired.
-2. Disaster recovery into a replacement database must work, and is critical; purge is important but not critical. Effect: `dr-cross-db-requires-live-source` promoted to F15 (S2).
-3. Databases are never shared across environments, but a production → staging copy must work. Effect: `dr-cross-db-identity-collision` retired; the copy is the reviewed cross-database path, and F14 applies to it.
-4. PgBouncer and pooling are unsupported for now, and may come later. Effect: `session-advisory-lock-pooling` carried with that trigger.
-5. Subpath mounting is not supported. Effect: `script-name-path-prefix-gaps` retired.
+1. After a restore that failed inside `pg_restore`, should the deploy stay blocked until a full restore succeeds? Today the team's design implies yes. Effect: a "yes, by design" answer turns F16 into a documented watchlist item that needs only the non-destructive clear path; a "no" keeps it at S3.
+
+All five questions from the prior pass were answered on 2026-11-18; their effects are recorded in the prior log below.
 
 ## Coherence hand-offs
 
@@ -383,7 +324,34 @@ All five questions from this pass were answered on 2026-11-18:
 
 ## Reconciliation log
 
-The prior log is preserved verbatim below the 2026-11-18 entries for this pass. Earlier entries (2026-11-15 through 2026-11-17, audited `ce5933b7`) remain in git history at commit `68d55acb`.
+The `fbe6bda9` pass's log is preserved verbatim below this pass's entries. Earlier entries remain in git history at commit `68d55acb`.
+
+- 2026-11-18 (audited `c0fbb0d5`) — **prior-deliverable integrity:** the file at this pass's start carried the `fbe6bda9` header but had been edited by the SA450, SA452, SA453, SA454 and SA455 delivery commits to mark their own closures. Each claim was verified in code below; none was taken from the changelog.
+- 2026-11-18 — `restore-reapply-not-guaranteed-after-pg-restore` (F14): **resolved** (SA452 `7c8bfacc`), verified in code:
+  - The marker is written before `pg_restore` (`recovery.py:626`).
+  - The post-commit steps run inside a try that re-applies the known history before raising (`_restore.py:483-499`).
+  - The marker is cleared only after a complete re-apply (`:509`).
+  - E005 and E006 block `check` and `migrate`.
+  - Fix-regression: produced F16 and the watchlist item `post-restore-failure-replays-on-old-schema`.
+- 2026-11-18 — `dr-cross-db-restore-blocked-when-source-lost` (F15): **resolved** (SA450 `bb266c4d`), verified in code at `_cross_database.py:384-466`. The fix-regression pass produced the watchlist item `source-lost-name-only-confirmation`.
+- 2026-11-18 — `retired-env-guard-refuses-manifest-accepted-names`, `retired-env-guard-reads-only-project-dotenv` and `deploy-preflight-misses-guard-refused-vars`: **resolved** (SA454 `ea32cc01`), verified at `_env_retirement.py:118-160` (manifest map, decouple `AutoConfig` search path) and `_deploy_service_config.py:70-103` (preflight before any remote mutation); the env-guard tests pass.
+- 2026-11-18 — `restore-release-error-masks-completed-restore`: **resolved** (SA453 `c0fbb0d5`), verified on both lease paths (`_lock.py:210-227`, `:269-278`) and in the restore wrapper (`_restore.py:578-597`).
+- 2026-11-18 — `e2e-trigger-paths-omit-roster-inputs`: **resolved** (SA455 `eab3d7a4`), verified: the `e2e.yml` paths and `gate_registry.json` trigger inputs agree.
+- 2026-11-18 — SA451 (retained-report union) and SA456 (rule-37 site): verified; neither closes an audit ID.
+- 2026-11-18 — watchlist: **carried** (40), with no trigger fired. `backups-artifact-path-trust` has a grown surface (noted).
+- 2026-11-18 — **new open (1):** `restore-marker-wedges-deploy-after-failed-pg-restore` (S3).
+- 2026-11-18 — **new watchlist (2):** `source-lost-name-only-confirmation` and `post-restore-failure-replays-on-old-schema`.
+- 2026-11-18 — **counts:**
+  - prior open: 4 (as edited post-delivery; 6 at its last full count);
+  - still open: 0;
+  - resolved this pass: 7 (F14, F15 and five S4s);
+  - regressed: 0;
+  - withdrawn: 0;
+  - new: 1.
+
+  Total open is **1** (S3 1); the watchlist is **42**.
+
+### Prior log (audited `fbe6bda9`), preserved
 
 - 2026-11-18 (audited `fbe6bda9`) — **prior-deliverable integrity:** the file at this pass's start carried the `68d55acb` header but had been edited after delivery by `bcb54af8` and the `3c7a3d90` merge (SA442/SA444b text). Two IDs named in its log (`purge-authority-check-blocks-manage-commands` and `session-advisory-lock-pooling`) were missing from its index and table; both are restored to the watchlist.
 - 2026-11-18 — `lifecycle-lease-host-local`: stays **resolved** (SA442), verified in code. The advisory lock is real and contends across hosts, and a live legacy lease blocks. Its caveats are filed as `dr-advisory-lock-loss-unfenced` and `dr-advisory-lock-zombie-session`.
