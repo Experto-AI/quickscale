@@ -310,6 +310,10 @@ deletion is operator-gated.
   (discover and settle any new hit before merging). Coherence gaps 60 and 61 closed in the audit.
   **Dependencies** —. **Sizing** Two checker changes in one package with discovery of the hit set.
   **Gate** Task tier: `make check-module-conventions` and its script tests.
+  **Progress** The checker changes and reviewed corrections are in the Track 2 worktree.
+  **Gate dependency** Track 3 must land the four SA470 convention repairs on `v90`: the clock,
+  logger and ticket ID in `_restore_reconciliation.py`, and the ticket ID in
+  `quickscale_orgs_reconcile_restore.py`. Then rerun the task gate before closing gaps 60 and 61.
   why → coherence gaps 60, 61; `core-module-name-references` widening
 
 ### Track 3 — Lifecycle, DR and CLI contracts

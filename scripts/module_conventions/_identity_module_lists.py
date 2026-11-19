@@ -14,6 +14,7 @@ from collections.abc import Mapping
 
 from scripts.module_conventions.core import (
     GENERATOR_TEMPLATE_ROOT,
+    _call_func_name,
     _docstring_nodes,
     _parse,
     _string_module_identities,
@@ -151,19 +152,55 @@ def _string_module_alternations(
     return found
 
 
+_PATH_LITERAL = re.compile(r"/?[\w.-]+(?:/[\w.-]+)*/?")
+
+
+def _path_segment_names(tree: ast.Module, vocabulary: set[str]) -> set[tuple[int, str, str]]:
+    """
+    Read literal path segments in filesystem contexts or under `.quickscale`.
+
+    Path-named assignments also cover relative literals. Absolute literals
+    alone may be routes, so outside `.quickscale` they need a filesystem use.
+    """
+    symbols = _assigned_literal_symbols(tree)
+    docstrings = _docstring_nodes(tree)
+    segments: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            segments.update((id(node.left), id(node.right)))
+        elif isinstance(node, ast.Call):
+            callee = _call_func_name(node)
+            if callee in {"Path", "PurePath", "PurePosixPath", "joinpath"}:
+                segments.update(map(id, node.args))
+    found: set[tuple[int, str, str]] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if id(node) in docstrings or not _PATH_LITERAL.fullmatch(node.value):
+            continue
+        symbol = symbols.get(id(node), "").upper().strip("_")
+        path_symbol = any(
+            part in {"DIR", "DIRECTORY", "PATH", "SEGMENT"} for part in symbol.split("_")
+        )
+        parts = node.value.split("/")
+        if id(node) in segments or ".quickscale" in parts or (parts[0] and path_symbol):
+            found.update((node.lineno, part, node.value) for part in vocabulary.intersection(parts))
+    return found
+
+
 def _string_form_module_names(tree: ast.Module, vocabulary: set[str]) -> list[tuple[int, str, str]]:
     """
     Return module identities a non-docstring string constant carries.
 
     Rule 37's open-world half (SA440): a string constant that spells a module's
-    package, app label, stem path, or setting/environment prefix.  The literal
+    package, app label, path segment, or setting/environment prefix.  The literal
     arguments of ``getattr``, ``os.getenv``/``os.environ.get``,
     ``import_module`` and ``is_installed`` are string constants too, so the one
     scan covers them.  Docstrings describe modules without naming one in code,
     so they stay outside the scan.
     """
     docstrings = _docstring_nodes(tree)
-    found: set[tuple[int, str, str]] = set()
+    found = _path_segment_names(tree, vocabulary)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
             continue
