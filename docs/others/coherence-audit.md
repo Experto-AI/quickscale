@@ -312,17 +312,19 @@ items:
     note: "medium confidence: the decision names orgs as the first adopter, so its applicability to forms needs one confirming sentence"
   - id: generator-shadowed-admin-templates
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: L
     cost: ["tax"]
     population: generator-templates
     members_affected: ["templates/admin/index.html.j2", "templates/admin/app_index.html.j2"]
-    rule_ref: null # generator.py:42-47 names the root copies canonical; generator.py:150 lets common/ win
-    check: {kind: structural, state: proposed, model: closed-world}
+    rule_ref: null # proposed rule 6 (this audit); the guard refuses a root copy shadowed by common/
+    check: {kind: structural, state: observed-in-source, model: closed-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    verification_basis: "the focused generator suite ran the structural guard's rejecting and accepting controls on 2026-11-19"
+    resolution: "SA462 deletes the shadowed root templates/admin pair, keeps common/templates/admin as the shared fallback and the winning source when no theme override exists, points REACT_THEME_SHARED_DJANGO_TEMPLATES and test_themes.py at that source, and adds a structural scan that rejects a root template shadowed by a common/ copy; an intentional theme-specific override still takes precedence."
   - id: settings-reader-coercion-defaults
     kind: rule-violation
     status: resolved
@@ -655,33 +657,33 @@ gaps:
   - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
   - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
   - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
-  - {id: 55, state: open, evidence: proposed, linked_item: generator-shadowed-admin-templates, note: "nothing refuses a template source shadowed by a common/ copy"}
+  - {id: 55, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: generator-shadowed-admin-templates, note: "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"}
   - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
   - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 5 # 4 open + 1 decided
+  unique_confirmed_open: 4 # 3 open + 1 decided
   cost_defect: 1
   cost_collision: 0
-  cost_tax: 2
+  cost_tax: 1
   cost_ambiguity: 3
-  current_resolved_confirmed: 17
+  current_resolved_confirmed: 18
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 4
+  open_enforcement_gaps: 3
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Five unique confirmed items need work (four `open`, one `decided`); four enforcement gaps are open.** Overlapping cost totals: **defect 1, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Seventeen current items are resolved and confirmed at source.
+**Four unique confirmed items need work (three `open`, one `decided`); three enforcement gaps are open.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Eighteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53–55 and 59 are open; gaps 51, 52, 56, 57 and 58 are closed.
+- Gaps 53, 54 and 59 are open; gaps 51, 52 and 55–58 are closed.
 
 Ranking (§6): the remaining defect leads because a reader or user meets it on a supported path today.
 
@@ -691,11 +693,10 @@ Ranking (§6): the remaining defect leads because a reader or user meets it on a
 | 2 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
 | 3 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
 | 4 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
-| 5 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 4, 5, 9 and 10 are resolved by SA435, SA460, SA461, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 4, 5, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -1040,7 +1041,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 4, 5, 9 and 10 are resolved by SA435, SA460, SA461, SA464 and SA465. Item 2 remains open, and Items 6–8 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 4, 5, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464 and SA465. Item 2 remains open, and Items 6, 7 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1346,17 +1347,27 @@ not require a name remains with the technical audit.
 ### Item 8: L — Two generator admin templates are shadowed copies named canonical
 
 Compact form.
-- **ID / kind / status:** `generator-shadowed-admin-templates` · drift · open (new).
+- **ID / kind / status:** `generator-shadowed-admin-templates` · drift · resolved (new 2026-11-18; resolved by SA462).
 - **Population / context:** `generator-templates`; every generated project's admin index pages.
-- **Table / anchors:**
-  - `generator/templates/templates/admin/{index,app_index}.html.j2` and `generator/templates/common/templates/admin/` hold byte-identical pairs (`cmp`).
-  - The lookup checks `themes/<theme>/` and then `common/` and never the root `templates/` (`generator.py:142-154`), so the root copies are never emitted.
-  - Yet `REACT_THEME_SHARED_DJANGO_TEMPLATES` (`generator.py:42-47`) and `test_themes.py:381-395` call the root copies canonical.
+- **Table / anchors (pre-fix basis `c0fbb0d5`):**
+  - `generator/templates/templates/admin/{index,app_index}.html.j2` and `generator/templates/common/templates/admin/` held byte-identical pairs (`cmp`).
+  - The lookup checks `themes/<theme>/` and then `common/` and never the root `templates/` (`generator.py:142-154`); the emission mapping gives `common/` priority over root-level templates for the same emitted path (`emission_mapping.py:246-251`), so the root copies were never emitted.
+  - Yet `REACT_THEME_SHARED_DJANGO_TEMPLATES` (`generator.py:42-47`) and `test_themes.py:381-395` called the root copies canonical.
 - **Consequence — tax:** commits `6fe010b4` and `337c7fd8` each edited all four files. An edit to the "canonical" copy alone would never ship and no test would notice.
-- **Rule / exceptions:** none declared. Proposed: each emitted generator path has exactly one template source, and a constant that names a source names the one that wins.
-- **Guard / acceptance:** gap 55. A structural check over the template tree refuses a root template shadowed by a `common/` copy. Rejecting control: today's pair. Accepting control: any unshadowed template.
+- **Rule / exceptions:** none declared. Proposed: each emitted generator path resolves to exactly one winning template source; a `common/` copy is the shared fallback and a theme-specific copy is an intentional override that wins.
+- **Guard / acceptance:** gap 55. A structural check over the template tree refuses a root template shadowed by a `common/` copy. Rejecting control: the pre-fix root pair. Accepting controls: any unshadowed template and an intentional theme-specific override.
 - **Migration:** delete one copy and point the constant and test at the survivor; no generated-output change.
 - **Confidence:** high.
+
+**Resolution (SA462, 2026-11-19):** the root `templates/admin/{index,app_index}.html.j2`
+pair is deleted; `common/templates/admin/` is the shared fallback and the winning source
+when no theme override exists. `REACT_THEME_SHARED_DJANGO_TEMPLATES` names those common
+sources, `test_themes.py` asserts the emission mapping resolves both admin overrides
+through the theme-then-common precedence, and its `_shadowed_root_templates` scan rejects
+any root template that a `common/` copy shadows. The pre-fix root pair is the rejecting
+control; an unshadowed root template and an intentional theme-specific override are
+accepting controls, and the same source assertions run against an isolated override
+tree. Generated admin output is byte-identical to the pre-change baseline.
 
 ### Item 9: B — Two settings readers coerce or repeat manifest defaults
 
@@ -1439,7 +1450,7 @@ Compact form.
 
 ## 6. Proposed rules
 
-The rules below are proposals made at the audit basis; Items 3–5's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
+The rules below are proposals made at the audit basis; Items 3–5 and 8's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
 
 1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
 2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
@@ -1447,7 +1458,7 @@ The rules below are proposals made at the audit basis; Items 3–5's checks are 
 3. **CLI documentation authority (Item 3).** User-facing documents state CLI flags and module lists from the Click declarations and the module catalog; examples name only declared options. SA460 implements the command and option check.
 4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`; SA461 implements the template scan.
 5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`; SA461 implements the template scan and the optional `qs_select` argument.
-6. **One template source per emitted path (Item 8).** A constant or test that names a generator source names the one that wins.
+6. **One template source per emitted path (Item 8).** A root template may not duplicate a `common/` fallback's emitted path; an intentional theme-specific override is separate and takes precedence. A constant naming a shared fallback says so, while an assertion about the effective winner applies the theme-then-common precedence.
 7. **Stable paging (Item 10; adopted as rule 9).** Every paged collection's effective ordering ends on a unique key; SA465 delivers the check.
 8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
 
@@ -1459,7 +1470,7 @@ The rules below are proposals made at the audit basis; Items 3–5's checks are 
 
 ## 7. Enforcement gaps
 
-Four gaps are open (53–55 and 59); gaps 44, 47–52, 56, 57 and 58 are closed. Each is counted once per rule.
+Three gaps are open (53, 54 and 59); gaps 44, 47–52 and 55–58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1471,7 +1482,7 @@ Four gaps are open (53–55 and 59); gaps 44, 47–52, 56, 57 and 58 are closed.
 | 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
 | 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
 | 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
-| 55 | open (proposed) | Nothing refuses a root generator template shadowed by a `common/` copy | `generator-shadowed-admin-templates` |
+| 55 | closed (source and run) | SA462's `test_themes.py` `_shadowed_root_templates` scan rejects a root template whose emitted path a `common/` copy claims; the pre-fix root admin pair is the rejecting control, and an unshadowed root template plus a theme-specific override are accepting controls | `generator-shadowed-admin-templates` |
 | 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
 | 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
@@ -1608,6 +1619,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 **2026-11-19 — post-delivery SA460.** `user-manual-plan-section` is resolved: the manual's overwrite workflow, twelve-module list, backups command names, production run environment, managed island files, interrupted-update recovery advice and `module_architecture.md`'s adapter census now match their authorities, and `quickscale_cli/tests/test_docs_command_parity.py` checks fenced `quickscale` flags and `manage.py` names against the Click tree and the shipped commands. Gap 57 is closed. Counts: nine items need work (seven open, two decided), thirteen current items resolved and confirmed, seven open enforcement gaps.
 
 **2026-11-19 — post-delivery SA461.** `module-page-main-landmark` and `kit-select-accessible-name` are resolved: the analytics dashboard renders inside the shell's single `<main>`, each orgs member-row role selector carries a per-member `aria_label` through the kit's optional `qs_select` argument, and `quickscale_core/tests/test_module_page_style_contract.py` scans module templates for a nested `<main>` and for unnamed `qs_select`/`qs_input`/`qs_textarea` controls. Gap 56 is closed. Counts: six items need work (five open, one decided), sixteen current items resolved and confirmed, five open enforcement gaps.
+
+**2026-11-19 — post-delivery SA462.** `generator-shadowed-admin-templates` is resolved: the root `templates/admin/{index,app_index}.html.j2` pair is deleted, `common/templates/admin/` is the shared fallback and the source when no theme override exists, and `test_themes.py` asserts the theme-then-common mapping and rejects a root template shadowed by a `common/` copy. Gap 55 is closed. Counts: five items need work (four open, one decided), seventeen current items resolved and confirmed, four open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
