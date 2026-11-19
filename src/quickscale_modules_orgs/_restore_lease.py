@@ -87,6 +87,53 @@ def mark_organization_replay_on_lease(cursor: Any, attempt: RestoreAttempt) -> d
     return token
 
 
+def _supersede_problem(row: tuple, *, started_at: datetime) -> str | None:
+    """Return why an earlier attempt cannot be superseded here, or ``None``."""
+    if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+        return None
+    if row[2] is None or row[3] not in {
+        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+    }:
+        return (
+            "An earlier restore attempt has not finished; its marker and "
+            "evidence were kept."
+        )
+    if row[5]:
+        return (
+            "An earlier cross-database restore attempt's source history is "
+            "not reconciled; its marker and evidence were kept."
+        )
+    if row[1] >= started_at:
+        return (
+            "An earlier restore attempt did not start before this restore; "
+            "its marker and evidence were kept."
+        )
+    if row[2] >= started_at:
+        return (
+            "An earlier restore attempt finished after this restore started; "
+            "its marker and evidence were kept."
+        )
+    return None
+
+
+def _require_supersedable_chain(
+    cursor: Any, table: sql.Identifier, attempt: RestoreAttempt
+) -> None:
+    """Refuse before the marker or runner when an earlier attempt blocks it."""
+    cursor.execute(
+        sql.SQL(
+            "SELECT attempt_id::text, started_at, finished_at, outcome, detail, "
+            "cross_database FROM {} "
+            "ORDER BY started_at DESC, attempt_id DESC FOR UPDATE"
+        ).format(table)
+    )
+    for row in cursor.fetchall():
+        problem = _supersede_problem(row, started_at=attempt.started_at)
+        if problem is not None:
+            raise PurgeAuthorityError(problem)
+
+
 def _begin_on_lease(
     cursor: Any,
     history: sql.Identifier,
@@ -102,6 +149,7 @@ def _begin_on_lease(
         (marker_id,),
     )
     legacy_marker = cursor.fetchone()[0]
+    _require_supersedable_chain(cursor, table, attempt)
     recorder = _relation(RESTORE_PROBE_TABLE)
     supported = bool(
         recorder
@@ -213,29 +261,9 @@ def _retire_attempts(
         if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
             delete_ids.append(row[0])
             continue
-        # The lease does not fence an earlier runner or replay on another
-        # connection, so only a finished unresolved outcome can be superseded.
-        if row[2] is None or row[3] not in {
-            RESTORE_ATTEMPT_OUTCOME_COMMITTED,
-            RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
-        }:
-            raise PurgeAuthorityError(
-                "An earlier restore attempt has not finished; its marker and "
-                "evidence were kept."
-            )
-        if row[5] and not current[5]:
-            raise PurgeAuthorityError(
-                "An earlier cross-database restore attempt's source history is "
-                "not reconciled; its marker and evidence were kept."
-            )
-        # A supersede needs proof that the earlier attempt really started
-        # before this completion.  Equal or later starts keep their evidence
-        # and stop the clear, as does the ordered-ahead row above.
-        if row[1] >= current[1]:
-            raise PurgeAuthorityError(
-                "An earlier restore attempt did not start before this completion; "
-                "its marker and evidence were kept."
-            )
+        problem = _supersede_problem(row, started_at=current[1])
+        if problem is not None:
+            raise PurgeAuthorityError(problem)
         detail = f"superseded by {attempt_id}"
         if row[4]:
             detail = f"{detail}; {row[4]}"
@@ -243,6 +271,7 @@ def _retire_attempts(
     for attempt_text, detail in superseded:
         cursor.execute(
             sql.SQL(
+                # The supersede writes outcome = 'superseded' (bound below).
                 "UPDATE {} SET outcome = %s, "
                 "finished_at = COALESCE(finished_at, %s), detail = %s "
                 "WHERE attempt_id = %s::uuid"

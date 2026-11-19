@@ -2367,6 +2367,7 @@ def test_successful_retry_keeps_an_unfinished_attempt(
         prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
         assert prior.outcome == "started"
         assert prior.finished_at is None
+        assert OrganizationRestoreAttempt.objects.count() == 1
         assert _restore_check_ids() == ("quickscale_orgs.E005",)
         assert OrganizationPurgeHistory.objects.filter(
             organization_id=REPLAY_PENDING_ORGANIZATION_ID,
@@ -2416,11 +2417,60 @@ def test_successful_retry_keeps_an_unresolved_copy(
         persist.assert_not_called()
         prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
         assert prior.outcome == "committed"
+        assert OrganizationRestoreAttempt.objects.count() == 1
         assert _restore_check_ids() == ("quickscale_orgs.E005",)
         assert OrganizationPurgeHistory.objects.filter(
             organization_id=REPLAY_PENDING_ORGANIZATION_ID,
             replay_pending=True,
         ).exists()
+
+
+def test_successful_retry_keeps_a_late_finisher(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """An earlier attempt that finished after this retry started keeps E005."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        prior_id = uuid.uuid4()
+        OrganizationRestoreAttempt.objects.create(
+            attempt_id=prior_id,
+            started_at=timezone.now() - timedelta(minutes=1),
+            finished_at=timezone.now() + timedelta(hours=1),
+            outcome="committed",
+        )
+        mark_organization_purge_replay_pending(())
+
+        with (
+            _patched_restore_target() as persist,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+            pytest.raises(
+                BackupError,
+                match="finished after this restore started",
+            ),
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        persist.assert_not_called()
+        prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert prior.outcome == "committed"
+        assert OrganizationRestoreAttempt.objects.count() == 1
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
 
 
 def test_successful_retry_keeps_a_late_skewed_attempt(
@@ -2453,7 +2503,10 @@ def test_successful_retry_keeps_a_late_skewed_attempt(
                 "._core_execute_restore_for_resolved_source",
                 side_effect=_successful_retry_simulation(organization),
             ),
-            pytest.raises(BackupError, match="newer restore attempt") as caught,
+            pytest.raises(
+                BackupError,
+                match="did not start before this restore",
+            ) as caught,
         ):
             restore_backup_artifact(
                 artifact,
@@ -2461,7 +2514,7 @@ def test_successful_retry_keeps_a_late_skewed_attempt(
                 allow_restore=True,
             )
 
-        assert "quickscale_orgs_reconcile_restore" in str(caught.value)
+        assert "refused before pg_restore" in str(caught.value)
         assert "Retry the restore" not in str(caught.value)
         persist.assert_not_called()
         skewed.refresh_from_db()
