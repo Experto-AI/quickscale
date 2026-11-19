@@ -99,13 +99,12 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA462 | Remove shadowed admin template copies | 1 | — | Required |
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
 | SA465 | Stabilize collection pagination | 2 | — | Required |
 | SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA462, SA463, SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA463, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -122,11 +121,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 1 | SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA465 → SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA462, SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
+**Ready together** SA463, SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
 SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on the restore
 acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
@@ -136,7 +135,6 @@ SA448.
 
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
-| SA462 | coherence `generator-shadowed-admin-templates`, gap 55 | 2-full | 1 | Derive effective template precedence and prove emitted parity |
 | SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
 | SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
 | SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
@@ -210,13 +208,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 - [x] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
 
-- [ ] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
-  **Scope** Keep the emitted `common/templates/admin/` pair, remove the shadowed root pair and
-  point the generator and tests at the actual winner. Check shadowing against generator precedence
-  and preserve intentional theme overrides. **Files** `generator.py`, the admin template pairs
-  and `tests/generator/test_themes.py`. **Acceptance** A shadowed root copy fails the guard,
-  intentional overrides pass and generated admin output stays byte-identical.
-  **Dependencies** —. **Gate** Core unit and generated-project lanes.
+- [x] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
 
 - [ ] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
   **Scope** Reissue `sa373b-scheduled-enabled-setting` under a new ID and fix the vintage
@@ -241,7 +233,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA462, SA463, SA467, SA470.
+  **Dependencies** SA463, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**

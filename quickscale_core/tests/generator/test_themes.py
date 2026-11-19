@@ -10,6 +10,59 @@ from quickscale_core.generator.generator import (
 )
 
 
+def _template_root() -> Path:
+    """Return the installed generator's template root."""
+    import quickscale_core
+
+    return Path(quickscale_core.__file__).parent / "generator" / "templates"
+
+
+def _shadowed_root_templates(template_dir: Path) -> list[str]:
+    """Return root templates whose emitted path a ``common/`` copy already claims.
+
+    Root templates under ``project_name/`` and ``github/`` emit to the package
+    and workflow directories, so a same-named ``common/`` copy is not a shadow.
+    """
+    common_dir = template_dir / "common"
+    shadowed: list[str] = []
+    for path in sorted(template_dir.rglob("*.j2")):
+        rel = path.relative_to(template_dir)
+        if rel.parts[0] in {"themes", "common", "project_name", "github"}:
+            continue
+        if (common_dir / rel).is_file():
+            shadowed.append(str(rel))
+    return shadowed
+
+
+def _admin_emit_path(source: str) -> str:
+    """Return the emitted project path for a shared admin source."""
+    return str(Path(source).relative_to("common").with_suffix(""))
+
+
+def _assert_admin_sources_resolve(template_root: Path) -> None:
+    """Assert the mapping prefers a theme copy, then the common source."""
+    from quickscale_core.generator import get_generator_emission_mapping
+
+    mapping = get_generator_emission_mapping(template_root, theme="showcase_react")
+    for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+        relative = Path(source).relative_to("common")
+        theme_source = Path("themes/showcase_react") / relative
+        expected = (
+            str(theme_source) if (template_root / theme_source).is_file() else source
+        )
+        assert mapping[_admin_emit_path(source)] == expected
+
+
+def _assert_admin_source_layout(template_root: Path) -> None:
+    """Assert the common sources exist and no root copy shadows them."""
+    for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+        assert (template_root / source).is_file(), source
+
+    root_admin_dir = template_root / "templates" / "admin"
+    assert not (root_admin_dir / "index.html.j2").exists()
+    assert not (root_admin_dir / "app_index.html.j2").exists()
+
+
 class TestThemeInitialization:
     """Test theme parameter initialization"""
 
@@ -52,15 +105,17 @@ class TestThemeValidation:
 class TestThemeTemplateResolution:
     """Test theme-specific template path resolution"""
 
-    def test_common_template_fallback(self) -> None:
+    def test_common_template_fallback(self, tmp_path: Path) -> None:
         """_get_theme_template_path should fall back to common templates"""
-        generator = ProjectGenerator(theme="showcase_react")
+        template_dir = tmp_path / "templates"
+        (template_dir / "themes" / "showcase_react").mkdir(parents=True)
+        common_dir = template_dir / "common" / "templates" / "admin"
+        common_dir.mkdir(parents=True)
+        (common_dir / "index.html.j2").write_text("common")
 
-        # This template lives in common/templates/admin/ (not in any theme dir),
-        # so _get_theme_template_path should resolve it via the common fallback.
+        generator = ProjectGenerator(theme="showcase_react", template_dir=template_dir)
         path = generator._get_theme_template_path("templates/admin/index.html.j2")
-        assert "common" in path
-        assert "index.html.j2" in path
+        assert path == "common/templates/admin/index.html.j2"
 
 
 class TestProjectGenerationWithTheme:
@@ -343,7 +398,11 @@ class TestSelectedModulesFrontendLayer:
 
 
 class TestSharedAdminTemplates:
-    """Both themes should reuse the consolidated admin override templates."""
+    """The admin overrides have one source under ``common/``."""
+
+    def test_emission_mapping_resolves_the_admin_overrides(self) -> None:
+        """Theme precedence wins, otherwise the mapping falls back to common/."""
+        _assert_admin_sources_resolve(_template_root())
 
     def test_react_missing_shared_template_not_in_mapping(self, tmp_path: Path) -> None:
         """A missing template file simply won't appear in the emission mapping.
@@ -352,51 +411,86 @@ class TestSharedAdminTemplates:
         filesystem enumeration, not hardcoded lists, so a missing file is
         simply absent from the mapping and never rendered.
         """
-        # The mapping for the React theme should NOT include a path for a
-        # nonexistent template — it will be absent without error.
-        from pathlib import Path
-
-        import quickscale_core
         from quickscale_core.generator import get_generator_emission_mapping
 
-        template_dir = Path(quickscale_core.__file__).parent / "generator" / "templates"
-        mapping = get_generator_emission_mapping(template_dir, theme="showcase_react")
+        mapping = get_generator_emission_mapping(
+            _template_root(), theme="showcase_react"
+        )
 
         # A nonexistent template path is simply absent from the mapping
         assert "templates/admin/nonexistent_template.html" not in mapping
 
     def test_react_theme_renders_shared_admin_overrides(self, tmp_path: Path) -> None:
-        """Admin index and app_index templates should appear for React theme."""
+        """Admin index and app_index templates should render from common/."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_admin_shared"
         generator.generate("react_admin_shared", output_path)
 
-        for rel_template in REACT_THEME_SHARED_DJANGO_TEMPLATES:
-            output_rel = Path(rel_template).with_suffix("")  # Strip .j2
+        for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+            output_rel = Path(_admin_emit_path(source))
             assert (output_path / output_rel).exists(), (
-                f"Expected shared Django template {rel_template} to render to "
+                f"Expected shared Django template {source} to render to "
                 f"{output_rel} for theme showcase_react."
             )
 
-    def test_shared_admin_templates_live_in_root_templates_dir(
+    def test_shared_admin_templates_live_in_common_templates_dir(self) -> None:
+        """The admin overrides fall back to the shared ``common/`` tree."""
+        _assert_admin_source_layout(_template_root())
+
+    def test_source_assertions_accept_an_intentional_theme_override(
         self, tmp_path: Path
     ) -> None:
-        """The source admin templates should live once in the shared location."""
-        generator = ProjectGenerator(theme="showcase_react")
-        template_dir = generator.template_dir
-
-        shared_admin_dir = template_dir / "templates" / "admin"
-        assert (shared_admin_dir / "index.html.j2").exists()
-        assert (shared_admin_dir / "app_index.html.j2").exists()
-
-        # Theme directory should not keep duplicate admin copies.
-        theme_admin_dir = (
-            template_dir / "themes" / "showcase_react" / "templates" / "admin"
+        """The same source assertions pass when a theme override exists."""
+        template_root = tmp_path / "templates"
+        common_admin = template_root / "common" / "templates" / "admin"
+        theme_admin = (
+            template_root / "themes" / "showcase_react" / "templates" / "admin"
         )
-        assert not theme_admin_dir.exists(), (
-            "Theme showcase_react should not have its own admin template "
-            "directory after consolidation."
-        )
+        common_admin.mkdir(parents=True)
+        theme_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (common_admin / name).write_text("common")
+            (theme_admin / name).write_text("theme")
+
+        _assert_admin_sources_resolve(template_root)
+        _assert_admin_source_layout(template_root)
+
+    def test_no_root_template_is_shadowed_by_a_common_copy(self) -> None:
+        """No root template may duplicate a common template's emitted path."""
+        assert _shadowed_root_templates(_template_root()) == []
+
+    def test_shadowing_guard_rejects_root_copy_and_accepts_theme_override(
+        self, tmp_path: Path
+    ) -> None:
+        """The structural guard rejects a shadowed root copy only."""
+        common_admin = tmp_path / "common" / "templates" / "admin"
+        root_admin = tmp_path / "templates" / "admin"
+        common_admin.mkdir(parents=True)
+        root_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (common_admin / name).write_text("winner")
+            (root_admin / name).write_text("shadowed")
+
+        assert _shadowed_root_templates(tmp_path) == [
+            "templates/admin/app_index.html.j2",
+            "templates/admin/index.html.j2",
+        ]
+
+        # A theme-specific copy is an intentional override, not a shadow.
+        theme_admin = tmp_path / "themes" / "showcase_react" / "templates" / "admin"
+        theme_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (theme_admin / name).write_text("override")
+        assert _shadowed_root_templates(tmp_path) == [
+            "templates/admin/app_index.html.j2",
+            "templates/admin/index.html.j2",
+        ]
+
+        # Removing the shadows clears the violation; a root-only template is fine.
+        (root_admin / "index.html.j2").unlink()
+        (root_admin / "app_index.html.j2").unlink()
+        (root_admin / "solo.html.j2").write_text("root only")
+        assert _shadowed_root_templates(tmp_path) == []
 
     def test_admin_override_is_module_owned(self, tmp_path: Path) -> None:
         """Generated admin templates name no module; a module owns the block."""

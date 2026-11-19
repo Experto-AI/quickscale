@@ -39,11 +39,12 @@ from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 POETRY_LOCK_TIMEOUT_SECONDS = 300
 
 
-# React theme Django-side templates that should be rendered from the shared
-# ``templates/`` location when the theme-specific copy is absent.
+# Django-side templates shared by every theme. Each entry names the winning
+# source under ``common/``; a theme-specific copy would take precedence, but
+# no theme carries one for these admin overrides.
 REACT_THEME_SHARED_DJANGO_TEMPLATES: tuple[str, ...] = (
-    "templates/admin/index.html.j2",
-    "templates/admin/app_index.html.j2",
+    "common/templates/admin/index.html.j2",
+    "common/templates/admin/app_index.html.j2",
 )
 
 

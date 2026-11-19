@@ -616,6 +616,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     renders inside the shell's single `<main>`, every organization member row's role selector
     carries a per-member accessible name through `qs_select aria_label`, and a module-template
     check refuses a nested `<main>` or an unnamed kit form control.
+  - **The generated admin pages have one template source.** A fresh `showcase_react` project
+    renders its admin index and app-index overrides from the shared `common/templates/admin/`
+    files, and the generator no longer carries shadowed root copies.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

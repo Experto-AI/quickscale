@@ -1,9 +1,0 @@
-{% raw -%}
-{% extends "admin/index.html" %}
-{% load quickscale_admin %}
-
-{% block content %}
-{% for app in app_list %}{% module_admin_shortcut app.app_label "index" %}{% endfor %}
-{{ block.super }}
-{% endblock %}
-{% endraw -%}
