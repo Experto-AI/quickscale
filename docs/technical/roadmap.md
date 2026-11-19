@@ -97,9 +97,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA467 | Redirect successful HTML form POSTs | 2 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA395 | M5 migrate experto-ai-web | 1 | SA448 | Required |
@@ -114,9 +113,9 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 ```text
          Wave D                 Join            M5
 Track 1: ─────────────────────► SA471 → SA472 → SA448 → SA395 → SA396 → SA397 (release close)
-Track 2: SA467 ───────────────►┘
+Track 2: — (queue empty)
 Track 3: SA470 (in progress) ─►┘
-Next ready work: SA467 (Track 2); SA470 continues on Track 3
+Next ready work: none; SA470 continues on Track 3
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -127,28 +126,27 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA471 → SA472 → SA448 → SA395 → SA396 → SA397 | SA471 ← SA467, SA470 | — | Owns CHANGELOG, roadmap, audits at closeout |
-| 2 | SA467 | — | SA471 | Forms views and templates only |
+| 1 | SA471 → SA472 → SA448 → SA395 → SA396 → SA397 | SA471 ← SA470 | — | Owns CHANGELOG, roadmap, audits at closeout |
+| 2 | — | — | — | — |
 | 3 | SA470 | — | SA471 | Orgs purge-history checks; DR seam if needed |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA471 | no: waits on SA467, SA470 | yes | — | — | SA467, SA470 |
-| 2 | SA467 | yes: no dependencies, track idle | yes | after forms integration | after review, serialized queue | — |
-| 3 | SA470 | in progress (uncommitted in wt-track3) | — | after orgs/backups PostgreSQL integration | after review | — |
+| 1 | SA471 | no: waits on SA470 | yes | — | — | SA470 |
+| 2 | — | no: queue empty | — | — | — | — |
+| 3 | SA470 | in progress | — | after orgs/backups PostgreSQL integration | after review | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | — | D |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore` | 2-full | 3 | — | D |
-| SA471 | wave-D regressions; coherence units `modules/D`, `docs-content/O`, `packages/U` | 2-full | 1 | SA467, SA470 | Join |
+| SA471 | wave-D regressions; coherence units `modules/D`, `docs-content/O`, `packages/U` | 2-full | 1 | SA470 | Join |
 | SA472 | SA471 findings | 2-full | 1 | SA471 | Join |
 
-SA467 and SA470 touch disjoint modules. SA471 audits one merged commit containing both; SA472 schedules
+SA467 is complete. SA471 waits for SA470 and audits one merged commit containing both fixes; SA472 schedules
 its findings; the M5 chain runs in order on that result. A recovery action that could erase valid
 history or mark an incomplete restore safe re-enters the risk stop rule. These are the complete task
 dependencies.
@@ -214,7 +212,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA467, SA470. **Sizing** Bounded continuation of three named units.
+  **Dependencies** SA470. **Sizing** Bounded continuation of three named units.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
   why → coherence coverage limits; wave-D fix regression
 
