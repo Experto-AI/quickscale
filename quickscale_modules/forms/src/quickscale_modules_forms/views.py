@@ -12,6 +12,7 @@ Every view is a thin adapter: it validates the request shape, calls one of
 from __future__ import annotations
 
 from datetime import date
+from secrets import token_hex
 from typing import Any
 
 from django.conf import settings
@@ -22,6 +23,10 @@ from django.http import (
     HttpResponseRedirect,
     StreamingHttpResponse,
 )
+from django.utils.cache import add_never_cache_headers
+from django.utils.decorators import method_decorator
+from django.utils.http import escape_leading_slashes
+from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -464,12 +469,38 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
 
     GET renders the active form's fields on the kit; POST validates through
     the same service the JSON adapter uses, re-renders with HTTP 422 on a
-    field error, and redirects or shows the success message on acceptance.
+    field error, and redirects on acceptance.
     The page is public by design, so it declares the public-read mixin
     (rule 19).
     """
 
     template_name = "quickscale_forms/form_page.html"
+
+    _confirmation_max_age = 120
+
+    @method_decorator(never_cache)
+    def get(self, request: Any, *args: Any, **kwargs: Any) -> HttpResponse:
+        context = self.get_context_data(**kwargs)
+        receipt = request.GET.get("receipt", "")
+        cookie = f"qs_forms_confirmation_{receipt}"
+        confirmed = (
+            request.method == "GET"
+            and len(receipt) == 32
+            and all(char in "0123456789abcdef" for char in receipt)
+            and request.get_signed_cookie(
+                cookie, default="", max_age=self._confirmation_max_age
+            )
+            == str(context["form_definition"].pk)
+        )
+        if confirmed:
+            context.update(
+                submission_saved=True,
+                success_message=context["form_definition"].success_message,
+            )
+        response = self.render_to_response(context)
+        if confirmed:
+            response.delete_cookie(cookie, samesite="Lax")
+        return response
 
     def get_context_data(self, **kwargs: Any) -> dict:
         submitted = kwargs.pop("submitted", None)
@@ -528,9 +559,18 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
             )
         if result.redirect_url:
             return HttpResponseRedirect(result.redirect_url)
-        return self.render_to_response(
-            self.get_context_data(
-                success_message=result.message,
-                submission_saved=True,
-            )
+        path = escape_leading_slashes(request.get_full_path().partition("?")[0])
+        receipt = token_hex(16)
+        response = HttpResponseRedirect(f"{path}?receipt={receipt}", status=303)
+        # Each POST has its own receipt: overlapping responses do not
+        # rewrite a shared session record or carry submitted values in a URL.
+        response.set_signed_cookie(
+            f"qs_forms_confirmation_{receipt}",
+            str(form.pk),
+            max_age=self._confirmation_max_age,
+            httponly=True,
+            secure=request.is_secure() or settings.SESSION_COOKIE_SECURE,
+            samesite="Lax",
         )
+        add_never_cache_headers(response)
+        return response

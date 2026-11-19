@@ -273,15 +273,7 @@ deletion is operator-gated.
 - [x] **SA465 — Keep pagination stable when sort values tie.**
 - [x] **SA466 — Clarify form confirmation and notification status.**
 
-- [ ] **SA467 — Redirect after successful public form submissions. Tier 2-full, Track 2.**
-  **Scope** Use post/redirect/get when no destination is configured and carry the success
-  message through the redirect. Keep the configured redirect and 422
-  validation rendering. **Files** Forms `views.py`, public form/thanks templates and HTML tests.
-  **Acceptance** Successful POSTs redirect in both configurations, refreshing the resulting
-  GET creates no submission or notification, and the rejecting control is the old 200-on-POST
-  path. Keep the JSON response contract.
-  **Dependencies** —. **Sizing** Traces success, validation and message transport.
-  **Gate** Forms integration. why → coherence `post-redirect-get`
+- [x] **SA467 — Redirect after successful public form submissions.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

@@ -1170,6 +1170,17 @@ steps:
       - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. The helper ships in `quickscale-core`, so the installed lockstep pin carries it."
       - "Update the embedded CRM module (`quickscale update`, or `quickscale apply` when it is not embedded): its manifest declares `django_setting: QS_CRM_ENABLED` in the `enabled` option. The check applies only while CRM is installed and reads the manifest's effective `enabled` setting and the module service's `settings.QS_CRM_ENABLED` read, so a missing manifest for an installed module leaves the step outstanding and a core pin alone cannot record it; `quickscale apply` cannot satisfy a module target, so run `quickscale update` from a clean tree and let its post-pull recorder verify it. The shared helper is the package step `sa373b-scheduled-enabled-setting-v2`; this manual step binds the embedded module update, so a core pin alone does not mark a stale checkout adopted."
 
+  - id: sa467-forms-post-redirect-get
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      path: "modules/forms/src/quickscale_modules_forms/views.py"
+      contains: 'response = HttpResponseRedirect(f"{path}?receipt={receipt}", status=303)'
+    minimum: "0.90.0"
+    title: "Adopt redirect-after-submit for public forms"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree. A successful HTML POST without a configured redirect_url now redirects to a GET and shows its confirmation once in the same browser using a short-lived cookie. In form_page.html overrides, use submission_saved and success_message for the GET confirmation, not submitted field values. The JSON API and configured redirect destinations are unchanged."
+
   - id: sa373b-scheduled-enabled-setting-forms-v2
     class: manual
     content_check:

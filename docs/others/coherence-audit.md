@@ -242,17 +242,18 @@ items:
     resolution: "SA465 adds core's StableOrderingFilter: DRF still validates the client's ordering_fields terms, and the filter appends pk unless the final term is already the primary key. CRM's seven viewsets use it, the six tie-prone defaults and both nested note actions end on pk, and forms' form and submission lists order by title, pk and -submitted_at, pk; the tag name and orgs organization_id stay accepted as keys unique in their result scope. quickscale_core/tests/test_collection_ordering_contract.py discovers every pagination_class collection and every paginate_queryset call, rejecting a tie-prone declaration or a raw OrderingFilter; its rejecting control is a two-name contact ordering and its accepting controls are the shipped tree plus documented unique-key fixtures."
   - id: post-redirect-get
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: P
     cost: ["defect"]
     population: modules
     members_affected: [forms]
     rule_ref: null # proposed
-    check: {kind: behavioural, state: proposed, model: open-world}
+    check: {kind: behavioural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    resolution: "SA467 redirects both public forms success paths; the Forms PostgreSQL control fails on the old 200-on-POST path and checks that repeated GETs create no second submission or notification."
   - id: module-page-main-landmark
     kind: drift
     status: resolved
@@ -664,14 +665,14 @@ gaps:
   - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
   - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
-  - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
+  - {id: 59, state: open, evidence: observed-in-source, linked_item: post-redirect-get, note: "SA467 guards both Forms redirect paths; the proposed cross-module discovery check is not implemented"}
 counts:
-  unique_confirmed_open: 2 # 2 open
-  cost_defect: 1
+  unique_confirmed_open: 1
+  cost_defect: 0
   cost_collision: 0
   cost_tax: 1
   cost_ambiguity: 1
-  current_resolved_confirmed: 20
+  current_resolved_confirmed: 21
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
@@ -681,23 +682,23 @@ counts:
 
 ## 3. Summary table
 
-**Two unique confirmed items need work (two `open`); one enforcement gap is open.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 1**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Twenty current items are resolved and confirmed at source.
+**One unique confirmed item needs work; one cross-module enforcement gap remains open.** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**. Nine items were new in the audit run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Twenty-one current items are resolved and confirmed.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
 - Gap 59 is open; gaps 51–58 are closed.
 
-Ranking (§6): the remaining defect leads because a reader or user meets it on a supported path today.
+Ranking (§6): the only remaining confirmed item is the module-name retirement work.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 2 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 at audit basis | resolved / high |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 4, 5, 6, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA463, SA464, SA465 and SA466; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above.
+Items 1 and 3–11 are resolved by SA435 and SA460–SA467; Item 2 stays open on its scheduled retirements. Item numbers are section labels, and priority is the table order above.
 
 ## 4. Aspect sections
 
@@ -1042,7 +1043,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 4, 5, 6, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA463, SA464, SA465 and SA466. Item 2 remains open, and Item 11 remains current; §3 orders them by priority.
+Items 1 and 3–11 are resolved by SA435 and SA460–SA467. Item 2 remains open on its scheduled retirements.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1461,16 +1462,16 @@ declaration, an unordered direct call, or a raw `OrderingFilter`. Rejecting cont
 two-name contact ordering and an unordered nested note query; accepting controls are the
 shipped tree, the documented unique-key fixtures, and the CRM/forms tied-page integration tests.
 
-### Item 11: P — Successful HTML POSTs redirect, except one forms path
+### Item 11: P — Forms was missing a redirect after a successful HTML POST
 
 Compact form.
-- **ID / kind / status:** `post-redirect-get` · drift · open (new, pass 4).
+- **ID / kind / status:** `post-redirect-get` · drift · resolved by SA467 (new, pass 4).
 - **Population / context:** module page views that handle an HTML POST, across 6 modules (22 form templates); a public form without a configured redirect URL.
-- **Table / anchors:** every auth and orgs POST view redirects on success. forms redirects only when `result.redirect_url` is set; otherwise it renders 200 on the POST (`forms/views.py:526-529`).
-- **Consequence — defect:** a refresh or Back resubmits the form (after the browser's resend prompt), creating a duplicate submission and a second notification. No form disables itself on submit, and the kit has no submit lock, so nothing else stops it.
-- **Rule / exceptions:** none declared. Proposed: a successful HTML POST redirects (post/redirect/get); a validation failure re-renders with 422, as forms already does.
+- **Table / anchors at audit basis:** every auth and orgs POST view redirected on success. Forms redirected only when `result.redirect_url` was set; otherwise it rendered 200 on the POST.
+- **Consequence at audit basis:** refreshing could resubmit the form after the browser's resend prompt, creating a duplicate submission and a second notification.
+- **Proposed rule:** a successful HTML POST redirects (post/redirect/get); a validation failure re-renders with 422, as Forms already did at the audit basis.
 - **Guard / acceptance:** gap 59. A behavioural test posts a valid payload to each discovered page form and asserts a 3xx. Rejecting control: a forms form with no redirect URL. Accepting control: the orgs invitation POST.
-- **Migration:** forms redirects to its own page with a success flag or message; no API change.
+- **Resolution:** Forms redirects to the configured URL or to its own page with a one-time browser confirmation; no API change. The Forms integration test checks both branches, notification count and persisted count after GET refresh. The cross-module guard remains a proposal.
 - **Confidence:** high.
 
 ## 6. Proposed rules
@@ -1511,7 +1512,7 @@ One gap is open (59); gaps 44, 47–58 are closed. Each is counted once per rule
 | 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
 | 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
-| 59 | open (proposed) | No check that a successful HTML POST redirects | `post-redirect-get` |
+| 59 | open (cross-module only) | SA467 guards both successful Forms POST paths and rejects the pre-fix 200 response; no cross-module discovery check | `post-redirect-get` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.

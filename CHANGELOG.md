@@ -635,6 +635,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     email, beside any configured success message; the notification email names its purpose and
     recipient role, and `notification_status` describes the best-effort email to the form's
     configured recipients with no delivery promise.
+  - **Public forms redirect after submission.** A successful HTML POST follows the configured
+    `redirect_url` or shows a one-time confirmation on a GET, so refreshing does not resend the form.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

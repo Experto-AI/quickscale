@@ -191,7 +191,7 @@ The module-specific states and exceptions:
 | `listings` | Django index and detail, htmx filters, gallery dialog |
 | `crm` | Django dashboard plus the optional JSON API |
 | `orgs` | Django list/create/dashboard/members/settings pages on the kit |
-| `forms` | Django `FormPageView` renders the form, validates through the module service, re-renders 422 or shows success; the JSON API stays a thin adapter |
+| `forms` | Django `FormPageView` validates through the module service, re-renders invalid submissions with 422, and redirects after success; the JSON API stays a thin adapter |
 | `social` | Django `/social/` and `/social/embeds/` pages with the inactive fallback |
 | `analytics` | Django dashboard |
 | islands | Declared per module or project page; the entry loads only on that page and the kit React components live in `frontend/src/components/kit/` |

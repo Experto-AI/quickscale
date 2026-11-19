@@ -68,25 +68,130 @@ def test_form_page_rejects_a_blank_required_field(client, form, form_field):
 
 
 @pytest.mark.django_db
-def test_form_page_submits_a_valid_payload(client, form, form_field):
-    """A valid submission persists and shows both confirmation messages."""
-    response = client.post(
-        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
-        {"full_name": "Ada Lovelace"},
-    )
+@pytest.mark.parametrize("configured_redirect", [False, True])
+def test_form_page_submits_a_valid_payload(
+    client, form, form_field, configured_redirect, django_capture_on_commit_callbacks
+):
+    """Both success destinations are GETs; refreshing never repeats the write or email."""
+    from django.test import Client
 
-    assert response.status_code == 200
-    content = response.content.decode()
-    assert "Thank you, we will be in touch." in content
-    assert (
-        "Your submission was saved. You don't need to send it again or wait for "
-        "a confirmation email." in content
-    )
     from quickscale_modules_orgs.current_org import org_scope
+
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    destination = url
+    if configured_redirect:
+        destination = f"http://testserver{url}?custom=thanks"
+        form.redirect_url = destination
+        with org_scope(form.organization):
+            form.save(update_fields=["redirect_url"])
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(url, {"full_name": "Ada Lovelace"}, follow=True)
+    [(location, status)] = response.redirect_chain
+    assert location.partition("?")[0] == destination.partition("?")[0]
+    assert status == (302 if configured_redirect else 303)
+    if configured_redirect:
+        assert location == destination
+    destination = location
+    assert response.wsgi_request.method == "GET"
+    assert response.status_code == 200
+    assert len(mail.outbox) == 1
+
+    content = response.content.decode()
+    assert ("Thank you, we will be in touch." in content) is not configured_redirect
+    assert ("Your submission was saved." in content) is not configured_redirect
+    if not configured_redirect:
+        assert "no-store" in response["Cache-Control"]
+        assert 'name="full_name"' not in content
+    assert b"Your submission was saved." not in Client().get(destination).content
+
+    with django_capture_on_commit_callbacks(execute=True):
+        refreshed = client.get(destination)
+    assert refreshed.status_code == 200
+    assert b"Your submission was saved." not in refreshed.content
+    assert b'name="full_name"' in refreshed.content
+    assert len(mail.outbox) == 1
 
     with org_scope(form.organization):
         submission = FormSubmission.all_objects.get(form=form)
         assert submission.values.get(field_name="full_name").value == "Ada Lovelace"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("same_page", [False, True])
+def test_form_page_keeps_separate_pending_confirmations(
+    client, form, form_field, same_page, django_capture_on_commit_callbacks
+):
+    """Independent POST responses merge into the browser without losing either receipt."""
+    from django.test import Client
+
+    from quickscale_modules_forms.models import Form
+    from quickscale_modules_orgs.current_org import org_scope
+
+    other_form = form
+    if not same_page:
+        with org_scope(form.organization):
+            other_form = Form.objects.create(
+                organization=form.organization,
+                slug="other-form",
+                title="Other form",
+                success_message="Thank you from the other form.",
+                notify_emails=form.notify_emails,
+            )
+    first_url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    other_url = reverse("quickscale_forms:form_page", kwargs={"slug": other_form.slug})
+    session = client.session
+    session["existing"] = True
+    session.save()
+    tabs = [Client(), Client()]
+    for tab in tabs:
+        tab.cookies.update(client.cookies)
+    # Both tabs use the same existing session. Prohibiting writes rules out
+    # lost updates regardless of when either middleware response would save.
+    with (
+        patch.object(
+            type(session), "save", side_effect=AssertionError("session write")
+        ),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        first = tabs[0].post(first_url, {"full_name": "Ada"})
+        other = tabs[1].post(other_url, {"full_name": "Grace"})
+    assert first.status_code == other.status_code == 303
+    assert first.url != other.url
+    assert len(mail.outbox) == 2
+    client.cookies.update(first.cookies)
+    client.cookies.update(other.cookies)
+
+    with (
+        patch.object(
+            type(session), "save", side_effect=AssertionError("session write")
+        ),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        assert form.success_message.encode() in client.get(first.url).content
+        assert other_form.success_message.encode() in client.get(other.url).content
+        for redirect in (first, other):
+            assert b"Your submission was saved." not in client.get(redirect.url).content
+    assert len(mail.outbox) == 2
+    with org_scope(form.organization):
+        assert (
+            FormSubmission.all_objects.filter(form__in=[form, other_form]).count() == 2
+        )
+
+
+@pytest.mark.django_db
+def test_form_page_ignores_an_invalid_confirmation_cookie(client, form, form_field):
+    """An unsigned cookie cannot make the page display a saved confirmation."""
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    response = client.post(url, {"full_name": "Ada"})
+    receipt = next(
+        name for name in response.cookies if name.startswith("qs_forms_confirmation_")
+    )
+    client.cookies[receipt] = str(form.pk)
+
+    page = client.get(response.url)
+    assert page.status_code == 200
+    assert b"Your submission was saved." not in page.content
 
 
 @pytest.mark.django_db
@@ -103,8 +208,12 @@ def test_form_page_confirms_even_when_the_success_message_is_empty(
     response = client.post(
         reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
         {"full_name": "Ada Lovelace"},
+        follow=True,
     )
 
+    [(destination, status)] = response.redirect_chain
+    assert destination.partition("?")[0] == response.wsgi_request.path
+    assert status == 303
     assert response.status_code == 200
     content = response.content.decode()
     assert (
@@ -148,8 +257,8 @@ def test_form_page_html_submission_is_throttled(client, form, form_field):
         second = client.post(url, {"full_name": "Bob"})
         third = client.post(url, {"full_name": "Carol"})
 
-    assert first.status_code == 200
-    assert second.status_code == 200
+    assert first.status_code == 303
+    assert second.status_code == 303
     assert third.status_code == 429
     cache.clear()
 
