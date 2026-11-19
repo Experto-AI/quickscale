@@ -118,10 +118,11 @@ def test_unsupported_probe_refuses() -> None:
 
 
 def test_unconfirmed_probe_refuses() -> None:
-    report = _report((_attempt(outcome="preparing"),), probe_found=None)
+    attempt = replace(_attempt(outcome="preparing"), finished_at=None)
+    report = _report((attempt,), probe_found=None)
     assert report.clearable is False
     assert report.probe_status == "unconfirmed"
-    assert report.retry_eligible is True
+    assert report.retry_eligible is False
 
 
 def test_stale_attempt_refuses() -> None:
@@ -203,7 +204,7 @@ def test_a_started_attempt_with_a_probe_is_not_terminal() -> None:
     report = _report((started,), probe_found=True)
     assert report.clearable is False
     assert any("not a proved rollback" in blocker for blocker in report.blockers)
-    assert report.retry_eligible is True
+    assert report.retry_eligible is False
 
 
 def test_an_earlier_unknown_attempt_blocks_a_later_rollback() -> None:
@@ -302,7 +303,7 @@ def test_no_marker_is_not_clearable_and_has_no_blockers() -> None:
     assert report.blockers == ()
 
 
-def test_a_combined_blocker_keeps_retry_as_the_remedy() -> None:
+def test_a_combined_blocker_does_not_offer_a_retry() -> None:
     prior = _attempt(
         started_at=MARKER_TIME - timedelta(minutes=10),
         finished_at=MARKER_TIME - timedelta(minutes=9),
@@ -310,9 +311,9 @@ def test_a_combined_blocker_keeps_retry_as_the_remedy() -> None:
     )
     current = replace(_attempt(outcome="preparing"), finished_at=None)
     report = _report((prior, current), probe_found=None)
-    # Both attempts started before a retry would, so a successful retry can
-    # supersede them; the blockers themselves still never invite the retry.
-    assert report.retry_eligible is True
+    # The latest attempt is unfinished: the lease does not fence its runner,
+    # so a retry cannot clear this marker yet.
+    assert report.retry_eligible is False
     assert all(
         "retry the restore" not in blocker.lower() for blocker in report.blockers
     )

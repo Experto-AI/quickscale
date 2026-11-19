@@ -59,6 +59,14 @@ from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
     RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
+    RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+    RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+    RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_PREPARING,
+    RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+    RESTORE_ATTEMPT_OUTCOME_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
     TERMINAL_RESTORE_ATTEMPT_OUTCOMES,
 )
 
@@ -67,7 +75,7 @@ from quickscale_modules_orgs.models import (
 #: ``pg_restore --clean`` replaces inside its single transaction.
 RESTORE_PROBE_TABLE = "django_migrations"
 
-_TERMINAL_ROLLBACK = "rolled_back"
+_TERMINAL_ROLLBACK = RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK
 _DETAIL_LIMIT = 2000
 
 
@@ -249,13 +257,13 @@ def begin_restore_attempt(attempt: RestoreAttempt) -> None:
         forward=attempt.forward,
         probe_supported=probe_supported,
         probe_name=probe_name if probe_supported else "",
-        outcome="preparing",
+        outcome=RESTORE_ATTEMPT_OUTCOME_PREPARING,
         legacy_marker=legacy_marker,
         history=[entry.as_payload() for entry in history],
     )
     if probe_supported:
         _write_probe(probe_name)
-    row.outcome = "started"
+    row.outcome = RESTORE_ATTEMPT_OUTCOME_STARTED
     row.save(update_fields=["outcome"])
 
 
@@ -278,16 +286,20 @@ def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
     if row is None or row.outcome in TERMINAL_RESTORE_ATTEMPT_OUTCOMES:
         return
     probe_found: bool | None = None
-    if row.outcome != "preparing" and row.probe_supported and row.probe_name:
+    if (
+        row.outcome != RESTORE_ATTEMPT_OUTCOME_PREPARING
+        and row.probe_supported
+        and row.probe_name
+    ):
         probe_found = _probe_exists(row.probe_name)
-    if row.outcome == "preparing":
-        outcome = "not_started"
+    if row.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING:
+        outcome = RESTORE_ATTEMPT_OUTCOME_NOT_STARTED
     elif probe_found is True:
         outcome = _TERMINAL_ROLLBACK
     elif probe_found is False:
-        outcome = "committed"
+        outcome = RESTORE_ATTEMPT_OUTCOME_COMMITTED
     else:
-        outcome = "unknown"
+        outcome = RESTORE_ATTEMPT_OUTCOME_UNKNOWN
     # A retry on another connection may have completed or superseded this row
     # while this process computed its own outcome.  The conditional update is
     # the write boundary that keeps terminal evidence terminal.
@@ -319,7 +331,7 @@ def complete_restore_attempt(attempt: RestoreAttempt) -> None:
     OrganizationRestoreAttempt.objects.using(alias).filter(
         attempt_id=attempt.attempt_id,
     ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
-        outcome="completed",
+        outcome=RESTORE_ATTEMPT_OUTCOME_COMPLETED,
         finished_at=django_timezone.now(),
         detail="",
     )
@@ -353,7 +365,7 @@ def probe_found_for(
         evidence is None
         or not evidence.probe_supported
         or not evidence.probe_name
-        or evidence.outcome == "preparing"
+        or evidence.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING
     ):
         return None
     return _probe_exists(evidence.probe_name)
@@ -470,6 +482,10 @@ def evaluate_restore_reconciliation(
             retry_eligible = False
         if current.started_at > retry_at:
             retry_eligible = False
+        # The lease does not fence the earlier runner or replay, so an
+        # unfinished attempt keeps the marker until that work is fenced.
+        if current.finished_at is None:
+            retry_eligible = False
     clearable = (
         resolved_marker_present
         and current is not None
@@ -581,7 +597,11 @@ def _outcome_blocker(attempt: RestoreAttemptEvidence) -> str | None:
     """Return the blocker unless the latest attempt is a terminal rollback."""
     if attempt.outcome == _TERMINAL_ROLLBACK:
         return None
-    if attempt.outcome in {"preparing", "not_started", ""}:
+    if attempt.outcome in {
+        RESTORE_ATTEMPT_OUTCOME_PREPARING,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        "",
+    }:
         detail = "did not reach the destructive step"
     else:
         detail = f"finished as {attempt.outcome or 'unknown'}"
@@ -614,7 +634,11 @@ def _chain_blockers(
     # A superseded row is historical evidence: a fully successful retry already
     # discharged it, so its old copy or legacy-marker flag does not block a
     # later, separate reconciliation.
-    active = tuple(attempt for attempt in attempts if attempt.outcome != "superseded")
+    active = tuple(
+        attempt
+        for attempt in attempts
+        if attempt.outcome != RESTORE_ATTEMPT_OUTCOME_SUPERSEDED
+    )
     if any(attempt.cross_database for attempt in active):
         blockers.append(
             "A cross-database restore attempt's imported source history is not "
@@ -782,7 +806,7 @@ def _probe_status(
     """Return the probe state the report and decision use."""
     if not attempt.probe_supported:
         return "unsupported"
-    if attempt.outcome == "preparing":
+    if attempt.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING:
         return "unconfirmed"
     if probe_found is None:
         return "unreadable"

@@ -799,11 +799,12 @@ carries the exact schema-qualified migration-recorder definition; otherwise
 the report marks the probe unsupported and the marker stays; an unsupported probe blocks
 `--clear`, not necessarily a full retry, so the report's next-step guidance decides the action. Each
 retry is a separate row. A fully successful retry under the lifecycle lease
-supersedes every earlier attempt that started before it and is still
-unresolved, unknown, committed or unfinished: it records those rows
-`superseded` by the completing attempt before clearing the marker. A
-late-skewed attempt, a lost lease or a competing restore keeps the earlier
-evidence and the marker.
+supersedes every earlier attempt that finished as `committed` or `unknown` and
+started before it: it records those rows `superseded` by the completing attempt
+before clearing the marker. An unfinished attempt (the lease does not fence its
+runner), a late-skewed attempt, a lost lease or a competing restore keeps the
+earlier evidence and the marker; an unresolved cross-database attempt also
+needs a retry that re-reads or acknowledges the source.
 `quickscale_orgs_reconcile_restore` reports the marker and the chain without
 writing state; its explicit `--clear --attempt-id` action clears only when the
 latest attempt is a terminal `rolled_back`, every earlier attempt is resolved

@@ -302,12 +302,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     proves `pg_restore` rolled back, every earlier attempt is resolved, and no live
     purged organization remains; an ambiguous commit, stale or unproved attempt or unreconciled
     cross-database history keeps the marker and every purge record.
-  - **A successful restore retry discharges an earlier interrupted attempt.** The retry records
-    every earlier unresolved, unknown, committed or unfinished attempt that started before it as
-    `superseded`, so `quickscale_orgs.E005` clears after the retry completes; a late-skewed
-    attempt, a lost lease or a competing restore keeps the earlier evidence and the marker, and
-    `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it cannot prove rolled
-    back.
+  - **A successful restore retry discharges a finished earlier interrupted attempt.** The retry
+    records every earlier attempt that finished as `committed` or `unknown` and started before it
+    as `superseded`, so `quickscale_orgs.E005` clears after the retry completes; an unfinished
+    attempt, a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence
+    and the marker, and `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it
+    cannot prove rolled back.
   - **Purge-journal variables are retired.** Fresh projects declare neither
     `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
     generated settings at startup, and an existing file journal imports once with

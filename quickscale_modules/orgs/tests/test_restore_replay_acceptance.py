@@ -1079,7 +1079,12 @@ def _unreconciled_preserved_migrations(
 
 
 def test_preserved_table_migration_scan_covers_every_registered_model() -> None:
-    """Every dump-excluded table reconciles exactly the migrations that touch it."""
+    """Every preserved table declares exactly the migrations that touch its model.
+
+    The scan is a list-membership guard.  It does not prove the preparer's
+    two-way rule is column-aware for a future altering migration; that
+    migration needs the column predicate its entry's comment requires.
+    """
     assert set(_PRESERVED_TABLE_MIGRATIONS) == set(_preserved_table_models())
     assert _unreconciled_preserved_migrations(_migration_sources()) == {}
 
@@ -2320,12 +2325,12 @@ def test_successful_retry_supersedes_a_committed_attempt(
         ).exists()
 
 
-def test_successful_retry_supersedes_an_unfinished_attempt(
+def test_successful_retry_keeps_an_unfinished_attempt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     superuser: object,
 ) -> None:
-    """A completed retry records an attempt that never finished superseded."""
+    """An unfinished attempt may still be writing, so E005 stays set."""
     with _isolated_environment(tmp_path, monkeypatch) as (
         _base_dir,
         media_root,
@@ -2345,27 +2350,77 @@ def test_successful_retry_supersedes_an_unfinished_attempt(
 
         with (
             _patched_restore_target() as persist,
-            _recording_restore_attempts() as built,
             patch(
                 "quickscale_core.dr_engine._restore"
                 "._core_execute_restore_for_resolved_source",
                 side_effect=_successful_retry_simulation(organization),
             ),
+            pytest.raises(BackupError, match="has not finished"),
         ):
-            result = restore_backup_artifact(
+            restore_backup_artifact(
                 artifact,
                 confirmation=artifact.filename,
                 allow_restore=True,
             )
 
-        assert result.executed is True
-        assert len(built) == 1
-        persist.assert_called_once()
-        assert _restore_check_ids() == ()
-        superseded = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
-        assert superseded.outcome == "superseded"
-        assert superseded.finished_at is not None
-        assert f"superseded by {built[0].attempt_id}" in superseded.detail
+        persist.assert_not_called()
+        prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert prior.outcome == "started"
+        assert prior.finished_at is None
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        assert OrganizationPurgeHistory.objects.filter(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+            replay_pending=True,
+        ).exists()
+
+
+def test_successful_retry_keeps_an_unresolved_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """An in-place retry cannot discharge a copy's unreconciled source history."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        prior_id = uuid.uuid4()
+        OrganizationRestoreAttempt.objects.create(
+            attempt_id=prior_id,
+            started_at=timezone.now() - timedelta(minutes=1),
+            finished_at=timezone.now() - timedelta(seconds=30),
+            outcome="committed",
+            cross_database=True,
+        )
+        mark_organization_purge_replay_pending(())
+
+        with (
+            _patched_restore_target() as persist,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+            pytest.raises(BackupError, match="cross-database"),
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        persist.assert_not_called()
+        prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert prior.outcome == "committed"
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        assert OrganizationPurgeHistory.objects.filter(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+            replay_pending=True,
+        ).exists()
 
 
 def test_successful_retry_keeps_a_late_skewed_attempt(

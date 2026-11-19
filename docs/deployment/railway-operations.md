@@ -80,10 +80,11 @@ or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a con
 operation, a live purged organization or an unreconciled cross-database history refuses and
 preserves every purge record. When the command refuses, read its blockers before repeating the
 restore: retry against the same target only when the report names the retry as the next step. A
-fully successful retry under the lifecycle lease supersedes every earlier attempt that started
-before it and is still unresolved, unknown, committed or unfinished, recording it `superseded` by
-the completing attempt before clearing the marker. A late-skewed attempt, a lost lease or a
-competing restore keeps the earlier evidence and the marker. Restore records the marker and
+fully successful retry under the lifecycle lease supersedes every earlier attempt that finished as
+`committed` or `unknown` and started before it, recording it `superseded` by the completing attempt
+before clearing the marker. An unfinished attempt (its runner is not fenced by the lease), a
+late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence and the marker;
+an unresolved copy needs a cross-database retry with its source re-read or acknowledged. Restore records the marker and
 finalizes the replay on the original
 PostgreSQL lock session. If that backend dies before the finalization commits, the marker and
 attempt evidence remain unchanged and E005 still blocks deployment. This does not fence
