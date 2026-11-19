@@ -511,7 +511,7 @@ behaviour or diagnostics to the current context.
 | **G1 — Source inventory** | ``discover_shipped_module_names()`` scans ``*/module.yml`` at the configured base path | Monorepo dev / runtime override | Returns empty list (no manifests found) |
 | **G2 — Bundled inventory** | ``discover_bundled_module_names()`` reads ``importlib.resources:quickscale_core/data/manifests/`` | Installed wheel / editable install | ``ImproperlyConfigured`` if manifests dir absent or empty |
 | **G3 — Source-required path** | ``get_modules_base_path()`` resolves the monorepo path or override | Any operation needing real module source trees | ``ImproperlyConfigured`` — no fallback to bundled (bundled manifests are not source trees) |
-| **G4 — Managed adapter import** | ``refresh_managed_adapters()`` imports ``quickscale_modules_{name}.adapter`` | Wiring-spec assembly for the current managed modules (analytics, backups, billing, blog, CRM, forms, listings, notifications, and social) | ``ImproperlyConfigured`` if adapter package not importable |
+| **G4 — Managed adapter import** | ``refresh_managed_adapters()`` imports ``quickscale_modules_{name}.adapter`` | Wiring-spec assembly for the current managed modules (analytics, auth, backups, billing, blog, CRM, forms, listings, notifications, orgs, social, and storage) | ``ImproperlyConfigured`` if adapter package not importable |
 
 **Source-required operations (G3):** ``get_modules_base_path()``,
 ``discover_shipped_module_paths()``, ``load_module_manifest()``, and

@@ -32,7 +32,7 @@ quickscale plan myapp
 # → Generates quickscale.yml with theme: showcase_react
 ```
 
-**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
+**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
 
 **Typical flow** to create and run a generated project:
 
@@ -132,7 +132,7 @@ See [roadmap.md](./roadmap.md) for historical implementation context and follow-
 
 > **Status**: ✅ Available — `quickscale update`, `quickscale push --module <name>`, `quickscale status`, and `quickscale remove <module>`
 >
-> These commands manage installed modules while keeping manual `git subtree` flows available for advanced recovery scenarios.
+> These commands manage installed modules; they wrap the git-subtree mechanics, and running `git subtree` by hand is unsupported for module management.
 
 ```bash
 # Check installed modules and project status
@@ -148,7 +148,7 @@ quickscale remove blog
 quickscale push --module blog
 ```
 
-**Note**: Initial module embedding is handled by running `quickscale plan`, entering the generated directory, and then running `quickscale apply`. Manual `git subtree` commands remain useful for advanced debugging and recovery.
+**Note**: Initial module embedding is handled by running `quickscale plan`, entering the generated directory, and then running `quickscale apply`. If an update is interrupted, rerun `quickscale update`; it resumes the journaled transaction. Manual `git subtree` commands are unsupported for module management.
 
 See [decisions.md: CLI Command Matrix](./implementation_contract.md#cli-command-matrix) for the authoritative command list.
 
@@ -195,9 +195,9 @@ first, as for any interrupted QuickScale command. While the journal exists, `qui
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
-| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
+| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
 | Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
-| `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css` and `frontend/src/quickscaleUi.css` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
+| `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
@@ -252,8 +252,9 @@ Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
 apply` the automatic and confirming paths regenerate the QuickScale-managed files (`<package>/settings/modules.py`,
 `<package>/urls_modules.py`, `<package>/quickscale_managed/`,
-`frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `.github/quickscale-ci-env`, and
-`quickscale-operations.md`)
+`frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`,
+`frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims,
+`.github/quickscale-ci-env`, and `quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
 deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
@@ -330,8 +331,9 @@ origin when the browser reaches Vite through another hostname or an HTTPS develo
 a canonical HTTP(S) origin with no path, query, fragment, or user information.
 
 **Keeping the frontend separate from updates.** It already is: `frontend/` is your code and no
-QuickScale command rewrites it, except the managed `frontend/src/quickscaleSources.css` and
-`frontend/src/quickscaleUi.css` that apply, update, and remove regenerate. What can still
+QuickScale command rewrites it, except the managed `frontend/src/quickscaleSources.css`,
+`frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and
+`frontend/src/islands/quickscale/` that apply, update, and remove regenerate. What can still
 change under it is the backend it calls — module services and the optional JSON APIs. Keep the frontend in the same
 repository and deploy: the Dockerfile builds it into `static/frontend/` and Django serves it on the
 same domain, so session cookies and CSRF work without configuration. Moving it to a separate
@@ -383,13 +385,17 @@ quickscale plan myapp --yes
 # Save to custom location
 quickscale plan myapp --output ./configs/myapp.yml
 
-# Overwrite existing config
-quickscale plan myapp --overwrite
+# Overwrite existing config: rerun the wizard and answer the "Overwrite?" prompt
+quickscale plan myapp
 ```
+
+`quickscale plan` asks before replacing an existing `quickscale.yml`. `--yes` takes each
+prompt's declared default, and the overwrite prompt's default is No, so an unattended run
+cancels instead of overwriting the file.
 
 The wizard guides you through:
 1. **Theme selection**: The sole theme is `showcase_react` (the former `showcase_html` option has been removed). Fresh `showcase_react` generations scaffold Django-owned public `/social` and `/social/embeds` pages.
-2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
+2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
 3. **Docker configuration**: Configure Docker build/start options and optional first-start superuser creation
 
 **Generated `quickscale.yml` example**:
@@ -427,11 +433,11 @@ In the current release line, `backups` is the admin/ops-first safety option in t
 If you enable `backups` in a generated PostgreSQL project, you can restore a row-backed local artifact from the BackupPolicy admin page under those same confirmation and environment guards, or use the CLI when you need a stored artifact id restore:
 
 ```bash
-poetry run python manage.py backups_create
-poetry run python manage.py backups_restore 12 --confirm BACKUP_FILENAME.dump --dry-run
+poetry run python manage.py quickscale_backups_create
+poetry run python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump --dry-run
 
 export QS_BACKUPS_ALLOW_RESTORE=true
-poetry run python manage.py backups_restore 12 --confirm BACKUP_FILENAME.dump
+poetry run python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump
 ```
 
 JSON artifacts remain export-only, not restore inputs. Existing generated projects must manually adopt later Docker/CI/E2E PostgreSQL 18 tooling updates because `quickscale apply` does not rewrite those user-owned files.
@@ -494,7 +500,7 @@ quickscale dr plan \
 `quickscale dr plan` evaluates three separate operational surfaces:
 
 - `env_vars`: only a conservative allowlist of portable variables is eligible for automatic sync
-- `database`: validates the stored authoritative dump against the target environment through `manage.py backups_restore --dry-run`
+- `database`: validates the stored authoritative dump against the target environment through the guarded restore dry run (the DR adapter invokes it directly; the standalone `quickscale_backups_restore` command also requires `--confirm`)
 - `media`: validates source-side media sync using the stored media manifest and target runtime overrides
 
 Provider-owned, secret, storage, host, and other environment-specific variables are surfaced as manual actions instead of being copied automatically.
@@ -695,8 +701,17 @@ docker run -p 8000:8000 \
   -e SECRET_KEY=your-secret \
   -e ALLOWED_HOSTS=yourdomain.com \
   -e DATABASE_URL=postgresql://user:pass@host:5432/db \
+  -e QS_RUNTIME_DB_URL=postgresql://runtime_user:pass@host:5432/db \
   myapp:latest
 ```
+
+`QS_RUNTIME_DB_URL` is required for runtime serving, and the app fails closed when it is unset;
+`DATABASE_URL` remains the privileged connection for migrations and one-shot commands. Before the
+serving container starts, provision the restricted `NOSUPERUSER`/`NOBYPASSRLS` role named in
+`QS_RUNTIME_DB_URL` and run `./predeploy.sh` against the target database, because the serving
+container never applies migrations. Configure the storage module for uploads, or set
+`QS_ALLOW_LOCAL_MEDIA=1` for a development or test deployment that accepts container-local media
+loss.
 
 The `Dockerfile` uses multi-stage builds (builder + runtime) for production efficiency. The generated project keeps the `docker-compose.yml` file name, and that file includes PostgreSQL for local development.
 
