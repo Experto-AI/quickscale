@@ -3251,9 +3251,17 @@ class TestBackupLifecycle:
         backup_settings = _connection._resolve_backup_connection(
             connections["default"].settings_dict
         ).settings
+        # The TOC read and the destructive command read the same private copy
+        # of the archive, never the published path.
+        assert len(runner_calls) == 2
+        archive_copy = Path(runner_calls[0][0][-1])
+        assert archive_copy != postgresql_artifact_file
+        assert archive_copy.name == postgresql_artifact_file.name
+        assert archive_copy.parent.name.startswith("quickscale-restore-archive-")
+        assert not archive_copy.parent.exists()
         assert runner_calls == [
             (
-                ["pg_restore", "--list", str(postgresql_artifact_file)],
+                ["pg_restore", "--list", str(archive_copy)],
                 None,
             ),
             (
@@ -3271,7 +3279,7 @@ class TestBackupLifecycle:
                     backup_settings["USER"],
                     "--dbname",
                     backup_settings["NAME"],
-                    str(postgresql_artifact_file),
+                    str(archive_copy),
                 ],
                 None,
             ),

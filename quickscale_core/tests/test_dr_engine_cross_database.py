@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
@@ -546,6 +547,7 @@ def test_restore_passes_the_external_history_to_both_preflights(
     )
     barrier = MagicMock(side_effect=[_decision((captured,)), _decision((refreshed,))])
     reapply = MagicMock()
+    (tmp_path / "dump").write_bytes(b"PGDMP" + b"\x00" * 16)
     source = ResolvedRestoreSource(
         confirmation_value="dump",
         local_path=tmp_path / "dump",
@@ -658,11 +660,19 @@ def test_restore_warns_when_the_source_is_acknowledged_lost(
     barrier = MagicMock(side_effect=[_decision((captured,)), _decision((captured,))])
     reapply = MagicMock()
     persist = MagicMock(return_value=())
+    archive_content = b"PGDMP" + b"\x00" * 16
+    (tmp_path / "dump").write_bytes(archive_content)
     source = ResolvedRestoreSource(
         confirmation_value="dump",
         local_path=tmp_path / "dump",
         backup_format="pg_dump_custom",
-        artifact=SimpleNamespace(),
+        artifact=SimpleNamespace(
+            local_path=str(tmp_path / "dump"),
+            is_export_only=lambda: False,
+            backup_format="pg_dump_custom",
+            checksum_sha256=hashlib.sha256(archive_content).hexdigest(),
+            size_bytes=len(archive_content),
+        ),
     )
 
     with (
@@ -888,6 +898,7 @@ def test_restore_does_not_treat_the_restored_dump_as_a_newer_capture(
     )
     artifact = _artifact(identity=SOURCE_IDENTITY, history=[])
     artifact.metadata_json["created_at"] = resumed_capture.isoformat()
+    (tmp_path / "dump").write_bytes(b"PGDMP" + b"\x00" * 16)
     source = ResolvedRestoreSource(
         confirmation_value="dump",
         local_path=tmp_path / "dump",
@@ -909,6 +920,7 @@ def test_lost_source_capture_falls_back_to_the_reported_recovery_point(
     tmp_path: Path,
 ) -> None:
     """A source without an artifact row uses the report's capture start."""
+    (tmp_path / "dump").write_bytes(b"PGDMP" + b"\x00" * 16)
     source = ResolvedRestoreSource(
         confirmation_value="dump",
         local_path=tmp_path / "dump",
@@ -953,6 +965,7 @@ def test_restore_report_uses_the_dump_capture_start_for_a_resumed_snapshot(
             "snap-resumed",
         ),
     )
+    (tmp_path / "dump").write_bytes(b"PGDMP" + b"\x00" * 16)
     source = ResolvedRestoreSource(
         confirmation_value="dump",
         local_path=tmp_path / "dump",
@@ -994,7 +1007,7 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
     dump_capture = NOW + timedelta(hours=1)
     artifact = SimpleNamespace(
         pk=11,
-        filename="dump.dump",
+        filename="dump",
         status="ready",
         storage_target="local",
         backup_format="pg_dump_custom",

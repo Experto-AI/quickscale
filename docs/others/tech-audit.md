@@ -109,12 +109,6 @@ continuation:
     - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: c0fbb0d5}
     - {id: failure-scenarios, state: sampled, runs_sampled: 4, last_basis: c0fbb0d5, note: "justified: paper traces cover every SA452 step boundary; a live interruption needs a scratch PostgreSQL drill"}
 items:
-  - {id: restore-marker-wedges-deploy-after-failed-pg-restore, status: open, severity: S3, category: VI,
-     title: "A failed pg_restore leaves the deploy-blocking replay marker with only a destructive clear path",
-     effort: Small, confidence: High, reality: generated-app,
-     anchors: [quickscale_core/src/quickscale_core/dr_engine/recovery.py, quickscale_core/src/quickscale_core/dr_engine/_restore.py],
-     fix_files: [quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/README.md],
-     depends_on: [], chain: [], first_seen: 2026-11-18, last_verified: 2026-11-18}
   - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-18}
   - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-18}
   - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-18}
@@ -161,17 +155,17 @@ items:
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 0**. The watchlist has **42** entries, and there are no accepted items.
+Open: **S1 0 · S2 0 · S3 0 · S4 0**. The watchlist has **42** entries, and there are no accepted items.
 
-| ID | Sev | Cat | Title | Effort | Conf | Since |
-|---|---|---|---|---|---|---|
-| `restore-marker-wedges-deploy-after-failed-pg-restore` | S3 | VI | A failed `pg_restore` leaves the deploy-blocking marker with only a destructive clear path | Small (quick win) | High | new |
+No open findings.
 
 ## Findings
 
 Finding numbers 1–15 are retired and stay reserved: F13 was withdrawn; F14 and F15 are resolved and verified this pass (see the reconciliation log). Numbering continues at 16.
 
 ### Finding 16 — `restore-marker-wedges-deploy-after-failed-pg-restore` (S3)
+
+**Status: resolved by SA470 (2026-11-19); see the reconciliation log.** The text below records the pass's original evidence and options; the resolution and its controls are in the log entry.
 
 - **Severity:** S3.
   - Rubric cell: Moderate × Rare is S4. It is raised one step because the only documented recovery is destructive: another full restore, or a hand edit the check's hint forbids.
@@ -218,12 +212,12 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 | Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
 |---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history, retained reports (SA451) | V advisory lock (SA442); watch unfenced loss | V marker and re-apply after commit (SA452); release-only failure reported (SA453); **F16** marker left by a failed `pg_restore` |
-| DR restore, cross-db | V read-only source session | V source, retained reports, typed `--source-lost` (SA450); watch name-only match | V lock on target only | V refresh failure replays known history; **F16** also leaves E006 rows |
+| DR restore, in place | V privileged role (SA435) | V target history, retained reports (SA451) | V advisory lock (SA442); watch unfenced loss | V marker and re-apply after commit (SA452); release-only failure reported (SA453); V marker left by a failed `pg_restore` is reconciled by a proved-rollback clear (SA470) |
+| DR restore, cross-db | V read-only source session | V source, retained reports, typed `--source-lost` (SA450); watch name-only match | V lock on target only | V refresh failure replays known history; a failed copy's imported E006 rows are refused by the reconciliation tool (SA470) |
 | DR capture | V identity (SA407/SA443a) | V captured history (marker row filtered) | V creation lock | V migration identity |
 | Media sync | V privileged role | V destination history (marker row filtered at `_cross_database.py:686`) | V lock; watch routed fallback | V effects proof required |
 | Orgs purge | V exact confirmation | V database history sole authority | V advisory lock | V heal keeps completion time |
-| Orgs deploy check (new) | N/A | V E005 marker / E006 live-purged | N/A | U clear path after a failed `pg_restore` (F16) |
+| Orgs deploy check (new) | N/A | V E005 marker / E006 live-purged | N/A | V proved-rollback clear path (SA470); unproved, stale and cross-database states refuse |
 | Journal import | V operator-only | U legacy reader tests deleted (watch) | V lease check | V idempotent rerun |
 | Startup env guard | N/A | V manifests, decouple search path, deploy preflight (SA454) | N/A | V names only, no values echoed |
 | LOGGING handlers | N/A | U gate checks the filter name (watch) | N/A | V generated settings redact |
@@ -231,12 +225,12 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 ## Fix order and batching
 
-- **Batch K:** `restore-marker-wedges-deploy-after-failed-pg-restore`, on its own. It touches the restore path and the orgs module, and conflicts with nothing open.
+No fix batch remains open; SA470 resolved F16 on its own restore-path and orgs slice.
 
 ## Per-subsystem verdicts
 
-- **DR engine:** produced F16. SA450, SA451, SA452 and SA453 are verified; F14 and F15 are resolved.
-- **Orgs purge history and checks:** read in full. They contribute to F16 (the clear path); otherwise clean.
+- **DR engine:** produced F16. SA450, SA451, SA452 and SA453 are verified; F14 and F15 are resolved, and SA470 resolves F16.
+- **Orgs purge history and checks:** read in full. They contribute to F16's clear path, now resolved (SA470); otherwise clean.
 - **Runtime env guard and Railway preflight:** clean. All three SA454 S4s are verified closed.
 - **Pipeline (`e2e.yml`, gate parity, rule 37):** clean. SA455 and SA456 are verified.
 - **CRM, billing, auth, notifications, social, forms, blog, CLI (outside DR and deploy) and UI kit:** no production delta.
@@ -254,7 +248,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 ## Structural smells
 
-- **Restore is a multi-step, non-atomic sequence over a served database.** Carried. SA452 added durable detection; F16 is its remaining edge. Restore-then-swap remains the structural option.
+- **Restore is a multi-step, non-atomic sequence over a served database.** Carried. SA452 added durable detection and SA470 reconciled a proved-rollback failure; restore-then-swap remains the structural option.
 - **The gate roster drives section lists but not recipes or path rewrites.** Carried.
 
 ## Tooling gaps
@@ -314,7 +308,7 @@ No team-accepted items. "Not fired" means the mechanism remains and no trigger e
 
 ## Questions that would change severity
 
-1. After a restore that failed inside `pg_restore`, should the deploy stay blocked until a full restore succeeds? Today the team's design implies yes. Effect: a "yes, by design" answer turns F16 into a documented watchlist item that needs only the non-destructive clear path; a "no" keeps it at S3.
+1. After a restore that failed inside `pg_restore`, should the deploy stay blocked until a full restore succeeds? **Resolved by SA470:** deployment stays blocked unless the whole attempt chain is proved to have rolled back with a surviving probe; an unproved outcome keeps the marker and the retry path.
 
 All five questions from the prior pass were answered on 2026-11-18; their effects are recorded in the prior log below.
 
@@ -326,6 +320,12 @@ All five questions from the prior pass were answered on 2026-11-18; their effect
 ## Reconciliation log
 
 The `fbe6bda9` pass's log is preserved verbatim below this pass's entries. Earlier entries remain in git history at commit `68d55acb`.
+
+- 2026-11-19 — `restore-marker-wedges-deploy-after-failed-pg-restore` (F16): **resolved** (SA470), verified in code:
+  - The restore mints one attempt identity and records a target-database commit probe before the marker (`_restore.py`, `_purge_replay.py`). The probe is a migration-recorder row that the archive's `pg_restore --clean --single-transaction` replaces only when it commits; the host reads the archive TOC first (`primitives._archive_table_names`) and requires a **schema-qualified table definition** for the exact recorder relation, so a surviving probe is positive proof that the attempt did not commit and an absent, data-only, wrong-schema or unsupported probe is never treated as a rollback.
+  - Orgs stores every attempt in the dump-excluded `OrganizationRestoreAttempt` table. A retry appends to the chain and never erases an earlier unresolved attempt; the finisher records a terminal outcome only from a confirmed probe. The evidence hooks never clear the marker.
+  - `quickscale_orgs_reconcile_restore` is read-only by default and takes no lease; `--clear --attempt-id` takes the target lifecycle lease and requires a terminal `rolled_back` latest attempt whose probe survives, the same proof for every earlier attempt in the chain, an unchanged recorded history and a clear E006, then clears the marker and probes atomically. Non-terminal (including process-death) attempts, absent, unsupported or unreadable probes, stale attempts, cross-database attempts, live purged organizations and lease contention refuse without touching the marker or any purge record; the transition is idempotent. A target still at migration 0004 keeps the marker write and retry path: the evidence table is optional, and a successful restore clears the marker before the next `migrate` installs it.
+  - Acceptance: the proved-rollback clear, the committed/stale/lease/E006/cross-database/unverified-archive refusals and the committed-then-rolled-back retry chain are in `quickscale_modules/orgs/tests/test_restore_replay_acceptance.py`; a real `pg_dump`/`pg_restore` drill proves the probe survives a transactional rollback and disappears on commit; the decision matrix is in `test_restore_reconciliation.py`; the begin-before-marker, failure-finish and success-no-finish controls are in `quickscale_core/tests/test_dr_engine_restore_purge_replay.py`. Total open drops to **0** (S1 0 · S2 0 · S3 0 · S4 0); the watchlist stays **42**.
 
 - 2026-11-19 — `restore-marker-wedges-deploy-after-failed-pg-restore` (F16): **evidence established** (SA469); the repair remains open for SA470. The acceptance drives the real restore executor and command builder with a failing shell runner and asserts the marker exists before the `--single-transaction` command; it proves the identical marker and check state after a capture-derived write that rolls back and the same write that commits and removes its own catalog row, a post-restore failure that replays the known purge before reporting, a process stop after the commit that bypasses the fallback replay, a committed-but-unacknowledged restore whose `E006` persists until replay, and a failed cross-database attempt whose imported source rows raise `E006` for an already-live target organization. The tooling gap this pass named — a fault test that fails the restore runner after the marker write — is closed by `test_pg_restore_failure_after_the_marker_keeps_it_set`; the outcome matrix is in `test_restore_replay_acceptance.py`. Total open stays **1** (S3 1); the watchlist stays **42**.
 

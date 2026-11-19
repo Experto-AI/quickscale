@@ -18,7 +18,10 @@ from quickscale_modules_orgs._purge_history import (
     _PURGE_HISTORY_MIGRATIONS,
     prepare_organization_purge_history_restore,
 )
-from quickscale_modules_orgs.models import OrganizationPurgeHistory
+from quickscale_modules_orgs.models import (
+    OrganizationPurgeHistory,
+    OrganizationRestoreAttempt,
+)
 
 pytestmark = [
     pytest.mark.bypass_rls,
@@ -26,7 +29,7 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_orgs"
-MIG_LATEST = (APP_LABEL, "0004_organizationpurgehistory_replay_pending")
+MIG_LATEST = (APP_LABEL, "0005_organizationrestoreattempt")
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -49,6 +52,7 @@ def test_module_ships_the_initial_and_purge_history_migrations() -> None:
         "0002_organizationpurgehistory",
         "0003_organizationpurgehistory_effects_completed_at",
         "0004_organizationpurgehistory_replay_pending",
+        "0005_organizationrestoreattempt",
     ]
 
 
@@ -152,3 +156,28 @@ def test_prepare_leaves_a_column_migration_unrecorded_without_its_column() -> No
                 "boolean NOT NULL DEFAULT false"
             )
         recorder.get_or_create(app=app_label, name=migration_name)
+
+
+def test_prepare_reconciles_the_attempt_table_migration() -> None:
+    """The dump-excluded attempt table and its recorder row agree both ways."""
+    from unittest.mock import patch
+
+    from django.db.migrations.recorder import MigrationRecorder
+
+    app_label, migration_name = "quickscale_orgs", "0005_organizationrestoreattempt"
+    recorder = MigrationRecorder.Migration.objects
+    attempt_table = OrganizationRestoreAttempt._meta.db_table
+    recorder.get_or_create(app=app_label, name=migration_name)
+    present_tables = connection.introspection.table_names()
+    with patch.object(
+        connection.introspection,
+        "table_names",
+        return_value=[name for name in present_tables if name != attempt_table],
+    ):
+        prepare_organization_purge_history_restore()
+
+    assert not recorder.filter(app=app_label, name=migration_name).exists()
+
+    prepare_organization_purge_history_restore()
+
+    assert recorder.filter(app=app_label, name=migration_name).exists()

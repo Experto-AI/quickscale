@@ -728,6 +728,7 @@ This section records the current repository slice, not the eventual end-state de
 | Server-rendered invitation flow: invite send/revoke on org admin surfaces, notifications registry-backed email, and slugless public accept continuation under `/orgs` | ✅ implemented |
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
+| Interrupted-restore reconciliation (`quickscale_orgs_reconcile_restore`) | ✅ implemented — additive per-attempt evidence and a target-database commit probe distinguish a proved rollback from an ambiguous or committed restore; the read-only report names every blocker, and the lease-protected `--clear --attempt-id` action clears the replay marker only for a proved rollback. |
 | Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge writes its database history row in the same transaction as the deletion, and the core exposes the restore/replay registry |
 | Django org-management pages on the kit | ✅ implemented (`org_list.html`, `org_create.html`, `org_dashboard.html`, `members.html`, `settings.html`); the former React pages are retired |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
@@ -764,8 +765,8 @@ the generated settings at startup.
 
 The shared core exposes the database purge-history registry
 (`register_purge_history_table`) so a module that owns a history table declares
-its reader, re-applier, optional restore preparer and the paired replay-pending
-marker hooks. Every dump excludes the registered table, and a restore re-applies
+its reader, re-applier, optional restore preparer, the paired replay-pending
+marker hooks and the optional restore-attempt evidence hooks. Every dump excludes the registered table, and a restore re-applies
 the union without core naming the owning module. Every registered table's marker
 runs immediately before `pg_restore`, including when its history is empty, and
 its clearer runs only after the re-application succeeds; a table with recorded
@@ -788,7 +789,24 @@ after `pg_restore` leaves the marker set even when a fallback replay applied the
 purges already known, so a process that stops between the steps leaves a durable
 signal: the orgs system check reports
 `quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate`
-runs, blocking the deploy until a retry clears it. The same check reports
+runs, blocking the deploy until a resolved retry or the reconciliation
+command clears it. The restore also records
+additive per-attempt evidence in a dump-excluded table and a target-database
+commit probe: a migration-recorder row that the archive's single transaction
+replaces only when it commits, so a surviving probe from a recorded attempt
+proves that attempt did not commit, provided the archive's table of contents
+carries the exact schema-qualified migration-recorder definition; otherwise
+the report marks the probe unsupported and the marker stays escalated. A retry
+clears only when every prior attempt is `rolled_back`, `completed` or
+`not_started`. Each retry is a separate row, so a later rollback never erases
+an earlier unresolved attempt.
+`quickscale_orgs_reconcile_restore` reports the marker and the chain without
+writing state; its explicit `--clear --attempt-id` action clears only when the
+latest attempt is a terminal `rolled_back`, every earlier attempt also proved a
+rollback, the history is unchanged and E006 is clear, under the lifecycle
+lease. An ambiguous or committed attempt, an unconfirmed or unreadable probe, a
+stale attempt, lease contention, a live purged organization or an unreconciled
+cross-database history refuses and preserves every purge record. The same check reports
 `quickscale_orgs.E006` when a live organization still has a completed
 purge-history row. The
 [Railway operations runbook](../deployment/railway-operations.md#interrupted-or-failed-restore)

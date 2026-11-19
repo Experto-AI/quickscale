@@ -43,6 +43,8 @@ from quickscale_core.dr_engine.recovery import (
     BackupRestoreBlocked,
     _execute_restore_for_resolved_source as _core_execute_restore_for_resolved_source,
     _get_restore_compatibility_issues as _core_get_restore_compatibility_issues,
+    _get_restore_source_validation_issues as _core_get_restore_source_validation_issues,
+    _require_restore_source_confirmation as _core_require_restore_source_confirmation,
     _resolve_restore_source as _core_resolve_restore_source,
     _restore_execution_allowed as _core_restore_execution_allowed,
 )
@@ -60,6 +62,7 @@ import django.conf as _conf
 import shutil
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._remote as _remote
+from quickscale_core.purge_authority import RestoreAttempt
 import django
 import django.core.exceptions as _django_exceptions
 import django.utils.timezone as _django_timezone
@@ -428,6 +431,88 @@ def _artifact_capture_recovery_point(artifact: Any) -> datetime | None:
     return parsed
 
 
+def _private_archive_copy(
+    restore_source: ResolvedRestoreSource,
+) -> tuple[ResolvedRestoreSource, Path]:
+    """Copy the archive to a private path bound to this execution.
+
+    The table-of-contents proof and the destructive command must read the same
+    bytes.  A saved-report download replaced at its published path after the
+    TOC read could otherwise commit an archive the probe never covered.
+    """
+    directory = Path(_tempfile.mkdtemp(prefix="quickscale-restore-archive-"))
+    copy_path = directory / Path(restore_source.local_path).name
+    try:
+        shutil.copyfile(restore_source.local_path, copy_path)
+        copy_path.chmod(0o600)
+    except OSError as exc:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise BackupRestoreBlocked(
+            "Restore blocked because the archive could not be copied to a "
+            f"stable private path: {exc}"
+        ) from exc
+    return replace(restore_source, local_path=copy_path), directory
+
+
+@contextmanager
+def _stable_archive(
+    restore_source: ResolvedRestoreSource,
+    *,
+    dry_run: bool,
+) -> Iterator[ResolvedRestoreSource]:
+    """Yield an archive path bound to this execution, then remove the copy."""
+    if dry_run:
+        yield restore_source
+        return
+    execution_source, archive_directory = _private_archive_copy(restore_source)
+    try:
+        yield execution_source
+    finally:
+        shutil.rmtree(archive_directory, ignore_errors=True)
+
+
+def _require_regular_artifact_file(restore_source: ResolvedRestoreSource) -> None:
+    """Reject a non-regular artifact path before any database access."""
+    if restore_source.artifact is not None:
+        artifact_path = Path(restore_source.local_path)
+        if not artifact_path.is_file():
+            raise BackupRestoreBlocked(
+                "Restore blocked because backup validation failed: local "
+                f"backup artifact is not a regular file: {artifact_path}"
+            )
+
+
+def _validated_restore_source(
+    restore_source: ResolvedRestoreSource,
+    confirmation: str,
+) -> None:
+    """Reject an unconfirmed or invalid source before the archive copy."""
+    _core_require_restore_source_confirmation(restore_source, confirmation)
+    source_issues = _core_get_restore_source_validation_issues(restore_source)
+    if source_issues:
+        raise BackupRestoreBlocked(
+            "Restore blocked because backup validation failed: "
+            + "; ".join(source_issues)
+        )
+
+
+def _run_with_attempt_evidence(
+    run: Callable[[], RestoreResult],
+    record_failure: Callable[[BaseException], None],
+) -> RestoreResult:
+    """Run the restore body, recording a failed attempt before re-raising.
+
+    The evidence records whether ``pg_restore`` committed; it never clears the
+    marker.  A process kill leaves the same probe and attempt row for the
+    operator command to inspect.
+    """
+    try:
+        return run()
+    except BaseException as error:
+        record_failure(error)
+        raise
+
+
 def _execute_restore_for_resolved_source(
     restore_source: ResolvedRestoreSource,
     *,
@@ -499,6 +584,7 @@ def _execute_restore_for_resolved_source(
     advancement there so current-model purge logic never runs against the
     recovery point's older schema.
     """
+    _require_regular_artifact_file(restore_source)
     default_connection_settings = django.db.connections["default"].settings_dict
 
     restore_snapshot: Any = None
@@ -564,14 +650,40 @@ def _execute_restore_for_resolved_source(
         source_lost_window,
     )
 
+    attempt: RestoreAttempt | None = None
+    marker_tokens: dict[str, object] = {}
+
     def _record_replay_marker() -> None:
-        """Record the durable restore-level marker before ``pg_restore``."""
-        _purge_replay.mark_replay_pending(purge_history)
+        """Record the attempt evidence and the durable marker before ``pg_restore``."""
+        nonlocal attempt, marker_tokens
+        attempt = _purge_replay.build_restore_attempt(
+            source_label=str(restore_source.confirmation_value),
+            target_database=str(backup_connection.settings.get("NAME") or ""),
+            cross_database=cross_database_history.cross_database,
+            forward=allow_forward,
+            archive_tables=_primitives._archive_table_names(
+                execution_source.local_path
+            ),
+            history=purge_history,
+        )
+        # The attempt evidence is fail-closed when its table exists: a write
+        # failure refuses the restore before pg_restore.  A pre-0005 owner
+        # returns without evidence and keeps the marker write below.
+        _purge_replay.begin_restore_attempt(attempt)
+        marker_tokens = _purge_replay.mark_replay_pending(purge_history)
+
+    def _record_attempt_failure(error: BaseException) -> None:
+        """Offer a failed attempt's outcome to the evidence owners."""
+        if attempt is None:
+            return
+        note = _purge_replay.finish_restore_attempt(attempt, error)
+        if note:
+            error.add_note(f"The restore-attempt evidence was not recorded: {note}")
 
     def _run() -> RestoreResult:
         nonlocal purge_history
         result = _core_execute_restore_for_resolved_source(
-            restore_source,
+            execution_source,
             confirmation=confirmation,
             dry_run=dry_run,
             allow_production=allow_production,
@@ -642,10 +754,18 @@ def _execute_restore_for_resolved_source(
                 # it.  Re-apply every recorded purge before the restore is
                 # reported complete.
                 _purge_replay.reapply_recorded_purges(purge_history)
+            # Mark this attempt finished before the clear, so an overlapping
+            # attempt's success clear can distinguish it from an in-flight one.
+            if attempt is not None:
+                _purge_replay.complete_restore_attempt(attempt)
             # A restore that started with no known purge still wrote the
             # restore-level marker; clear it only after every step above
-            # succeeded.
-            _purge_replay.clear_replay_pending(purge_history)
+            # succeeded, bound to this marker generation.
+            _purge_replay.clear_replay_pending(
+                purge_history,
+                marker_tokens,
+                attempt.attempt_id if attempt is not None else None,
+            )
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,
             executed=result.executed,
@@ -678,63 +798,71 @@ def _execute_restore_for_resolved_source(
         return result
 
     result: RestoreResult | None = None
-    if dry_run:
-        result = _run()
-    else:
-        # The advisory lock follows the project's serving database, not the
-        # privileged restore role: the org purge takes the same lock from its
-        # default connection, and SA407 allows the privileged URL to use a
-        # documented host alias for that same database.  The already-resolved
-        # guarded connection carries the lock on one direct session.
-        try:
-            with _lock.lifecycle_lease(
-                _configured_base_dir(),
-                default_connection_settings,
-                resolved_connection=backup_connection,
-            ):
-                # A purge that completed after the first preflight must not be
-                # overwritten by this restore's recovery point.  The second read
-                # also carries any history the first read did not see into the
-                # re-application below.
-                second_decision = _purge_barrier._require_restore_purge_barrier(
-                    recovery_point=resolved_recovery_point,
-                    operation="Restore",
-                    replay_allowed=True,
-                    external_history=cross_database_history.refresh(),
-                )
-                purge_history = _purge_replay.merge_purge_history(
-                    purge_history,
-                    second_decision.replay_history,
-                )
-                if allow_forward and purge_history and post_restore is None:
-                    # A purge that completed after the first read must not reach
-                    # replay against the recovery point's older schema either.
-                    raise BackupRestoreBlocked(
-                        "A forward database restore must advance the restored "
-                        "schema before it re-applies the target's recorded purges; "
-                        "pass the forward migration step as *post_restore*."
+    # Validate after the purge preflight, so its refusal keeps precedence, and
+    # before the private copy, so an unconfirmed source is never copied.
+    _validated_restore_source(restore_source, confirmation)
+    with _stable_archive(restore_source, dry_run=dry_run) as execution_source:
+        if dry_run:
+            result = _run()
+        else:
+            # The advisory lock follows the project's serving database, not the
+            # privileged restore role: the org purge takes the same lock from its
+            # default connection, and SA407 allows the privileged URL to use a
+            # documented host alias for that same database.  The already-resolved
+            # guarded connection carries the lock on one direct session.
+            try:
+                with _lock.lifecycle_lease(
+                    _configured_base_dir(),
+                    default_connection_settings,
+                    resolved_connection=backup_connection,
+                ):
+                    # A purge that completed after the first preflight must not be
+                    # overwritten by this restore's recovery point.  The second read
+                    # also carries any history the first read did not see into the
+                    # re-application below.
+                    second_decision = _purge_barrier._require_restore_purge_barrier(
+                        recovery_point=resolved_recovery_point,
+                        operation="Restore",
+                        replay_allowed=True,
+                        external_history=cross_database_history.refresh(),
                     )
-                result = _run()
-        except _lock.BackupLockReleaseError as exc:
-            # The lease raises this only after its body completed, so the
-            # restore already replaced the database and its result exists.
-            # Keep every warning that result carries instead of replacing the
-            # operator's only success report with the lock error.
-            assert result is not None  # noqa: S101 - raised only after the body
-            result = replace(
-                result,
-                warnings=(
-                    *result.warnings,
-                    RestoreWarning(
-                        code="lifecycle_lock_release_failed",
-                        message=(
-                            "The restore completed and the database was replaced, "
-                            f"but its lifecycle lock could not be released: {exc} "
-                            "Do not re-run the restore."
+                    purge_history = _purge_replay.merge_purge_history(
+                        purge_history,
+                        second_decision.replay_history,
+                    )
+                    if allow_forward and purge_history and post_restore is None:
+                        # A purge that completed after the first read must not reach
+                        # replay against the recovery point's older schema either.
+                        raise BackupRestoreBlocked(
+                            "A forward database restore must advance the restored "
+                            "schema before it re-applies the target's recorded "
+                            "purges; pass the forward migration step as "
+                            "*post_restore*."
+                        )
+                    result = _run_with_attempt_evidence(
+                        _run,
+                        _record_attempt_failure,
+                    )
+            except _lock.BackupLockReleaseError as exc:
+                # The lease raises this only after its body completed, so the
+                # restore already replaced the database and its result exists.
+                # Keep every warning that result carries instead of replacing the
+                # operator's only success report with the lock error.
+                assert result is not None  # noqa: S101 - raised only after the body
+                result = replace(
+                    result,
+                    warnings=(
+                        *result.warnings,
+                        RestoreWarning(
+                            code="lifecycle_lock_release_failed",
+                            message=(
+                                "The restore completed and the database was "
+                                f"replaced, but its lifecycle lock could not be "
+                                f"released: {exc} Do not re-run the restore."
+                            ),
                         ),
                     ),
-                ),
-            )
+                )
 
     assert result is not None  # noqa: S101 - both branches assign a result
     if media_warnings:

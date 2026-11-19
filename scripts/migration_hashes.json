@@ -36,7 +36,8 @@
       "0001_initial.py": "51c177084474a255aace2c95c1ad8214138f3e8ddf43c75bd65fed4c6b79296c",
       "0002_organizationpurgehistory.py": "e7765541cefe2eb88dd047e58537e392cfbc0056c1c12e86903a7cb244f71090",
       "0003_organizationpurgehistory_effects_completed_at.py": "ab01c0900cfea8cec69e60f3122d627e149bf8b7eaca78c991776bd65f900491",
-      "0004_organizationpurgehistory_replay_pending.py": "611046dc10b409cab9171826d8ff6617445a749e838f021124ef45f5b417bfd4"
+      "0004_organizationpurgehistory_replay_pending.py": "611046dc10b409cab9171826d8ff6617445a749e838f021124ef45f5b417bfd4",
+      "0005_organizationrestoreattempt.py": "fd562f9000d5523b67a81d06a1ef3d438163208ec8aee187082e9fc59d33805e"
     },
     "social": {
       "0001_initial.py": "1bd0bff963f223322b0235005a40510ea0a2edb742dccf6b00ed0cd289b5441e"

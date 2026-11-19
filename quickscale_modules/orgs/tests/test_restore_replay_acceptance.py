@@ -16,6 +16,9 @@ organization purge command with the suite's local default storage.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import tempfile
 import uuid
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
@@ -29,7 +32,9 @@ import psycopg2
 import pytest
 from psycopg2 import sql
 from django.core.management import call_command
-from django.db import connections, transaction
+from django.core.management.base import CommandError
+from django.db import DatabaseError, connections, transaction
+from django.db.migrations.recorder import MigrationRecorder
 from django.test import override_settings
 from django.utils import timezone
 
@@ -47,7 +52,11 @@ from quickscale_core.dr_engine.primitives import (
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
 from quickscale_core.purge_authority import PurgeHistoryRecord
-from quickscale_core.runtime import BackupLockError, lifecycle_lease
+from quickscale_core.runtime import (
+    BackupLockError,
+    PurgeAuthorityError,
+    lifecycle_lease,
+)
 from quickscale_modules_orgs._purge_history import (
     _PURGE_HISTORY_MIGRATIONS,
     REPLAY_PENDING_ORGANIZATION_ID,
@@ -56,10 +65,19 @@ from quickscale_modules_orgs._purge_history import (
     read_organization_purge_history,
     reapply_organization_purges,
 )
+from quickscale_modules_orgs._reconciliation_clear import (
+    clear_reconciled_replay_marker,
+)
+from quickscale_modules_orgs._restore_reconciliation import (
+    RESTORE_PROBE_APP,
+    current_attempt,
+    read_attempts,
+)
 from quickscale_modules_orgs.checks import check_purge_history_reconciled
 from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
+    OrganizationRestoreAttempt,
     OrganizationTombstone,
 )
 from tests.media_obligation_app.apps import (
@@ -986,15 +1004,20 @@ def test_preserved_history_table_is_reconciled_with_an_older_archive() -> None:
 
 
 def _migration_touches_purge_history(source: str) -> bool:
-    """Return whether migration source references the history model.
+    """Return whether migration *operations* reference the history model.
 
     Django's writer emits AddField/AlterField with the lowercase model name
     (``model_name='organizationpurgehistory'``), so the check is
-    case-insensitive.  An operation that builds the model name dynamically is
-    outside this bounded guard; the reconciliation list's comment requires the
-    author to add such a migration deliberately.
+    case-insensitive.  The dependency chain is excluded: every later migration
+    names its predecessor, and a migration that depends on a history-table
+    migration without changing that table must not join the reconciliation
+    list.  An operation that builds the model name dynamically is outside this
+    bounded guard; the reconciliation list's comment requires the author to
+    add such a migration deliberately.
     """
-    return "organizationpurgehistory" in source.lower()
+    _, separator, operations = source.partition("operations =")
+    operation_source = operations if separator else source
+    return "organizationpurgehistory" in operation_source.lower()
 
 
 def test_history_migration_list_covers_every_table_migration() -> None:
@@ -1019,6 +1042,12 @@ def test_history_migration_guard_detects_lowercase_model_names() -> None:
     )
     assert not _migration_touches_purge_history(
         "migrations.AddField(model_name='post', name='x')"
+    )
+    assert not _migration_touches_purge_history(
+        "dependencies = [('quickscale_orgs', "
+        "'0004_organizationpurgehistory_replay_pending')]\n"
+        "operations = [migrations.CreateModel("
+        "name='OrganizationRestoreAttempt')]"
     )
 
 
@@ -1123,6 +1152,80 @@ def _patched_restore_target() -> Iterator[Any]:
             )
         )
         yield persist
+
+
+def _probe_rows() -> tuple[str, ...]:
+    """Return every restore commit probe in the migration recorder."""
+    return tuple(
+        MigrationRecorder.Migration.objects.filter(app=RESTORE_PROBE_APP)
+        .order_by("name")
+        .values_list("name", flat=True)
+    )
+
+
+def _probe_archive_tables() -> frozenset[str] | None:
+    """Return the schema-qualified recorder relation the suite resolves."""
+    with connections["default"].cursor() as cursor:
+        cursor.execute(
+            "SELECT n.nspname || '.' || c.relname "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.oid = to_regclass('django_migrations')"
+        )
+        row = cursor.fetchone()
+    return frozenset({row[0]}) if row is not None else None
+
+
+def _run_failed_restore_with_probe(
+    artifact: Any,
+    *,
+    commit: bool = False,
+    supported: bool = True,
+    failure: str = "Command failed: pg_restore --single-transaction :: connection lost",
+) -> None:
+    """Run a real restore that fails at the runner and leaves its probe."""
+    MigrationRecorder.Migration.objects.filter(app=RESTORE_PROBE_APP).delete()
+    archive_tables = _probe_archive_tables() if supported else None
+
+    def failing_runner(
+        command: list[str],
+        *,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        del command, env
+        if commit:
+            # A committed --single-transaction restore replaces the migration
+            # recorder table, which removes the attempt's probe row.
+            MigrationRecorder.Migration.objects.filter(
+                app=RESTORE_PROBE_APP,
+            ).delete()
+        raise BackupError(failure)
+
+    with patch(
+        "quickscale_core.dr_engine.primitives._archive_table_names",
+        return_value=archive_tables,
+    ):
+        with _patched_restore_target() as persist:
+            with pytest.raises(BackupError, match="Command failed: pg_restore"):
+                restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    allow_restore=True,
+                    shell_runner=failing_runner,
+                )
+    persist.assert_not_called()
+
+
+def _reconcile_command(*args: str) -> str:
+    """Run the reconciliation command and return its standard output."""
+    output = StringIO()
+    call_command(
+        "quickscale_orgs_reconcile_restore",
+        *args,
+        stdout=output,
+        stderr=StringIO(),
+        verbosity=0,
+    )
+    return output.getvalue()
 
 
 def test_failed_pg_restore_after_the_marker_stays_blocked_and_releases_the_lease(
@@ -1604,3 +1707,473 @@ def test_failed_cross_database_restore_raises_e006_from_source_history_rows(
             "quickscale_orgs.E005",
             "quickscale_orgs.E006",
         )
+
+
+def test_reconcile_restore_clears_a_proved_rollback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """The diagnostic writes nothing and an explicit clear removes a proved probe."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        assert attempt.outcome == "rolled_back"
+        assert _probe_rows() == (attempt.probe_name,)
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+        before = (
+            OrganizationPurgeHistory.objects.filter(replay_pending=True).count(),
+            OrganizationPurgeHistory.objects.count(),
+            _probe_rows(),
+        )
+        report = _reconcile_command()
+        assert "Replay marker: PENDING" in report
+        assert "Commit probe: present" in report
+        assert "Safe to clear: yes" in report
+        assert str(attempt.attempt_id) in report
+        assert (
+            OrganizationPurgeHistory.objects.filter(replay_pending=True).count(),
+            OrganizationPurgeHistory.objects.count(),
+            _probe_rows(),
+        ) == before
+
+        cleared = _reconcile_command(
+            "--clear",
+            "--attempt-id",
+            str(attempt.attempt_id),
+        )
+        assert "were cleared" in cleared
+        assert _restore_check_ids() == ()
+        assert _probe_rows() == ()
+        assert OrganizationRestoreAttempt.objects.count() == 0
+        assert not OrganizationPurgeHistory.objects.filter(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID
+        ).exists()
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+
+        again = _reconcile_command(
+            "--clear",
+            "--attempt-id",
+            str(attempt.attempt_id),
+        )
+        assert "nothing needed reconciling" in again
+
+
+def test_reconcile_restore_refuses_a_committed_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A missing probe keeps the marker and the preserved purge record."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact, commit=True)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        assert attempt.outcome == "committed"
+        assert _probe_rows() == ()
+
+        with pytest.raises(CommandError, match="may have committed"):
+            _reconcile_command("--clear", "--attempt-id", str(attempt.attempt_id))
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        restored = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored.replay_pending is True
+        assert restored.purge_id is not None
+
+
+def test_reconcile_restore_refuses_a_stale_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """Evidence that finished before the marker was written cannot clear it."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        marker = OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        )
+        OrganizationRestoreAttempt.objects.filter(
+            attempt_id=attempt.attempt_id,
+        ).update(finished_at=marker.completed_at - timedelta(seconds=1))
+
+        with pytest.raises(CommandError, match="stale"):
+            _reconcile_command("--clear", "--attempt-id", str(attempt.attempt_id))
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+
+def test_reconcile_restore_refuses_lease_contention(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A running lifecycle operation refuses the clear without losing evidence."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            # The read-only report takes no lease, so it runs while one is held.
+            report = _reconcile_command()
+            assert "Replay marker: PENDING" in report
+            with pytest.raises(CommandError, match="already in progress"):
+                _reconcile_command(
+                    "--clear",
+                    "--attempt-id",
+                    str(attempt.attempt_id),
+                )
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        assert _probe_rows() == (attempt.probe_name,)
+
+
+def test_reconcile_restore_refuses_a_live_purged_organization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """E006 blocks a clear even when the attempt itself proved a rollback."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        Organization.objects.create(
+            pk=organization.pk,
+            name="Restored Live Copy",
+            slug="restored-live-copy",
+        )
+
+        with pytest.raises(CommandError, match="E006"):
+            _reconcile_command("--clear", "--attempt-id", str(attempt.attempt_id))
+
+        assert _restore_check_ids() == (
+            "quickscale_orgs.E005",
+            "quickscale_orgs.E006",
+        )
+        assert _probe_rows() == (attempt.probe_name,)
+
+
+def test_reconcile_restore_refuses_unreconciled_cross_database_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A failed copy restore keeps the marker until a retry reconciles it."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        source_record = PurgeHistoryRecord(
+            table_name=OrganizationPurgeHistory._meta.db_table,
+            organization_id=uuid.uuid4(),
+            purge_id=uuid.uuid4(),
+            completed_at=timezone.now() + timedelta(seconds=1),
+        )
+        with _source_database() as (source_name, source_url):
+            _seed_source_purge_history(source_name, source_record)
+            artifact.metadata_json = {
+                **artifact.metadata_json,
+                "source_database_identity": _source_database_identity(source_name),
+                "source_purge_history": [],
+            }
+            artifact.save(update_fields=["metadata_json"])
+            monkeypatch.setenv("QS_BACKUPS_SOURCE_DB_URL", source_url)
+            _run_failed_restore_with_probe(artifact)
+            # A later in-place retry must not discharge the copy's imported
+            # source-history obligation.
+            artifact.metadata_json = {
+                key: value
+                for key, value in artifact.metadata_json.items()
+                if key not in {"source_database_identity", "source_purge_history"}
+            }
+            artifact.save(update_fields=["metadata_json"])
+            monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+            _run_failed_restore_with_probe(artifact)
+
+        attempts = read_attempts()
+        assert [attempt.cross_database for attempt in attempts] == [True, False]
+        assert OrganizationPurgeHistory.objects.filter(
+            organization_id=source_record.organization_id,
+            replay_pending=True,
+        ).exists()
+        attempt = current_attempt(attempts)
+        assert attempt is not None
+
+        with pytest.raises(CommandError, match="cross-database"):
+            _reconcile_command("--clear", "--attempt-id", str(attempt.attempt_id))
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+
+def test_reconcile_restore_refuses_an_unverified_archive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """Without a verified migration recorder, a surviving probe proves nothing."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact, supported=False)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        assert attempt.probe_supported is False
+        assert _probe_rows() == ()
+
+        with pytest.raises(CommandError, match="could not be verified"):
+            _reconcile_command("--clear", "--attempt-id", str(attempt.attempt_id))
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+
+def test_reconcile_restore_refuses_a_retry_chain_after_a_committed_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A later rollback never erases an earlier committed attempt's obligation."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact, commit=True)
+        _run_failed_restore_with_probe(artifact)
+        attempts = read_attempts()
+        assert len(attempts) == 2
+        assert [attempt.outcome for attempt in attempts] == [
+            "committed",
+            "rolled_back",
+        ]
+        current = current_attempt(attempts)
+        assert current is not None
+        assert _probe_rows() == (current.probe_name,)
+
+        report = _reconcile_command()
+        assert "Earlier restore attempt(s) did not prove a rollback" in report
+        with pytest.raises(CommandError, match="Earlier restore attempt"):
+            _reconcile_command("--clear", "--attempt-id", str(current.attempt_id))
+
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+def test_reconcile_restore_reports_e006_without_a_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A live organization with a purge row blocks deployment on its own."""
+    with _isolated_environment(tmp_path, monkeypatch):
+        organization = Organization.objects.create(
+            name="Live Without Marker",
+            slug="live-without-marker",
+        )
+        OrganizationPurgeHistory.objects.create(
+            purge_id=uuid.uuid4(),
+            organization_id=organization.pk,
+            completed_at=timezone.now(),
+        )
+
+        report = _reconcile_command()
+        assert "Replay marker: none" in report
+        assert "quickscale_orgs.E006" in report
+        assert "Deployment blocked" in report
+        assert "Safe to clear: yes" not in report
+        assert Organization.objects.filter(pk=organization.pk).exists()
+
+
+def test_restore_probe_survives_a_rolled_back_archive() -> None:
+    """A real archive proves the probe's commit/rollback behavior."""
+    if not shutil.which("pg_dump") or not shutil.which("pg_restore"):
+        pytest.skip("PostgreSQL client tools are not installed")
+    archive_directory = Path(tempfile.mkdtemp(prefix="qs-probe-archive-"))
+    archive = archive_directory / "probe.dump"
+    try:
+        with _source_database() as (_database_name, database_url):
+            with psycopg2.connect(database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "CREATE TABLE django_migrations ("
+                        "id serial PRIMARY KEY, "
+                        "app varchar(255) NOT NULL, "
+                        "name varchar(255) NOT NULL, "
+                        "applied timestamptz NOT NULL)"
+                    )
+            dump = subprocess.run(
+                [
+                    "pg_dump",
+                    "--format=c",
+                    "--file",
+                    str(archive),
+                    database_url,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert dump.returncode == 0, dump.stderr
+            with psycopg2.connect(database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "INSERT INTO django_migrations (app, name, applied) "
+                        "VALUES ('quickscale_restore_probe', %s, now())",
+                        ("qs-restore-real",),
+                    )
+                    cursor.execute(
+                        "CREATE VIEW restore_probe_guard AS "
+                        "SELECT * FROM django_migrations"
+                    )
+            restore = [
+                "pg_restore",
+                "--clean",
+                "--if-exists",
+                "--single-transaction",
+                "--dbname",
+                database_url,
+                str(archive),
+            ]
+            rolled_back = subprocess.run(
+                restore,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert rolled_back.returncode != 0, rolled_back.stdout
+            with psycopg2.connect(database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT count(*) FROM django_migrations "
+                        "WHERE app = 'quickscale_restore_probe'"
+                    )
+                    assert cursor.fetchone()[0] == 1
+                    cursor.execute("DROP VIEW restore_probe_guard")
+            committed = subprocess.run(
+                restore,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert committed.returncode == 0, committed.stderr
+            with psycopg2.connect(database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT count(*) FROM django_migrations "
+                        "WHERE app = 'quickscale_restore_probe'"
+                    )
+                    assert cursor.fetchone()[0] == 0
+    finally:
+        shutil.rmtree(archive_directory, ignore_errors=True)
+
+
+def test_reconciled_clear_refuses_a_changed_marker_generation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """Losing the lease after validation cannot clear a newer marker."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        marker = OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        )
+        inspected_at = marker.completed_at
+        # A retry wrote a newer marker after the report was read.
+        marker.completed_at = inspected_at + timedelta(seconds=1)
+        marker.save(update_fields=["completed_at"])
+
+        with pytest.raises(PurgeAuthorityError, match="changed after it was inspected"):
+            clear_reconciled_replay_marker(
+                marker_recorded_at=inspected_at,
+                attempt_ids=(attempt.attempt_id,),
+                probe_names=(attempt.probe_name,),
+            )
+
+        marker.refresh_from_db()
+        assert marker.replay_pending is True
+        assert _probe_rows() == (attempt.probe_name,)
+        assert OrganizationRestoreAttempt.objects.filter(
+            attempt_id=attempt.attempt_id,
+        ).exists()
+
+
+def test_reconcile_restore_does_not_call_unavailable_evidence_a_deploy_blocker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A clean pre-0005 target reports the evidence gap without a false block."""
+    with _isolated_environment(tmp_path, monkeypatch):
+        with patch(
+            "quickscale_modules_orgs._restore_reconciliation.read_attempts",
+            side_effect=DatabaseError("missing evidence table"),
+        ):
+            report = _reconcile_command()
+
+        assert "Replay marker: none" in report
+        assert "Deployment blocked" not in report
+        assert "Restore-attempt evidence: unavailable" in report

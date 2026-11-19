@@ -61,8 +61,29 @@ recorded durably. The completed-restore metadata is written only after the re-ap
 marker clearance succeed, so it does not separate these outcomes either. The absence of
 `quickscale_orgs.E006` is not proof of a rollback: a committed restore can contain no live purged
 organization, and a cross-database restore writes the source's history rows before `pg_restore`,
-so `E006` can fire even when the target was not replaced. Keep the deploy blocked and retry the
-restore. A committed restore can replace the catalog row an artifact-ID retry looks up. When that
+so `E006` can fire even when the target was not replaced.
+
+The restore records additive per-attempt evidence and a target-database commit probe before
+`pg_restore`. The probe is a migration-recorder row that the archive's single transaction replaces
+only when it commits, so a surviving probe from a recorded attempt proves that attempt did not
+commit. The archive must carry the exact schema-qualified migration-recorder definition; otherwise
+the report marks the probe unsupported and the marker stays; keep the deploy blocked and
+escalate that state. Each retry is
+a separate evidence row, so a later rollback never erases an earlier unresolved attempt. Run `quickscale_orgs_reconcile_restore` with no arguments for a read-only
+report of the marker, the attempt chain, the probe, the recorded history and E006; it names every
+blocker and prints the exact `--clear --attempt-id <uuid>` action only when the latest attempt is a
+terminal `rolled_back`, its probe survives, every earlier attempt in the chain also proved a
+rollback, the recorded history is unchanged and E006 is clear. The clear takes the target lifecycle
+lease, rechecks the chain and history, and removes the marker and probes atomically. An ambiguous
+or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a concurrent lifecycle
+operation, a live purged organization or an unreconciled cross-database history refuses and
+preserves every purge record. When the command refuses, retry only when every prior attempt is
+`rolled_back`, `completed` or `not_started`; otherwise keep the deploy blocked and escalate. A retry that completes proves its own replay, but a prior attempt with no recorded outcome
+keeps the marker set because its process may still commit; the same applies to a prior
+`committed` or `unknown` outcome. A retry clears only when every prior attempt is `rolled_back`,
+`completed` or `not_started`. That lease-loss recovery is the open
+`dr-advisory-lock-loss-unfenced` watch, not something this command can clear. A committed restore
+can replace the catalog row an artifact-ID retry looks up. When that
 row is gone, restore the dump through the saved report as described under
 [Restoring without a catalog row](#restoring-without-a-catalog-row). Keep the dump and its JSON
 snapshot report outside the database. Do not delete the marker or the history row by hand.

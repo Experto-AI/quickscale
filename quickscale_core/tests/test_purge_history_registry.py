@@ -339,7 +339,7 @@ def test_registration_requires_paired_replay_pending_hooks() -> None:
             "history",
             read=lambda: (),
             reapply=lambda records: None,
-            clear_replay_pending=lambda: None,
+            clear_replay_pending=lambda *_args: None,
         )
 
 
@@ -348,7 +348,7 @@ def test_registration_requires_read_and_reapply_for_marker_hooks() -> None:
         purge_authority.register_purge_history_table(
             "history",
             mark_replay_pending=lambda records: None,
-            clear_replay_pending=lambda: None,
+            clear_replay_pending=lambda *_args: None,
         )
 
 
@@ -361,14 +361,14 @@ def test_replay_pending_marker_routes_records_to_their_own_source() -> None:
         read=lambda: (first,),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: seen.update(a=tuple(records)),
-        clear_replay_pending=lambda: None,
+        clear_replay_pending=lambda *_args: None,
     )
     purge_authority.register_purge_history_table(
         "b_history",
         read=lambda: (second,),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: seen.update(b=tuple(records)),
-        clear_replay_pending=lambda: None,
+        clear_replay_pending=lambda *_args: None,
     )
 
     purge_authority.mark_purge_history_replay_pending((second, first))
@@ -407,7 +407,7 @@ def test_replay_pending_marker_failure_names_its_table() -> None:
         read=lambda: (),
         reapply=lambda records: None,
         mark_replay_pending=_fail,
-        clear_replay_pending=lambda: None,
+        clear_replay_pending=lambda *_args: None,
     )
 
     with pytest.raises(
@@ -417,6 +417,30 @@ def test_replay_pending_marker_failure_names_its_table() -> None:
         purge_authority.mark_purge_history_replay_pending((_record("history"),))
 
 
+def test_registration_rejects_a_zero_argument_clear_hook() -> None:
+    """An old no-argument clearer is refused before a destructive restore."""
+    with pytest.raises(TypeError, match="generation token"):
+        purge_authority.register_purge_history_table(
+            "legacy_history",
+            read=lambda: (),
+            reapply=lambda records: None,
+            mark_replay_pending=lambda records: None,
+            clear_replay_pending=lambda: None,
+        )
+
+
+def test_registration_rejects_a_clear_hook_needing_a_third_argument() -> None:
+    """A clearer that cannot bind exactly two values fails registration."""
+    with pytest.raises(TypeError, match="generation token"):
+        purge_authority.register_purge_history_table(
+            "third_argument_history",
+            read=lambda: (),
+            reapply=lambda records: None,
+            mark_replay_pending=lambda records: None,
+            clear_replay_pending=lambda token, attempt, extra: None,
+        )
+
+
 def test_clear_replay_pending_calls_each_registered_source() -> None:
     calls: list[str] = []
     purge_authority.register_purge_history_table(
@@ -424,18 +448,19 @@ def test_clear_replay_pending_calls_each_registered_source() -> None:
         read=lambda: (),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: None,
-        clear_replay_pending=lambda: calls.append("a"),
+        clear_replay_pending=lambda *_args: calls.append("a"),
     )
     purge_authority.register_purge_history_table(
         "b_history",
         read=lambda: (),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: None,
-        clear_replay_pending=lambda: calls.append("b"),
+        clear_replay_pending=lambda *_args: calls.append("b"),
     )
 
     purge_authority.clear_purge_history_replay_pending(
-        (_record("b_history"), _record("a_history"))
+        (_record("b_history"), _record("a_history")),
+        {},
     )
 
     assert calls == ["a", "b"]
@@ -452,11 +477,11 @@ def test_clear_replay_pending_refuses_a_table_without_a_clearer() -> None:
         purge_authority.PurgeAuthorityError,
         match="cannot be cleared",
     ):
-        purge_authority.clear_purge_history_replay_pending((_record("history"),))
+        purge_authority.clear_purge_history_replay_pending((_record("history"),), {})
 
 
 def test_clear_replay_pending_without_records_does_nothing() -> None:
-    purge_authority.clear_purge_history_replay_pending(())
+    purge_authority.clear_purge_history_replay_pending((), {})
 
 
 def test_replay_pending_marker_runs_without_known_records() -> None:
@@ -466,7 +491,7 @@ def test_replay_pending_marker_runs_without_known_records() -> None:
         read=lambda: (),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: seen.append(tuple(records)),
-        clear_replay_pending=lambda: None,
+        clear_replay_pending=lambda *_args: None,
     )
 
     purge_authority.mark_purge_history_replay_pending(())
@@ -481,10 +506,10 @@ def test_clear_replay_pending_runs_without_known_records() -> None:
         read=lambda: (),
         reapply=lambda records: None,
         mark_replay_pending=lambda records: None,
-        clear_replay_pending=lambda: calls.append("clear"),
+        clear_replay_pending=lambda *_args: calls.append("clear"),
     )
 
-    purge_authority.clear_purge_history_replay_pending(())
+    purge_authority.clear_purge_history_replay_pending((), {})
 
     assert calls == ["clear"]
 

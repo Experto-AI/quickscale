@@ -8,6 +8,7 @@ from quickscale_core.dr_engine._lock import (
     lifecycle_lease_directory,
 )
 
+import hashlib
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -71,13 +72,69 @@ def _snapshot(**overrides: object) -> SimpleNamespace:
     return SimpleNamespace(**(values | overrides))
 
 
+def _materialize_archive(path: Path, artifact: object | None) -> None:
+    """Write the archive the restore wrapper validates and copies."""
+    content = b"PGDMP" + b"\x00" * 16
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    if artifact is not None:
+        artifact.local_path = str(path)  # type: ignore[attr-defined]
+        artifact.checksum_sha256 = hashlib.sha256(content).hexdigest()  # type: ignore[attr-defined]
+        artifact.size_bytes = len(content)  # type: ignore[attr-defined]
+
+
 def _source(path: Path, artifact: object | None = None) -> ResolvedRestoreSource:
+    _materialize_archive(path, artifact)
     return ResolvedRestoreSource(
         confirmation_value=path.name,
         local_path=path,
         backup_format="pg_dump_custom",
         artifact=cast(ArtifactLike | None, artifact),
     )
+
+
+def test_restore_accepts_a_materialized_path_that_differs_from_the_catalog(
+    tmp_path: Path,
+) -> None:
+    """The pre-copy check follows the resolved path, not the catalog path."""
+    content = b"PGDMP" + b"\x00" * 16
+    materialized = tmp_path / "materialized.dump"
+    materialized.write_bytes(content)
+    artifact = _artifact(
+        local_path=str(tmp_path / "missing.dump"),
+        checksum_sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content),
+    )
+    source = ResolvedRestoreSource(
+        confirmation_value="materialized.dump",
+        local_path=materialized,
+        backup_format="pg_dump_custom",
+        artifact=cast(ArtifactLike, artifact),
+    )
+
+    _restore._validated_restore_source(source, "materialized.dump")
+
+
+def test_restore_refuses_a_non_regular_artifact_path(tmp_path: Path) -> None:
+    """The pre-copy check refuses a directory-backed artifact."""
+    directory = tmp_path / "archive-dir"
+    directory.mkdir()
+    artifact = _artifact(local_path=str(directory))
+    source = ResolvedRestoreSource(
+        confirmation_value="archive-dir",
+        local_path=directory,
+        backup_format="pg_dump_custom",
+        artifact=cast(ArtifactLike, artifact),
+    )
+
+    with pytest.raises(BackupRestoreBlocked, match="not a regular file"):
+        _restore._execute_restore_for_resolved_source(
+            source,
+            confirmation="archive-dir",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+        )
 
 
 class TestRestoreResolutionAndGuards:
@@ -182,8 +239,11 @@ class TestRestoreResolutionAndGuards:
                 return_value="policy",
             ),
         ):
-            core.return_value.__enter__.return_value = _source(
-                Path("/tmp/source.dump"), artifact
+            core.return_value.__enter__.return_value = ResolvedRestoreSource(
+                confirmation_value="source.dump",
+                local_path=Path("/tmp/source.dump"),
+                backup_format="pg_dump_custom",
+                artifact=cast(ArtifactLike, artifact),
             )
             core.return_value.__exit__.return_value = None
             with _restore._resolve_restore_source(snapshot_id="snap-b2") as result:
@@ -361,7 +421,12 @@ class TestRestoreResolutionAndGuards:
         }
 
     def test_restore_backup_source_resolves_then_executes_in_order(self) -> None:
-        source = _source(Path("/tmp/file.dump"))
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
         result = RestoreResult(executed=False, dry_run=True, message="ok")
         with (
             patch(
@@ -407,7 +472,12 @@ class TestRestoreResolutionAndGuards:
     def test_restore_backup_source_forwards_the_source_lost_acknowledgement(
         self,
     ) -> None:
-        source = _source(Path("/tmp/file.dump"))
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
         result = RestoreResult(executed=False, dry_run=True, message="ok")
         with (
             patch(
@@ -429,7 +499,12 @@ class TestRestoreResolutionAndGuards:
         assert execute.call_args.kwargs["source_lost_confirmation"] == "source_db"
 
     def test_restore_backup_source_passes_recorded_migration_hashes(self) -> None:
-        source = _source(Path("/tmp/file.dump"))
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
         result = RestoreResult(executed=False, dry_run=True, message="ok")
         with (
             patch(

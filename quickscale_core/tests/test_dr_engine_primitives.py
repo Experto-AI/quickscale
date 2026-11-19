@@ -25,6 +25,7 @@ from quickscale_core.dr_engine.primitives import (
     _SNAPSHOT_DB_DIRECTORY_NAME,
     _SNAPSHOT_MEDIA_DIRECTORY_NAME,
     _SUPPORTED_BACKUP_MANIFEST_VERSIONS,
+    _archive_table_names,
     _build_pg_dump_command,
     _build_pg_restore_command,
     _build_snapshot_child_descriptor,
@@ -684,3 +685,82 @@ class TestGuidanceText:
         guidance = _postgresql_18_client_tooling_guidance()
         assert "18" in guidance
         assert "pg_dump" in guidance
+
+
+class TestArchiveTableNames:
+    def test_reads_schema_qualified_definitions_from_the_toc(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout=(
+                "215; 1259 16385 TABLE public django_migrations postgres\n"
+                "216; 0 16385 TABLE DATA public django_migrations postgres\n"
+                "217; 1259 16400 TABLE public quickscale_orgs_organization postgres\n"
+                "218; 1259 16401 TABLE audit django_migrations postgres\n"
+            ),
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            names = _archive_table_names(Path("dump"))
+
+        assert names == frozenset(
+            {
+                "public.django_migrations",
+                "public.quickscale_orgs_organization",
+                "audit.django_migrations",
+            }
+        )
+
+    def test_a_data_only_entry_is_not_a_table_definition(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout=("216; 0 16385 TABLE DATA public django_migrations postgres\n"),
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            assert _archive_table_names(Path("dump")) is None
+
+    def test_returns_none_when_the_client_is_missing(self) -> None:
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            side_effect=FileNotFoundError,
+        ):
+            assert _archive_table_names(Path("dump")) is None
+
+    def test_returns_none_when_the_archive_is_unreadable(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=1,
+            stdout="",
+            stderr="pg_restore: error: input file is not a valid archive",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            assert _archive_table_names(Path("dump")) is None
+
+    def test_returns_none_without_a_table_entry(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout="215; 1259 16385 SEQUENCE public seq postgres\n",
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            assert _archive_table_names(Path("dump")) is None
