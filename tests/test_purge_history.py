@@ -43,6 +43,7 @@ from quickscale_modules_orgs._reconciliation_clear import (
     clear_reconciled_replay_marker,
 )
 from quickscale_modules_orgs._restore_reconciliation import (
+    complete_restore_attempt,
     finish_restore_attempt,
 )
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
@@ -412,6 +413,99 @@ def test_success_clear_refuses_an_unresolved_earlier_attempt() -> None:
         is True
     )
     assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finish_does_not_overwrite_a_superseded_attempt() -> None:
+    """A delayed failure writer keeps a retry's terminal supersede."""
+    attempt_id = uuid.uuid4()
+    finished_at = timezone.now() - timedelta(seconds=1)
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=finished_at,
+        outcome="superseded",
+        detail="superseded by the completing attempt",
+    )
+    attempt = RestoreAttempt(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        source="source",
+        target_database="target",
+    )
+
+    finish_restore_attempt(attempt, "a delayed failure")
+
+    row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
+    assert row.outcome == "superseded"
+    assert row.finished_at == finished_at
+    assert row.detail == "superseded by the completing attempt"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finish_keeps_a_supersede_committed_after_its_read() -> None:
+    """The conditional write loses to a retry that supersedes after the read."""
+    attempt_id = uuid.uuid4()
+    superseding_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        outcome="started",
+        probe_supported=True,
+        probe_name="qs-restore-race",
+    )
+    attempt = RestoreAttempt(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        source="source",
+        target_database="target",
+    )
+
+    def supersede_after_read(_probe_name: str) -> bool:
+        OrganizationRestoreAttempt.objects.filter(attempt_id=attempt_id).update(
+            outcome="superseded",
+            finished_at=timezone.now(),
+            detail=f"superseded by {superseding_id}",
+        )
+        return True
+
+    with patch(
+        "quickscale_modules_orgs._restore_reconciliation._probe_exists",
+        side_effect=supersede_after_read,
+    ):
+        finish_restore_attempt(attempt, "a delayed failure")
+
+    row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
+    assert row.outcome == "superseded"
+    assert row.detail == f"superseded by {superseding_id}"
+    assert row.finished_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_complete_does_not_overwrite_a_superseded_attempt() -> None:
+    """A delayed success writer keeps a retry's terminal supersede."""
+    attempt_id = uuid.uuid4()
+    finished_at = timezone.now() - timedelta(seconds=1)
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=finished_at,
+        outcome="superseded",
+        detail="superseded by the completing attempt",
+    )
+    attempt = RestoreAttempt(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        source="source",
+        target_database="target",
+    )
+
+    complete_restore_attempt(attempt)
+
+    row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
+    assert row.outcome == "superseded"
+    assert row.finished_at == finished_at
+    assert row.detail == "superseded by the completing attempt"
 
 
 @pytest.mark.django_db(transaction=True)

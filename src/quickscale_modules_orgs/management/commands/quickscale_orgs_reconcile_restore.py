@@ -4,8 +4,8 @@ A restore writes a durable replay-pending marker immediately before
 ``pg_restore`` and clears it only after every recorded purge is re-applied.  A
 runner failure leaves the marker set, so ``quickscale_orgs.E005`` blocks
 ``manage.py check`` and the pre-deploy ``migrate``.  A non-zero ``pg_restore``
-exit is not proof of a rollback, and SA469 proved a committed attempt can leave
-the same marker state.
+exit is not proof of a rollback, and a completed attempt can leave the same
+marker state.
 
 This command is read-only by default: it reports the marker, the recorded
 restore attempts and their outcomes, the target-database commit probe, the
@@ -13,7 +13,8 @@ purge history and the live-organization (E006) invariant, and names every
 reason deployment remains blocked.  ``--clear --attempt-id <uuid>`` is the
 explicit reconciliation action.  It holds the target lifecycle lease,
 rechecks the latest attempt and the whole retry chain, and removes the marker
-and probes atomically only when every attempt is proved to have rolled back.
+and probes atomically only when the latest attempt is a proved rollback and
+every earlier attempt is resolved.
 An ambiguous commit, stale attempt, unconfirmed or unreadable probe, lease
 contention, live purged organization (E006) or an unreconciled cross-database
 history refuses without changing the marker or any purge record.
@@ -46,8 +47,8 @@ _PROBE_DESCRIPTIONS = {
 class Command(BaseCommand):
     help = (
         "Inspect an interrupted restore's purge replay-pending marker and, with "
-        "--clear and the current attempt id, clear it only when the restore "
-        "attempt chain is proved to have rolled back."
+        "--clear and the current attempt id, clear it only when the latest "
+        "attempt is a proved rollback and every earlier attempt is resolved."
     )
 
     # The marker is the deploy-blocking E005 state this command exists to
@@ -62,7 +63,8 @@ class Command(BaseCommand):
             help=(
                 "Clear the replay marker and its commit probes after rechecking "
                 "the latest attempt and the retry chain under the target "
-                "lifecycle lease. Requires --attempt-id and a proved rollback."
+                "lifecycle lease. Requires --attempt-id; clears only a proved "
+                "latest rollback with every earlier attempt resolved."
             ),
         )
         parser.add_argument(

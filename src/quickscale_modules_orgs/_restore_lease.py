@@ -18,10 +18,12 @@ from quickscale_modules_orgs._purge_history import (
 from quickscale_modules_orgs._restore_reconciliation import (
     RESTORE_PROBE_TABLE,
     _attempt_history,
+    _DETAIL_LIMIT,
 )
 from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
+    RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
 )
 
 
@@ -168,9 +170,21 @@ def clear_organization_replay_on_lease(
 def _retire_attempts(
     cursor: Any, table: sql.Identifier, token: datetime, attempt_id: UUID
 ) -> None:
+    """Resolve the recorded attempt chain for a completed restore.
+
+    The completing restore proved its own replay under the verified lease, so
+    it discharges every earlier unresolved, unknown, committed or unfinished
+    attempt that started before it: those rows are recorded ``superseded`` by
+    the completing attempt and kept as history.  Resolved earlier rows and the
+    completing row are removed.  A row ordered ahead of the completing attempt
+    (a late-skewed start) or one that did not start strictly earlier refuses
+    the clear and keeps every row, so an unproved attempt never loses its
+    evidence.  Every write runs on the caller's lease cursor, so a terminated
+    backend or a competing restore rolls it back atomically.
+    """
     cursor.execute(
         sql.SQL(
-            "SELECT attempt_id::text, started_at, finished_at, outcome FROM {} "
+            "SELECT attempt_id::text, started_at, finished_at, outcome, detail FROM {} "
             "ORDER BY started_at DESC, attempt_id DESC FOR UPDATE"
         ).format(table)
     )
@@ -182,15 +196,34 @@ def _retire_attempts(
         raise PurgeAuthorityError(
             "A newer restore attempt superseded this completion; its marker and evidence were kept."
         )
-    if any(row[2] is None for row in prior):
-        raise PurgeAuthorityError(
-            "An overlapping restore attempt has not completed; its marker and evidence were kept."
-        )
-    if any(row[3] not in {"rolled_back", "completed", "not_started"} for row in prior):
-        raise PurgeAuthorityError(
-            "An earlier restore attempt has an unresolved outcome; its marker and evidence were kept."
+    delete_ids = [current[0]]
+    superseded: list[tuple[str, str]] = []
+    for row in prior:
+        if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+            delete_ids.append(row[0])
+            continue
+        # A supersede needs proof that the earlier attempt really started
+        # before this completion.  Equal or later starts keep their evidence
+        # and stop the clear, as does the ordered-ahead row above.
+        if row[1] >= current[1]:
+            raise PurgeAuthorityError(
+                "An earlier restore attempt did not start before this completion; "
+                "its marker and evidence were kept."
+            )
+        detail = f"superseded by {attempt_id}"
+        if row[4]:
+            detail = f"{detail}; {row[4]}"
+        superseded.append((row[0], detail[:_DETAIL_LIMIT]))
+    for attempt_text, detail in superseded:
+        cursor.execute(
+            sql.SQL(
+                "UPDATE {} SET outcome = 'superseded', "
+                "finished_at = COALESCE(finished_at, %s), detail = %s "
+                "WHERE attempt_id = %s::uuid"
+            ).format(table),
+            (token, detail, attempt_text),
         )
     cursor.execute(
         sql.SQL("DELETE FROM {} WHERE attempt_id = ANY(%s::uuid[])").format(table),
-        ([row[0] for row in rows],),
+        (delete_ids,),
     )
