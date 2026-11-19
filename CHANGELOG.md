@@ -186,6 +186,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `QS_NOTIFICATIONS_*`, `QS_ORGS_*`, `QS_SOCIAL_*` and `QS_STORAGE_*` settings and
     environment variables; a leftover `QUICKSCALE_<MODULE>_*` setting refuses startup as
     retired.
+  - **Module settings readers validate, never coerce.** The blog RSS route reads
+    `QS_BLOG_RSS_ENABLED` directly, the social error payload reports unavailable option values
+    as `null` instead of manifest defaults, and the module-convention gate rejects an
+    `isinstance()` branch over a declared setting and a conditional fallback that repeats a
+    manifest default.
   - **Repo tooling leaves the product env-var namespace.** Runner scripts read `_QS_*`
     variables, `make test-integration JOBS=N` and `make ci CI_PARALLEL=0` replace the
     tooling `QS_*` knobs, and no tooling reads `QS_`; the shipped generator keeps its

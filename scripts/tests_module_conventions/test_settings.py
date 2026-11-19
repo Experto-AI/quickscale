@@ -300,6 +300,227 @@ def test_duplicated_default_control() -> None:
     assert _violations(checker.rule_3_settings_reads, reader) == []
 
 
+def test_coercing_reader_and_conditional_default_control() -> None:
+    """Coherence gap 52: no runtime coercion and no conditional code default."""
+    module = _golden_module()
+    assert _violations(checker.rule_3_settings_reads, module) == []
+    coercing_alias = _with_files(
+        module,
+        urls=(
+            "from django.conf import settings\n\n"
+            "def rss_enabled() -> bool:\n"
+            "    value = settings.QUICKSCALE_DEMO_ENABLED\n"
+            "    if isinstance(value, str):\n"
+            "        return value.strip().lower() in {'1', 'true'}\n"
+            "    return bool(value)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_ENABLED with isinstance()" in violation
+        for violation in _violations(checker.rule_3_settings_reads, coercing_alias)
+    )
+    coercing_direct = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    if isinstance(settings.QUICKSCALE_DEMO_ENABLED, str):\n"
+            "        return False\n"
+            "    return bool(settings.QUICKSCALE_DEMO_ENABLED)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_ENABLED with isinstance()" in violation
+        for violation in _violations(checker.rule_3_settings_reads, coercing_direct)
+    )
+    module_with_snapshot = _with_files(
+        module,
+        **{
+            "_settings.py": (
+                "from dataclasses import dataclass\n\n\n"
+                "@dataclass(frozen=True)\n"
+                "class DemoRuntimeSettingsSnapshot:\n"
+                "    cdn_url: str\n\n\n"
+                "def get_demo_runtime_settings() -> DemoRuntimeSettingsSnapshot:\n"
+                "    return DemoRuntimeSettingsSnapshot(cdn_url='/demo/')\n"
+            )
+        },
+    )
+    conditional_default = _with_files(
+        module_with_snapshot,
+        services=(
+            "from quickscale_modules_demo._settings import DemoRuntimeSettingsSnapshot\n\n"
+            "def payload(\n"
+            "    runtime_settings: DemoRuntimeSettingsSnapshot | None = None,\n"
+            "):\n"
+            "    return {\n"
+            "        'cdn_url': (\n"
+            "            runtime_settings.cdn_url\n"
+            "            if runtime_settings is not None\n"
+            "            else '/demo/'\n"
+            "        ),\n"
+            "    }\n"
+        ),
+    )
+    assert any(
+        "writes a code default for option 'cdn_url'" in violation
+        for violation in _violations(checker.rule_3_settings_reads, conditional_default)
+    )
+    mirrored_default = _with_files(
+        module_with_snapshot,
+        services=(
+            "from quickscale_modules_demo._settings import DemoRuntimeSettingsSnapshot\n\n"
+            "def payload(\n"
+            "    runtime_settings: DemoRuntimeSettingsSnapshot | None = None,\n"
+            "):\n"
+            "    return '/demo/' if runtime_settings is None else runtime_settings.cdn_url\n"
+        ),
+    )
+    assert any(
+        "writes a code default for option 'cdn_url'" in violation
+        for violation in _violations(checker.rule_3_settings_reads, mirrored_default)
+    )
+    explicit_absence = _with_files(
+        module_with_snapshot,
+        services=(
+            "from quickscale_modules_demo._settings import DemoRuntimeSettingsSnapshot\n\n"
+            "def payload(\n"
+            "    runtime_settings: DemoRuntimeSettingsSnapshot | None = None,\n"
+            "):\n"
+            "    return runtime_settings.cdn_url if runtime_settings is not None else None\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, explicit_absence) == []
+    unrelated_fallback = _with_files(
+        module,
+        services=(
+            "def avatar(profile=None):\n"
+            "    return profile.avatar_url if profile is not None else '/demo/'\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, unrelated_fallback) == []
+    unrelated_same_name = _with_files(
+        module,
+        services=(
+            "def avatar(profile=None):\n"
+            "    return profile.cdn_url if profile is not None else '/demo/'\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, unrelated_same_name) == []
+    literal_on_presence = _with_files(
+        module_with_snapshot,
+        services=(
+            "from quickscale_modules_demo._settings import DemoRuntimeSettingsSnapshot\n\n"
+            "def payload(\n"
+            "    runtime_settings: DemoRuntimeSettingsSnapshot | None = None,\n"
+            "):\n"
+            "    return '/demo/' if runtime_settings is not None else runtime_settings.cdn_url\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, literal_on_presence) == []
+    settings_read_fallback = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def cdn() -> str:\n"
+            "    return (\n"
+            "        settings.QUICKSCALE_DEMO_CDN_URL\n"
+            "        if settings.QUICKSCALE_DEMO_CDN_URL is not None\n"
+            "        else '/demo/'\n"
+            "    )\n"
+        ),
+    )
+    assert any(
+        "writes a code default for option 'cdn_url'" in violation
+        for violation in _violations(checker.rule_3_settings_reads, settings_read_fallback)
+    )
+    reassigned_reader = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def label() -> str:\n"
+            "    value = settings.QUICKSCALE_DEMO_BACKEND\n"
+            "    if value == 'remote':\n"
+            "        value = settings.QUICKSCALE_DEMO_CDN_URL\n"
+            "    return value\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, reassigned_reader) == []
+    reassigned_non_setting = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def checked(payload):\n"
+            "    value = settings.QUICKSCALE_DEMO_ENABLED\n"
+            "    value = payload.get('value')\n"
+            "    return isinstance(value, dict)\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, reassigned_non_setting) == []
+    loop_binding = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def checked(payloads):\n"
+            "    value = settings.QUICKSCALE_DEMO_ENABLED\n"
+            "    for value in payloads:\n"
+            "        if isinstance(value, dict):\n"
+            "            return value\n"
+            "    return None\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, loop_binding) == []
+    unrelated_settings_name = _with_files(
+        module,
+        services=(
+            "def checked(profile_settings):\n"
+            "    return isinstance(profile_settings.QUICKSCALE_DEMO_ENABLED, dict)\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, unrelated_settings_name) == []
+    getter_default = _with_files(
+        module_with_snapshot,
+        services=(
+            "from quickscale_modules_demo._settings import get_demo_runtime_settings\n\n"
+            "def payload():\n"
+            "    runtime_settings = get_demo_runtime_settings()\n"
+            "    return (\n"
+            "        runtime_settings.cdn_url\n"
+            "        if runtime_settings is not None\n"
+            "        else '/demo/'\n"
+            "    )\n"
+        ),
+    )
+    assert any(
+        "writes a code default for option 'cdn_url'" in violation
+        for violation in _violations(checker.rule_3_settings_reads, getter_default)
+    )
+    unrelated_getter = _with_files(
+        module,
+        services=(
+            "def payload(profile_store=None):\n"
+            "    profile = profile_store.get_runtime_settings()\n"
+            "    return profile.cdn_url if profile is not None else '/demo/'\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, unrelated_getter) == []
+    deep_attribute = "x" + ".a" * 1400
+    deep_expression = _with_files(
+        module,
+        services=(
+            f"def payload(x=None):\n    return {deep_attribute} if x is not None else '/demo/'\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, deep_expression) == []
+    raw_reader = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\nBACKEND = settings.QUICKSCALE_DEMO_BACKEND\n"
+        ),
+    )
+    assert _violations(checker.rule_3_settings_reads, raw_reader) == []
+
+
 def test_derived_setting_consumer_control() -> None:
     """Coherence proposal 3: a derived setting is read or it is not accepted."""
     module = _golden_module()

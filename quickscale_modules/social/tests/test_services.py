@@ -26,6 +26,7 @@ from quickscale_modules_social._contracts import (
     SOCIAL_STATUS_DISABLED,
     SOCIAL_STATUS_EMPTY,
     SOCIAL_STATUS_ENABLED,
+    SOCIAL_STATUS_ERROR,
     normalize_social_provider_allowlist,
     normalize_social_url,
     resolve_social_embed_metadata,
@@ -738,6 +739,50 @@ def test_build_social_embeds_payload_uses_empty_state_for_missing_table(
     assert payload["total_embeds"] == 0
     assert payload["error"] is None
     assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+
+def test_build_social_payloads_report_missing_configuration_explicitly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rule 3: an error payload has no code-side copy of a manifest default."""
+
+    def raise_configuration_error() -> object:
+        raise social_services.SocialConfigurationError(
+            "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+
+    monkeypatch.setattr(
+        social_services,
+        "get_social_runtime_settings",
+        raise_configuration_error,
+    )
+
+    with override_settings(QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
+        link_payload = build_social_link_tree_payload()
+
+        assert link_payload["status"] == SOCIAL_STATUS_ERROR
+        assert link_payload["enabled"] is False
+        assert (
+            link_payload["error"]
+            == "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+        assert link_payload["provider_allowlist"] is None
+        assert link_payload["embed_provider_allowlist"] is None
+        assert link_payload["layout_variant"] is None
+        assert link_payload["links_per_page"] is None
+
+        embed_payload = build_social_embeds_payload()
+
+        assert embed_payload["status"] == SOCIAL_STATUS_ERROR
+        assert embed_payload["enabled"] is False
+        assert (
+            embed_payload["error"]
+            == "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+        assert embed_payload["provider_allowlist"] is None
+        assert embed_payload["embed_provider_allowlist"] is None
+        assert embed_payload["cache_ttl_seconds"] is None
+        assert embed_payload["embeds_per_page"] is None
 
 
 # ---------------------------------------------------------------------------

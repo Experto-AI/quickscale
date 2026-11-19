@@ -11,8 +11,6 @@ from django.db.utils import OperationalError, ProgrammingError
 from quickscale_modules_orgs.current_org import get_current_org_id
 
 from quickscale_modules_social._contracts import (
-    DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST,
-    DEFAULT_SOCIAL_PROVIDER_ALLOWLIST,
     SOCIAL_EMBEDS_CACHE_KEY,
     SocialEmbedResolution,
     SOCIAL_LINKS_CACHE_KEY,
@@ -255,12 +253,12 @@ def _embed_provider_allowlist(provider_allowlist: tuple[str, ...]) -> list[str]:
 
 def _payload_allowlists(
     runtime_settings: SocialRuntimeSettingsSnapshot | None,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str] | None, list[str] | None]:
+    # Rule 3: the configured allowlist comes only from the validated runtime
+    # snapshot.  Without one (the error payload), it is unavailable rather
+    # than a catalog default the project never configured.
     if runtime_settings is None:
-        return (
-            list(DEFAULT_SOCIAL_PROVIDER_ALLOWLIST),
-            list(DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST),
-        )
+        return (None, None)
 
     provider_allowlist = list(runtime_settings.provider_allowlist)
     return (
@@ -311,13 +309,19 @@ def _link_tree_payload(
     )
     payload.update(
         {
+            # Rule 3: an option-derived value comes only from the validated
+            # runtime snapshot.  When no valid settings exist (the error
+            # payload), it is explicitly unavailable rather than a code-side
+            # copy of the manifest default.
             "layout_variant": (
                 runtime_settings.layout_variant
                 if runtime_settings is not None
-                else "list"
+                else None
             ),
             "links_per_page": (
-                runtime_settings.links_per_page if runtime_settings is not None else 24
+                runtime_settings.links_per_page
+                if runtime_settings is not None
+                else None
             ),
             "total_links": len(links),
             "links": _serialize_records(links),
@@ -344,13 +348,17 @@ def _embeds_payload(
     )
     payload.update(
         {
+            # Rule 3: see ``_link_tree_payload``; the error payload reports
+            # unavailable option-derived values instead of manifest defaults.
             "cache_ttl_seconds": (
                 runtime_settings.cache_ttl_seconds
                 if runtime_settings is not None
-                else 300
+                else None
             ),
             "embeds_per_page": (
-                runtime_settings.embeds_per_page if runtime_settings is not None else 12
+                runtime_settings.embeds_per_page
+                if runtime_settings is not None
+                else None
             ),
             "total_embeds": len(embeds),
             "embeds": _serialize_records(embeds),
