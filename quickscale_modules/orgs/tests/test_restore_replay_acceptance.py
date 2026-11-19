@@ -643,7 +643,7 @@ def test_restore_of_older_report_uses_every_retained_report(
         record = OrganizationPurgeHistory.objects.get(
             organization_id=organization.pk,
         )
-        newer_artifact, _ = _capture(
+        newer_artifact, newer_snapshot = _capture(
             backup_directory,
             superuser,
             now=timezone.now() + timedelta(seconds=1),
@@ -715,6 +715,19 @@ def test_restore_of_older_report_uses_every_retained_report(
             if warning.code == "purge_history_reapplied"
         )
         assert "retained backup reports" in purge_warning.message
+        source_lost_warning = next(
+            warning
+            for warning in result.warnings
+            if warning.code == "source_lost_purges_not_reapplied"
+        )
+        assert source_lost_warning.details["window_basis"] == "newest_retained_capture"
+        assert (
+            source_lost_warning.details["window_start"]
+            == newer_artifact.metadata_json["created_at"]
+        )
+        assert (
+            source_lost_warning.details["retained_report"] == newer_snapshot.snapshot_id
+        )
         assert not Organization.objects.filter(pk=organization.pk).exists()
         assert OrganizationTombstone.objects.filter(
             organization_id=organization.pk
@@ -724,6 +737,102 @@ def test_restore_of_older_report_uses_every_retained_report(
         )
         assert restored_history.purge_id == record.purge_id
         assert restored_history.completed_at == record.completed_at
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+
+
+def test_empty_catalog_restore_names_the_restored_capture_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A replacement target with no catalog restores at the documented limit.
+
+    The purge completed after the only capture and no retained report records
+    it, so the restore cannot re-apply it.  The warning and the durable record
+    must name the restored capture as the start of that unrecoverable window.
+    """
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        artifact, snapshot = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        # A replacement target has neither the purge evidence nor a retained
+        # catalog entry that records it.
+        OrganizationPurgeHistory.objects.all().delete()
+        OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
+
+        lost_identity = _source_database_identity("lost_source_db")
+        artifact.metadata_json = {
+            **artifact.metadata_json,
+            "source_database_identity": lost_identity,
+            "source_purge_history": [],
+        }
+        artifact.save(update_fields=["metadata_json"])
+
+        def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
+            """Bring back the rows the pre-purge recovery point contains."""
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored without a catalog",
+                slug="restored-without-a-catalog",
+            )
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        persist = MagicMock(return_value=())
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=simulate_restore,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=SimpleNamespace(
+                    settings=dict(connections["default"].settings_dict)
+                ),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                persist,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._report"
+                ".collect_retained_report_metadata",
+                return_value=(),
+            ),
+        ):
+            result = restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+                source_lost_confirmation="lost_source_db",
+            )
+
+        expected_window_start = artifact.metadata_json["created_at"]
+        source_lost_warning = next(
+            warning
+            for warning in result.warnings
+            if warning.code == "source_lost_purges_not_reapplied"
+        )
+        assert source_lost_warning.details["window_basis"] == "restored_capture"
+        assert source_lost_warning.details["window_start"] == expected_window_start
+        assert "restored capture" in source_lost_warning.message
+        record = persist.call_args.kwargs["metadata_updates"][
+            "source_lost_acknowledgement"
+        ]
+        assert record["window_basis"] == "restored_capture"
+        assert record["window_start"] == expected_window_start
+        assert record["newest_retained_capture"] is None
+        # The verified limit: no retained evidence re-applies the later purge.
+        assert Organization.objects.filter(pk=organization.pk).exists()
         assert Organization.objects.filter(pk=unrelated.pk).exists()
         assert all(path.exists() for path in unrelated_media.values())
 

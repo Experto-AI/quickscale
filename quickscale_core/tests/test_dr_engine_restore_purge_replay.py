@@ -721,6 +721,7 @@ def test_source_refresh_failure_reapplies_known_history_before_raising(
         cross_database=True,
         refresh=refresh,
         source_lost_database=None,
+        newest_retained_capture=None,
     )
     with _patched_restore(
         tmp_path,

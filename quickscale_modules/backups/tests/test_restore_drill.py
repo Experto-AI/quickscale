@@ -386,6 +386,72 @@ def two_scratch_databases() -> Iterator[dict[str, str]]:
         admin.close()
 
 
+@pytest.fixture
+def replacement_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """Create a captured source catalog beside a separate, empty migrated target."""
+    suffix = uuid.uuid4().hex[:12]
+    source_name = f"qs_replacement_source_{suffix}"
+    target_name = f"qs_replacement_target_{suffix}"
+    admin = _admin_connection()
+    _create_database(admin, source_name)
+    _create_database(admin, target_name)
+
+    try:
+        base_dir = tmp_path / "replacement-project"
+        backup_directory = tmp_path / "replacement-backups"
+        media_root = tmp_path / "replacement-media"
+        settings_directory = tmp_path / "replacement-settings"
+        base_dir.mkdir()
+        media_root.mkdir()
+        settings_directory.mkdir()
+        for app_name, app_files in (
+            ("projectapp", _PROJECT_APP),
+            ("squashapp", _SQUASH_APP),
+        ):
+            for relative_path, content in app_files.items():
+                target = base_dir / app_name / relative_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+        (settings_directory / "production_drill_settings.py").write_text(
+            _DRILL_SETTINGS,
+            encoding="utf-8",
+        )
+
+        source_url = _database_url(source_name)
+        target_url = _database_url(target_name)
+        source_environment = _drill_environment(
+            base_dir=base_dir,
+            database_url=source_url,
+            backup_directory=backup_directory,
+            media_root=media_root,
+            settings_directory=settings_directory,
+        )
+        target_environment = _drill_environment(
+            base_dir=base_dir,
+            database_url=target_url,
+            backup_directory=backup_directory,
+            media_root=media_root,
+            settings_directory=settings_directory,
+        )
+        for environment in (source_environment, target_environment):
+            migrated = _run_django(["migrate", "--noinput"], environment=environment)
+            assert migrated.returncode == 0, migrated.stdout + migrated.stderr
+        _seed_project_note(source_url, title="captured note")
+
+        yield {
+            "source": source_name,
+            "source_url": source_url,
+            "source_environment": source_environment,
+            "target": target_name,
+            "target_url": target_url,
+            "target_environment": target_environment,
+        }
+    finally:
+        _drop_database(admin, target_name)
+        _drop_database(admin, source_name)
+        admin.close()
+
+
 def _forward_restore_environment(
     *,
     base_dir: Path,
@@ -610,8 +676,18 @@ def _table_exists(database_url: str, table: str) -> bool:
     connection = psycopg2.connect(database_url)
     try:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+            cursor.execute("SELECT to_regclass(%s)", (table,))
             return cursor.fetchone()[0] is not None
+    finally:
+        connection.close()
+
+
+def _snapshot_count(database_url: str) -> int:
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) FROM quickscale_backups_backupsnapshot")
+            return int(cursor.fetchone()[0])
     finally:
         connection.close()
 
@@ -724,6 +800,49 @@ def test_drill_restores_database_media_and_project_schema(
     assert sync_report["copied_count"] == len(captured_files)
     for relative_path, content in captured_files.items():
         assert (media_root / relative_path).read_bytes() == content
+
+
+def test_empty_target_drill_reports_the_restored_capture_window(
+    replacement_target_environment: dict[str, Any],
+) -> None:
+    """A replacement target with no catalog restores and names the restored capture."""
+    source_environment = replacement_target_environment["source_environment"]
+    target_environment = replacement_target_environment["target_environment"]
+    target_url = replacement_target_environment["target_url"]
+
+    report = _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=source_environment,
+        )
+    )
+    assert _snapshot_count(target_url) == 0
+
+    restored = _execute_database_restore_via_adapter(
+        report,
+        environment=target_environment,
+        arguments={
+            "allow_restore": True,
+            "source_lost_confirmation": replacement_target_environment["source"],
+        },
+    )
+
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "completed"
+    source_lost_warning = next(
+        warning
+        for warning in payload["warnings"]
+        if warning["code"] == "source_lost_purges_not_reapplied"
+    )
+    assert source_lost_warning["details"]["window_basis"] == "restored_capture"
+    assert (
+        source_lost_warning["details"]["window_start"]
+        == report["authoritative_dump"]["capture_started_at"]
+    )
+    assert "restored capture" in source_lost_warning["message"]
+    assert _snapshot_count(target_url) == 1
+    assert _project_note_titles(target_url) == ["captured note"]
 
 
 def test_capture_refuses_an_unapplied_project_migration(
@@ -1049,13 +1168,17 @@ def _execute_database_restore_via_adapter(
     report: dict[str, Any],
     *,
     environment: dict[str, str],
+    arguments: dict[str, Any] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    payload: dict[str, Any] = {"snapshot_report": report}
+    if arguments:
+        payload.update(arguments)
     return _run_django(
         [
             "quickscale_backups_dr_adapter_call",
             "execute_database_restore",
             "--args-json",
-            json.dumps({"snapshot_report": report}),
+            json.dumps(payload),
         ],
         environment=environment,
     )

@@ -169,9 +169,10 @@ files.
   request explicitly acknowledges that the recorded source database is lost by
   typing that database's name. That acknowledgement MUST skip the source read,
   MUST ignore any declared `QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's,
-  the retained reports' and the artifact's history, and MUST record that purges
-  completed on the source after the newest retained capture cannot be
-  re-applied; it MUST NOT be implied by another flag
+  the retained reports' and the artifact's history, and MUST record the window
+  it cannot cover: the newest readable same-source retained capture when that
+  capture is strictly later than the restored recovery point, otherwise the
+  restored capture; it MUST NOT be implied by another flag
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

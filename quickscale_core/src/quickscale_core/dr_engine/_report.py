@@ -482,6 +482,9 @@ def build_backup_snapshot_report(
     authoritative_dump = snapshot.authoritative_dump
     authoritative_dump_payload: dict[str, Any] | None = None
     if authoritative_dump is not None:
+        capture_started_at = _metadata._recorded_capture_time(
+            getattr(authoritative_dump, "metadata_json", None)
+        )
         authoritative_dump_payload = {
             "artifact_id": authoritative_dump.pk,
             "filename": authoritative_dump.filename,
@@ -507,6 +510,11 @@ def build_backup_snapshot_report(
             ),
             "source_purge_history": _collect_artifact_source_purge_history(
                 authoritative_dump
+            ),
+            "capture_started_at": (
+                capture_started_at.astimezone(timezone.utc).isoformat()
+                if capture_started_at is not None
+                else None
             ),
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc

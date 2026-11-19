@@ -49,6 +49,8 @@ class TestBackupsRestoreCommand:
         )
         assert "--file PATH" not in help_text
         assert "--source-lost SOURCE_DATABASE" in help_text
+        assert "newest readable retained capture" in help_text
+        assert "strictly newer than the restored capture" in help_text
         assert RestoreCommand.help == (
             "Validate or execute a guarded restore for a backup artifact or snapshot"
         )

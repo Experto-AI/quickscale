@@ -107,8 +107,7 @@ scope, sizing, write ownership and acceptance.
 | SA465 | Stabilize collection pagination | 2 | — | Required |
 | SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
-| SA468 | Document lost-source recovery and post-purge backups | 3 | — | Required |
-| SA469 | Establish proof for interrupted restore outcomes | 3 | SA468 | Required |
+| SA469 | Establish proof for interrupted restore outcomes | 3 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
 | SA471 | Re-run the three audits after wave D | 1 | SA460, SA461, SA462, SA463, SA464, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
@@ -133,8 +132,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 **Ready together** SA460, SA464 and SA468. SA465 can also proceed if SA464 is waiting on its own
 environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
-the confirmation through the redirect. SA469 follows SA468 because both use the restore acceptance
-fixtures. The independent Track 1 fixes can advance while restore evidence is gathered.
+the confirmation through the redirect. SA469 builds on the restore acceptance fixtures SA468
+delivered. The independent Track 1 fixes can advance while restore evidence is gathered.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -387,18 +386,7 @@ deletion is operator-gated.
 
 #### Wave-D audit fixes — database loss and interrupted restore
 
-- [ ] **SA468 — Document lost-source recovery and post-purge backups. Tier 2-full, Track 3.**
-  **Scope** Correct the source-lost warning, reports and operator text to reflect the restored
-  capture's window when a replacement target has no same-source catalog. Qualify any narrower
-  window with readable, matching evidence. Keep the typed acknowledgement and union behavior.
-  Document frequent scheduled backups based on acceptable data loss and an event-driven
-  capture after a completed organization purge using the existing capture workflow.
-  **Files** `dr_engine/_cross_database.py` and `_restore.py`, backups restore command/help,
-  `railway-operations.md` and focused report/drill tests.
-  **Acceptance** An isolated empty-target drill has no surviving catalog, reports the verified
-  limit and still restores successfully. Distinguish that result from the surviving-catalog
-  case. The runbook explains when to take and verify a post-purge backup. **Dependencies** —.
-  **Gate** Core unit and backups/orgs integration including the replacement-target drill.
+- [x] **SA468 — Document lost-source recovery and post-purge backups. Tier 2-full, Track 3.**
 
 - [ ] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
   **Scope** Use isolated PostgreSQL fixtures to distinguish rolled back, committed-but-unacknowledged,
@@ -407,7 +395,7 @@ deletion is operator-gated.
   refresh, history replay and marker writes. **Files** Restore acceptance tests and DR guidance.
   **Acceptance** Record the durable evidence that distinguishes each outcome, checks still
   block unknown outcomes, and no failure test needs a live database. A non-zero runner exit
-  and absence of E006 are individually insufficient proof. **Dependencies** SA468 (restore tests).
+  and absence of E006 are individually insufficient proof. **Dependencies** —.
   **Gate** Core unit and isolated backups/orgs integration.
 
 - [ ] **SA470 — Give operators a safe way to reconcile a replay marker. Tier 2-full, Track 3.**

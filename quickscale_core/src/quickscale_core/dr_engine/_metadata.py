@@ -394,6 +394,48 @@ SOURCE_DATABASE_IDENTITY_KEY = "source_database_identity"
 SOURCE_PURGE_HISTORY_KEY = "source_purge_history"
 
 
+def _utc_capture_time(value: datetime | None) -> datetime | None:
+    """Return an aware capture time representable in UTC, or ``None``.
+
+    A value near the datetime maximum with a positive offset parses but cannot
+    be normalized to UTC.  A window or warning built from it would raise
+    instead of reporting the restore, so it is not usable evidence.
+    """
+    if (
+        not isinstance(value, datetime)
+        or value.tzinfo is None
+        or value.utcoffset() is None
+    ):
+        return None
+    try:
+        value.astimezone(timezone.utc)
+    except OverflowError, OSError, ValueError:
+        return None
+    return value
+
+
+def _recorded_capture_time(metadata: Mapping[str, Any] | None) -> datetime | None:
+    """Return a report's readable capture start, or ``None``.
+
+    The capture time is usable as window evidence only when it is a
+    timezone-aware value that can be represented in UTC.  A missing,
+    malformed, naive or out-of-range value contributes no narrowing evidence;
+    its recorded purge history still joins the union.  A non-object JSON value
+    carries no capture evidence and is tolerated here so report generation
+    never fails on a malformed catalog row.
+    """
+    if not isinstance(metadata, Mapping):
+        return None
+    raw = metadata.get("created_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    return _utc_capture_time(parsed)
+
+
 def _source_database_identity(
     connection_settings: Mapping[str, Any],
 ) -> dict[str, str]:

@@ -152,11 +152,14 @@ def set_rollback_pin(
 def _recorded_source_metadata_from_report(
     snapshot_report: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Return the dump's capture-time source identity and purge history.
+    """Return the dump's capture-time source identity, history and start.
 
     The snapshot report carries the artifact capture-metadata contract for a
-    restore that has no artifact row.  A report that records neither key
-    returns ``None`` so a pre-feature artifact keeps the in-place behavior.
+    restore that has no artifact row.  The dump's capture start is read
+    separately from its row creation time, so a resumed dump's own report is
+    compared with retained reports on the same capture-time basis.  A report
+    that records neither capture key returns ``None`` so a pre-feature artifact
+    keeps the in-place behavior.
     """
     authoritative_dump = snapshot_report.get("authoritative_dump")
     if not isinstance(authoritative_dump, dict):
@@ -168,6 +171,9 @@ def _recorded_source_metadata_from_report(
     history = authoritative_dump.get("source_purge_history")
     if isinstance(history, list):
         metadata["source_purge_history"] = history
+    capture_started_at = authoritative_dump.get("capture_started_at")
+    if isinstance(capture_started_at, str) and capture_started_at.strip():
+        metadata["created_at"] = capture_started_at
     return metadata or None
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -283,6 +283,7 @@ def test_source_lost_override_uses_the_captured_history_without_a_source(
         assert history.history == (captured,)
         assert history.refresh() == (captured,)
         assert history.source_lost_database == "source_db"
+        assert history.newest_retained_capture is None
 
     reader.assert_not_called()
 
@@ -749,18 +750,369 @@ def test_restore_warns_when_the_source_is_acknowledged_lost(
     record = persist.call_args.kwargs["metadata_updates"]["source_lost_acknowledgement"]
     assert record["source_database"] == "source_db"
     assert record["warning_code"] == "source_lost_purges_not_reapplied"
+    assert record["window_basis"] == "restored_capture"
+    assert record["window_start"] == NOW.astimezone(timezone.utc).isoformat()
+    assert record["newest_retained_capture"] is None
     source_lost_warning = next(
         warning
         for warning in result.warnings
         if warning.code == "source_lost_purges_not_reapplied"
     )
     assert "source_db" in source_lost_warning.message
+    assert "restored capture" in source_lost_warning.message
+    assert NOW.astimezone(timezone.utc).isoformat() in source_lost_warning.message
+    assert source_lost_warning.details == {
+        "source_database": "source_db",
+        "window_basis": "restored_capture",
+        "window_start": NOW.astimezone(timezone.utc).isoformat(),
+    }
     replay_warning = next(
         warning
         for warning in result.warnings
         if warning.code == "purge_history_reapplied"
     )
     assert "acknowledged lost" in replay_warning.message
+
+
+def test_restore_names_the_retained_capture_that_narrows_the_lost_source_window() -> (
+    None
+):
+    """A newer same-source retained capture starts the reported window."""
+    retained_at = NOW + timedelta(hours=1)
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            retained_at,
+            "snap-newer",
+        ),
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(NOW, True),
+    )
+    warnings = _restore._collect_source_lost_restore_warnings(history, window)
+    record = _restore._source_lost_restore_record(history, window, restored_at=NOW)
+
+    assert window.basis == "newest_retained_capture"
+    assert "newest retained capture" in warnings[0].message
+    assert retained_at.isoformat() in warnings[0].message
+    assert "snap-newer" in warnings[0].message
+    assert warnings[0].details == {
+        "source_database": "source_db",
+        "window_basis": "newest_retained_capture",
+        "window_start": retained_at.isoformat(),
+        "retained_report": "snap-newer",
+    }
+    acknowledgement = record["source_lost_acknowledgement"]
+    assert acknowledgement["window_basis"] == "newest_retained_capture"
+    assert acknowledgement["window_start"] == retained_at.isoformat()
+    assert acknowledgement["newest_retained_capture"] == {
+        "snapshot_id": "snap-newer",
+        "captured_at": retained_at.isoformat(),
+    }
+
+
+@pytest.mark.parametrize(
+    "retained_at",
+    [NOW, NOW - timedelta(hours=1)],
+)
+def test_restore_keeps_the_restored_capture_when_the_catalog_is_not_newer(
+    retained_at: datetime,
+) -> None:
+    """An equal or older retained capture proves no narrower window."""
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            retained_at,
+            "snap-retained",
+        ),
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(NOW, True),
+    )
+
+    assert window.basis == "restored_capture"
+    assert window.started_at == NOW
+    assert window.retained_report_label is None
+
+
+def test_restore_keeps_the_restored_window_without_a_known_restore_capture() -> None:
+    """An unknown restored capture never borrows the retained capture's time."""
+    retained_at = NOW + timedelta(hours=1)
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            retained_at,
+            "snap-newer",
+        ),
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(None, True),
+    )
+    warning = _restore._collect_source_lost_restore_warnings(history, window)[0]
+
+    assert window.basis == "restored_capture"
+    assert window.started_at is None
+    assert "restored recovery point" in warning.message
+    assert retained_at.isoformat() not in warning.message
+
+
+def test_restore_does_not_treat_the_restored_dump_as_a_newer_capture(
+    tmp_path: Path,
+) -> None:
+    """A resumed dump's own report cannot narrow its window as a newer capture."""
+    resumed_capture = NOW + timedelta(hours=1)
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            resumed_capture,
+            "snap-resumed",
+        ),
+    )
+    artifact = _artifact(identity=SOURCE_IDENTITY, history=[])
+    artifact.metadata_json["created_at"] = resumed_capture.isoformat()
+    source = ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=artifact,
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._lost_source_restore_capture(source, NOW, None),
+    )
+
+    assert window.basis == "restored_capture"
+    assert window.started_at == resumed_capture
+    assert window.retained_report_label is None
+
+
+def test_lost_source_capture_falls_back_to_the_reported_recovery_point(
+    tmp_path: Path,
+) -> None:
+    """A source without an artifact row uses the report's capture start."""
+    source = ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=None,
+    )
+    recorded_capture = NOW + timedelta(hours=1)
+
+    fallback = _restore._lost_source_restore_capture(source, NOW, None)
+    assert fallback.started_at == NOW
+    assert fallback.verified is False
+
+    reported = _restore._lost_source_restore_capture(
+        source,
+        NOW,
+        {"created_at": recorded_capture.isoformat()},
+    )
+    assert reported.started_at == recorded_capture
+    assert reported.verified is True
+
+    unusable = _restore._lost_source_restore_capture(
+        source,
+        None,
+        {"created_at": "9999-12-31T23:59:59-01:00"},
+    )
+    assert unusable.started_at is None
+    assert unusable.verified is False
+
+
+def test_restore_report_uses_the_dump_capture_start_for_a_resumed_snapshot(
+    tmp_path: Path,
+) -> None:
+    """A resumed dump restored from a report matches its own retained capture."""
+    resumed_capture = NOW + timedelta(hours=1)
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            resumed_capture,
+            "snap-resumed",
+        ),
+    )
+    source = ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=tmp_path / "dump",
+        backup_format="pg_dump_custom",
+        artifact=None,
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._lost_source_restore_capture(
+            source,
+            NOW,
+            {"created_at": resumed_capture.isoformat()},
+        ),
+    )
+
+    assert window.basis == "restored_capture"
+    assert window.started_at == resumed_capture
+    assert window.retained_report_label is None
+
+
+@pytest.mark.parametrize("include_capture_started_at", [True, False])
+def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    include_capture_started_at: bool,
+) -> None:
+    """The public saved-report restore reads the real builder and catalog.
+
+    A report saved before the capture-start field existed carries only the
+    snapshot row time; that unverified fallback must not let the same dump's
+    catalog entry look like a newer retained capture.
+    """
+    from quickscale_core.dr_engine import _report
+    from quickscale_core.dr_engine import adapter
+
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    snapshot_time = NOW - timedelta(hours=2)
+    dump_capture = NOW + timedelta(hours=1)
+    artifact = SimpleNamespace(
+        pk=11,
+        filename="dump.dump",
+        status="ready",
+        storage_target="local",
+        backup_format="pg_dump_custom",
+        local_path=str(tmp_path / "dump"),
+        remote_key="",
+        checksum_sha256="checksum",
+        size_bytes=10,
+        metadata_json={
+            "created_at": dump_capture.isoformat(),
+            "source_database_identity": dict(SOURCE_IDENTITY),
+            "source_purge_history": [],
+        },
+        created_at=NOW,
+        effective_restore_scope=lambda: "full",
+        restore_scope_label=lambda: "Full database",
+    )
+    snapshot = SimpleNamespace(
+        snapshot_id="snap-resumed",
+        status="ready",
+        source_environment="local",
+        created_at=snapshot_time,
+        updated_at=snapshot_time,
+        failure_note="",
+        local_root_path=str(tmp_path / "snap"),
+        remote_root_key="",
+        has_active_rollback_pin=lambda **_kwargs: False,
+        rollback_pin_expires_at=None,
+        rollback_pin_reason="",
+        authoritative_dump=artifact,
+    )
+    (tmp_path / "dump").write_bytes(b"dump")
+    with (
+        patch.object(
+            _report._paths,
+            "_get_snapshot_report_children",
+            return_value=(None, {}, {}),
+        ),
+        patch.object(
+            _report,
+            "_build_snapshot_full_backup_contract",
+            return_value={},
+        ),
+    ):
+        report = _report.build_backup_snapshot_report(snapshot, now=NOW)
+    assert report["created_at"] == snapshot_time.isoformat()
+    assert (
+        report["authoritative_dump"]["capture_started_at"] == dump_capture.isoformat()
+    )
+    if not include_capture_started_at:
+        # A JSON export saved before the capture-start field existed.
+        report["authoritative_dump"].pop("capture_started_at")
+    expected_start = dump_capture if include_capture_started_at else snapshot_time
+
+    with (
+        patch.object(
+            _report._persistence,
+            "iter_retained_snapshots",
+            return_value=iter([snapshot]),
+        ),
+        patch(
+            "django.db",
+            SimpleNamespace(
+                connections={
+                    "default": SimpleNamespace(settings_dict=dict(TARGET_SETTINGS))
+                }
+            ),
+        ),
+        patch(
+            "django.conf.settings",
+            SimpleNamespace(DEBUG=True, BASE_DIR=tmp_path),
+        ),
+        patch.object(
+            _restore._lock,
+            "lifecycle_lease",
+            return_value=nullcontext(),
+        ),
+        patch.object(
+            _restore._purge_barrier,
+            "_require_restore_purge_barrier",
+            return_value=_decision(()),
+        ),
+        patch.object(
+            _restore._connection,
+            "resolve_guarded_backup_connection",
+            return_value=SimpleNamespace(settings=dict(TARGET_SETTINGS)),
+        ),
+        patch.object(
+            _restore,
+            "_core_execute_restore_for_resolved_source",
+            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_module_migration_hashes",
+            return_value={},
+        ),
+        patch.object(
+            _restore._metadata,
+            "_collect_project_migration_hashes",
+            return_value={},
+        ),
+        patch.object(adapter, "_run_post_restore_migration", return_value="migrated"),
+        patch.object(adapter, "_run_post_restore_check", return_value="checked"),
+    ):
+        payload = adapter.execute_database_restore(
+            report,
+            allow_restore=True,
+            source_lost_confirmation="source_db",
+        )
+
+    warning = next(
+        item
+        for item in payload["warnings"]
+        if item["code"] == "source_lost_purges_not_reapplied"
+    )
+    assert warning["details"]["window_basis"] == "restored_capture"
+    assert warning["details"]["window_start"] == expected_start.isoformat()
+    assert "snap-resumed" not in warning["message"]
 
 
 def test_same_name_at_a_different_host_is_not_an_in_place_restore(
@@ -875,6 +1227,58 @@ def test_snapshot_report_payload_carries_the_source_capture_metadata() -> None:
 
     assert report["authoritative_dump"]["source_database_identity"] == SOURCE_IDENTITY
     assert report["authoritative_dump"]["source_purge_history"] == [_serialized(record)]
+    assert report["authoritative_dump"]["capture_started_at"] == NOW.isoformat()
+
+
+def test_snapshot_report_tolerates_non_object_capture_metadata() -> None:
+    """A malformed metadata value yields no capture start instead of crashing."""
+    from quickscale_core.dr_engine import _report
+
+    artifact = SimpleNamespace(
+        pk=8,
+        filename="dump.dump",
+        status="ready",
+        storage_target="local",
+        backup_format="pg_dump_custom",
+        local_path="/tmp/dump.dump",
+        remote_key="",
+        checksum_sha256="checksum",
+        size_bytes=10,
+        metadata_json=[],
+        created_at=NOW,
+        effective_restore_scope=lambda: "full",
+        restore_scope_label=lambda: "Full database",
+    )
+    snapshot = SimpleNamespace(
+        snapshot_id="snap-002",
+        status="ready",
+        source_environment="local",
+        created_at=NOW,
+        updated_at=NOW,
+        failure_note="",
+        local_root_path="/tmp/snap-002",
+        remote_root_key="",
+        has_active_rollback_pin=lambda **_kwargs: False,
+        rollback_pin_expires_at=None,
+        rollback_pin_reason="",
+        authoritative_dump=artifact,
+    )
+
+    with (
+        patch.object(
+            _report._paths,
+            "_get_snapshot_report_children",
+            return_value=(None, {}, {}),
+        ),
+        patch.object(
+            _report,
+            "_build_snapshot_full_backup_contract",
+            return_value={},
+        ),
+    ):
+        report = _report.build_backup_snapshot_report(snapshot, now=NOW)
+
+    assert report["authoritative_dump"]["capture_started_at"] is None
 
 
 def test_captured_history_dedupes_the_latest_completion() -> None:
@@ -919,9 +1323,15 @@ def test_source_read_ignores_the_restore_level_marker_row() -> None:
 def _metadata(
     identity: dict[str, str] | None,
     history: list[dict[str, str]] | None,
+    *,
+    captured_at: datetime | str | None = NOW,
 ) -> dict[str, Any]:
     """Return one retained report's capture metadata."""
     metadata: dict[str, Any] = {}
+    if isinstance(captured_at, datetime):
+        metadata["created_at"] = captured_at.isoformat()
+    elif captured_at is not None:
+        metadata["created_at"] = captured_at
     if identity is not None:
         metadata["source_database_identity"] = dict(identity)
     if history is not None:
@@ -1076,6 +1486,69 @@ def test_source_lost_unions_retained_reports_without_a_source_read(
     assert history.source_lost_database == "source_db"
     assert history.history == merge_purge_history((captured,), (retained,))
     assert history.refresh() == merge_purge_history((captured,), (retained,))
+    assert history.newest_retained_capture is not None
+    assert history.newest_retained_capture.report_label == "snap-newer"
+
+
+def test_source_lost_names_the_newest_matching_retained_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The narrowest window uses the newest readable same-source capture."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    older = NOW - timedelta(hours=2)
+    newer = NOW + timedelta(hours=1)
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+        target_settings=TARGET_SETTINGS,
+        source_lost_confirmation="source_db",
+        retained_reports_loader=lambda: (
+            ("snap-older", _metadata(SOURCE_IDENTITY, [], captured_at=older)),
+            ("snap-newer", _metadata(SOURCE_IDENTITY, [], captured_at=newer)),
+            ("snap-other", _metadata(TARGET_IDENTITY, [], captured_at=newer)),
+        ),
+    )
+
+    assert history.newest_retained_capture == _cross_database.RetainedCapture(
+        newer,
+        "snap-newer",
+    )
+
+
+@pytest.mark.parametrize(
+    "captured_at",
+    [
+        "not-a-time",
+        "2026-11-18T10:00:00",
+        "9999-12-31T23:59:59-01:00",
+    ],
+)
+def test_source_lost_keeps_the_window_wider_without_a_readable_capture_time(
+    monkeypatch: pytest.MonkeyPatch,
+    captured_at: str,
+) -> None:
+    """An unreadable retained capture time contributes no narrowing evidence."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    retained = _record()
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=SOURCE_IDENTITY, history=[]),
+        target_settings=TARGET_SETTINGS,
+        source_lost_confirmation="source_db",
+        retained_reports_loader=lambda: (
+            (
+                "snap-unreadable-time",
+                _metadata(
+                    SOURCE_IDENTITY,
+                    [_serialized(retained)],
+                    captured_at=captured_at,
+                ),
+            ),
+        ),
+    )
+
+    assert history.history == (retained,)
+    assert history.newest_retained_capture is None
 
 
 def test_declared_source_unions_captured_retained_and_source_history(

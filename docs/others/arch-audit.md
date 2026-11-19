@@ -483,3 +483,7 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-18 — the prior red flags and the resolved IDs remain as logged; the delta did not touch the resolved seams except DR, which was re-checked above.
 - 2026-11-18 — questions: the volume-backup and erasure-obligation questions are carried, and both still move Finding 1. The uploads question is carried.
 - 2026-11-18 — reconciliation counts: **2 still-open**, **0 resolved**, **0 regressed** (1 claimed narrowing reversed), **0 new findings**; 1 accepted carried; watchlist +3. Red flags: 0. Ranked total: **2**.
+
+### Wave-D reconciliation — 2026-11-19
+
+- 2026-11-19 — `purge-history-shares-database-fate`: **partially advanced** (SA468). The source-lost warning, the restored artifact's durable `source_lost_acknowledgement` record and the Railway operations runbook now name the window the restore cannot cover: the newest readable same-source retained capture when it was captured after the restored recovery point, otherwise the restored capture. A retained capture with a missing or unreadable time does not narrow the window. An isolated replacement-target drill restores into a migrated database with no retained report and reports the restored-capture limit; the surviving-catalog drill reports the narrowed window. Option 1 remains with the SA339 watch, so the finding stays open at rank 1.

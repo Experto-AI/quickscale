@@ -586,12 +586,18 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     relaxes only a connection's host and port comparison and never the database name.
   - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
     typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
-    and every retained report's purge history without reading the lost source, and warns that
-    purges completed on it after the newest retained capture cannot be re-applied.
+    and every retained report's purge history without reading the lost source, and names the
+    unrecoverable window: the newest readable retained capture of that source when it is strictly
+    newer than the restored capture, otherwise the restored capture.
+  - **Disaster-recovery guidance covers the purge window.** The Railway operations runbook documents
+    scheduled captures sized to accepted data loss and a verified capture after each completed
+    organization purge.
   - **An older recovery point keeps newer purges.** A database restore unions the purge history
     captured by every retained report of the same source, so restoring an older point in place, as
-    a copy, or with `--source-lost` cannot resurrect an organization purged only after that point;
-    an unreadable retained report refuses the restore.
+    a copy, or with `--source-lost` keeps an organization purged after that point absent when the
+    purge is recorded in the target's or a retained report's history; an unreadable retained report
+    refuses the restore. The lost-source runbook states the window that remains when no such
+    evidence survives.
   - **A lock-release error does not mask a completed restore.** When the restore lifecycle lock
     cannot be released after the database was replaced, `quickscale_backups_restore` keeps the
     restore's existing warnings, adds a `lifecycle_lock_release_failed` warning, and leaves the

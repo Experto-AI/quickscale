@@ -18,10 +18,13 @@ request explicitly acknowledges that the source database is permanently lost
 by typing its recorded name.  That acknowledgement skips the source read,
 applies the captured history of every retained report of that source, and is
 carried on the returned history so the caller reports the unrecoverable window.
-A retained report that cannot supply readable capture metadata refuses for the
-same reason.  An artifact with neither capture key keeps the in-place behavior
-when no source is declared; a source declared for it refuses, because the
-artifact cannot prove which recorded purges its recovery point predates.
+The newest retained report whose capture time is readable is returned too, so
+the caller can name the narrower retained-catalog window only when readable,
+matching evidence proves it; without one the window starts at the restored
+capture.  A retained report that cannot supply readable capture metadata refuses
+for the same reason.  An artifact with neither capture key keeps the in-place
+behavior when no source is declared; a source declared for it refuses, because
+the artifact cannot prove which recorded purges its recovery point predates.
 """
 
 from __future__ import annotations
@@ -60,20 +63,37 @@ _RESTORE_MARKER_ORGANIZATION_ID = uuid.UUID(int=0)
 
 
 @dataclass(frozen=True)
+class RetainedCapture:
+    """One same-source retained report with a readable capture time.
+
+    *captured_at* is the capture start the report recorded.  The caller
+    compares it with the restored recovery point to name the window a lost
+    source's later purges could have completed in.  *report_label* identifies
+    the retained report that supplies the narrowing evidence.
+    """
+
+    captured_at: datetime
+    report_label: str
+
+
+@dataclass(frozen=True)
 class CrossDatabaseHistory:
     """One restore's captured/source history and how to refresh the source read.
 
     *source_lost_database* names the recorded source database that the request
     explicitly acknowledged as lost.  Its presence selects the captured history
-    of every retained report of that source and a source-free refresh, so the
-    caller can warn that purges completed on the lost source after the newest
-    retained capture cannot be re-applied.
+    of every retained report of that source and a source-free refresh.
+    *newest_retained_capture* is the newest same-source retained report whose
+    capture time is readable, so the caller can tell whether the retained
+    catalog proves a narrower window than the restored capture.  It is ``None``
+    when no retained report supplies readable matching evidence.
     """
 
     history: tuple[PurgeHistoryRecord, ...]
     cross_database: bool
     refresh: Callable[[], tuple[PurgeHistoryRecord, ...]]
     source_lost_database: str | None = None
+    newest_retained_capture: RetainedCapture | None = None
 
 
 def _empty_history() -> tuple[PurgeHistoryRecord, ...]:
@@ -199,8 +219,8 @@ def _recorded_history(
 def _retained_history(
     recorded_identity: Mapping[str, str],
     reports: Sequence[RetainedSourceReport],
-) -> tuple[PurgeHistoryRecord, ...]:
-    """Return the union of every same-source retained report's history.
+) -> tuple[tuple[PurgeHistoryRecord, ...], RetainedCapture | None]:
+    """Return every same-source retained report's history and newest capture.
 
     Each report's source identity is parsed first.  A report whose readable
     identity conclusively names another database is excluded before its purge
@@ -209,9 +229,12 @@ def _retained_history(
     artifact; one that cannot supply both its source identity and its captured
     history refuses, because a partial catalog could omit a recorded purge.  A
     report with neither capture key predates the metadata and contributes
-    nothing.
+    nothing.  The newest capture is returned only when the contributing report
+    records a readable, timezone-aware capture time; a missing or malformed
+    time never narrows the caller's window.
     """
     histories: list[Sequence[PurgeHistoryRecord]] = []
+    newest_capture: RetainedCapture | None = None
     for label, metadata in reports:
         try:
             identity = _recorded_identity(None, metadata)
@@ -239,7 +262,12 @@ def _retained_history(
                 "record before restoring."
             )
         histories.append(history)
-    return _purge_replay.merge_purge_history(*histories)
+        captured_at = _metadata._recorded_capture_time(metadata)
+        if captured_at is not None and (
+            newest_capture is None or captured_at > newest_capture.captured_at
+        ):
+            newest_capture = RetainedCapture(captured_at, label)
+    return _purge_replay.merge_purge_history(*histories), newest_capture
 
 
 def _parse_uuid(value: object) -> uuid.UUID:
@@ -415,8 +443,9 @@ def resolve_cross_database_history(
         )
 
     retained_history: tuple[PurgeHistoryRecord, ...] = ()
+    newest_retained_capture: RetainedCapture | None = None
     if retained_reports_loader is not None:
-        retained_history = _retained_history(
+        retained_history, newest_retained_capture = _retained_history(
             recorded_identity,
             retained_reports_loader(),
         )
@@ -445,6 +474,7 @@ def resolve_cross_database_history(
             captured_and_retained,
             False,
             lambda: captured_and_retained,
+            newest_retained_capture=newest_retained_capture,
         )
 
     if source_lost_name is not None:
@@ -463,6 +493,7 @@ def resolve_cross_database_history(
             True,
             lambda: captured_and_retained,
             source_lost_database=recorded_identity["name"],
+            newest_retained_capture=newest_retained_capture,
         )
 
     if not declared_url:
@@ -489,6 +520,7 @@ def resolve_cross_database_history(
             captured_and_retained,
             _read_source_purge_history(source_connection, captured_history),
         ),
+        newest_retained_capture=newest_retained_capture,
     )
 
 
@@ -722,6 +754,7 @@ def _record_from_row(
 
 __all__ = [
     "CrossDatabaseHistory",
+    "RetainedCapture",
     "SOURCE_DB_URL_ENV_VAR",
     "read_purge_history_over_connection",
     "read_recorded_purges_over_connection",

@@ -38,6 +38,32 @@ restores without resurrecting the organization.
   settings, and unmount the volume. A leftover name fails the generated
   settings at startup.
 
+### Backup cadence and post-purge captures
+
+The purge command records its history but does not start a capture. Choose the
+scheduled capture interval from the data loss the project accepts, and take an
+event-driven capture after every completed organization purge on a deployed
+project: that capture is the first recovery point whose own history carries the
+purge.
+
+Take and verify the post-purge capture with the existing capture workflow:
+
+1. Open a shell inside the exact service and environment that completed the
+   purge: `railway ssh --service <service> --environment <environment>`. In
+   that shell, run `python manage.py quickscale_backups_create --json`. Capture
+   refuses while a migration is unapplied, so run `./predeploy.sh` against that
+   deployment first. Point the backup policy at the private remote store or a
+   mounted volume: container disk is not durable.
+2. Read the returned snapshot report: `status` must be `ready`, and the
+   authoritative dump's `source_purge_history` must list the completed purge.
+3. In the same shell, run `python manage.py quickscale_backups_validate
+   <artifact_id>` while the captured file is still local, and keep the report
+   with the recovery point. Locally, run the same two `manage.py` commands with
+   `quickscale manage`.
+
+Keep that recovery point until a later capture records the same purge: it is
+the retained evidence a later restore uses when the source database is gone.
+
 ## Disaster Recovery and Environment Promotion Workflows
 
 QuickScale exposes a route-aware DR surface on top of the backups module:
@@ -129,14 +155,42 @@ The value must exactly match the `name` in the artifact's recorded
 never implied by `--allow-production`, `--yes` or another flag. It skips the
 source read even if `QS_BACKUPS_SOURCE_DB_URL` is still declared, applies the
 target's and every retained report's purge history, and the restore report
-warns that purges completed on the source after the newest retained capture
-cannot be re-applied; verify those before serving the restored database. A
-pre-feature artifact with
-no recorded source identity still refuses, because it cannot prove which
-recorded purges its recovery point predates. The backups command records the
-acknowledgement and warning in the restored artifact's
-`source_lost_acknowledgement` metadata, and the DR execute report stores them
-in the snapshot's promotion-verification record.
+names the window it cannot cover. When the target retains a readable same-source
+capture that is strictly newer than the restored one, the window starts at that
+newest retained capture (the report names its time and snapshot); when no
+readable same-source retained capture is newer, including a target with no
+same-source catalog such as a replacement database, the window starts at the
+restored capture. Purges completed on the source after that point cannot be
+re-applied; verify them before serving the restored database. A
+pre-feature artifact with no recorded source identity still refuses, because it
+cannot prove which recorded purges its recovery point predates. The backups
+command records the acknowledgement, the window start, and whether the window
+came from the retained catalog or the restored capture in the restored
+artifact's `source_lost_acknowledgement` metadata, and the DR execute report
+stores the same warning and details in the snapshot's promotion-verification
+record.
+
+Both examples above restore from the database the restoring process connects
+to, and that same database holds the backup catalog: the artifact row or
+snapshot report must already exist there. The management command uses its
+configured database. The routed `dr execute` command fetches the report and
+runs the database restore through the local backend container, so its catalog
+and restore target are that backend's configured database; the route's service
+flags do not override the database connection. Point the restoring backend at
+the target database, or run the restore inside the target deployment (for a
+Railway target, `railway ssh --service <service> ...`), so the catalog and the
+restore target are the same replacement database. A replacement target created
+after a total database loss has no catalog rows. Keep the dump and its JSON
+snapshot report (`quickscale_backups_report <snapshot_id> --json`) outside the
+lost database. The replacement-target path exercises the DR engine's
+saved-report restore, which passes that report to the
+`execute_database_restore` adapter with `source_lost_confirmation` set to the
+recorded source name; the row-backed commands above are not that path. That
+restore applies the saved report's captured history and the target's catalog,
+so a newer report kept beside an older dump does not enter the replay union
+unless it reaches the restore as a retained catalog report. When the backup
+catalog itself must survive a database loss, restore the platform volume
+backup, which carries the catalog and the history table together.
 
 ### Service targeting rules
 
@@ -195,7 +249,7 @@ quickscale dr execute \
 ### Operational model
 
 - DR commands drive Django work through `manage.py` inside the local backend container
-- Railway variables are fetched per service and injected as route-specific runtime overrides
+- Railway variables are fetched per service for the env-var and media surfaces; the database surface runs against the local backend container's configured database
 - Database restore, media sync, and env-var sync are separate surfaces; choose them explicitly during `execute`
 - A DR snapshot restore runs its forward migration as a fresh privileged command bound to the restored target; the post-restore system check stays on the restricted serving connection
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database

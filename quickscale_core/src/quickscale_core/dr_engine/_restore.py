@@ -6,9 +6,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from dataclasses import replace
 from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._lock import StagedAdminRestoreUpload
 from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
@@ -147,43 +149,168 @@ def _collect_media_restore_warnings(
     )
 
 
+@dataclass(frozen=True)
+class _RestoredCapture:
+    """The restored dump's capture start and whether it is verified.
+
+    *verified* is true only when the value comes from the restored artifact's
+    capture metadata or a saved report's captured start.  A recovery point
+    inferred from a snapshot row is a conservative fallback: it cannot prove
+    that a retained report is newer than the dump itself.
+    """
+
+    started_at: datetime | None
+    verified: bool
+
+
+@dataclass(frozen=True)
+class _SourceLostWindow:
+    """The boundary after which a lost source's purges are unrecoverable.
+
+    *basis* is ``newest_retained_capture`` only when a same-source retained
+    report records a readable capture start that is strictly later than a
+    verified restored capture; otherwise it is ``restored_capture`` and no
+    narrower window is proved.  *retained_report_label* identifies the report
+    whose readable, matching evidence supplied the narrower boundary.
+    """
+
+    started_at: datetime | None
+    basis: str
+    retained_report_label: str | None = None
+
+    def describe(self) -> str:
+        """Return the operator-facing boundary phrase."""
+        if self.basis == "newest_retained_capture" and self.started_at is not None:
+            label = self.retained_report_label or "unknown"
+            return (
+                "the newest retained capture of that source "
+                f"({self.started_at.astimezone(timezone.utc).isoformat()}, "
+                f"snapshot '{label}')"
+            )
+        if self.started_at is not None:
+            return (
+                "the restored capture "
+                f"({self.started_at.astimezone(timezone.utc).isoformat()})"
+            )
+        return "the restored recovery point"
+
+
+def _source_lost_window(
+    history: _cross_database.CrossDatabaseHistory,
+    restored_capture: _RestoredCapture,
+) -> _SourceLostWindow:
+    """Return the lost-source window proved by the restored and retained captures.
+
+    The newest capture the restore actually possessed starts the window.  A
+    retained report narrows it only when the restored dump's capture start is
+    verified, its identity matched, and its readable capture time is strictly
+    later; otherwise the wider restored-capture window stands.  An unverified
+    recovery point never borrows a retained time it cannot be compared with.
+    """
+    retained_capture = history.newest_retained_capture
+    if (
+        restored_capture.verified
+        and retained_capture is not None
+        and restored_capture.started_at is not None
+        and retained_capture.captured_at > restored_capture.started_at
+    ):
+        return _SourceLostWindow(
+            retained_capture.captured_at,
+            "newest_retained_capture",
+            retained_capture.report_label,
+        )
+    return _SourceLostWindow(restored_capture.started_at, "restored_capture")
+
+
+def _lost_source_restore_capture(
+    restore_source: ResolvedRestoreSource,
+    resolved_recovery_point: datetime | None,
+    recorded_source_metadata: Mapping[str, Any] | None,
+) -> _RestoredCapture:
+    """Return the restored dump's capture start for the lost-source window.
+
+    A retained report records its own dump's capture start in its artifact
+    metadata, so the restored dump must be compared on the same basis.  A
+    resumed snapshot keeps its original snapshot row time but writes a new dump
+    later; the artifact metadata, or the saved report's captured start, names
+    that dump's capture.  The caller's recovery point is the fallback for a
+    source that carries neither and is marked unverified, so it never supports
+    a narrower claim.  Every value is screened for UTC representability so an
+    unusable timestamp never breaks the warning.
+    """
+    artifact_capture = _metadata._utc_capture_time(
+        _artifact_capture_recovery_point(restore_source.artifact)
+    )
+    if artifact_capture is not None:
+        return _RestoredCapture(artifact_capture, True)
+    recorded_capture = _metadata._recorded_capture_time(recorded_source_metadata)
+    if recorded_capture is not None:
+        return _RestoredCapture(recorded_capture, True)
+    return _RestoredCapture(
+        _metadata._utc_capture_time(resolved_recovery_point),
+        False,
+    )
+
+
 def _collect_source_lost_restore_warnings(
     history: _cross_database.CrossDatabaseHistory,
+    window: _SourceLostWindow,
 ) -> tuple[RestoreWarning, ...]:
-    """Warn that a lost source's post-capture purges cannot be re-applied."""
+    """Warn that a lost source's post-window purges cannot be re-applied."""
     if history.source_lost_database is None:
         return ()
     source_database = history.source_lost_database
+    details = {
+        "source_database": source_database,
+        "window_basis": window.basis,
+    }
+    if window.started_at is not None:
+        details["window_start"] = window.started_at.astimezone(timezone.utc).isoformat()
+    if window.retained_report_label is not None:
+        details["retained_report"] = window.retained_report_label
     return (
         RestoreWarning(
             code="source_lost_purges_not_reapplied",
             message=(
                 f"The source database '{source_database}' was acknowledged lost; "
-                "purges completed on it after the newest retained backup's "
-                "capture cannot be re-applied, so verify them before serving "
-                "the restored database."
+                f"purges completed on it after {window.describe()} cannot be "
+                "re-applied, so verify them before serving the restored database."
             ),
-            details={"source_database": source_database},
+            details=details,
         ),
     )
 
 
 def _source_lost_restore_record(
     history: _cross_database.CrossDatabaseHistory,
+    window: _SourceLostWindow,
     *,
     restored_at: datetime,
 ) -> dict[str, Any] | None:
     """Return the durable record for an acknowledged lost source, if any."""
     if history.source_lost_database is None:
         return None
+    retained_capture = None
+    if window.retained_report_label is not None and window.started_at is not None:
+        retained_capture = {
+            "snapshot_id": window.retained_report_label,
+            "captured_at": window.started_at.astimezone(timezone.utc).isoformat(),
+        }
     return {
         "source_lost_acknowledgement": {
             "source_database": history.source_lost_database,
             "acknowledged_at": restored_at.isoformat(),
             "warning_code": "source_lost_purges_not_reapplied",
+            "window_start": (
+                window.started_at.astimezone(timezone.utc).isoformat()
+                if window.started_at is not None
+                else None
+            ),
+            "window_basis": window.basis,
+            "newest_retained_capture": retained_capture,
             "unrecoverable_window": (
-                "purges completed on the source database after the newest "
-                "retained backup's capture cannot be re-applied"
+                "purges completed on the source database after "
+                f"{window.describe()} cannot be re-applied"
             ),
         }
     }
@@ -353,11 +480,12 @@ def _execute_restore_for_resolved_source(
     *source_lost_confirmation* is the typed acknowledgement of that source
     database's name when it is permanently lost; it skips the source read,
     keeps the captured history of every retained report, emits a warning that
-    purges completed on the source after the newest retained capture cannot be
-    re-applied, and records the acknowledgement on the restored artifact's
-    metadata.  *recorded_source_metadata* supplies the same capture keys for a
-    source with no artifact row, such as a snapshot report restored by file
-    path.
+    names the unrecoverable window — the newest readable same-source retained
+    capture when it is strictly later than the restored capture, otherwise the
+    restored capture — and records that window and its basis on the restored
+    artifact's metadata.  *recorded_source_metadata* supplies the same capture
+    keys for a source with no artifact row, such as a snapshot report restored
+    by file path.
 
     The restore resolves its target through
     :func:`resolve_guarded_backup_connection`, so the identity guard also
@@ -372,13 +500,6 @@ def _execute_restore_for_resolved_source(
     recovery point's older schema.
     """
     default_connection_settings = django.db.connections["default"].settings_dict
-    cross_database_history = _cross_database.resolve_cross_database_history(
-        artifact=restore_source.artifact,
-        target_settings=default_connection_settings,
-        recorded_metadata=recorded_source_metadata,
-        source_lost_confirmation=source_lost_confirmation,
-        retained_reports_loader=_report.collect_retained_report_metadata,
-    )
 
     restore_snapshot: Any = None
     if restore_source.artifact is not None:
@@ -395,6 +516,21 @@ def _execute_restore_for_resolved_source(
         resolved_recovery_point = _artifact_capture_recovery_point(
             restore_source.artifact
         )
+    cross_database_history = _cross_database.resolve_cross_database_history(
+        artifact=restore_source.artifact,
+        target_settings=default_connection_settings,
+        recorded_metadata=recorded_source_metadata,
+        source_lost_confirmation=source_lost_confirmation,
+        retained_reports_loader=_report.collect_retained_report_metadata,
+    )
+    source_lost_window = _source_lost_window(
+        cross_database_history,
+        _lost_source_restore_capture(
+            restore_source,
+            resolved_recovery_point,
+            recorded_source_metadata,
+        ),
+    )
     first_decision = _purge_barrier._require_restore_purge_barrier(
         recovery_point=resolved_recovery_point,
         operation="Restore",
@@ -423,7 +559,10 @@ def _execute_restore_for_resolved_source(
         restore_snapshot,
         recorded_manifest_version=recorded_manifest_version,
     )
-    source_lost_warnings = _collect_source_lost_restore_warnings(cross_database_history)
+    source_lost_warnings = _collect_source_lost_restore_warnings(
+        cross_database_history,
+        source_lost_window,
+    )
 
     def _record_replay_marker() -> None:
         """Record the durable restore-level marker before ``pg_restore``."""
@@ -527,6 +666,7 @@ def _execute_restore_for_resolved_source(
                 snapshot=restore_snapshot,
                 metadata_updates=_source_lost_restore_record(
                     cross_database_history,
+                    source_lost_window,
                     restored_at=restored_at,
                 ),
             )

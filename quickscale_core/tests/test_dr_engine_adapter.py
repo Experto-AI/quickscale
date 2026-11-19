@@ -25,6 +25,7 @@ import pytest
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.adapter import (
     ADAPTER_FUNCTIONS,
+    _recorded_source_metadata_from_report,
     _register,
     build_database_plan,
     capture_snapshot,
@@ -82,6 +83,36 @@ def _mock_orch_and_backups() -> MagicMock:
 # ===================================================================
 # Registry
 # ===================================================================
+
+
+def test_report_capture_start_is_forwarded_apart_from_the_row_time() -> None:
+    """The saved report's dump capture start reaches the restore metadata."""
+    metadata = _recorded_source_metadata_from_report(
+        {
+            "authoritative_dump": {
+                "source_database_identity": {
+                    "engine": "django.db.backends.postgresql",
+                    "host": "production.example",
+                    "port": "5432",
+                    "name": "production_db",
+                },
+                "source_purge_history": [],
+                "capture_started_at": "2026-11-18T10:00:00+00:00",
+                "created_at": "2026-11-18T10:00:05+00:00",
+            }
+        }
+    )
+
+    assert metadata == {
+        "source_database_identity": {
+            "engine": "django.db.backends.postgresql",
+            "host": "production.example",
+            "port": "5432",
+            "name": "production_db",
+        },
+        "source_purge_history": [],
+        "created_at": "2026-11-18T10:00:00+00:00",
+    }
 
 
 class TestAdapterRegistry:
