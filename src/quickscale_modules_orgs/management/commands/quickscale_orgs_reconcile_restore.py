@@ -184,7 +184,13 @@ class Command(BaseCommand):
             )
             return
         self.stdout.write(self.style.ERROR("Safe to clear: no"))
-        if report.retry_eligible:
+        if report.current is not None and report.current.cross_database:
+            self.stdout.write(
+                "Next step: retry the copy with the original source declared, or "
+                "use the documented lost-source path; an in-place retry cannot "
+                "discharge an unresolved copy."
+            )
+        elif report.retry_eligible:
             self.stdout.write("Next step: retry the restore against the same target.")
         else:
             self.stdout.write(

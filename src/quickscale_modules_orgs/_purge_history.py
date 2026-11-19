@@ -87,7 +87,9 @@ _PURGE_HISTORY_MIGRATION_COLUMNS: dict[str, str] = {
 #: table is reconciled in both directions before a forward migration: a
 #: surviving table records its migration and an absent one unrecords it.  A
 #: future migration that alters the table must join this list deliberately and
-#: extend that reconciliation rule, which the migration scan test enforces.
+#: extend that reconciliation rule with a column predicate.  The migration scan
+#: test is a list-membership guard: it proves every migration that references
+#: the model is declared here, not that the two-way rule is column-aware.
 _RESTORE_ATTEMPT_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("quickscale_orgs", "0005_organizationrestoreattempt"),
 )

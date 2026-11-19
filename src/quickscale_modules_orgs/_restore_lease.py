@@ -24,6 +24,10 @@ from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
     RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
+    RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+    RESTORE_ATTEMPT_OUTCOME_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
 )
 
 
@@ -109,7 +113,7 @@ def _begin_on_lease(
         sql.SQL(
             "INSERT INTO {} (attempt_id, started_at, source, target_database, cross_database, forward, "
             "probe_supported, probe_name, outcome, detail, legacy_marker, history) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'started', '', %s, %s)"
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '', %s, %s)"
         ).format(table),
         (
             str(attempt.attempt_id),
@@ -120,6 +124,7 @@ def _begin_on_lease(
             attempt.forward,
             supported,
             probe_name,
+            RESTORE_ATTEMPT_OUTCOME_STARTED,
             legacy_marker,
             Json([row.as_payload() for row in _attempt_history(attempt)]),
         ),
@@ -173,18 +178,24 @@ def _retire_attempts(
     """Resolve the recorded attempt chain for a completed restore.
 
     The completing restore proved its own replay under the verified lease, so
-    it discharges every earlier unresolved, unknown, committed or unfinished
-    attempt that started before it: those rows are recorded ``superseded`` by
-    the completing attempt and kept as history.  Resolved earlier rows and the
-    completing row are removed.  A row ordered ahead of the completing attempt
+    it discharges every earlier attempt that *finished* as ``committed`` or
+    ``unknown`` and started before it: those rows are recorded ``superseded``
+    by the completing attempt and kept as history.  Resolved earlier rows and
+    the completing row are removed.  An unfinished earlier attempt keeps the
+    marker and its evidence: the lease does not fence its runner or replay on
+    another connection, so a paused process could still replace the database.
+    An unresolved cross-database attempt also keeps the marker unless the
+    completing retry is itself a cross-database restore that re-read or
+    acknowledged the source.  A row ordered ahead of the completing attempt
     (a late-skewed start) or one that did not start strictly earlier refuses
-    the clear and keeps every row, so an unproved attempt never loses its
-    evidence.  Every write runs on the caller's lease cursor, so a terminated
-    backend or a competing restore rolls it back atomically.
+    the clear and keeps every row.  Every write runs on the caller's lease
+    cursor, so a terminated backend or a competing restore rolls it back
+    atomically.
     """
     cursor.execute(
         sql.SQL(
-            "SELECT attempt_id::text, started_at, finished_at, outcome, detail FROM {} "
+            "SELECT attempt_id::text, started_at, finished_at, outcome, detail, "
+            "cross_database FROM {} "
             "ORDER BY started_at DESC, attempt_id DESC FOR UPDATE"
         ).format(table)
     )
@@ -202,6 +213,21 @@ def _retire_attempts(
         if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
             delete_ids.append(row[0])
             continue
+        # The lease does not fence an earlier runner or replay on another
+        # connection, so only a finished unresolved outcome can be superseded.
+        if row[2] is None or row[3] not in {
+            RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+            RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+        }:
+            raise PurgeAuthorityError(
+                "An earlier restore attempt has not finished; its marker and "
+                "evidence were kept."
+            )
+        if row[5] and not current[5]:
+            raise PurgeAuthorityError(
+                "An earlier cross-database restore attempt's source history is "
+                "not reconciled; its marker and evidence were kept."
+            )
         # A supersede needs proof that the earlier attempt really started
         # before this completion.  Equal or later starts keep their evidence
         # and stop the clear, as does the ordered-ahead row above.
@@ -217,11 +243,11 @@ def _retire_attempts(
     for attempt_text, detail in superseded:
         cursor.execute(
             sql.SQL(
-                "UPDATE {} SET outcome = 'superseded', "
+                "UPDATE {} SET outcome = %s, "
                 "finished_at = COALESCE(finished_at, %s), detail = %s "
                 "WHERE attempt_id = %s::uuid"
             ).format(table),
-            (token, detail, attempt_text),
+            (RESTORE_ATTEMPT_OUTCOME_SUPERSEDED, token, detail, attempt_text),
         )
     cursor.execute(
         sql.SQL("DELETE FROM {} WHERE attempt_id = ANY(%s::uuid[])").format(table),

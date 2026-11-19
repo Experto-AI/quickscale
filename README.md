@@ -294,10 +294,11 @@ of contents carries the exact schema-qualified migration-recorder definition; ot
 marks the probe unsupported and the marker stays; an unsupported probe blocks `--clear`, not
 necessarily a full retry, so the report's next-step guidance decides whether to retry or escalate. The restore records the attempt as `rolled_back` only when the probe write completed
 and the runner failure was handled; each retry is a separate attempt. A fully successful retry
-under the lifecycle lease supersedes every earlier attempt that started before it and is still
-`committed`, `unknown`, `preparing`, `started` or otherwise unfinished: it records those rows
-`superseded` by the completing attempt before clearing the marker. A late-skewed attempt, a lost
-lease or a competing restore keeps the earlier evidence and the marker.
+under the lifecycle lease supersedes every earlier attempt that finished as `committed` or `unknown`
+and started before it: it records those rows `superseded` by the completing attempt before clearing
+the marker. An unfinished `started`/`preparing` attempt, a late-skewed attempt, a lost lease or a
+competing restore keeps the earlier evidence and the marker; an unresolved copy also needs a
+cross-database retry that re-reads or acknowledges its source.
 `quickscale_orgs_reconcile_restore` reports the marker and the attempt chain without writing state.
 Its explicit `--clear --attempt-id` action takes the lifecycle lease and clears only when the latest
 attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain is
