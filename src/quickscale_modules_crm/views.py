@@ -24,7 +24,7 @@ from django.views.generic import TemplateView
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -34,6 +34,7 @@ from rest_framework.views import APIView
 from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleSessionAuthentication,
+    StableOrderingFilter,
 )
 from quickscale_modules_orgs.models import OrgRole, OrganizationMembership
 from quickscale_modules_orgs.permissions import HasOrgRole, OrgRoleMixin
@@ -300,7 +301,7 @@ class TagViewSet(OrgScopedReadMixin):
     queryset = Tag.all_objects.all()
     serializer_class = TagSerializer
     pagination_class = TagPagination
-    filter_backends = [SearchFilter, OrderingFilter]
+    filter_backends = [SearchFilter, StableOrderingFilter]
     search_fields = ["name"]
     ordering_fields = ["name", "created_at"]
     ordering = ["name"]
@@ -312,11 +313,11 @@ class CompanyViewSet(OrgScopedReadMixin):
     queryset = Company.all_objects.all()
     serializer_class = CompanySerializer
     pagination_class = CompanyPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["name", "industry"]
     filterset_fields = ["industry"]
     ordering_fields = ["name", "created_at"]
-    ordering = ["name"]
+    ordering = ["name", "pk"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
         """Scope companies and annotate their same-org contact counts."""
@@ -335,11 +336,11 @@ class ContactViewSet(OrgScopedReadMixin):
 
     queryset = Contact.all_objects.select_related("company").prefetch_related("tags")
     pagination_class = ContactPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["first_name", "last_name", "email", "company__name"]
     filterset_fields = ["status", "company", "tags"]
     ordering_fields = ["last_name", "first_name", "created_at", "last_contacted_at"]
-    ordering = ["last_name", "first_name"]
+    ordering = ["last_name", "first_name", "pk"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
         """Scope contacts and annotate their same-org deal count on detail."""
@@ -366,7 +367,7 @@ class ContactViewSet(OrgScopedReadMixin):
         contact = self.get_object()
 
         if request.method in SAFE_METHODS:
-            notes = contact.notes.all()
+            notes = contact.notes.all().order_by("-created_at", "pk")
             paginator = ContactNotePagination()
             page = paginator.paginate_queryset(notes, request, view=self)
             serializer = ContactNoteSerializer(page, many=True)
@@ -388,9 +389,9 @@ class StageViewSet(OrgScopedReadMixin):
     queryset = Stage.all_objects.all()
     serializer_class = StageSerializer
     pagination_class = StagePagination
-    filter_backends = [OrderingFilter]
+    filter_backends = [StableOrderingFilter]
     ordering_fields = ["order", "name"]
-    ordering = ["order"]
+    ordering = ["order", "pk"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
         """Scope stages and annotate their same-org deal counts."""
@@ -411,11 +412,11 @@ class DealViewSet(OrgScopedReadMixin):
         "contact", "contact__company", "stage", "owner"
     ).prefetch_related("tags")
     pagination_class = DealPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["title", "contact__first_name", "contact__last_name"]
     filterset_fields = ["stage", "owner", "tags", "contact__company"]
     ordering_fields = ["title", "amount", "created_at", "expected_close_date"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
         """Scope deals and annotate same-org owner membership for lists."""
@@ -444,7 +445,7 @@ class DealViewSet(OrgScopedReadMixin):
         deal = self.get_object()
 
         if request.method in SAFE_METHODS:
-            notes = deal.notes.all()
+            notes = deal.notes.all().order_by("-created_at", "pk")
             paginator = DealNotePagination()
             page = paginator.paginate_queryset(notes, request, view=self)
             serializer = DealNoteSerializer(page, many=True)
@@ -535,10 +536,10 @@ class ContactNoteViewSet(OrgScopedReadMixin):
     queryset = ContactNote.all_objects.select_related("contact", "created_by")
     serializer_class = ContactNoteSerializer
     pagination_class = ContactNotePagination
-    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, StableOrderingFilter]
     filterset_fields = ["contact"]
     ordering_fields = ["created_at"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]
 
 
 class DealNoteViewSet(OrgScopedReadMixin):
@@ -549,7 +550,7 @@ class DealNoteViewSet(OrgScopedReadMixin):
     queryset = DealNote.all_objects.select_related("deal", "created_by")
     serializer_class = DealNoteSerializer
     pagination_class = DealNotePagination
-    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, StableOrderingFilter]
     filterset_fields = ["deal"]
     ordering_fields = ["created_at"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]

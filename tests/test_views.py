@@ -1234,6 +1234,76 @@ class TestCRMSecondaryListPagination:
 
 
 @pytest.mark.django_db
+class TestCRMStableCollectionOrdering:
+    """Tied sort values page once, in primary-key order."""
+
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=2)
+    def test_contact_default_ordering_pages_tied_names_once(
+        self, authenticated_client, company, staff_personal_org
+    ):
+        """Contacts sharing both names page in pk order without repeats."""
+        from quickscale_modules_crm.models import Contact
+
+        with org_scope(staff_personal_org):
+            created = [
+                Contact.objects.create(
+                    first_name="Same",
+                    last_name="Tied",
+                    email=f"tied-{index}@example.com",
+                    company=company,
+                    organization=staff_personal_org,
+                )
+                for index in range(5)
+            ]
+        expected = sorted(contact.pk for contact in created)
+
+        seen: list[int] = []
+        for page in (1, 2, 3):
+            response = authenticated_client.get(
+                reverse("quickscale_crm:contact_list"), {"page": page}
+            )
+            assert response.status_code == status.HTTP_200_OK
+            seen.extend(row["id"] for row in response.data)
+
+        assert seen == expected
+
+    @override_settings(QS_CRM_COMPANIES_PER_PAGE=2)
+    def test_client_ordering_pages_tied_timestamps_once(
+        self, authenticated_client, staff_personal_org
+    ):
+        """A client-selected non-unique sort still ends on the primary key."""
+        from django.utils import timezone
+
+        from quickscale_modules_crm.models import Company
+
+        tied_at = timezone.now()
+        with org_scope(staff_personal_org):
+            created = [
+                Company.objects.create(
+                    name=f"Tied Company {index}",
+                    organization=staff_personal_org,
+                )
+                for index in range(5)
+            ]
+            Company.all_objects.filter(
+                pk__in=[company.pk for company in created]
+            ).update(created_at=tied_at)
+        expected = sorted(company.pk for company in created)
+
+        for ordering in ("created_at", "-created_at"):
+            seen: list[int] = []
+            for page in (1, 2, 3):
+                response = authenticated_client.get(
+                    reverse("quickscale_crm:company_list"),
+                    {"ordering": ordering, "page": page},
+                )
+                assert response.status_code == status.HTTP_200_OK
+                seen.extend(row["id"] for row in response.data)
+
+            assert seen == expected, f"ordering={ordering}"
+
+
+@pytest.mark.django_db
 class TestFlatRouteCreateStamping:
     """Flat-route create stamps the active organization."""
 
