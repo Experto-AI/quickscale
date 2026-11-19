@@ -38,11 +38,16 @@ working while the JSON adapters are off.
 
 ### Submission confirmation
 
-The server-rendered form page answers a valid POST with plain confirmation copy: the submission
-was saved and the submitter does not need to send it again or wait for a confirmation email. A
-form's configured `success_message` is shown alongside that copy, and a configured `redirect_url`
-still takes precedence. The optional notification email goes to the form's configured recipients,
-not to the submitter.
+The server-rendered form page redirects after a valid POST. A configured `redirect_url` takes
+precedence; otherwise following the redirect in the same browser shows the configured
+`success_message` and explains that the submission was saved and no further action is needed,
+as long as the short-lived confirmation cookie is still valid.
+Refreshing the page does not resend the form. The optional notification email goes to the form's
+configured recipients, not to the submitter.
+
+In a template override, use `submission_saved` and `success_message` for that confirmation.
+The confirmation uses a short-lived cookie, not submitted field values; those values remain
+available when the POST re-renders validation errors.
 
 ### API
 
@@ -238,6 +243,6 @@ runtime settings. Never edit `modules/forms/`: `quickscale update` refuses a loc
 
 The module provides a server-rendered form page: `FormPageView` resolves the published form,
 renders its fields on the QuickScale UI kit, validates a POST through the same service the JSON
-adapter uses, and shows the form's success message (or re-renders with HTTP 422). A project
+adapter uses, and redirects on success (or re-renders with HTTP 422). A project
 customises it by overriding `templates/quickscale_forms/form_page.html`; an external client uses
 the optional schema/submit APIs after enabling `api_enabled`.
