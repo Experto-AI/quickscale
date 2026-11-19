@@ -807,6 +807,7 @@ def check_purge_history_reconciled(
         ]
 
     messages: list = []
+    replay_marker_pending = False
     if "replay_pending" in columns:
         try:
             pending = tuple(
@@ -823,6 +824,7 @@ def check_purge_history_reconciled(
                 )
             ]
         if pending:
+            replay_marker_pending = True
             message = (
                 "A database restore left its recorded purge re-application pending"
             )
@@ -881,19 +883,32 @@ def check_purge_history_reconciled(
         )
         return messages
     if live:
+        if replay_marker_pending:
+            next_step = (
+                "run quickscale_orgs_reconcile_restore and follow its next-step "
+                "guidance before deploying or serving"
+            )
+            hint = (
+                "Run quickscale_orgs_reconcile_restore for the attempt evidence "
+                "and its next step. Do not delete the history row by hand."
+            )
+        else:
+            next_step = (
+                "keep the deploy blocked and escalate the purge-history "
+                "inconsistency; there is no replay marker to reconcile"
+            )
+            hint = (
+                "Keep the deploy blocked and escalate the purge-history "
+                "inconsistency. Do not delete the history row by hand."
+            )
         messages.append(
             Error(
                 "Organization(s) "
                 + _format_organization_ids(live)
                 + " are live while a completed purge-history row records their "
                 "purge. A restore or an interrupted purge left a purged "
-                "organization live; run quickscale_orgs_reconcile_restore and "
-                "follow its next-step guidance before deploying or serving.",
-                hint=(
-                    "Run quickscale_orgs_reconcile_restore for the attempt "
-                    "evidence and its next step. Do not delete the history row "
-                    "by hand."
-                ),
+                f"organization live; {next_step}.",
+                hint=hint,
                 id="quickscale_orgs.E006",
             )
         )

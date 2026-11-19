@@ -460,14 +460,13 @@ def evaluate_restore_reconciliation(
         # A fully successful retry under the lifecycle lease supersedes every
         # earlier attempt that started before it, so an unresolved outcome or
         # an unproved probe no longer means a retry cannot clear the marker.
-        # Evidence recorded for another target, an attempt that started after
-        # the old marker generation, or an attempt dated after this report's
-        # clock (the next retry would sort behind it) is the state a
-        # same-target retry cannot discharge.
+        # Evidence recorded for another target, or an attempt dated after this
+        # report's clock (the next retry would sort behind it), is the state a
+        # same-target retry cannot discharge.  The old marker's generation is
+        # not a veto: once the clock passes the attempt, a retry can supersede
+        # it, and the clear's own bracket check still rejects a stale attempt.
         retry_at = now or django_timezone.now()
         if current.target_database and current.target_database != target_database:
-            retry_eligible = False
-        if marker_recorded_at is not None and current.started_at > marker_recorded_at:
             retry_eligible = False
         if current.started_at > retry_at:
             retry_eligible = False
