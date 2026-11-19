@@ -321,18 +321,19 @@ items:
     last_verified: "2026-11-18"
   - id: settings-reader-coercion-defaults
     kind: rule-violation
-    status: decided
+    status: resolved
     verification: confirmed
     aspect: B
     cost: ["tax", "ambiguity"]
     population: modules
     members_affected: [blog, social]
     rule_ref: "module_conventions.md:103-104 (rule 3)"
-    check: {kind: structural, state: proposed, model: open-world}
+    check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
-    note: "permitted-but-unused hazard: startup validation rejects the values the fallbacks handle"
+    last_verified: "2026-11-19"
+    verification_basis: "focused module-conventions controls and the live-tree check ran 2026-11-19"
+    resolution: "SA464 reads QS_BLOG_RSS_ENABLED directly in blog's RSS gate and reports social's option-derived error-payload fields (the provider allowlists included) as null; rule_3_settings_reads rejects an isinstance() branch over a declared read (direct or a local alias bound only from declared reads) and a None-guarded conditional fallback that repeats a manifest default when its configured branch reads that option. Rejecting controls are the two pre-fix shapes, accepting controls are a raw read and an explicit null fallback."
   - id: dr-backup-connection-guard-pairing
     kind: drift
     status: resolved
@@ -647,7 +648,7 @@ gaps:
   - {id: 49, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: null, note: "SA432 reissues the step as sa413-log-redaction-v2 and parses every module-level LOGGING block so every handler's filters list must name redaction; rejecting control is a mail_admins handler without it, accepting control the current templates"}
   - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
   - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
-  - {id: 52, state: open, evidence: proposed, linked_item: settings-reader-coercion-defaults, note: "rule 3's coercing reader and code-default fallback have no detector"}
+  - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
   - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
   - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
   - {id: 55, state: open, evidence: proposed, linked_item: generator-shadowed-admin-templates, note: "nothing refuses a template source shadowed by a common/ copy"}
@@ -656,27 +657,27 @@ gaps:
   - {id: 58, state: open, evidence: proposed, linked_item: paged-collection-stable-order, note: "nothing requires a paged collection's ordering to end on a unique key; crm ordering_fields let a client drop it"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 9 # 7 open + 2 decided
+  unique_confirmed_open: 8 # 7 open + 1 decided
   cost_defect: 4
   cost_collision: 0
-  cost_tax: 3
-  cost_ambiguity: 4
-  current_resolved_confirmed: 13
+  cost_tax: 2
+  cost_ambiguity: 3
+  current_resolved_confirmed: 14
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 7
+  open_enforcement_gaps: 6
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Nine unique confirmed items need work (seven `open`, two `decided`); seven enforcement gaps are open.** Overlapping cost totals: **defect 4, collision 0, tax 3, ambiguity 4**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Thirteen current items are resolved and confirmed at source.
+**Eight unique confirmed items need work (seven `open`, one `decided`); six enforcement gaps are open.** Overlapping cost totals: **defect 4, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Fourteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 52–56 and 58–59 are open (56 covers two items); gaps 51 and 57 are closed.
+- Gaps 53–56 and 58–59 are open (56 covers two items); gaps 51–52 and 57 are closed.
 
 Ranking (§6): the four defects lead because a reader or user meets them on a supported path today. Paged ordering leads for exposure (8 API collections), despite medium confidence.
 
@@ -690,11 +691,10 @@ Ranking (§6): the four defects lead because a reader or user meets them on a su
 | 6 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
 | 7 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
 | 8 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
-| 9 · `settings-reader-coercion-defaults` | rule-violation | B / modules | tax, ambiguity | 2 of 12 | decided / high (unused hazard) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1 and 3 are resolved by SA435 and SA460; Item 2 stays open on its scheduled retirements. Items 4–11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3 and 9 are resolved by SA435, SA460 and SA464; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -1039,7 +1039,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1 and 3 are resolved by SA435 and SA460. Item 2 remains open, and Items 4–11 remain current; §3 orders them by priority.
+Items 1, 3 and 9 are resolved by SA435, SA460 and SA464. Item 2 and Items 4–8, 10 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1334,9 +1334,9 @@ Compact form.
 ### Item 9: B — Two settings readers coerce or repeat manifest defaults
 
 Compact form.
-- **ID / kind / status:** `settings-reader-coercion-defaults` · rule-violation · decided (new).
+- **ID / kind / status:** `settings-reader-coercion-defaults` · rule-violation · resolved (new 2026-11-18; resolved by SA464).
 - **Population / context:** `modules` (12); a configuration error path in social, and the RSS route gate in blog.
-- **Table / anchors:**
+- **Table / anchors (audit basis `c0fbb0d5`):**
   - 10 of 12 readers read their declared setting raw.
   - blog's `_blog_rss_enabled()` coerces strings ("0/false/no/off", "1/true/yes/on") and falls back to `bool()` (`blog/urls.py:16-31`).
   - social repeats four manifest defaults in code, `"list"`, 24, 300 and 12 (`social/services.py:313-321,346-354`; `module.yml:27,55,63,71`), and puts them in its error payload when no runtime settings exist.
@@ -1344,9 +1344,23 @@ Compact form.
   - The blog coercion is a permitted-but-unused hazard: startup validation already rejects a non-boolean, so the code never runs, yet it invites copying.
   - social's literal defaults will drift silently from the manifest on the next default change, and the error payload then reports values the project never configured.
 - **Rule / exceptions:** rule 3 ❌: "a settings reader that defaults or coerces, or defaults written in code" (`module_conventions.md:103-104`). No exception is listed. Settled; compliance only.
-- **Guard / acceptance:** gap 52. A detector over module source refuses `isinstance(settings.QS_…, str)` coercion branches and literal fallbacks in `x if settings is not None else <literal>` for declared options. Rejecting controls: the two sites. Accepting control: crm's raw read.
+- **Guard / acceptance (proposed at the audit basis):** gap 52. A detector over module source refuses `isinstance(settings.QS_…, str)` coercion branches and literal fallbacks in `x if settings is not None else <literal>` for declared options. Rejecting controls: the two sites. Accepting control: crm's raw read.
 - **Migration:** delete the branches and fallbacks; no compatibility impact.
 - **Confidence:** high.
+
+**Resolution (SA464, 2026-11-19):** blog's `_blog_rss_enabled()` returns
+`settings.QS_BLOG_RSS_ENABLED` directly, so the generic startup check is the only type gate.
+Social's error payload reports the option-derived fields (`provider_allowlist`,
+`embed_provider_allowlist`, `layout_variant`, `links_per_page`, `cache_ttl_seconds` and
+`embeds_per_page`) as `null`; only a valid runtime snapshot supplies those values, and the
+module README and `frontend_resources` types record the nullable fields.
+`rule_3_settings_reads` adds two clauses: an `isinstance()` call over a declared setting read
+(direct, or a local alias bound only from declared reads in the same scope) is a coercion
+surface, and a literal `x if configured is not None else <literal>` fallback that repeats a
+manifest default is a second home when the configured branch reads that option from a settings
+snapshot or its declared Django setting. The controls under `scripts/tests_module_conventions/test_settings.py` reject the
+pre-fix shapes and accept a raw read and an explicit `None` fallback;
+`poetry run python scripts/check_module_conventions.py` exits 0 on the live tree.
 
 ### Item 10: H — Paged collections end their ordering on a unique key in 4 of 12
 
@@ -1400,11 +1414,11 @@ The rules below are proposals; Item 3's check is delivered, and the others remai
 **Compliance work under settled rules:**
 - Item 6: reissue `sa373b` as `package`.
 - Item 7: forms surfaces its failed send, or the decision records forms as an exception.
-- Item 9: blog and social drop the rule 3 coercion and fallbacks.
+- Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
 
 ## 7. Enforcement gaps
 
-Seven gaps are open (52–56 and 58–59); gaps 44, 47–51 and 57 are closed. Each is counted once per rule.
+Six gaps are open (53–56 and 58–59); gaps 44, 47–52 and 57 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1413,7 +1427,7 @@ Seven gaps are open (52–56 and 58–59); gaps 44, 47–51 and 57 are closed. E
 | 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
 | 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
 | 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
-| 52 | open (proposed) | Rule 3 coercion and code-default fallbacks have no detector; controls in Item 9 | `settings-reader-coercion-defaults` |
+| 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
 | 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
 | 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
 | 55 | open (proposed) | Nothing refuses a root generator template shadowed by a `common/` copy | `generator-shadowed-admin-templates` |

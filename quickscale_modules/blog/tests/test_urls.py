@@ -58,30 +58,23 @@ class TestBlogUrls:
         url = reverse("quickscale_blog:tag_list", args=["python"])
         assert url == "/blog/tag/python/"
 
-    @pytest.mark.parametrize(
-        "configured_value",
-        [True, "true", "yes", "1", "on"],
-    )
-    def test_feed_url(self, settings, configured_value):
+    def test_feed_url(self, settings):
         """Test RSS feed URL resolves correctly when enabled.
 
-        Note: ``QS_BLOG_RSS_ENABLED`` is now required — the
-        ``None``/unset case is no longer valid and is covered by
-        startup validation in ``AppConfig.ready()``.
+        Rule 3: the feed gate reads the validated boolean directly.
+        ``QS_BLOG_RSS_ENABLED`` is required and typed; the ``None``/unset
+        case and the old string spellings are refused by startup validation
+        in ``AppConfig.ready()``, covered by ``test_apps.py``.
         """
-        settings.QS_BLOG_RSS_ENABLED = configured_value
+        settings.QS_BLOG_RSS_ENABLED = True
 
         with _reloaded_blog_test_urlconf():
             url = reverse("quickscale_blog:feed")
             assert url == "/blog/feed/"
 
-    @pytest.mark.parametrize(
-        "configured_value",
-        [False, "false", "no", "0", "off"],
-    )
-    def test_feed_url_omitted_when_rss_disabled(self, settings, configured_value):
+    def test_feed_url_omitted_when_rss_disabled(self, settings):
         """Test RSS feed URL is omitted from the URLconf when disabled."""
-        settings.QS_BLOG_RSS_ENABLED = configured_value
+        settings.QS_BLOG_RSS_ENABLED = False
 
         with _reloaded_blog_test_urlconf():
             with pytest.raises(NoReverseMatch):

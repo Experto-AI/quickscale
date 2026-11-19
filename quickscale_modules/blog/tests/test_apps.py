@@ -133,6 +133,22 @@ def test_ready_raises_improperly_configured_when_blog_enable_rss_missing(
         config.ready()
 
 
+def test_ready_refuses_a_non_boolean_rss_setting(settings: Any) -> None:
+    """Rule 3: a string value is refused at startup, never coerced by a reader."""
+    settings.QS_BLOG_RSS_ENABLED = "false"
+
+    config = QuickscaleBlogConfig(
+        "quickscale_modules_blog",
+        import_module("quickscale_modules_blog"),
+    )
+
+    with pytest.raises(
+        ImproperlyConfigured,
+        match="QS_BLOG_RSS_ENABLED",
+    ):
+        config.ready()
+
+
 def test_ready_raises_improperly_configured_when_media_url_is_trivial(
     settings: Any,
 ) -> None:
