@@ -235,6 +235,7 @@ def _retire_attempts(
         )
     delete_ids = [current[0]]
     superseded: list[tuple[str, str]] = []
+    # The shared predicate runs before the resolved-row deletion; equal starts refuse.
     for row in prior:
         problem = _supersede_problem(
             started_at=row[1],
