@@ -612,6 +612,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the managed island registry and shims, and the supported update-recovery path; a docs check
     resolves fenced `quickscale` flags through the Click tree and `manage.py` names through the
     shipped commands.
+  - **Module pages keep one main landmark and name their role selectors.** The analytics dashboard
+    renders inside the shell's single `<main>`, every organization member row's role selector
+    carries a per-member accessible name through `qs_select aria_label`, and a module-template
+    check refuses a nested `<main>` or an unnamed kit form control.
   - **Paged module lists keep a stable order.** CRM list endpoints end both their default and
     `?ordering=` orderings on a unique key, and the forms admin lists end their default ordering
     on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the

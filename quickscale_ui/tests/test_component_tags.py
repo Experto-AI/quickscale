@@ -273,6 +273,16 @@ def test_select_renders_options_and_multiple() -> None:
     assert '<option value="free">Free</option>' in html
 
 
+def test_select_renders_an_escaped_accessible_name() -> None:
+    html = render(
+        "{% load qs_ui %}"
+        '{% qs_select name="role" aria_label="Role for "|add:member_name %}'
+        "<option>Member</option>{% endqs_select %}",
+        member_name="<Ada>",
+    )
+    assert 'aria-label="Role for &lt;Ada&gt;"' in html
+
+
 def test_checkbox_renders_a_native_control_and_label() -> None:
     html = render(
         "{% load qs_ui %}"

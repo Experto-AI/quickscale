@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -578,12 +579,12 @@ def test_member_list_requires_admin_role(client, settings) -> None:
         email="northwind-member@example.com",
         password="secret123",
     )
-    OrganizationMembership.objects.create(
+    admin_membership = OrganizationMembership.objects.create(
         user=admin_user,
         organization=organization,
         role=OrgRole.ADMIN,
     )
-    OrganizationMembership.objects.create(
+    member_membership = OrganizationMembership.objects.create(
         user=member_user,
         organization=organization,
         role=OrgRole.MEMBER,
@@ -597,7 +598,28 @@ def test_member_list_requires_admin_role(client, settings) -> None:
     member_response = client.get(f"/orgs/{organization.slug}/members/")
 
     assert admin_response.status_code == 200
-    assert "Update role" in admin_response.content.decode()
+    content = admin_response.content.decode()
+    assert "Update role" in content
+    visible = re.sub(r"<!--.*?-->", "", content, flags=re.DOTALL)
+    assert visible.count('<main class="qs-main">') == 1
+    main_start = visible.index('<main class="qs-main">')
+    main_end = visible.index("</main>", main_start)
+    forms = re.findall(r"<form\b[^>]*>.*?</form>", visible, re.DOTALL)
+    for membership, username in (
+        (admin_membership, admin_user.username),
+        (member_membership, member_user.username),
+    ):
+        row_form = next(
+            form
+            for form in forms
+            if f'name="membership_id" value="{membership.pk}"' in form
+            and "<select" in form
+        )
+        role_select = re.search(r"<select\b[^>]*>", row_form)
+        assert role_select is not None, membership.pk
+        assert 'name="role"' in role_select.group(0)
+        assert f'aria-label="Role for {username}"' in role_select.group(0)
+        assert main_start < visible.index(row_form) < main_end
     assert member_response.status_code == 403
 
 

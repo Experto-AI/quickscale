@@ -38,6 +38,40 @@ restores without resurrecting the organization.
   settings, and unmount the volume. A leftover name fails the generated
   settings at startup.
 
+### Interrupted or failed restore
+
+A restore writes the replay-pending marker immediately before the destructive `pg_restore` and
+clears it only after every recorded purge is re-applied. A validation-only `pg_restore --list`
+that fails writes no marker for that attempt and leaves any existing marker untouched. The marker
+is the durable signal for every outcome:
+
+- **Rolled back.** The server aborts the transaction (a dump error or a failed statement) and
+  `pg_restore` exits non-zero. `--single-transaction` undoes the archive application, but the
+  marker and any source-history rows written before it remain committed, and the command stops
+  before it can clear them.
+- **Ambiguous commit.** The connection drops as the transaction commits and the acknowledgement is
+  lost, so `pg_restore` also exits non-zero, but the database may have been replaced.
+- **Committed, then stopped.** The process dies after `pg_restore` committed and before the
+  re-application finishes. The database is replaced and a purged organization can be live again.
+- **Committed, replay failed.** The database is replaced and the re-application or an earlier
+  post-restore step fails; the marker stays set.
+
+`--single-transaction` gives atomicity, not proof of the outcome, and the non-zero exit is not
+recorded durably. The completed-restore metadata is written only after the re-application and
+marker clearance succeed, so it does not separate these outcomes either. The absence of
+`quickscale_orgs.E006` is not proof of a rollback: a committed restore can contain no live purged
+organization, and a cross-database restore writes the source's history rows before `pg_restore`,
+so `E006` can fire even when the target was not replaced. Keep the deploy blocked and retry the
+restore. A committed restore can replace the catalog row an artifact-ID retry looks up. When that
+row is gone, restore the dump through the saved report as described under
+[Restoring without a catalog row](#restoring-without-a-catalog-row). Keep the dump and its JSON
+snapshot report outside the database. Do not delete the marker or the history row by hand.
+
+The lifecycle lease that holds the marker, the re-application and the clearance is the target
+database's; a purge or restore on another database is not serialized by it. A restore that
+completed has already cleared its marker, so its post-restore system check runs after clearance:
+a failure there is reported as an error and does not re-arm `E005`.
+
 ### Backup cadence and post-purge captures
 
 The purge command records its history but does not start a capture. Choose the
@@ -151,8 +185,10 @@ quickscale dr execute \
 ```
 
 The value must exactly match the `name` in the artifact's recorded
-`source_database_identity`; any other value refuses. The acknowledgement is
-never implied by `--allow-production`, `--yes` or another flag. It skips the
+`source_database_identity`; any other value refuses. A report whose recorded source database is
+the restoring target itself is an in-place restore: pass no `--source-lost` value, because the
+acknowledgement names a different, lost source. The acknowledgement is never implied by
+`--allow-production`, `--yes` or another flag. It skips the
 source read even if `QS_BACKUPS_SOURCE_DB_URL` is still declared, applies the
 target's and every retained report's purge history, and the restore report
 names the window it cannot cover. When the target retains a readable same-source
@@ -191,6 +227,26 @@ so a newer report kept beside an older dump does not enter the replay union
 unless it reaches the restore as a retained catalog report. When the backup
 catalog itself must survive a database loss, restore the platform volume
 backup, which carries the catalog and the history table together.
+
+### Restoring without a catalog row
+
+A database restore can replace the catalog row an artifact-ID retry looks up. The saved report —
+the dump's JSON report kept outside the database — carries the dump's captured source identity and
+purge history, so restore it through the DR engine's `execute_database_restore` adapter and its
+`snapshot_report` input instead of an artifact ID. The report records the dump's original path, so
+the restoring process must see the dump at that path. The report carries the source identity and
+history, not restore authorization; run it through the guarded bridge
+(`quickscale_backups_dr_adapter_call execute_database_restore`, or the `quickscale dr execute`
+route), which supplies the destructive-restore permission from the module's operator gate.
+
+- **Same database.** The report's recorded source is the restoring target: pass no
+  `source_lost_confirmation`; the engine treats it as an in-place restore, applies the report's
+  captured history, and refuses any acknowledgement.
+- **Reachable different source.** Declare the read-only source connection in
+  `QS_BACKUPS_SOURCE_DB_URL` as described above; the engine reads the source's current history.
+- **Lost different source.** Pass the exact source database name the report records. The engine
+  compares it with the recorded source identity, so a replacement target that happens to share
+  that name still passes the recorded name.
 
 ### Service targeting rules
 

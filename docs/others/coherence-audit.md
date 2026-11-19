@@ -255,30 +255,32 @@ items:
     last_verified: "2026-11-18"
   - id: module-page-main-landmark
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: P
     cost: ["defect"]
     population: module-page-bases
     members_affected: [analytics]
-    rule_ref: null # proposed
-    check: {kind: template-structure, state: proposed, model: open-world}
+    rule_ref: null # proposed; the shell-owned main landmark is now enforced by the module template scan
+    check: {kind: template-structure, state: observed-in-source, model: open-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    resolution: "SA461 renders the analytics dashboard in a <div>, adds a core module-template scan that refuses a <main> start tag under every module's templates, and proves the pre-fix dashboard and crm's base as rejecting and accepting controls."
   - id: kit-select-accessible-name
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: P
     cost: ["defect"]
     population: module-page-bases
     members_affected: [orgs]
-    rule_ref: null # proposed
-    check: {kind: kit-tag-contract, state: proposed, model: contract-based}
+    rule_ref: null # proposed; the accessible-name requirement is now enforced by the module template scan
+    check: {kind: template-structure, state: observed-in-source, model: contract-based}
     handoff: ["tech"]
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    resolution: "SA461 adds an optional aria_label to qs_select, names every orgs member-row role selector from its member, and adds a core module-template scan requiring aria_label or an id bound to a kit or native label; the pre-fix members select is the rejecting control and listings/forms are accepting controls."
   - id: contract-step-class-runtime-only
     kind: rule-violation
     status: open
@@ -654,48 +656,46 @@ gaps:
   - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
   - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
   - {id: 55, state: open, evidence: proposed, linked_item: generator-shadowed-admin-templates, note: "nothing refuses a template source shadowed by a common/ copy"}
-  - {id: 56, state: open, evidence: proposed, linked_item: kit-select-accessible-name, note: "qs_select/qs_input/qs_textarea accept a call with no id, label or aria-label; no module template check for a nested <main>"}
+  - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
   - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 7 # 6 open + 1 decided
-  cost_defect: 3
+  unique_confirmed_open: 5 # 4 open + 1 decided
+  cost_defect: 1
   cost_collision: 0
   cost_tax: 2
   cost_ambiguity: 3
-  current_resolved_confirmed: 15
+  current_resolved_confirmed: 17
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 5
+  open_enforcement_gaps: 4
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Seven unique confirmed items need work (six `open`, one `decided`); five enforcement gaps are open.** Overlapping cost totals: **defect 3, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Fifteen current items are resolved and confirmed at source.
+**Five unique confirmed items need work (four `open`, one `decided`); four enforcement gaps are open.** Overlapping cost totals: **defect 1, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Seventeen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53–56 and 59 are open (56 covers two items); gaps 51–52, 57 and 58 are closed.
+- Gaps 53–55 and 59 are open; gaps 51, 52, 56, 57 and 58 are closed.
 
-Ranking (§6): the three remaining defects lead because a reader or user meets them on a supported path today.
+Ranking (§6): the remaining defect leads because a reader or user meets it on a supported path today.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `module-page-main-landmark` | drift | P / module-page-bases | defect | 1 of 8 | open / high |
-| 2 · `kit-select-accessible-name` | drift | P / module-page-bases (`qs_select` call sites) | defect | 1 of 3 | open / high |
-| 3 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 4 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
-| 5 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 6 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
-| 7 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
+| 1 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
+| 2 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
+| 3 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
+| 4 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 5 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 9 and 10 are resolved by SA435, SA460, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8 and 11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 4, 5, 9 and 10 are resolved by SA435, SA460, SA461, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -1040,7 +1040,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 9 and 10 are resolved by SA435, SA460, SA464 and SA465. Item 2 and Items 4–8 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 4, 5, 9 and 10 are resolved by SA435, SA460, SA461, SA464 and SA465. Item 2 remains open, and Items 6–8 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1247,26 +1247,52 @@ lines and whose accepting control passes `--output`. Owner: `unassigned`.
 ### Item 4: P — Module page bases render inside the shell's `<main>`, but analytics adds its own
 
 Compact form.
-- **ID / kind / status:** `module-page-main-landmark` · drift · open (new).
+- **ID / kind / status:** `module-page-main-landmark` · drift · resolved (new 2026-11-18; resolved by SA461, 2026-11-19).
 - **Population / context:** `module-page-bases`, 8 of the 9 page-rendering modules (backups, notifications and storage render none); every rendered analytics dashboard.
-- **Table / anchors:** 7 of 8 use `<div>` content roots inside `{% qs_main %}` (`quickscale_ui/templates/qs_ui/main.html:1`). analytics' dashboard, a child of `analytics/base.html`, renders `<main>` inside its block (`analytics/templates/quickscale_analytics/dashboard.html:7-18`).
-- **Consequence — defect:** two `<main>` landmarks on one page. HTML allows one visible `main`, and assistive technology announces a nested main region.
+- **Table / anchors:** 7 of 8 use `<div>` content roots inside `{% qs_main %}` (`quickscale_ui/templates/qs_ui/main.html:1`). At the audit basis, analytics' dashboard, a child of `analytics/base.html`, rendered `<main>` inside its block (`analytics/templates/quickscale_analytics/dashboard.html:7-18`); SA461 now renders it as a `<div>`.
+- **Consequence — defect (audit basis):** two `<main>` landmarks were on one page. HTML allows one visible `main`, and assistive technology announces a nested main region.
 - **Rule / exceptions:** none declared. Proposed: module templates never emit `<main>`, because the shell owns the page landmark.
-- **Guard / acceptance:** gap 56. A template scan refuses `<main` under `quickscale_modules/*/templates`. Rejecting control: the analytics dashboard. Accepting control: crm's base.
+- **Guard / acceptance:** gap 56. A template scan refuses a `<main>` element or a `qs_main` tag under `quickscale_modules/*/templates`. Rejecting control: the audit-basis analytics dashboard. Accepting control: crm's base.
 - **Migration:** change one tag to `<div>`; no compatibility impact.
 - **Confidence:** high.
+
+**Enforcement (delivered by SA461, 2026-11-19).** `quickscale_core/tests/test_module_page_style_contract.py`
+scans every `.html` template a module ships and refuses a `<main>` element or a `qs_main` tag,
+because the shell owns the single page landmark; comments and longer element names such as
+`<main-panel>` are not landmarks. The analytics dashboard renders its content root as a `<div>`.
+Rejecting control: the pre-fix dashboard markup. Accepting control: crm's base. The scan proves
+source markup, not visibility; the rendered page test owns that.
+
+**Migration / acceptance:** one template tag changed to `<div>`; no compatibility impact. Acceptance
+met 2026-11-19: the scan passes on the delivered templates, the rendered analytics dashboard exposes
+one `<main>`, and the scan's rejecting control is the pre-fix markup.
 
 ### Item 5: P — Kit select controls in module templates carry an accessible name, except one
 
 Compact form.
-- **ID / kind / status:** `kit-select-accessible-name` · drift · open (new).
+- **ID / kind / status:** `kit-select-accessible-name` · drift · resolved (new 2026-11-18; resolved by SA461, 2026-11-19).
 - **Population / context:** `qs_select` call sites in module templates, 3 in total; orgs' members page, per member row.
-- **Table / anchors:** forms (`form_page.html:47`) and listings (`listing_list.html:43`) pass an `id` bound to a label. orgs passes only `name="role"` (`members.html:93`), with no id, label or `aria-label`.
-- **Consequence — defect:** a screen-reader user hears an unnamed combo box once per member row and cannot tell what it changes (WCAG 4.1.2).
+- **Table / anchors:** forms (`form_page.html:47`) and listings (`listing_list.html:43`) pass an `id` bound to a label. At the audit basis, orgs passed only `name="role"` (`members.html:93`), with no id, label or `aria-label`; SA461 now passes a per-row `aria_label`.
+- **Consequence — defect (audit basis):** a screen-reader user heard an unnamed combo box once per member row and could not tell what it changes (WCAG 4.1.2).
 - **Rule / exceptions:** none declared. Proposed: every kit form control rendered by a module has an accessible name, from an associated label or `aria-label`.
-- **Guard / acceptance:** gap 56. Either the kit tags refuse a call without an `id` or `aria_label`, or a template scan does. Rejecting control: `members.html:93`. Accepting control: `listing_list.html:43`.
+- **Guard / acceptance:** gap 56. Either the kit tags refuse a call without an `id` or `aria_label`, or a template scan does. Rejecting control: the audit-basis `members.html:93`. Accepting control: `listing_list.html:43`.
 - **Migration:** pass a per-row `aria_label`. A kit-level refusal would be a kit contract change, so it needs a release note.
 - **Confidence / hand-off:** high. The general kit-tag lead goes to the technical audit (§9).
+
+**Enforcement (delivered by SA461, 2026-11-19).** `qs_select` takes an optional `aria_label`, which
+renders as the native attribute, and the module-template scan requires every `qs_select`, `qs_input`
+and `qs_textarea` call to carry `aria_label` or a label named for its `id` in the same or an
+enclosing `if`/`for` branch; a label in a sibling branch does not count. The orgs member list names
+each row's selector from that member ("Role for <member>"). Rejecting controls: `members.html:93`
+pre-fix and one unlabelled branch of a shared-id template. Accepting controls: `listing_list.html:43`,
+forms' labelled controls and the new `aria_label` call. Known limit: a dynamic `aria_label` that
+resolves empty, or a label supplied by an included partial, is outside a source scan; the rendered
+member-list test covers the shipped call sites.
+
+**Migration / acceptance:** the kit argument is optional, so no downstream caller is required to
+change. Acceptance met 2026-11-19: the scan passes, the rendered member list names each row's
+selector, and the kit tag test escapes the value. The general lead that the kit tags themselves do
+not require a name remains with the technical audit.
 
 ### Item 6: R — A runtime-only contract step is classed `informational`
 
@@ -1413,14 +1439,14 @@ Compact form.
 
 ## 6. Proposed rules
 
-The rules below are proposals made at the audit basis; Item 3's check is delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
+The rules below are proposals made at the audit basis; Items 3–5's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
 
 1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
 2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
 
 3. **CLI documentation authority (Item 3).** User-facing documents state CLI flags and module lists from the Click declarations and the module catalog; examples name only declared options. SA460 implements the command and option check.
-4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`.
-5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`.
+4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`; SA461 implements the template scan.
+5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`; SA461 implements the template scan and the optional `qs_select` argument.
 6. **One template source per emitted path (Item 8).** A constant or test that names a generator source names the one that wins.
 7. **Stable paging (Item 10; adopted as rule 9).** Every paged collection's effective ordering ends on a unique key; SA465 delivers the check.
 8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
@@ -1433,7 +1459,7 @@ The rules below are proposals made at the audit basis; Item 3's check is deliver
 
 ## 7. Enforcement gaps
 
-Five gaps are open (53–56 and 59); gaps 44, 47–52, 57 and 58 are closed. Each is counted once per rule.
+Four gaps are open (53–55 and 59); gaps 44, 47–52, 56, 57 and 58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1446,7 +1472,7 @@ Five gaps are open (53–56 and 59); gaps 44, 47–52, 57 and 58 are closed. Eac
 | 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
 | 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
 | 55 | open (proposed) | Nothing refuses a root generator template shadowed by a `common/` copy | `generator-shadowed-admin-templates` |
-| 56 | open (proposed) | Kit form tags accept a call with no accessible name; no template scan refuses a module `<main>` | `module-page-main-landmark`, `kit-select-accessible-name` |
+| 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
 | 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
 | 59 | open (proposed) | No check that a successful HTML POST redirects | `post-redirect-get` |
@@ -1486,7 +1512,7 @@ All prior entries hold. This run adds the following:
 
 ### To the technical audit: new leads (2026-11-18)
 
-- **Linked:** `user-manual-plan-section` (documented flag and restore commands fail) and `kit-select-accessible-name` (unnamed control).
+- **Linked:** `user-manual-plan-section` (resolved by SA460) and `kit-select-accessible-name` (resolved by SA461; the general kit-tag lead below remains).
 - **Standalone:**
   - No direct vendor client sets an explicit timeout or retry policy (analytics, billing, backups, storage); SDK defaults are untraced.
   - backups starts create and prune child processes with no dispatch-time claim, while restore claims atomically; it also discards the process handles.
@@ -1580,6 +1606,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 **2026-11-18 — post-delivery SA456.** `dr_engine/_cross_database.py` → backups is listed with its reason, the SA446 trigger and the conforming policy fix; `_purge_barrier.py`'s orgs trigger now names SA457; and the backups README names both backups connection names. `poetry run python scripts/check_module_conventions.py` passes on the live tree, with the unlisted constant as the rejecting control and `_connection.py`'s listed site as the accepting control. Gap 51 is closed. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447) and the tombstone probe (SA457). Counts: one open item, no open enforcement gaps.
 
 **2026-11-19 — post-delivery SA460.** `user-manual-plan-section` is resolved: the manual's overwrite workflow, twelve-module list, backups command names, production run environment, managed island files, interrupted-update recovery advice and `module_architecture.md`'s adapter census now match their authorities, and `quickscale_cli/tests/test_docs_command_parity.py` checks fenced `quickscale` flags and `manage.py` names against the Click tree and the shipped commands. Gap 57 is closed. Counts: nine items need work (seven open, two decided), thirteen current items resolved and confirmed, seven open enforcement gaps.
+
+**2026-11-19 — post-delivery SA461.** `module-page-main-landmark` and `kit-select-accessible-name` are resolved: the analytics dashboard renders inside the shell's single `<main>`, each orgs member-row role selector carries a per-member `aria_label` through the kit's optional `qs_select` argument, and `quickscale_core/tests/test_module_page_style_contract.py` scans module templates for a nested `<main>` and for unnamed `qs_select`/`qs_input`/`qs_textarea` controls. Gap 56 is closed. Counts: six items need work (five open, one decided), sixteen current items resolved and confirmed, five open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

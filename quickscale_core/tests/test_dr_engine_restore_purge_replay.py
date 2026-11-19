@@ -33,6 +33,7 @@ from quickscale_core.purge_authority import (
     PurgeAuthorityError,
     PurgeHistoryRecord,
 )
+from quickscale_core.runtime import BackupLockError, lifecycle_lease
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
 
@@ -143,6 +144,18 @@ def _restore_source(tmp_path: Path) -> ResolvedRestoreSource:
     )
 
 
+def _file_restore_source(tmp_path: Path) -> ResolvedRestoreSource:
+    """Return a file-backed custom archive the real restore command accepts."""
+    dump = tmp_path / "dump"
+    dump.write_bytes(b"PGDMP" + b"\x00" * 16)
+    return ResolvedRestoreSource(
+        confirmation_value="dump",
+        local_path=dump,
+        backup_format="pg_dump_custom",
+        artifact=None,
+    )
+
+
 @contextmanager
 def _patched_restore(
     tmp_path: Path,
@@ -153,10 +166,16 @@ def _patched_restore(
     marker: MagicMock | None = None,
     clearer: MagicMock | None = None,
     execute: MagicMock | None = None,
+    module_hashes: dict[str, dict[str, str]] | None = None,
+    project_hashes: dict[str, dict[str, str]] | None = None,
+    connection_settings: dict[str, object] | None = None,
+    patch_executor: bool = True,
 ) -> Iterator[MagicMock]:
     reapply = reapply or MagicMock()
     marker = marker or MagicMock()
     clearer = clearer or MagicMock()
+    module_hashes = module_hashes if module_hashes is not None else {}
+    project_hashes = project_hashes if project_hashes is not None else {}
     with ExitStack() as stack:
         stack.enter_context(
             patch(
@@ -183,16 +202,17 @@ def _patched_restore(
             patch(
                 "quickscale_core.dr_engine._restore._connection"
                 ".resolve_guarded_backup_connection",
-                return_value=SimpleNamespace(settings={}),
+                return_value=SimpleNamespace(settings=connection_settings or {}),
             )
         )
-        stack.enter_context(
-            patch(
-                "quickscale_core.dr_engine._restore"
-                "._core_execute_restore_for_resolved_source",
-                execute or MagicMock(return_value=result),
+        if patch_executor:
+            stack.enter_context(
+                patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    execute or MagicMock(return_value=result),
+                )
             )
-        )
         stack.enter_context(
             patch(
                 "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
@@ -202,13 +222,13 @@ def _patched_restore(
         stack.enter_context(
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
-                return_value={},
+                return_value=module_hashes,
             )
         )
         stack.enter_context(
             patch(
                 "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
-                return_value={},
+                return_value=project_hashes,
             )
         )
         stack.enter_context(
@@ -558,6 +578,59 @@ def test_marker_is_recorded_before_pg_restore(tmp_path: Path) -> None:
     marker.assert_called_once_with(history)
 
 
+def test_pg_restore_failure_after_the_marker_keeps_it_set(tmp_path: Path) -> None:
+    """The real runner sees the marker first; its failure leaves the marker set."""
+    history = (_record(),)
+    order: list[str] = []
+    restore_commands: list[list[str]] = []
+    marker = MagicMock(side_effect=lambda _history: order.append("marker"))
+    clearer = MagicMock()
+    reapply = MagicMock()
+
+    def runner(command: list[str], *, env: dict[str, str] | None = None) -> None:
+        del env
+        if "--list" in command:
+            order.append("list")
+            return
+        # The durable marker must exist before the destructive command starts.
+        assert marker.call_count == 1
+        restore_commands.append(command)
+        order.append("restore")
+        raise BackupError("Command failed: pg_restore :: connection lost")
+
+    module_hashes = {"mod": {"0001_initial": "digest"}}
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="unused"),
+        marker=marker,
+        clearer=clearer,
+        reapply=reapply,
+        module_hashes=module_hashes,
+        connection_settings={"NAME": "target"},
+        patch_executor=False,
+    ):
+        with pytest.raises(BackupError, match="Command failed: pg_restore"):
+            _restore._execute_restore_for_resolved_source(
+                _file_restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=runner,
+                recorded_migration_hashes=module_hashes,
+                recorded_manifest_version=2,
+                recorded_project_migration_hashes={},
+                recovery_point=NOW,
+            )
+
+    assert order == ["list", "marker", "restore"]
+    assert len(restore_commands) == 1
+    assert "--single-transaction" in restore_commands[0]
+    marker.assert_called_once_with(history)
+    reapply.assert_not_called()
+    clearer.assert_not_called()
+
+
 def test_dry_run_passes_no_marker_hook(tmp_path: Path) -> None:
     result = RestoreResult(executed=False, dry_run=True, message="validated")
     execute = MagicMock(return_value=result)
@@ -748,6 +821,92 @@ def test_source_refresh_failure_reapplies_known_history_before_raising(
     assert refresh_calls == ["refresh", "refresh"]
     reapply.assert_called_once_with(history)
     clearer.assert_not_called()
+
+
+def _record_inside_lease(tmp_path: Path, order: list[str], name: str) -> None:
+    """Prove the restore's lifecycle lease is held, then record the step."""
+    with pytest.raises(BackupLockError):
+        with lifecycle_lease(tmp_path, {}):
+            pass
+    order.append(name)
+
+
+def test_restore_steps_run_in_order_inside_the_lease(tmp_path: Path) -> None:
+    """Trace marker, runner, reconciliation, migration, refresh, replay and clear."""
+    order: list[str] = []
+    history = (_record(),)
+
+    def inside(name: str) -> None:
+        _record_inside_lease(tmp_path, order, name)
+
+    def runner(command: list[str], *, env: dict[str, str] | None = None) -> None:
+        del env
+        inside("list" if "--list" in command else "restore")
+
+    def refresh() -> tuple[PurgeHistoryRecord, ...]:
+        inside("refresh")
+        return ()
+
+    cross_database_history = SimpleNamespace(
+        history=(),
+        cross_database=True,
+        refresh=refresh,
+        source_lost_database=None,
+        newest_retained_capture=None,
+    )
+
+    module_hashes = {"mod": {"0001_initial": "digest"}}
+    with _patched_restore(
+        tmp_path,
+        decisions=[_decision(history), _decision(history)],
+        result=RestoreResult(executed=True, dry_run=False, message="done"),
+        reapply=MagicMock(side_effect=lambda _history: inside("replay")),
+        marker=MagicMock(side_effect=lambda _history: inside("marker")),
+        clearer=MagicMock(side_effect=lambda _history: inside("clear")),
+        module_hashes=module_hashes,
+        connection_settings={"NAME": "target"},
+        patch_executor=False,
+    ):
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._cross_database"
+                ".resolve_cross_database_history",
+                return_value=cross_database_history,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._purge_replay"
+                ".prepare_recorded_purge_history",
+                side_effect=lambda: inside("prepare"),
+            ),
+        ):
+            result = _restore._execute_restore_for_resolved_source(
+                _file_restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=runner,
+                recorded_migration_hashes=module_hashes,
+                recorded_manifest_version=2,
+                recorded_project_migration_hashes={},
+                recovery_point=NOW,
+                post_restore=lambda: inside("migrate"),
+            )
+
+    assert result.executed is True
+    assert order == [
+        "refresh",
+        "list",
+        "marker",
+        "restore",
+        "prepare",
+        "migrate",
+        "refresh",
+        "replay",
+        "clear",
+    ]
+    # The successful restore released the lease.
+    with lifecycle_lease(tmp_path, {}):
+        pass
 
 
 def test_reapply_failure_leaves_the_marker_set(tmp_path: Path) -> None:

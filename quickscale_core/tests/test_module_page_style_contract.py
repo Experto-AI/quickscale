@@ -11,6 +11,11 @@ document shell; module static files live under
 
 Templates under ``email/`` and ``admin/`` follow the software that loads them
 (rule 8 folder exceptions) and are outside the page contract.
+
+Two accessibility rules cover the page templates themselves: a module template
+never emits its own ``<main>`` landmark because the shell owns it, and every
+kit form control it renders carries an accessible name from a label bound to
+its ``id`` or from ``aria_label``.
 """
 
 from __future__ import annotations
@@ -18,8 +23,10 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 import subprocess
 import sys
+from html.parser import HTMLParser
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -136,6 +143,305 @@ def _module_stylesheets() -> list[Path]:
                 path for path in sorted(static_root.rglob("*.css")) if path.is_file()
             )
     return stylesheets
+
+
+def _all_module_templates(module_name: str) -> list[Path]:
+    """Return every ``.html`` template a module ships, including its page base."""
+    templates_root = PACKAGES[module_name] / "templates"
+    if not templates_root.is_dir():
+        return []
+    return sorted(templates_root.rglob("*.html"))
+
+
+_MAIN_LANDMARK = re.compile(r"<main(?:\s[^>]*)?>", re.IGNORECASE)
+_QS_MAIN_TAG = re.compile(r"{%\s*qs_main\b")
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_HASH_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
+_DJANGO_COMMENT = re.compile(r"{%\s*comment\b.*?%}.*?{%\s*endcomment\s*%}", re.DOTALL)
+_TEMPLATE_TAG = re.compile(r"{%\s*(?P<name>[a-z_]+)\b(?P<arguments>.*?)%}", re.DOTALL)
+_KIT_CONTROL_NAMES = ("qs_select", "qs_input", "qs_textarea")
+_BRANCH_STARTS = ("if", "for", "ifchanged")
+_BRANCH_CONTINUATIONS = ("elif", "else", "empty")
+_BRANCH_ENDS = ("endif", "endfor", "endifchanged")
+
+BranchPath = tuple[tuple[int, int], ...]
+
+
+def _source_without_comments(template: str) -> str:
+    """Remove Django, template-tag and HTML comments before scanning."""
+    source = _HASH_COMMENT.sub("", template)
+    source = _DJANGO_COMMENT.sub("", source)
+    return _HTML_COMMENT.sub("", source)
+
+
+def _tag_attributes(tag_arguments: str) -> dict[str, str]:
+    """Map a tag's ``name=value`` arguments, dropping Django filter suffixes."""
+    try:
+        tokens = shlex.split(tag_arguments)
+    except ValueError:
+        return {}
+    attributes: dict[str, str] = {}
+    for token in tokens:
+        name, separator, value = token.partition("=")
+        if separator:
+            attributes[name] = value
+    return attributes
+
+
+def _main_landmarks(template: str) -> list[str]:
+    """Return each emitted ``<main>`` element or ``qs_main`` tag in a template.
+
+    Comments are ignored, and a longer element name such as ``<main-panel>``
+    is not a landmark.  The scan cannot prove visibility; the rendered page
+    tests own that.
+    """
+    source = _source_without_comments(template)
+    landmarks = [match.group(0) for match in _MAIN_LANDMARK.finditer(source)]
+    landmarks.extend(match.group(0) for match in _QS_MAIN_TAG.finditer(source))
+    return landmarks
+
+
+def _branch_path(stack: list[list[int]]) -> BranchPath:
+    """Snapshot the branch each enclosing ``if``/``for`` frame selected."""
+    return tuple((frame, branch) for frame, branch in stack)
+
+
+def _is_in_scope(label_path: BranchPath, control_path: BranchPath) -> bool:
+    """A label names a control only when it renders in every branch of it."""
+    return control_path[: len(label_path)] == label_path
+
+
+class _NativeLabelParser(HTMLParser):
+    """Collect native label targets with their source positions."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.labels: list[tuple[tuple[int, int], str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "label":
+            return
+        for name, value in attrs:
+            if name == "for" and value:
+                self.labels.append((self.getpos(), value))
+
+
+def _source_offset(source: str, position: tuple[int, int]) -> int:
+    """Convert an ``HTMLParser`` line/column position to a character offset."""
+    line, column = position
+    start = 0
+    for _ in range(line - 1):
+        start = source.index("\n", start) + 1
+    return start + column
+
+
+def _form_control_events(
+    template: str,
+) -> tuple[list[tuple[BranchPath, str]], list[tuple[BranchPath, dict[str, str], str]]]:
+    """Return label and kit-control events with their branch paths.
+
+    Template tags are walked once so an ``{% if %}``/``{% elif %}``/``{% else %}``
+    or ``{% for %}/{% empty %}`` branch is part of every label's and control's
+    path; a native label inherits the path of the last tag before it.
+    """
+    source = _source_without_comments(template)
+    stack: list[list[int]] = []
+    next_frame = 0
+    tag_positions: list[tuple[int, BranchPath]] = []
+    labels: list[tuple[BranchPath, str]] = []
+    controls: list[tuple[BranchPath, dict[str, str], str]] = []
+    for match in _TEMPLATE_TAG.finditer(source):
+        name = match.group("name")
+        if name in _BRANCH_STARTS:
+            stack.append([next_frame, 0])
+            next_frame += 1
+        elif name in _BRANCH_CONTINUATIONS and stack:
+            stack[-1][1] += 1
+        elif name in _BRANCH_ENDS and stack:
+            stack.pop()
+        path = _branch_path(stack)
+        tag_positions.append((match.start(), path))
+        if name == "qs_label":
+            target = _tag_attributes(match.group("arguments")).get("for_id", "")
+            if target:
+                labels.append((path, target))
+        elif name in _KIT_CONTROL_NAMES:
+            controls.append(
+                (path, _tag_attributes(match.group("arguments")), match.group(0))
+            )
+
+    parser = _NativeLabelParser()
+    parser.feed(source)
+    for position, target in parser.labels:
+        offset = _source_offset(source, position)
+        path: BranchPath = ()
+        for tag_start, tag_path in tag_positions:
+            if tag_start > offset:
+                break
+            path = tag_path
+        labels.append((path, target))
+    return labels, controls
+
+
+def _unnamed_kit_form_controls(template: str) -> list[str]:
+    """Return kit form controls with neither ``aria_label`` nor a label in scope.
+
+    A label names a control only when the label's branch path is a prefix of
+    the control's, so a label in a sibling ``if``/``elif``/``else`` branch does
+    not count.  A dynamic ``aria_label`` that resolves empty, or a label
+    supplied by an included partial, is outside a source scan; the rendered
+    page tests cover the shipped call sites.
+    """
+    labels, controls = _form_control_events(template)
+    unnamed: list[str] = []
+    for control_path, attributes, markup in controls:
+        if attributes.get("aria_label"):
+            continue
+        control_id = attributes.get("id", "")
+        named = bool(control_id) and any(
+            target == control_id and _is_in_scope(label_path, control_path)
+            for label_path, target in labels
+        )
+        if not named:
+            unnamed.append(markup)
+    return unnamed
+
+
+def test_main_landmark_scan_separates_rejecting_and_accepting_controls() -> None:
+    """The pre-fix analytics markup is rejected and a shell page root passes."""
+    rejecting = '<div id="analytics-root"><main><h1>Analytics</h1></main></div>'
+    accepting = '<div class="mx-auto w-full max-w-6xl space-y-6"><h1>CRM</h1></div>'
+
+    assert _main_landmarks(rejecting)
+    assert not _main_landmarks(accepting)
+
+
+def test_main_landmark_scan_ignores_comments_and_prefixes_but_refuses_qs_main() -> None:
+    """A commented tag and a longer element name are not landmarks; qs_main is."""
+    assert not _main_landmarks("<!-- <main> --><main-panel></main-panel>")
+    assert _main_landmarks("{% qs_main %}Body{% endqs_main %}")
+
+
+def test_accessible_name_scan_separates_rejecting_and_accepting_controls() -> None:
+    """The pre-fix orgs select is rejected; labelled and named selects pass."""
+    rejecting = '{% qs_select name="role" %}<option>Member</option>{% endqs_select %}'
+    accepting_by_label = (
+        '{% qs_label for_id="listing-filter-status" %}Status{% endqs_label %}'
+        '{% qs_select name="status" id="listing-filter-status" %}'
+        "<option>All</option>{% endqs_select %}"
+    )
+    accepting_by_aria_label = (
+        '{% qs_select name="role" aria_label="Role for Ada" %}'
+        "<option>Member</option>{% endqs_select %}"
+    )
+
+    assert _unnamed_kit_form_controls(rejecting)
+    assert not _unnamed_kit_form_controls(accepting_by_label)
+    assert not _unnamed_kit_form_controls(accepting_by_aria_label)
+
+
+_SHARED_ID_LABEL = "{% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}"
+
+
+def _shared_id_branches(
+    select_label: str,
+    textarea_label: str,
+    input_label: str,
+) -> str:
+    """Mirror the forms page's mutually exclusive field branches."""
+    return (
+        '{% if row.field.field_type == "select" %}'
+        + select_label
+        + "{% qs_select name=row.field.name id=row.id %}{% endqs_select %}"
+        + '{% elif row.field.field_type == "textarea" %}'
+        + textarea_label
+        + "{% qs_textarea name=row.field.name id=row.id %}{% endqs_textarea %}"
+        + "{% else %}"
+        + input_label
+        + "{% qs_input name=row.field.name id=row.id %}"
+        + "{% endif %}"
+    )
+
+
+def test_accessible_name_scan_rejects_one_unlabelled_shared_id_branch() -> None:
+    """Mutually exclusive branches that share a loop id still need their label."""
+    accepting = _shared_id_branches(
+        _SHARED_ID_LABEL,
+        _SHARED_ID_LABEL,
+        _SHARED_ID_LABEL,
+    )
+    rejecting = _shared_id_branches("", _SHARED_ID_LABEL, _SHARED_ID_LABEL)
+
+    assert not _unnamed_kit_form_controls(accepting)
+    assert _unnamed_kit_form_controls(rejecting)
+
+
+def test_accessible_name_scan_rejects_a_label_moved_to_a_sibling_branch() -> None:
+    """Moving the select's label into the textarea branch leaves the select unnamed."""
+    rejecting = _shared_id_branches(
+        "",
+        _SHARED_ID_LABEL + _SHARED_ID_LABEL,
+        _SHARED_ID_LABEL,
+    )
+
+    assert _unnamed_kit_form_controls(rejecting)
+
+
+def test_accessible_name_scan_ignores_annotated_django_comments() -> None:
+    """A label inside a commented-out block with a note does not name a control."""
+    commented_label = (
+        '{% comment "Optional note" %}'
+        + _SHARED_ID_LABEL
+        + "{% endcomment %}"
+        + "{% qs_select name=row.field.name id=row.id %}{% endqs_select %}"
+    )
+
+    assert _unnamed_kit_form_controls(commented_label)
+
+
+def test_accessible_name_scan_reads_native_label_attributes() -> None:
+    """A spaced or single-quoted ``for`` binds; attribute text and data-for do not."""
+    labelled = (
+        "<label for = 'native-id'>Label</label>"
+        "{% qs_input name='field' id='native-id' %}"
+    )
+    attribute_text = (
+        "<label title='example for=\"native-id\"'>Label</label>"
+        "{% qs_input name='field' id='native-id' %}"
+    )
+    data_for = (
+        '<label data-for="native-id">Label</label>'
+        "{% qs_input name='field' id='native-id' %}"
+    )
+
+    assert not _unnamed_kit_form_controls(labelled)
+    assert _unnamed_kit_form_controls(attribute_text)
+    assert _unnamed_kit_form_controls(data_for)
+
+
+@pytest.mark.parametrize("module_name", MODULE_NAMES)
+def test_module_templates_keep_the_shell_main_landmark(module_name: str) -> None:
+    offenders = [
+        path
+        for path in _all_module_templates(module_name)
+        if _main_landmarks(path.read_text())
+    ]
+    assert not offenders, (
+        f"module templates must not emit their own <main> landmark: {offenders}"
+    )
+
+
+@pytest.mark.parametrize("module_name", MODULE_NAMES)
+def test_module_kit_form_controls_have_an_accessible_name(module_name: str) -> None:
+    offenders = [
+        (path, _unnamed_kit_form_controls(path.read_text()))
+        for path in _all_module_templates(module_name)
+    ]
+    offenders = [(path, tags) for path, tags in offenders if tags]
+    assert not offenders, (
+        "module kit form controls need an aria_label or an id bound to a label: "
+        f"{offenders}"
+    )
 
 
 @pytest.mark.parametrize("module_name", MODULE_NAMES)

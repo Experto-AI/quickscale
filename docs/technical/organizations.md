@@ -790,8 +790,10 @@ signal: the orgs system check reports
 `quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate`
 runs, blocking the deploy until a retry clears it. The same check reports
 `quickscale_orgs.E006` when a live organization still has a completed
-purge-history row. Both paths refuse a live `OrganizationTombstone` with no
-history row and an unreadable history. The
+purge-history row. The
+[Railway operations runbook](../deployment/railway-operations.md#interrupted-or-failed-restore)
+records the failed-restore outcomes and the operator action. Both paths refuse a live
+`OrganizationTombstone` with no history row and an unreadable history. The
 preflight emits a dry-run replay plan naming each affected organization's
 `org/<organization-hex>/` media prefix and the discovered `DELETE_FILE`
 obligations; the media path executes no deletion, while the restore path

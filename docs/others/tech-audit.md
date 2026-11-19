@@ -184,30 +184,31 @@ Finding numbers 1–15 are retired and stay reserved: F13 was withdrawn; F14 and
   - `_restore.py:428-453`: the marker callback, and the `_execute_restore_for_resolved_source` call that sits outside the try at `:483`.
   - `_purge_history.py:176` (the marker writer) and `:219` (the only clearer).
   - `checks.py:849` (E005) and `:885` (E006).
-- **Defect.** The marker is written immediately before `pg_restore`. When `pg_restore` fails, `--single-transaction` rolls the database back, but the `BackupError` from `primitives.py:193-195` escapes `_run()` before the SA452 try block. So nothing clears the marker, even though the database was never replaced. E005 then fails `manage.py check` and the pre-deploy `migrate`. Two other effects:
+- **Defect.** The marker is written immediately before `pg_restore`. When `pg_restore` exits non-zero, the server may have aborted the transaction (rolled back) or the acknowledgement may have been lost (possibly committed); either way the `BackupError` from `primitives.py:193-195` escapes `_run()` before the SA452 try block, so nothing clears the marker and the durable state does not prove which outcome occurred. E005 then fails `manage.py check` and the pre-deploy `migrate`. Two other effects:
   - In a cross-database restore, the marker writer has also upserted the source's history rows for organizations that are still live on the target, so E006 fires as well.
   - The check's hint ("Run the restore again… Do not delete the marker by hand") leaves a destructive restore as the only sanctioned way to unblock deploys.
 - **Failure scenario (paper).**
   1. An operator runs `quickscale_backups_restore <id> --execute` against production during an incident.
   2. The validations pass and the marker row (nil UUID) is written.
-  3. `pg_restore` loses its connection, rolls back and exits non-zero. The command reports failure, and the production data is intact.
+  3. `pg_restore` loses its connection and exits non-zero. The command reports failure; the target may be unchanged or may have committed.
   4. The operator decides not to restore after all, and pushes a hotfix instead.
   - Result: the Railway pre-deploy `migrate` fails with `quickscale_orgs.E005` on every deploy, until a full destructive restore succeeds or someone deletes the row against the documented guidance.
-- **Evidence.** `before_restore()` is followed by `runner(command, env=env)` (`recovery.py:626-628`). `_restore.py:483` wraps only the steps after `result.executed`. No test covers a failing runner after the marker is written: `test_marker_is_recorded_before_pg_restore`, `test_reapply_failure_leaves_the_marker_set` and `test_marker_failure_refuses_before_pg_restore` all assume `pg_restore` succeeds or never starts.
+- **Evidence.** `before_restore()` is followed by `runner(command, env=env)` (`recovery.py:626-628`). `_restore.py:483` wraps only the steps after `result.executed`. At this pass's basis, no test covered a failing runner after the marker was written: `test_marker_is_recorded_before_pg_restore`, `test_reapply_failure_leaves_the_marker_set` and `test_marker_failure_refuses_before_pg_restore` all assumed `pg_restore` succeeds or never starts. SA469 adds the runner-boundary control and the outcome matrix (see the reconciliation log).
 - **Refutation.**
-  - *"An ambiguous commit justifies keeping the marker."* It does, for a lost acknowledgement. But a non-zero `pg_restore` exit with `--single-transaction` means rollback in the common case, and keeping the marker is defensible only if a non-destructive way to prove and clear it exists. None does.
+  - *"An ambiguous commit justifies keeping the marker."* It does: while the outcome is unproved, deployment must stay blocked and the marker must be retained. A non-zero `pg_restore` exit does not prove a rollback, so no other path may clear it until additive per-attempt evidence exists; none does until SA470.
   - *"The retry heals it."* Only by replacing the database.
   - *"`requires_system_checks = []` keeps the restore runnable."* True, but that does not help a deploy.
 - **Fix.** Two parts:
-  - Add a non-destructive clear path. For example, a `quickscale_orgs_clear_replay_marker` command, run under the lifecycle lease, that refuses while any live organization has a history row (the E006 query) and otherwise clears the marker. Document it in the hint.
-  - Optionally, when the runner raises a definite failure (a non-zero exit, as opposed to an ambiguous commit), clear only the restore-level row that this attempt wrote, and keep the per-row flags.
+  - Add a non-destructive clear path. For example, a `quickscale_orgs_clear_replay_marker` command, run under the lifecycle lease, that clears the marker only when a positive proof covers the attempt and an explicit operator action requests it; the E006 query alone is not that proof (see the SA469 evidence update below). Document it in the hint.
+  - Record additive per-attempt evidence when the runner raises. That write feeds the operator action; it never clears the marker by itself.
+  - **SA469 evidence update (2026-11-19).** The bounded clear path must not infer a safe rollback from a non-zero exit or from the absence of `E006`. The acceptance matrix in `quickscale_modules/orgs/tests/test_restore_replay_acceptance.py` proves a committed restore can leave the same `E005`-only state and no completion record as a rolled-back attempt, and that a cross-database marker write can raise `E006` without a commit. Bind the clear to additive per-attempt evidence (or an equivalent positive proof) under the target lease, keep `E005` while the outcome is unproved, require the explicit operator action the roadmap assigns to SA470, and leave the repair open for SA470. `docs/technical/decisions.md` §Interrupted restore recovery requires that positive proof.
 
   **Effort:** Small.
-- **Fix files.** `_restore.py` (optional clear on a definite failure), orgs `_purge_history.py` plus a new management command, and the orgs README and check hint.
+- **Fix files.** `_restore.py` (additive attempt evidence only; no automatic clear), orgs `_purge_history.py` plus a new management command, and the orgs README and check hint.
 - **Verification.**
-  - A test where the restore runner raises after `before_restore`: the marker must be clearable without a restore, and the clear command must refuse while E006 holds.
-  - An orgs test where E005 clears after the command runs.
-- **Fix risk.** Clearing after an ambiguous commit would hide a real replaced database. Gate the clear on the E006 query, and on the fact that no history row exists that the target lacks.
+  - A test where the restore runner raises after `before_restore`: the marker must be clearable without a restore only with positive attempt proof, and the clear command must refuse while E006 holds and while the outcome is unproved.
+  - An orgs test where E005 clears after the command runs on a proved-safe attempt.
+- **Fix risk.** Clearing after an ambiguous commit would hide a real replaced database. Gate the clear on positive per-attempt evidence plus the replay invariants; the E006 query alone does not prove a rollback (SA469).
 - **Detection signal.** The pre-deploy `migrate` fails with `quickscale_orgs.E005` right after a restore command that exited with "Command failed: pg_restore …".
 - **Deliberate?** No sign of it. The README and the SA452 commit name only post-`pg_restore` failures. Age: SA452 `7c8bfacc` (this delta).
 
@@ -258,7 +259,7 @@ V = verified at the named layer; U = unverified (the missing evidence is named);
 
 ## Tooling gaps
 
-- **A fault test that fails the restore runner after the marker write.** It would have caught F16.
+- **A fault test that fails the restore runner after the marker write.** It would have caught F16; SA469 adds it (`test_pg_restore_failure_after_the_marker_keeps_it_set`, plus the artifact-backed orgs control), and it stays as the regression guard.
 - **A fresh-database, source-offline end-to-end DR drill.** Still open; SA451 covered the retained-report half.
 - **A Bandit suppression `max_count` or line-hash key.** Carried.
 
@@ -325,6 +326,8 @@ All five questions from the prior pass were answered on 2026-11-18; their effect
 ## Reconciliation log
 
 The `fbe6bda9` pass's log is preserved verbatim below this pass's entries. Earlier entries remain in git history at commit `68d55acb`.
+
+- 2026-11-19 — `restore-marker-wedges-deploy-after-failed-pg-restore` (F16): **evidence established** (SA469); the repair remains open for SA470. The acceptance drives the real restore executor and command builder with a failing shell runner and asserts the marker exists before the `--single-transaction` command; it proves the identical marker and check state after a capture-derived write that rolls back and the same write that commits and removes its own catalog row, a post-restore failure that replays the known purge before reporting, a process stop after the commit that bypasses the fallback replay, a committed-but-unacknowledged restore whose `E006` persists until replay, and a failed cross-database attempt whose imported source rows raise `E006` for an already-live target organization. The tooling gap this pass named — a fault test that fails the restore runner after the marker write — is closed by `test_pg_restore_failure_after_the_marker_keeps_it_set`; the outcome matrix is in `test_restore_replay_acceptance.py`. Total open stays **1** (S3 1); the watchlist stays **42**.
 
 - 2026-11-18 (audited `c0fbb0d5`) — **prior-deliverable integrity:** the file at this pass's start carried the `fbe6bda9` header but had been edited by the SA450, SA452, SA453, SA454 and SA455 delivery commits to mark their own closures. Each claim was verified in code below; none was taken from the changelog.
 - 2026-11-18 — `restore-reapply-not-guaranteed-after-pg-restore` (F14): **resolved** (SA452 `7c8bfacc`), verified in code:

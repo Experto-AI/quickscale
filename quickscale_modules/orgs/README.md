@@ -275,8 +275,12 @@ process death, a failed forward migration or an unreachable source on the re-rea
 set even when a fallback replay applied the purges already known, and the orgs system check reports
 `quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate` runs, blocking the deploy
 until a retry clears it. The same check reports `quickscale_orgs.E006` when a live organization
-still has a completed purge-history row; retry the restore rather than deleting the marker or the
-row by hand.
+still has a completed purge-history row.
+
+The
+[Railway operations runbook](../../docs/deployment/railway-operations.md#interrupted-or-failed-restore)
+records the destructive-invocation marker behavior, the failed-restore outcomes and the operator
+action.
 
 ### Tenant isolation
 

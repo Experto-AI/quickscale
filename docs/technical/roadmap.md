@@ -77,7 +77,7 @@ references identify source findings, not evidence that their proposed checks hav
 | Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged. Chosen 2026-11-17. Every remaining site is a rule 37 exception with a reason and a revisit trigger, and the debt is tracked under Deferred and monitored. |
 | Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. The database history replaces the file journal (SA436, SA437, SA442–SA444b). SA339 still covers media identity and retention authority. |
 | Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus event-driven captures after completed organization purges. SA468 delivers operator guidance. |
-| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA469 establishes proof. SA470 provides operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA469 established the proof. SA470 provides operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
 | Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. Clarify that the submission was saved, who receives the optional email and whether the submitter needs to act. SA466 implements the wording. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
@@ -99,15 +99,13 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA461 | Fix page landmarks and role selector names | 1 | — | Required |
 | SA462 | Remove shadowed admin template copies | 1 | — | Required |
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
 | SA465 | Stabilize collection pagination | 2 | — | Required |
 | SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
-| SA469 | Establish proof for interrupted restore outcomes | 3 | — | Required |
-| SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA467, SA470 | Required |
+| SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA462, SA463, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -124,13 +122,13 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 1 | SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA465 → SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
-| 3 | SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
+| 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA461, SA465 and SA469. SA466 follows SA465 because both own forms `views.py`.
-SA467 follows SA466 to carry the confirmation through the redirect. SA469 builds on the restore
-acceptance fixtures. The independent Track 1 fixes can advance while restore evidence is gathered.
+**Ready together** SA462, SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
+SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on the restore
+acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -138,14 +136,11 @@ SA448.
 
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
-| SA461 | coherence `module-page-main-landmark`, `kit-select-accessible-name`, gap 56 | 2-full | 1 | One page accessibility concern with render and detector coverage |
 | SA462 | coherence `generator-shadowed-admin-templates`, gap 55 | 2-full | 1 | Derive effective template precedence and prove emitted parity |
 | SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
-| SA464 | coherence `settings-reader-coercion-defaults`, gap 52 | 2-full | 2 | Two existing readers and one rule with source controls |
 | SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
 | SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
-| SA469 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, evidence | 2-full | 3 | Isolated PostgreSQL outcome and failure-path investigation |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
 | SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
 | SA472 | Schedule SA471 findings | 2-full | 1 | Reconcile findings, write ownership and the release join |
@@ -159,9 +154,9 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 ### Ownership and merge coordination
 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
-- SA461 owns
-  orgs templates and rendered accessibility tests. SA469 and SA470 own the orgs replay checks and
-  restore fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
+- SA461 (delivered) owns
+  orgs templates and rendered accessibility tests. SA470 owns the orgs replay checks and restore
+  fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
   `module_conventions.md` and shared gate files. If two tasks discover they need the same file,
   reconcile ownership before both edit it.
@@ -213,14 +208,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 - [x] **SA460 — Align the manual with the shipped commands and generated project. Tier 2-full, Track 1.**
 
-- [ ] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
-  **Scope** Keep the shell as the main landmark on analytics pages and give each member-row role
-  selector a contextual accessible name. Check module templates without making kit tag arguments
-  mandatory for downstream callers. **Files** analytics `dashboard.html`, orgs `members.html`,
-  `test_module_page_style_contract.py` and rendered module tests.
-  **Acceptance** One visible main and each role selector named, with pre-fix templates as rejecting
-  controls and conforming templates as accepting controls. **Dependencies** —.
-  **Gate** Core unit suite and analytics/orgs integration.
+- [x] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
 
 - [ ] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
   **Scope** Keep the emitted `common/templates/admin/` pair, remove the shadowed root pair and
@@ -253,7 +241,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA461, SA462, SA463, SA467, SA470.
+  **Dependencies** SA462, SA463, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**
@@ -370,15 +358,7 @@ deletion is operator-gated.
 
 - [x] **SA468 — Document lost-source recovery and post-purge backups. Tier 2-full, Track 3.**
 
-- [ ] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
-  **Scope** Use isolated PostgreSQL fixtures to distinguish rolled back, committed-but-unacknowledged,
-  and committed-but-unreplayed restores. Include a cross-database case with live target orgs and
-  source-derived pending rows. Trace lease ownership and the ordering of migration, source
-  refresh, history replay and marker writes. **Files** Restore acceptance tests and DR guidance.
-  **Acceptance** Record the durable evidence that distinguishes each outcome, checks still
-  block unknown outcomes, and no failure test needs a live database. A non-zero runner exit
-  and absence of E006 are individually insufficient proof. **Dependencies** —.
-  **Gate** Core unit and isolated backups/orgs integration.
+- [x] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
 
 - [ ] **SA470 — Give operators a safe way to reconcile a replay marker. Tier 2-full, Track 3.**
   **Scope** Add a documented operator command that checks restore recovery state, explains
@@ -396,7 +376,7 @@ deletion is operator-gated.
   ambiguous commit, stale attempt, lease contention and unreconciled cross-database history
   refuse without losing purge records. If the verified proof requires changing restore or purge
   authority, keep refusal and rescope through the risk stop rule before authorizing mutation.
-  **Dependencies** SA469. **Gate** Core unit and orgs/backups PostgreSQL integration.
+  **Dependencies** —. **Gate** Core unit and orgs/backups PostgreSQL integration.
 
 ## Out of scope for this release
 

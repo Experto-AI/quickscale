@@ -90,11 +90,13 @@
                             {% csrf_token %}
                             <input type="hidden" name="action" value="change-role">
                             <input type="hidden" name="membership_id" value="{{ membership.pk }}">
-                            {% qs_select name="role" %}
+                            {% with member_name=membership.user.username|default:membership.user.email %}
+                            {% qs_select name="role" aria_label="Role for "|add:member_name %}
                                 {% for value, label in role_choices %}
                                 <option value="{{ value }}"{% if membership.role == value %} selected{% endif %}>{{ label }}</option>
                                 {% endfor %}
                             {% endqs_select %}
+                            {% endwith %}
                             {% qs_button type="submit" variant="outline" size="sm" %}Update role{% endqs_button %}
                         </form>
                         {% else %}
