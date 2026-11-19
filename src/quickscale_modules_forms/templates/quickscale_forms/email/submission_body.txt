@@ -1,5 +1,7 @@
 New submission for: {{ form_title }}
 
+You receive this email because this form is configured to notify you of new submissions.
+
 {% for label, value in fields %}{{ label }}: {{ value }}
 {% endfor %}
 Submitted: {{ submitted_at }}

@@ -90,8 +90,20 @@ def is_enabled() -> bool:
 class FormSubmissionResult:
     """The accepted public submission's response data.
 
-    ``notification_status`` is ``None`` on the honeypot path, whose response
-    deliberately omits it (a bot gets no delivery clue).
+    ``message`` is the form's configured success message; the public HTML page
+    shows it with a fixed plain confirmation, and the JSON payload carries it
+    unchanged.
+
+    ``notification_status`` describes the best-effort email to the form's
+    configured recipients, not the submitter, and carries no delivery promise.
+    The values describe the send workflow: ``"queued"`` once the post-commit
+    send is scheduled (a raised sender error or a persisted provider failure
+    is logged for operators and does not change the value), ``"no_recipients"``
+    when the form names none, ``"skipped"`` when notifications is switched off,
+    and ``"enqueue_error"`` when preparation failed.  It is ``None`` on the
+    honeypot path, whose response deliberately omits it (a bot gets no delivery
+    clue); the helper reports ``"skipped_spam"`` for a submission already
+    flagged as spam, which the public payload never carries.
     """
 
     message: str

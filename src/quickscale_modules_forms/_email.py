@@ -28,6 +28,11 @@ logger = logging.getLogger("quickscale_modules_forms.views")
 
 _TRACKED_SUBMISSION_TEMPLATE_KEY = "quickscale_forms.submission"
 
+#: ``NotificationMessage.Status`` values that report a failed dispatch.
+#: Notifications persists a provider failure on its own message row and returns
+#: normally, so the refreshed status is the only synchronous signal.
+_FAILED_MESSAGE_STATUSES = frozenset({"failed", "partial"})
+
 
 def notify_submission(submission: "FormSubmission") -> str:
     """Prepare the tracked notification for a new non-spam submission.
@@ -38,6 +43,12 @@ def notify_submission(submission: "FormSubmission") -> str:
     so a configuration or programming error stays visible.  Returns a status
     string: "queued", "no_recipients", "skipped_spam", "skipped", or
     "enqueue_error"; a skipped email never reports "queued".
+
+    The returned value describes the scheduled send workflow, not delivery: a
+    ``NotificationsError`` raised after commit and a provider failure persisted
+    on the returned message are both logged without recipient addresses and
+    leave the value at "queued" (the recorded public forms exception in
+    ``decisions.md``).
     """
     if submission.is_spam:
         return "skipped_spam"
@@ -102,7 +113,7 @@ def _prepare_submission_notification(
 
     def _dispatch() -> None:
         try:
-            send_notification(
+            message = send_notification(
                 template_key=_TRACKED_SUBMISSION_TEMPLATE_KEY,
                 recipients=recipients,
                 context=notification_context,
@@ -121,6 +132,32 @@ def _prepare_submission_notification(
                 submission.pk,
                 form_slug,
                 exc_info=True,
+            )
+            return
+
+        # A provider failure is persisted on the message and returned without
+        # raising.  Refresh the status so the failure reaches operator logs
+        # without recipient addresses (the recorded forms exception).
+        status = getattr(message, "status", None)
+        if status is not None and hasattr(message, "refresh_from_db"):
+            try:
+                message.refresh_from_db(fields=["status"])
+                status = getattr(message, "status", None)
+            except Exception:
+                # The send already happened; a status read that fails must not
+                # turn a successful submission into an error (rule 21).
+                logger.warning(
+                    "Could not read notification status for submission #%s (form: %s)",
+                    submission.pk,
+                    form_slug,
+                    exc_info=True,
+                )
+                return
+        if status in _FAILED_MESSAGE_STATUSES:
+            logger.warning(
+                "Notification delivery failed for submission #%s (form: %s)",
+                submission.pk,
+                form_slug,
             )
 
     logger.warning(
