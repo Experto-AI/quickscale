@@ -22,10 +22,10 @@ adapters.  It re-exports all symbols from its sub-modules:
   check, and the eager check-registration helper).  Loaded only when one of
   its symbols is requested, so a process without Django never imports it.
 * ``runtime.drf`` — the shared Django REST Framework helper classes (the one
-  session authentication class, rule 9; the one list paginator, rule 9; and
-  the one scoped throttle class, rule 32).  Loaded only when one of its
-  symbols is requested, so a process that never serves a JSON API never
-  imports Django REST Framework.
+  session authentication class, rule 9; the one list paginator and the one
+  stable ordering filter, rule 9; and the one scoped throttle class, rule 32).
+  Loaded only when one of its symbols is requested, so a process that never
+  serves a JSON API never imports Django REST Framework.
 * ``runtime.admin`` — the shared Django-admin mixin module admins reuse
   (read-only operational surfaces).  Loaded only when its symbol is requested,
   so a process without Django never imports it.
@@ -110,6 +110,7 @@ _LAZY_DRF_SYMBOLS: frozenset[str] = frozenset(
         "PlainListPagination",
         "QuickscaleScopedRateThrottle",
         "QuickscaleSessionAuthentication",
+        "StableOrderingFilter",
     }
 )
 
@@ -299,6 +300,7 @@ __all__ = [
     "PlainListPagination",
     "QuickscaleScopedRateThrottle",
     "QuickscaleSessionAuthentication",
+    "StableOrderingFilter",
     # Anonymization redaction helpers and sentinels (from redaction)
     "DELETED_ADDRESS",
     "REDACTED",

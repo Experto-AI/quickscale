@@ -227,17 +227,19 @@ items:
     resolution: "SA460 corrects the manual's plan overwrite, module list, backups commands, production run, managed-file lists and recovery guidance, and the adapter census; quickscale_cli/tests/test_docs_command_parity.py walks the Click tree and the shipped module commands for every fenced example's quickscale and manage.py spans, with the pre-fix --overwrite and backups_create lines as rejecting controls."
   - id: paged-collection-stable-order
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: H
     cost: ["defect"]
     population: json-collections
     members_affected: [crm-companies, crm-contacts, crm-stages, crm-deals, crm-contact-notes, crm-deal-notes, forms-forms, forms-submissions]
-    rule_ref: null # proposed; orgs services.py:293-301 states the intent in a comment
-    check: {kind: structural, state: proposed, model: contract-based}
+    rule_ref: "module_conventions.md:244-256 (rule 9)"
+    check: {kind: structural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    verification_basis: "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19"
+    resolution: "SA465 adds core's StableOrderingFilter: DRF still validates the client's ordering_fields terms, and the filter appends pk unless the final term is already the primary key. CRM's seven viewsets use it, the six tie-prone defaults and both nested note actions end on pk, and forms' form and submission lists order by title, pk and -submitted_at, pk; the tag name and orgs organization_id stay accepted as keys unique in their result scope. quickscale_core/tests/test_collection_ordering_contract.py discovers every pagination_class collection and every paginate_queryset call, rejecting a tie-prone declaration or a raw OrderingFilter; its rejecting control is a two-name contact ordering and its accepting controls are the shipped tree plus documented unique-key fixtures."
   - id: post-redirect-get
     kind: drift
     status: open
@@ -654,47 +656,46 @@ gaps:
   - {id: 55, state: open, evidence: proposed, linked_item: generator-shadowed-admin-templates, note: "nothing refuses a template source shadowed by a common/ copy"}
   - {id: 56, state: open, evidence: proposed, linked_item: kit-select-accessible-name, note: "qs_select/qs_input/qs_textarea accept a call with no id, label or aria-label; no module template check for a nested <main>"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
-  - {id: 58, state: open, evidence: proposed, linked_item: paged-collection-stable-order, note: "nothing requires a paged collection's ordering to end on a unique key; crm ordering_fields let a client drop it"}
+  - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 8 # 7 open + 1 decided
-  cost_defect: 4
+  unique_confirmed_open: 7 # 6 open + 1 decided
+  cost_defect: 3
   cost_collision: 0
   cost_tax: 2
   cost_ambiguity: 3
-  current_resolved_confirmed: 14
+  current_resolved_confirmed: 15
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 6
+  open_enforcement_gaps: 5
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Eight unique confirmed items need work (seven `open`, one `decided`); six enforcement gaps are open.** Overlapping cost totals: **defect 4, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Fourteen current items are resolved and confirmed at source.
+**Seven unique confirmed items need work (six `open`, one `decided`); five enforcement gaps are open.** Overlapping cost totals: **defect 3, collision 0, tax 2, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Fifteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53–56 and 58–59 are open (56 covers two items); gaps 51–52 and 57 are closed.
+- Gaps 53–56 and 59 are open (56 covers two items); gaps 51–52, 57 and 58 are closed.
 
-Ranking (§6): the four defects lead because a reader or user meets them on a supported path today. Paged ordering leads for exposure (8 API collections), despite medium confidence.
+Ranking (§6): the three remaining defects lead because a reader or user meets them on a supported path today.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `paged-collection-stable-order` | drift | H / json-collections | defect | 8 of 12 | open / medium |
-| 2 · `module-page-main-landmark` | drift | P / module-page-bases | defect | 1 of 8 | open / high |
-| 3 · `kit-select-accessible-name` | drift | P / module-page-bases (`qs_select` call sites) | defect | 1 of 3 | open / high |
-| 4 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 5 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
-| 6 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 7 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
-| 8 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
+| 1 · `module-page-main-landmark` | drift | P / module-page-bases | defect | 1 of 8 | open / high |
+| 2 · `kit-select-accessible-name` | drift | P / module-page-bases (`qs_select` call sites) | defect | 1 of 3 | open / high |
+| 3 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
+| 4 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
+| 5 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
+| 6 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 7 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3 and 9 are resolved by SA435, SA460 and SA464; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 9 and 10 are resolved by SA435, SA460, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8 and 11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -1039,7 +1040,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3 and 9 are resolved by SA435, SA460 and SA464. Item 2 and Items 4–8, 10 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 9 and 10 are resolved by SA435, SA460, SA464 and SA465. Item 2 and Items 4–8 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1364,26 +1365,39 @@ pre-fix shapes and accept a raw read and an explicit `None` fallback;
 
 ### Item 10: H — Paged collections end their ordering on a unique key in 4 of 12
 
-**ID / kind / status:** `paged-collection-stable-order` · drift · open (new, pass 4).
+**ID / kind / status:** `paged-collection-stable-order` · drift · resolved (new, pass 4; resolved by SA465).
 
 **Aspect / population / context:** H; `json-collections` (12 routed GET collections on `PlainListPagination`); every API client that pages. Coverage: complete.
 
-**Table / evidence:**
+**Table / evidence (audit basis `c0fbb0d5`):**
 - Deterministic (4): billing's plans and transactions (`pk`/`-id` tie-break); orgs' my-orgs list (`order_by("organization__name", "organization_id")`, `orgs/services.py:293-301`, with the comment "Names are not unique, so the membership's organization id keeps every page boundary stable"); crm tags by `name`, unique per org (`crm/views.py:306`).
 - Tie-prone (8): crm companies by `name` (`crm/views.py:319`; Company `name` is not unique, `models.py:60-68`), contacts by last and first name (`:342`), stages by `order` (`:393`), deals and both note lists by `-created_at` (`:418`); forms' form list by `title` and submissions by `-submitted_at`.
 - crm's `ordering_fields` let a client reorder by a non-unique field, which drops even the tags' unique key.
 
 **Difference and cost — defect.** PostgreSQL gives no stable order among rows that tie under `ORDER BY`. Offset paging can therefore repeat a row on one page and skip another, for example two contacts with the same name. A client syncing a list can silently miss records.
 
-**Declared rule:** none; the orgs comment states the intent in source.
+**Declared rule (audit basis):** none; the orgs comment stated the intent in source. Rule 9 now declares the requirement (see Resolution).
 
-**Recommended rule (proposal):** every paged collection's effective ordering, including client-selected orderings, ends on a unique key (the primary key).
+**Recommended rule (proposal at the audit basis):** every paged collection's effective ordering, including client-selected orderings, ends on a unique key (the primary key).
 
-**Enforcement:** proposed (gap 58). A test discovers every view using `PlainListPagination` and asserts that the final `ordering` or `order_by` term is unique, appending `pk` to client orderings. Rejecting control: crm contacts. Accepting control: orgs my-orgs.
+**Enforcement (proposed at the audit basis):** gap 58. A test discovers every view using `PlainListPagination` and asserts that the final `ordering` or `order_by` term is unique, appending `pk` to client orderings. Rejecting control: crm contacts. Accepting control: orgs my-orgs.
 
 **Migration / acceptance:** append `pk` to eight orderings and the ordering filter. Response order changes only among ties, so there is no compatibility concern. Owner: `unassigned`.
 
 **Confidence:** medium. The ordering and the PostgreSQL semantics are verified; no repeat or skip has been observed.
+
+**Resolution (SA465, 2026-11-19):** core's `StableOrderingFilter` reuses DRF's
+`ordering_fields` validation and appends `pk` unless the final term is already the primary key;
+CRM's seven viewsets install it in place of DRF's `OrderingFilter`. The six tie-prone CRM
+defaults (companies, contacts, stages, deals, contact notes and deal notes) end on `pk`, both
+nested note actions order their relation by `-created_at, pk`, and forms' form and submission
+lists order by `title, pk` and `-submitted_at, pk`. CRM's tag name and orgs' membership
+`organization_id` are accepted as keys unique in their result scope.
+`quickscale_core/tests/test_collection_ordering_contract.py` discovers every
+`pagination_class` collection and every direct `paginate_queryset` call, rejecting a tie-prone
+declaration, an unordered direct call, or a raw `OrderingFilter`. Rejecting controls are a
+two-name contact ordering and an unordered nested note query; accepting controls are the
+shipped tree, the documented unique-key fixtures, and the CRM/forms tied-page integration tests.
 
 ### Item 11: P — Successful HTML POSTs redirect, except one forms path
 
@@ -1399,7 +1413,7 @@ Compact form.
 
 ## 6. Proposed rules
 
-The rules below are proposals; Item 3's check is delivered, and the others remain unrecorded decisions.
+The rules below are proposals made at the audit basis; Item 3's check is delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
 
 1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
 2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
@@ -1408,17 +1422,18 @@ The rules below are proposals; Item 3's check is delivered, and the others remai
 4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`.
 5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`.
 6. **One template source per emitted path (Item 8).** A constant or test that names a generator source names the one that wins.
-7. **Stable paging (Item 10).** Every paged collection's effective ordering ends on a unique key.
+7. **Stable paging (Item 10; adopted as rule 9).** Every paged collection's effective ordering ends on a unique key; SA465 delivers the check.
 8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
 
 **Compliance work under settled rules:**
 - Item 6: reissue `sa373b` as `package`.
 - Item 7: forms surfaces its failed send, or the decision records forms as an exception.
 - Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
+- Item 10: SA465 adds core's stable ordering filter and the collection ordering contract test.
 
 ## 7. Enforcement gaps
 
-Six gaps are open (53–56 and 58–59); gaps 44, 47–52 and 57 are closed. Each is counted once per rule.
+Five gaps are open (53–56 and 59); gaps 44, 47–52, 57 and 58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1433,7 +1448,7 @@ Six gaps are open (53–56 and 58–59); gaps 44, 47–52 and 57 are closed. Eac
 | 55 | open (proposed) | Nothing refuses a root generator template shadowed by a `common/` copy | `generator-shadowed-admin-templates` |
 | 56 | open (proposed) | Kit form tags accept a call with no accessible name; no template scan refuses a module `<main>` | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
-| 58 | open (proposed) | Nothing requires a paged ordering to end on a unique key | `paged-collection-stable-order` |
+| 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
 | 59 | open (proposed) | No check that a successful HTML POST redirects | `post-redirect-get` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 

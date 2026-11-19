@@ -172,6 +172,7 @@ class TestRuntimeAllExport:
             "QuickscaleScopedRateThrottle",
             "QuickscaleSessionAuthentication",
             "REDACTED",
+            "StableOrderingFilter",
             "PersonalDataExclusion",
             "PersonalDataField",
             "PersonalDataTreatment",

@@ -1663,3 +1663,11 @@ steps:
     title: "Adopt the completed-restore lock-release warning"
     adoption_steps:
       - "Update the QuickScale dependency to this release: when a database restore has already replaced the database and only its lifecycle lock cannot be released, the restore returns the completed result with a `lifecycle_lock_release_failed` warning instead of raising, so `quickscale_backups_restore` keeps every existing warning, reports completion, and leaves the artifact restored; a restore failure still marks the artifact failed. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: sa465-stable-collection-ordering
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the stable collection ordering filter"
+    adoption_steps:
+      - "Update the QuickScale dependency and refresh the embedded CRM and forms modules (`quickscale update`, or `quickscale apply` when they are not embedded): `quickscale_core.runtime` exposes `StableOrderingFilter`; the shipped CRM lists end every default and `?ordering=` ordering on a unique key, and the shipped forms admin lists end their default ordering on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the result set is unchanged. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed for the shipped module views. A project that copied a CRM list view replaces DRF's `OrderingFilter` with the runtime filter and appends `pk` to its view ordering; a project that copied a forms admin list appends `pk` to the queryset's `order_by(...)` without enabling client ordering."

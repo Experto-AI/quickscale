@@ -915,8 +915,8 @@ class TestAdminFormListAPIView:
             qs = view.get_queryset()
 
             # Must NOT be .none() queryset (fail-closed)
-            assert qs.query.order_by == ("title",), (
-                "Queryset must have order_by from annotate/order_by"
+            assert qs.query.order_by == ("title", "pk"), (
+                "Queryset must end on a unique key so tied titles page stably"
             )
             # The underlying model is Form — proves it's a real queryset
             assert qs.model is not None, "Queryset must have a model"
@@ -1290,6 +1290,80 @@ class TestAdminSubmissionListAPIView:
 
         assert response.status_code == 200
         assert len(response.data) == 1
+
+
+@pytest.mark.django_db
+class TestFormsStableCollectionOrdering:
+    """Tied titles and timestamps page once, in primary-key order."""
+
+    @override_settings(QS_FORMS_PER_PAGE=1)
+    def test_form_list_pages_tied_titles_once(self, superuser_client, form):
+        """Forms sharing a title page in pk order without repeats."""
+        from quickscale_modules_forms.models import Form
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(form.organization):
+            Form.all_objects.create(
+                slug="same-title",
+                title=form.title,
+                organization=form.organization,
+            )
+
+        seen: list[str] = []
+        for page in range(1, 20):
+            response = superuser_client.get(
+                reverse("quickscale_forms:admin_form_list"), {"page": page}
+            )
+            assert response.status_code == 200
+            if not response.data:
+                break
+            seen.extend(row["slug"] for row in response.data)
+
+        assert len(seen) == len(set(seen))
+        assert form.slug in seen
+        assert "same-title" in seen
+        # Both titles tie, so the primary key decides: the fixture first.
+        assert seen.index(form.slug) + 1 == seen.index("same-title")
+
+    @override_settings(QS_FORMS_SUBMISSIONS_PER_PAGE=1)
+    def test_submission_list_pages_tied_timestamps_once(
+        self, superuser_client, form, submission
+    ):
+        """Submissions sharing a timestamp page in pk order without repeats."""
+        from django.utils import timezone
+
+        from quickscale_modules_forms.models import FormSubmission
+        from quickscale_modules_orgs.current_org import org_scope
+
+        tied_at = timezone.now()
+        with org_scope(form.organization):
+            created = [
+                FormSubmission.all_objects.create(
+                    form=form,
+                    organization=form.organization,
+                    ip_address=f"127.0.0.{index + 2}",
+                    user_agent="TestBrowser/2.0",
+                )
+                for index in range(2)
+            ]
+            FormSubmission.all_objects.filter(
+                pk__in=[submission.pk, *(item.pk for item in created)]
+            ).update(submitted_at=tied_at)
+        expected = sorted([submission.pk, *(item.pk for item in created)])
+
+        seen: list[int] = []
+        for page in (1, 2, 3):
+            response = superuser_client.get(
+                reverse(
+                    "quickscale_forms:admin_submission_list",
+                    kwargs={"pk": form.pk},
+                ),
+                {"page": page},
+            )
+            assert response.status_code == 200
+            seen.extend(row["id"] for row in response.data)
+
+        assert seen == expected
 
 
 @pytest.mark.django_db

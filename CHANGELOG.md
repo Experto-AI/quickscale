@@ -612,6 +612,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the managed island registry and shims, and the supported update-recovery path; a docs check
     resolves fenced `quickscale` flags through the Click tree and `manage.py` names through the
     shipped commands.
+  - **Paged module lists keep a stable order.** CRM list endpoints end both their default and
+    `?ordering=` orderings on a unique key, and the forms admin lists end their default ordering
+    on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the
+    result set is unchanged.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
