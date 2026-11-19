@@ -1794,6 +1794,14 @@ steps:
     adoption_steps:
       - "Upgrade the QuickScale core pin and update embedded orgs with `quickscale update` from a clean tree. Restore finalization uses the original direct PostgreSQL lock session; a lost session does not clear pending replay or retire evidence. No project-file or schema edit is needed."
 
+  - id: sa473-restore-retry-supersede
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the restore retry escalation guidance"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: when a database restore has re-applied its recorded purges but the replay-pending marker cannot be cleared, the DR engine's error now points the operator at a retry against the same target and names the late-skew, lost-lease and competing-restore cases that keep the earlier evidence, instead of saying no retry can clear the state. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The behavioral supersede ships with the embedded orgs module's manual step `sa473-orgs-restore-attempt-supersede`."
+
   - id: sa473-orgs-restore-attempt-supersede
     class: manual
     minimum: "0.90.0"
