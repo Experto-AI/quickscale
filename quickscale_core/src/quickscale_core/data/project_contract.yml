@@ -1847,3 +1847,14 @@ steps:
     title: "Adopt the terminal-only restore attempt supersede"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: a fully successful restore retry supersedes only an earlier attempt that finished as `committed` or `unknown`; an unfinished attempt keeps E005 until the runner is fenced (SA491), and an unresolved copy needs a cross-database retry that re-reads or acknowledges its source. The check reads the shipped lease finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-chain-preflight
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "finished after this restore started"
+    title: "Adopt the orgs restore chain preflight"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the lease preflight refuses a retry when an earlier attempt is unfinished, is an unresolved copy, or finished after this retry started, before the marker or runner runs; only a predecessor that finished as `committed` or `unknown` before this retry started is superseded. The check reads the shipped preflight, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

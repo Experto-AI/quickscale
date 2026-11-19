@@ -430,3 +430,27 @@ def test_a_future_dated_attempt_and_marker_withhold_retry_advice() -> None:
     )
     report = _report((future,), marker_recorded_at=future_marker, now=MARKER_TIME)
     assert report.retry_eligible is False
+
+
+def test_a_prior_unfinished_attempt_withholds_retry_advice() -> None:
+    """A finished current row cannot hide an earlier unfinished runner."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="committed",
+    )
+    prior = replace(prior, outcome="started", finished_at=None)
+    report = _report((prior, _attempt()))
+    assert report.retry_eligible is False
+
+
+def test_an_unresolved_prior_copy_withholds_retry_advice() -> None:
+    """A prior copy's source history keeps the retry advice off."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="committed",
+        cross_database=True,
+    )
+    report = _report((prior, _attempt()))
+    assert report.retry_eligible is False

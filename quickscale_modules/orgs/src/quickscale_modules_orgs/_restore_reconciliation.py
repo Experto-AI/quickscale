@@ -486,6 +486,21 @@ def evaluate_restore_reconciliation(
         # unfinished attempt keeps the marker until that work is fenced.
         if current.finished_at is None:
             retry_eligible = False
+        # The advice must follow the whole chain: a prior unfinished attempt or
+        # an unresolved copy blocks the retry just as the current row does.
+        prior = tuple(
+            attempt for attempt in attempts if attempt.attempt_id != current.attempt_id
+        )
+        if any(attempt.finished_at is None for attempt in prior):
+            retry_eligible = False
+        if any(
+            attempt.cross_database
+            and attempt.outcome not in RESOLVED_RESTORE_ATTEMPT_OUTCOMES
+            for attempt in prior
+        ):
+            retry_eligible = False
+        if current.cross_database:
+            retry_eligible = False
     clearable = (
         resolved_marker_present
         and current is not None
