@@ -122,8 +122,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave E                 Join            M5
 Track 1: ─────────────────────► SA476 → SA477 → SA448 → SA395 → SA396 → SA397 (release close)
 Track 2: SA474 ───────────────┘
-Track 3: SA479 → SA473 → SA475 ┘
-Next ready work: SA479 (Track 3)
+Track 3: SA473 → SA475 ───────┘
+Next ready work: SA473 (Track 3)
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -136,7 +136,7 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 |---|---|---|---|---|
 | 1 | SA476 → SA477 → SA448 → SA395 → SA396 → SA397 | SA473, SA474, SA475 | — | Owns CHANGELOG, roadmap, audits at closeout |
 | 2 | SA474 | — | SA476 | `scripts/module_conventions/`, `module_conventions.md` |
-| 3 | SA479 → SA473 → SA475 | — | SA476 | SA479 and SA473 share the clear path and tests; SA473 and SA475 share `project_contract.yml` |
+| 3 | SA473 → SA475 | — | SA476 | SA473 and SA475 share `project_contract.yml` |
 
 **Track states.**
 
@@ -144,20 +144,19 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 |---|---|---|---|---|---|---|
 | 1 | SA476 | no: waits for wave E | — | — | — | SA473, SA474, SA475 |
 | 2 | SA474 | no: implementation in progress; gate repair pending | no | no | no | SA470 orgs convention failures (reported by Track 2) |
-| 3 | SA479 | yes: no dependencies, track idle | yes | — | — | — |
+| 3 | SA473 | yes: no dependencies, track idle | yes | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA479 | tech watch `dr-advisory-lock-loss-unfenced` (restore clear only) | 2-full | 3 | — | E |
-| SA473 | tech `restore-retry-cannot-clear-after-unresolved-attempt` (F17); arch `preserved-table-migration-state-hand-coded` option 2; arch hand-off on the outcome sets | 2-full | 3 | SA479 | E |
+| SA473 | tech `restore-retry-cannot-clear-after-unresolved-attempt` (F17); arch `preserved-table-migration-state-hand-coded` option 2; arch hand-off on the outcome sets | 2-full | 3 | — | E |
 | SA474 | coherence gaps 60 and 61; `core-module-name-references` path-segment widening | 2-full | 2 | — | E |
 | SA475 | coherence `module-runtime-step-help-text` | 2-full | 3 | SA473 | E |
 | SA476 | wave-E regressions; coherence unit `packages/U` | 2-full | 1 | SA473, SA474, SA475 | Join |
 | SA477 | SA476 findings | 2-full | 1 | SA476 | Join |
 
-SA471 and SA472 are complete. SA479 must land before SA473; neither shares files with SA474's checker work.
+SA471, SA472 and SA479 are complete. SA473 shares no files with SA474's checker work.
 SA475 follows SA473 because both append to `project_contract.yml`. SA476 audits the merged wave-E result;
 SA477 schedules its findings; the M5 chain runs in order on that result. No finding needed Tier 3:
 F17 is bounded by the team answer (supersede only on a proven retry under the lease). A recovery action
@@ -345,7 +344,7 @@ deletion is operator-gated.
    rows stay unchanged, including when a competing restore acquires the lease; its evidence and
    marker stay untouched. Keep the existing reconcile refusal test unchanged. A synthetic `0006`
    touching `OrganizationRestoreAttempt` fails the widened scan (keep this guard in SA473).
-   **Dependencies** SA479. **Sizing** One restore clear path plus one test widening; medium risk
+   **Dependencies** —. **Sizing** One restore clear path plus one test widening; medium risk
    bounded by the team answer. **Gate** Task tier with
   the orgs PostgreSQL suites and `make check-project-contract-vintage`.
   why → tech F17 (S3, SA470 regression of the SA452 retry); arch Finding 2
