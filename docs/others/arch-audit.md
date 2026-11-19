@@ -1,116 +1,234 @@
-Audited: f7b918cc6044433d9b2f0a047e52aea3971a802a (v90) · 2026-11-19 · working tree clean · prompt: deep-architectural-audit v12 · run: complete
+Audited: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c (v90) · 2026-11-19 · working tree clean · prompt: deep-architectural-audit v12 · run: complete
+
+Snapshot basis: `48fced77` with a clean tree. No uncommitted or untracked inputs were read. The deliverable is excluded from the evidence. **Mode:** independent full pass from scratch. The invoker asked for a full review rather than a continuation, so this pass built its findings without reading the prior deliverable. Only then was the prior deliverable (`f7b918cc`) read: its open findings were re-verified and merged, its watch items were re-evaluated, and their IDs were kept wherever a finding maps onto them.
 
 ## Orientation summary
 
-QuickScale is a Python 3.14/Django 6 code generator, CLI and runtime library. Twelve first-party modules are embedded into generated projects by git subtree, and four distributions release in lockstep. Generated projects are Django/PostgreSQL 18 apps on the UI kit, documented as one Railway service plus PostgreSQL. There are two deployment realities: (A) the maintainer/release toolchain and (B) the generated application. In B, persistence is PostgreSQL rows, local/S3 media and private backup storage. Since this delta there are **two dump-excluded orgs tables**: `OrganizationPurgeHistory` (with the restore-level replay-pending row) and the new `OrganizationRestoreAttempt` (SA470). A target-database advisory lock excludes purge, restore, media sync and now the operator reconcile/clear from each other. The configuration axes are unchanged. This is a single-maintainer repository delivered as three parallel AI tracks. This pass is **SA471, the architecture re-audit after wave D** (SA460–SA470). **Growth direction:** SA472 (schedule) → SA448 → SA395/SA396 (migrate experto-ai-web and bap-web) → SA397 release → the unscheduled MIG release (one new `0001_initial` per module under a `qs_` label; sites move by script or by backup-and-restore). Scope: the fix-regression audit of SA460–SA470, re-verification of every prior ID, and new commitments in the delta. Leaf business logic was sampled.
+QuickScale is a Python/Django **code generator and CLI** (`quickscale_cli`, `quickscale_core`) that emits standalone Django SaaS projects. Behind it sit a **runtime library** (`quickscale_core.runtime`, the `quickscale_ui` kit) and **twelve first-party Django modules** (`quickscale_modules/*`). The modules are embedded into generated projects through git subtree, from immutable `splits/<module>-module/<version>` tags, and released in lockstep with core.
 
-Method: a single agent did the whole pass with no sub-agents (the runtime offers them; the main agent chose not to delegate on a delta this size, so no cold verifier ran). The main agent re-read every ranked anchor at HEAD.
+There are three deployment realities:
+- **(A)** the maintainer toolchain and release pipeline;
+- **(B)** the generator CLI on a developer machine, which writes `quickscale.yml` and `.quickscale/` state into the project;
+- **(C)** generated projects in production: one Railway service plus PostgreSQL, with RLS multi-tenancy (orgs), a restricted runtime role plus a superuser role, and R2/S3 media.
 
-### Snapshot and evidence basis
+**Persistence.**
+- For (B): YAML state files.
+- For (C): PostgreSQL. This includes dump-excluded restore-control tables, plus object storage and backup artifacts.
 
-HEAD is as in the header. The tree was clean at start, and no untracked input was read. The only repository write is this deliverable. Nothing was run: no tests, generators, installs, migrations, services or network calls.
+**Configuration axes.**
+- 12 modules (any subset can be enabled);
+- orgs mode (solo or SaaS);
+- local or production settings;
+- R2/S3 or local media;
+- the restore enable flag.
 
-### Declared architecture
+**Data held:** credentials, personal data (users, form submissions, webhook payloads, notification messages) and billing data. No erasure or residency obligation is recorded; the DR policy chooses recoverability.
 
-Unchanged from the prior pass, with these wave-D additions:
-- **Disaster recovery policy** (`decisions.md`, recorded 2026-11-18 in `6f6a50e1`): restoring after total database loss is the primary requirement. An acknowledged lost-source restore MAY bring back organizations purged after the recovery point; the operator MUST be told; a separate per-purge copy is optional; recovery plans MUST include a capture after each completed purge.
-- **Interrupted restore recovery** (`decisions.md`): an operator-run tool MAY clear the replay marker under the lifecycle lease only when it proves a safe rollback or a full completion; ambiguous outcomes keep deployment blocked (SA469/SA470).
-- Paged collections end their ordering on a unique key, enforced by a discovered contract test (SA465).
-- A runtime change under a shipped module's `src/` needs contract-adoption evidence (SA463).
+**Team and history.**
+- One human author, plus AI-session-driven delivery. A track board schedules cold-context sessions (roadmap "Execution model").
+- 6,365 commits since 2025-03-19. After filtering, 2,693 non-merge commits in the last 12 months are real and 1,560 (36.7%) are synthetic subtree splits. 89% of the real commits fall in the last 6 months.
+
+**Growth direction (roadmap).**
+- Wave E (SA473–SA475) on restore and purge.
+- Re-audit SA476/SA477.
+- SA448, a quality pass.
+- **Migrating the two downstream sites** (SA395 experto-ai-web, SA396 bap-web).
+- The v0.90 release (SA397).
+- Then the MIG migration re-freeze under `qs_` labels and naming slices N2–N13.
+- The extension model (`QS_<MODULE>_EXTENSION`), which only notifications uses so far.
+
+**Stated vs actual.**
+- `decisions.md` says VIEW-AS is "the sole path for operator" cross-tenant access (`decisions.md:177`). Three more write-capable paths exist (Finding 5).
+- `_state.py:78` says apply "does not rewrite" `config.yml`. Embed writes it during apply (watchlist `module-tracking-relayed-through-legacy-config`).
+
+**Scope:** the whole repository. The focus is (C) for trust and recovery, and (B)→(C) for the upgrade path.
+
+### Declared architecture (from `decisions.md`, `module_architecture.md`, `module_conventions.md`)
+
+1. `decisions.md` wins every conflict, and each topic has one owning document.
+2. Modules → core only through the `quickscale_core.runtime` facade. Core never imports modules (rule 37, with listed exceptions).
+3. Modules are layered downward, and orgs is used through its declared public surface.
+4. Each module owns its namespace under one prefix rule (`quickscale_<module>_*`, `QS_<MODULE>_*`).
+5. Fail-hard: misconfiguration raises `ImproperlyConfigured`.
+6. Module migration history is frozen: changes append migrations, and MIG re-freezes once.
+7. Generated files have declared ownership (managed, user-owned, or kit). Upgrades go through `quickscale apply` and the project contract.
+8. VIEW-AS is the sole operator cross-tenant path. No tenant user has `is_staff` (`organizations.md:652`).
+9. Backups are immutable. A restore re-applies the purge history, and a database loss is accepted through a typed acknowledgement.
 
 ### Quality scenarios
 
-| Stimulus | Boundary | Required response / measure | Source · competing quality |
+| # | Stimulus · conditions | Boundary | Required response · measure | Source | Competing quality |
+|---|---|---|---|---|---|
+| Q1 | An operator restores production from a backup (SA395/SA396 site moves, or after an incident) while the app keeps serving | (C) DB + media + purge history | No purge or erasure comes back; the restore completes or blocks deploy. Measure: 0 resurrected subjects; RTO **unknown** | roadmap "Recovery authority", DR policy | recoverability vs. erasure |
+| Q2 | A generated project from vintage N is upgraded to core N+1 | (B)→(C) user-owned files | Every load-bearing change reaches the project. Measure: manual steps per release, files a user must hand-merge (target **unknown**) | `plan-apply-system.md`, roadmap SA395/SA396 | user ownership vs. upgradability |
+| Q3 | A staff or support account, or a new slug route, touches tenant data | (C) orgs/RLS | No cross-tenant read or write without an audited operator decision. Measure: 0 unaudited write paths | `organizations.md`, `decisions.md` §VIEW-AS | operator convenience vs. isolation |
+
+### Boundary map (critical path and its failure branch)
+
+| From → to | Edge | Invariant owner | Assumption |
 |---|---|---|---|
-| Lose the production database; restore an older report | Replacement DB, backup storage | Restore succeeds; the operator is told the window it cannot cover; RPO set by the plan's schedule | DR policy · recoverability over erasure (decided) |
-| `pg_restore` exits non-zero after its transaction may have committed | Target DB, replay marker, attempt evidence | Deploy stays blocked until evidence proves rollback or completion; never cleared on ambiguity | Interrupted-restore policy, SA469 · availability vs. erasure |
-| Restore an archive from before a dump-excluded table's migration | Preserved tables, restored `django_migrations` | Forward `migrate` neither re-creates a preserved table nor skips a missing one | SA452/SA470 · restore speed vs. schema correctness |
-| MIG re-freeze of orgs migrations | Hand-coded migration names and the `quickscale_orgs` label | Restores of pre- and post-freeze archives still reconcile | naming plan · one-shot migration vs. restore compatibility |
+| `quickscale apply` → project files | build/config | core generator + `project_contract.yml` (manual steps) | the user adopts the manual steps by hand |
+| request → `TenantMiddleware` → `org_scope` → RLS | authority | orgs (`current_org.py`, `_tenancy_rls.py`) | the runtime role lacks BYPASSRLS |
+| Django admin → `TenantModelAdmin._org_db_context` | authority | orgs `admin.py` | staff = superuser (prose only) |
+| boot `start.sh` → superuser `DATABASE_URL` → role sync | credential | template | superuser credential present in the serving env |
+| admin restore → `on_commit` → `Popen manage.py` → dr_engine → `pg_restore` | call + shared DB | backups → core dr_engine → orgs hooks | the child outlives the request but not the container |
+| dr_engine ↔ orgs purge history | 10-hook port | split across core and orgs | single registrant |
+| `on_commit` → notification provider | external effect | notifications | in-process, no outbox |
 
-### Boundary map (changes since the prior pass)
+### Measurements (filter: no merges, synthetic-split commits removed by tree shape, ≤30 files per commit, lockfiles/CHANGELOG/docs/*.md/tests/bin excluded; 12 months)
 
-| Edge | Kind | Invariant owner | Assumption |
-|---|---|---|---|
-| DR engine → orgs attempt hooks (`begin`/`finish`/`complete_restore_attempt`) | durable shared state | orgs `_restore_reconciliation.py:212-318`, registered through core `register_purge_history_table` | Hooks are no-ops on a pre-0005 target (no table) |
-| Commit probe | shared state in a table the archive replaces | orgs `_write_probe` → a `django_migrations` row under the reserved app `quickscale_restore_probe` | `pg_restore --clean --single-transaction` drops and recreates that table, so a surviving probe proves rollback; checked against the archive's table list first |
-| Operator → `quickscale_orgs_reconcile_restore` | administrative path | orgs `reconcile_restore` + `_reconciliation_clear.py` under `lifecycle_operation_lease` | Clears only when the whole attempt chain is proven rolled back or completed |
-| Preserved tables vs. restored recorder | schema state | `_purge_history.prepare_organization_purge_history_restore` | **Two stations:** a gated hand list for the history table and an inline, ungated block for the attempt table (Finding 2) |
+- **Churn × size top 5:** `project_contract.yml` 107×1,794 · `Makefile` 98×1,713 · `ci.yml` 49×989 · `gate_registry.json` 39×1,096 · `check_ci_locally.sh` 38×986. Four of the five are process or contract files. Product leaders: `apply_command.py` 79×409, `orgs/current_org.py` 30×867, `backups/services.py` 33×771, `dr_engine/_restore.py` 17×1,224.
+- **Co-change (≥5 shared, degree ≥0.5):**
+  - core `data` ↔ generator templates 74 (0.55)
+  - Makefile ↔ scripts 61 (0.62)
+  - workflows ↔ scripts 51 (0.61)
+  - cli commands ↔ cli schema 0.90
+  - cli commands ↔ core schema 0.88
+  - cli commands ↔ core apply 0.77
+  - blog ↔ listings 29 (0.67)
 
-**Critical path.** `quickscale_backups_restore <id> --confirm …`: resolve history → barrier decision → `begin_restore_attempt` (evidence row + probe) → mark replay pending → `pg_restore` in the lease → prepare preserved tables against the restored recorder → migrate → re-apply → `complete_restore_attempt` → clear marker and attempt chain → release lock.
+  18 modules co-change with ≥6 others; scripts with 24.
+- **Fan-in (first-party, non-test):** `core.runtime` 96 importers (88 from modules) · `schema` 56 · `manifest` 51 · `contracts` 50. High churn with low fan-in: core `data` (135 commits, 11 importers), `dr_engine` (48, 6).
+- **Fix density** (baseline 0.17): analytics 0.28 · scripts 0.25 · storage 0.24 · core generator 0.24 · cli commands 0.22. The fix regex under-counts `dr_engine`/purge, whose churn is protocol replacement.
+- **Process vs product:** 62.3% of real commits touch no product source over 12 months, and 65.0% over the last 6 months. 591 of the last 6 months' process-only commits are roadmap commits.
+- **Size growth (12 mo → 6 mo → HEAD):**
+  - core src without templates: 754 → 1,743 → 46,370
+  - `scripts/`: 1,703 → 5,128 → 115,502 (274 files; 58.8k of it tests), about **2×** all of core src
+  - Makefile: none → 658 → 1,713
+  - `ci.yml`: 131 → 218 → 989
+  - `project_contract.yml`: none → none → 1,794
+- **Ownership:** one author for every hotspot. AI sessions are the "second reader", which makes executable rules the only rules that scale (§5.XV).
+- **Reverts:** 3 genuine reverts in 12 months. SA153 prerender/hydration was reverted and then removed: a capability written off.
 
-**Failure branch.** `pg_restore` fails or the process dies: `finish_restore_attempt` classifies from the probe (`rolled_back` / `committed` / `unknown` / `not_started`); a process death leaves `started`, which the clear treats as a blocker. The deploy check (E005) refuses until a retry or the operator's proven clear. Walked in source; credited (Sound decision 1).
+### Commit delta since the prior pass (`f7b918cc..48fced77`, 5 commits)
 
-**Lifecycle transition.** An archive captured before 0005 restored into a target at 0005: the inline block keeps the recorder row because the preserved table survives. A future 0006 altering the attempt table has no station (Finding 2).
-
-### Measurements and history
-
-Filter: merges excluded; docs/CHANGELOG/roadmap/tests excluded from the product-code count. History for this delta is thin (22 commits), so churn and coupling rankings were not recomputed.
-- **Delta** `c0fbb0d5..HEAD`: 22 non-merge commits and 10 merges. 13 change product or gate code; 9 are roadmap, audit or closeout housekeeping (≈41%).
-- **Largest product additions:** orgs `_restore_reconciliation.py` +822, core `_restore.py` ±426, core `purge_authority.py` ±333, `_settings_defaults.py` +480 (gate), `_vintage_classes.py` ±351 (gate).
-- **Census:** orgs migrations 4 → **5** (0005); dump-excluded tables 1 → **2**; preserved-table migration reconciliation stations 1 → **2** (1 gated); purge-history port hooks per registration 5 → **8** (one registrant, orgs); contract steps 132 → **140**; `prose_only` markers 14 → 14; `RULE_37_ALLOWED_STRING_SITES` unchanged; tenant M2M through tables 3, unchanged.
-
-**Delta classification:** 13 closeouts (SA460–SA470, SA465 and SA466 in two commits each), each mapped to its roadmap slice, and 9 roadmap/audit housekeeping commits. `6f6a50e1` ("refactor: update roadmap …") also adds the binding DR and interrupted-restore policies to `decisions.md`; that is a policy change under a housekeeping-shaped message and is read in full here, since it moves Finding 1 of the prior pass to accepted. No other commit is unlabeled-behavioral.
+- **Closeout:** `d697d8c5` SA479, "finalize restore on the verified lease session". It touches `_lock.py`, `_restore.py`, `purge_authority.py`, `_purge_authority_registration.py`, the new `orgs/_restore_lease.py` (196 lines) and `orgs/apps.py`, plus 11 lines in `project_contract.yml`. Its fix-regression audit is under Finding 1.
+- **Housekeeping:** `9edef603`, `a6270202`, `6671ffb2`, `48fced77` (roadmap and audit docs).
+- **Unlabeled-behavioral:** none.
 
 ### Coverage and residual risk
 
-**Read in full:** `_restore_reconciliation.py:1-320` and its outcome vocabulary, `_purge_history.py:1-140` and `:280-330`, migration 0005, the `OrganizationRestoreAttempt` model, the history-migration scan test (`test_restore_replay_acceptance.py:1020-1036`), the `test_migrations.py` diff, the DR and interrupted-restore decisions, the roadmap's decision and deferred tables.
-**Sampled:** `_purge_authority_registration.py`, `_recorded_purge_registry.py`, the SA463 `_vintage_module_runtime.py` header, the SA464 `_settings_defaults.py` header, the SA465 ordering contract header, the SA468 runbook lines, and the `source_lost_acknowledgement` record.
-**Skipped:** SA467 form-view bodies, SA461/SA462 template edits, kit/frontend (no structural delta), and test bodies other than those named.
+**Read in full (main agent and workers):**
+- orgs `current_org.py`, `_current_org_priming.py`, `_tenancy_rls.py`, `middleware.py`, `managers.py`, `runtime_database.py`
+- core `purge_authority.py` (runtime), `_purge_replay.py`, `purge_records.py`
+- backups `_restore_gate.py`
+- `generator.py`, `apply/executor.py`, `apply_command.py`
+- `plan-apply-system.md`, `generated_file_ownership.md`
 
-`active: I, II, III, IV, V, VI, VII, VIII, IX, X, XI, XII, XIII, XV, XVI, XVIII, XIX, XX, XXI · inert: none · unassessed: XIV (no volume change), XVII live economics, live recovery evidence · archetypes: generator, CLI, library, trusted module host, monorepo, generated tenant service, server-rendered frontend · finding lenses: I, II, XIX.`
+**Sampled:**
+- `project_contract.yml` (census over all 141 steps)
+- `dr_engine/*`
+- backups `services.py`, `models.py`
+- orgs `admin.py`, `checks.py`, `tenancy.py`, `_purge_support.py`, `_purge_history.py`
+- notifications, billing, forms, social, blog, crm views and services
+- settings and launcher templates
+- governance scripts: `gate_registry.json`, `sync_ci_gate_jobs.py`, `module_conventions/*`, `test_gate_parity.py` head
+- `ci.yml`, Makefile
 
-Out-of-repo unknowns: whether any live project installs the backups engine, and the env vars on the two sites. Claims needing runtime confirmation: that `pg_restore --clean --single-transaction` always replaces `django_migrations` under the exact relation the probe checks (SA469's drill covers this in an isolated database; not re-run here), and Django's behavior when a preserved table's migration is unrecorded (Finding 2). This pass does not establish incident frequency, and the units sampled here carry their prior `complete` state on unchanged inputs.
+**Skipped:**
+- the `website_migration` devtool internals (sized only)
+- the `dr_engine` report, sidecar, metadata, remote and prune internals
+- notifications channel internals
+- the frontend kit and a11y (not re-examined; their inputs are untouched since `fbe6bda9`, so the prior pass's units are carried)
+
+**Lens activation:**
+- **Active:** I, II, III, IV, V, VII, IX, X, XI, XII, XIII, XV, XVI, XVIII, XIX, XX, XXI. Findings came from I, II, IV, V, X, XI, XII, XV, XVI, XVIII, XIX and XXI.
+- **Inert:** XVII (no metered per-unit cost driver in the repo; Railway spend is out of view).
+- **Unassessed:** XIV (no volume target exists; nothing was measured) and VI (sampled only: logging redaction was carried from the prior pass, and tracing was not examined).
+- **Sampled:** VIII (architecture of the test commons only).
+- **Archetypes:** code generator, CLI, library, multi-tenant, plugin host (modules).
+
+**Out-of-repo, unverified:**
+- Railway service settings: whether `DATABASE_URL` is withheld from the web service, and the restart policy.
+- Who is granted `is_staff` in each production project.
+- R2 bucket policy.
+- The two downstream sites' own code.
+
+**Runtime confirmation needed:**
+- Restore duration vs. the 30-minute stale threshold.
+- Railway's kill semantics for `Popen` children on redeploy.
+- Whether a lease session can drop mid-purge under the platform's idle timeouts.
+
+**Open leads:** none. All 34 worker cards were confirmed, merged, parked or killed (see the sections below).
 
 ## Enforcement census
 
-Rows unchanged from the prior pass are carried and not repeated: option shape, module import facade, Rule 37 detector, kit ↔ shell wiring, release-station lists, Bandit suppressions, tenant scope, logging redaction, advisory lock, applied state, step identity, kit semantics, retired env names, E2E triggers.
-
-| Invariant | Where enforced | Kind | Trend since last pass |
-|---|---|---|---|
-| Purge authority after database loss | target-DB history, retained reports, acknowledgement; window reported to the operator (SA468) | structural while the database exists; **accepted** beyond it | Decision recorded; see Accepted commitments |
-| Restore marker cleared only on a proven outcome | attempt chain + commit probe + lease-held clear (SA470) | structural | **New** |
-| Dump exclusion of preserved tables | core `register_dump_excluded_table` registry → `pg_dump --exclude-table` | structural, derived | +1 table |
-| Preserved table vs. restored migration state | `_PURGE_HISTORY_MIGRATIONS` (3) with a substring-scan test; **plus an inline 0005 block with no gate** | gated (open-world) + convention | **1 → 2 stations; the new one ungated** (Finding 2) |
-| Paged collections order on a unique key | discovered contract test over shipped modules (SA465) | gated, closed-world | **New** |
-| Module runtime changes carry adoption evidence | vintage gate over `quickscale_modules/*/src/` (SA463) | gated, derived | **New** |
-| Module settings read without copied defaults | rule 3 AST matcher (SA464) | gated, open-world (documented limits) | Widened |
+| Invariant | Where enforced | Kind | Closed/open | Trend |
+|---|---|---|---|---|
+| Module → core only through the runtime facade | `check_module_core_imports.py`, import-linter CI job | gated | closed-world (imports); **blind to `import_module` strings** | 0 violations; facade `__all__` 95 → 148 in ~11 weeks |
+| Core does not name modules (rule 37) | `RULE_37_ALLOWED_STRING_SITES` + exception tables | gated with an exception list | open (list) | **31 → 46 entries since 2026-10-15** (not monotonic-shrinking) |
+| Tenant row isolation | PostgreSQL RLS policies + restricted runtime role + `org_scope` | structural | — | stable |
+| Tenant context switch authority | public `set_current_org_id` + priming wrapper; the CI gate privatises only GUC primitives | convention | — | 3 raw callsites (blog, crm) |
+| Operator cross-tenant access | VIEW-AS (audited INFO), DB `operator_access` (read-only), admin org selection, SaaS non-member superuser | **convention** (4 paths) | — | new paths since the decision was written |
+| Privilege mode (superuser vs runtime role) | 8 deciders; 4 production copies of the privileged-command list + a parity test over 3 of them | gated (partial parity) | open | references 0 → 234 in 12 months |
+| CSRF on state-changing entries | Django middleware + `csrf-exempt-gate` | structural + gated | closed | 0 exemptions |
+| Stripe webhook idempotency | DB unique constraint on event id | structural | — | stable |
+| Restore exclusion (one restore at a time) | PG advisory lifecycle lease; artifact CAS; replay marker | structural (lease) + 2 advisory records | — | **3 records, no shared owner** |
+| Effect fencing for a stale lease holder | marker writes only (SA479); not at `pg_restore`, replay or purge commit | convention | — | improved at finalize this delta |
+| Erasure survives restore | org purge: dump-excluded history + replay; **account anonymization: none** | structural for orgs / absent for accounts | — | 5 modules + forms have executors |
+| Generated-project upgrade adoption | `project_contract.yml` steps + vintage gate (derived watched set) | gated (detection); adoption is **manual** (99/141) | closed (watched set) | 0 → 141 steps in 8 weeks |
+| Emitted-file ownership | contract step class, website-migration taxonomy, managed-hash set, sa90 golden fixture | gated ×4, not derived from one another | — | 11 of 12 sampled template commits edited 2–3 stations |
+| Gate inventory → CI jobs | `gate_registry.json` → `sync_ci_gate_jobs.py` generates stations | structural (derived) | closed | sound |
+| Shared-name prefix | conventions rule (one prefix rule); accepts both `quickscale_<m>` and `qs_<m>` | gated | open (dual spelling) | rename unscheduled |
+| Async external effects survive a process loss | none: `on_commit` in the request process | convention | — | 10 `on_commit` callsites; 3 `Popen` sites |
 
 ## Summary table
 
 | Rank | ID | Title | Horizon | Conf. | Size | Reversibility |
 |---|---|---|---|---|---|---|
-| 1 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
-| 2 | `preserved-table-migration-state-hand-coded` | Dump-excluded tables are registered by name, but their migration state is reconciled by hand per table | 6–18 months | Medium | S | two-way door |
+| 1 | `recovery-lifecycle-protocol-unowned` | The destroy/restore lifecycle has no owning seam; each safety concern adds a hook, a record and a lock | now | High | L | two-way door |
+| 2 | `upgrade-path-manual-ledger` | Generated projects upgrade through an append-only ledger of manual adoption steps over user-owned files | now | High | L | one-way door |
+| 3 | `parity-gates-instead-of-single-source` | Copies are held honest by parity gates instead of being derived from one source | now | High | M | two-way door |
+| 4 | `privilege-mode-multi-decider` | Database privilege mode is decided in 8 places, and the serving container holds the superuser credential | 6–18 months | High | M | two-way door |
+| 5 | `operator-authority-multi-path` | Cross-tenant operator authority has 4 entry paths with different powers and audit | 6–18 months | Medium | M | two-way door |
+| 6 | `tenant-m2m-through-unprotected` | Tenant M2M through tables are unscoped | 6–18 months | High | L | one-way door |
+| 7 | `async-work-has-no-owner` | Long-running and external-effect work runs inside the web request process with no durable owner | now | Medium | M | two-way door |
 
 Problem statements:
-1. Three tenant-to-tenant M2M through tables still have no organization column, RLS or same-org constraint; they are detected, not protected.
-2. A restore preserves every dump-excluded table, but which migrations created or altered each one is hand-coded per table in `_purge_history.py`; the second table (SA470) got its own ungated inline station, and MIG will rewrite every name and label those stations hold.
+1. Org purge, account erasure, restore and capture each define their own records, locks and liveness. The protocol between them is co-owned by core `dr_engine` and orgs through a 10-hook port. Its store was replaced three times in two weeks, and it covers org purges but not account erasure.
+2. Load-bearing behavior is emitted into user-owned frozen files and then changed by appending manual "compare and adopt" steps. Each template change mints a permanent step, and the two real sites upgrade through a second, regenerate-and-port tool.
+3. The repository's dominant remediation pattern keeps duplicate declarations and adds a parity test or gate over them. `scripts/` is now twice the size of core, and 62% of commits touch no product code.
+4. Superuser vs restricted-role selection is re-derived by settings, two templates, a boot guard, the DR engine, the CLI and devtools, with "none is a SSOT" written in the code. The serving container connects as superuser on every boot.
+5. VIEW-AS is declared the sole operator path. The Django admin's client-supplied org selection, the SaaS superuser non-member path and the DB `operator_access` mode also grant cross-tenant scope, and their audit ranges from INFO to nothing.
+6. Three tenant-to-tenant M2M through tables have no organization column, RLS or same-org constraint. They are detected, not protected (carried from the prior pass).
+7. Restore, capture and prune run as unparented `Popen` children of a web worker, and notification sends happen in `on_commit` with no outbox. Work lifetime is tied to the web container, and nothing owns retry or completion.
 
 ## Machine-readable index
 
 ```yaml
 schema: arch-audit/v12
-audited: f7b918cc6044433d9b2f0a047e52aea3971a802a
-snapshot_basis: "f7b918cc6044433d9b2f0a047e52aea3971a802a (v90); working tree clean; no untracked inputs read; deliverable excluded"
+audited: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c
+snapshot_basis: "48fced7766ed8ad6ce94a8b7bf066c88efdd216c (v90); working tree clean; no untracked inputs read; deliverable excluded"
 run: complete
 continuation:
   units:
-    - {id: delta-measure, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: frontend-kit, state: complete, runs_sampled: 0, last_basis: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f, note: "SA461/SA462 template-only delta; carried"}
-    - {id: frontend-interaction-a11y, state: complete, runs_sampled: 0, last_basis: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f, note: "carried; SA461 landmark fixes are tickets"}
-    - {id: extension-config, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: state-trust-recovery, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: gates-build-release, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: lifecycle-recheck, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: change-cost-probe, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
-    - {id: fix-regression-audit, state: complete, runs_sampled: 0, last_basis: f7b918cc6044433d9b2f0a047e52aea3971a802a}
+    - {id: generator-upgrade-build, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: trust-tenancy-security, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: state-recovery-lifecycle, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: structure-config-governance, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: measurements, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: change-cost-probe, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: fix-regression-audit, state: complete, runs_sampled: 0, last_basis: 48fced7766ed8ad6ce94a8b7bf066c88efdd216c}
+    - {id: frontend-kit, state: complete, runs_sampled: 0, last_basis: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f, note: "carried; quickscale_ui untouched since basis"}
+    - {id: frontend-interaction-a11y, state: complete, runs_sampled: 0, last_basis: fbe6bda98e699f9d412b32154fd3c1b1b5934e5f, note: "carried; quickscale_ui untouched since basis"}
 items:
-  - {id: tenant-m2m-through-unprotected, status: open, rank: 1, title: "Tenant M2M through tables are unscoped", lenses: [I, II], horizon: 6-18 months, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py, quickscale_modules/orgs/tests/_tenant_table_registry.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py, quickscale_modules/blog/src/quickscale_modules_blog/models.py], first_seen: 2026-11-15, last_verified: 2026-11-19}
-  - {id: preserved-table-migration-state-hand-coded, status: open, rank: 2, title: "Dump-excluded tables' migration state is reconciled by hand per table", lenses: [I, XIX], horizon: 6-18 months, confidence: Medium, size: S, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/tests/test_restore_replay_acceptance.py, quickscale_core/src/quickscale_core/purge_authority.py, quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py], first_seen: 2026-11-18, last_verified: 2026-11-19}
+  - {id: recovery-lifecycle-protocol-unowned, status: open, rank: 1, title: "The destroy/restore lifecycle has no owning seam", lenses: [I, IV, X, XVI, XVIII], horizon: now, confidence: High, size: L, reversibility: two-way door, depends_on: [], amplifies: [async-work-has-no-owner], anchors: [quickscale_core/src/quickscale_core/purge_authority.py, quickscale_core/src/quickscale_core/dr_engine/_restore.py, quickscale_core/src/quickscale_core/dr_engine/_lock.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_support.py, quickscale_modules/backups/src/quickscale_modules_backups/services.py], first_seen: 2026-11-19, last_verified: 2026-11-19}
+  - {id: upgrade-path-manual-ledger, status: open, rank: 2, title: "Generated projects upgrade through an append-only manual adoption ledger", lenses: [V, XIX, XII], horizon: now, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [parity-gates-instead-of-single-source], anchors: [quickscale_core/src/quickscale_core/data/project_contract.yml, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2, quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2, quickscale_devtools/src], first_seen: 2026-11-19, last_verified: 2026-11-19}
+  - {id: parity-gates-instead-of-single-source, status: open, rank: 3, title: "Copies held honest by parity gates instead of derived", lenses: [XV, XX, XII], horizon: now, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [scripts/test_gate_parity.py, scripts/gate_registry.json, quickscale_core/tests/test_privileged_command_contract.py, quickscale_core/src/quickscale_core/_dr_remote_storage.py, Makefile], first_seen: 2026-11-19, last_verified: 2026-11-19}
+  - {id: privilege-mode-multi-decider, status: open, rank: 4, title: "Database privilege mode has 8 deciders; superuser in serving env", lenses: [II, XI, XII], horizon: 6-18 months, confidence: High, size: M, reversibility: two-way door, depends_on: [], amplifies: [operator-authority-multi-path], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/checks.py, quickscale_core/src/quickscale_core/runtime/settings.py, quickscale_core/src/quickscale_core/generator/templates/start.sh.j2, quickscale_core/src/quickscale_core/dr_engine/_connection.py], first_seen: 2026-11-19, last_verified: 2026-11-19}
+  - {id: operator-authority-multi-path, status: open, rank: 5, title: "Cross-tenant operator authority has 4 entry paths", lenses: [II, XVIII], horizon: 6-18 months, confidence: Medium, size: M, reversibility: two-way door, depends_on: [], amplifies: [tenant-m2m-through-unprotected], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py, quickscale_modules/orgs/src/quickscale_modules_orgs/permissions.py, quickscale_modules/orgs/src/quickscale_modules_orgs/middleware.py, quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py], first_seen: 2026-11-04, last_verified: 2026-11-19}
+  - {id: tenant-m2m-through-unprotected, status: open, rank: 6, title: "Tenant M2M through tables are unscoped", lenses: [I, II], horizon: 6-18 months, confidence: High, size: L, reversibility: one-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/tenancy.py, quickscale_modules/orgs/tests/_tenant_table_registry.py, quickscale_modules/crm/src/quickscale_modules_crm/models.py, quickscale_modules/blog/src/quickscale_modules_blog/models.py], first_seen: 2026-11-15, last_verified: 2026-11-19}
+  - {id: async-work-has-no-owner, status: open, rank: 7, title: "Long-running and external-effect work has no durable owner", lenses: [XXI, IV, XVI], horizon: now, confidence: Medium, size: M, reversibility: two-way door, depends_on: [], amplifies: [], anchors: [quickscale_modules/backups/src/quickscale_modules_backups/services.py, quickscale_modules/notifications/src/quickscale_modules_notifications/services.py], first_seen: 2026-11-19, last_verified: 2026-11-19}
   - {id: purge-history-shares-database-fate, status: accepted, title: "Purge records after the recovery point are lost with the database (DR policy)", last_verified: 2026-11-19}
   - {id: production-local-media-flag, status: accepted, title: "Recorded local ephemeral production-media exception", last_verified: 2026-11-19}
-  - {id: restore-attempt-outcome-untyped, status: watchlist, last_verified: 2026-11-19}
-  - {id: purge-port-hook-surface-growth, status: watchlist, last_verified: 2026-11-19}
+  - {id: core-holds-module-vocabulary, status: watchlist, last_verified: 2026-11-19}
+  - {id: module-tracking-relayed-through-legacy-config, status: watchlist, last_verified: 2026-11-19}
+  - {id: apply-step-ids-persisted-positional, status: watchlist, last_verified: 2026-11-19}
+  - {id: core-import-cycle-carriers, status: watchlist, last_verified: 2026-11-19}
+  - {id: runtime-facade-surface-growth, status: watchlist, last_verified: 2026-11-19}
+  - {id: backup-policy-restated, status: watchlist, last_verified: 2026-11-19}
+  - {id: transport-store-retention-unowned, status: watchlist, last_verified: 2026-11-19}
+  - {id: namespace-dual-spelling, status: watchlist, last_verified: 2026-11-19}
   - {id: env-replacement-parsed-from-prose, status: watchlist, last_verified: 2026-11-19}
   - {id: e2e-wheel-input-hand-list, status: watchlist, last_verified: 2026-11-19}
   - {id: history-table-sentinel-row, status: watchlist, last_verified: 2026-11-19}
@@ -123,22 +241,18 @@ items:
   - {id: prose-only-marker-sticky, status: watchlist, last_verified: 2026-11-19}
   - {id: redaction-policy-three-copies, status: watchlist, last_verified: 2026-11-19}
   - {id: package-proof-reads-core-pin-only, status: watchlist, last_verified: 2026-11-19}
-  - {id: adoption-ledger-per-commit, status: watchlist, last_verified: 2026-11-19}
   - {id: managed-output-set-hand-enumerated, status: watchlist, last_verified: 2026-11-19}
   - {id: extension-mechanism-plurality, status: watchlist, last_verified: 2026-11-19}
   - {id: migration-release-unlisted-label-state, status: watchlist, last_verified: 2026-11-19}
-  - {id: core-holds-module-vocabulary, status: watchlist, last_verified: 2026-11-19}
   - {id: manifest-dsl-vocabulary-growth, status: watchlist, last_verified: 2026-11-19}
   - {id: session-advisory-lock-pooling, status: watchlist, last_verified: 2026-11-19}
   - {id: modules-english-only, status: watchlist, last_verified: 2026-11-19}
-  - {id: two-filesystem-lock-implementations, status: watchlist, last_verified: 2026-11-19}
   - {id: ci-provisioning-hand-pins, status: watchlist, last_verified: 2026-11-19}
   - {id: trigger-inputs-legacy-name, status: watchlist, last_verified: 2026-11-19}
   - {id: subscription-status-single-writer, status: watchlist, last_verified: 2026-11-19}
   - {id: release-gate-version-blind, status: watchlist, last_verified: 2026-11-19}
   - {id: node-pin-duplication, status: watchlist, last_verified: 2026-11-19}
   - {id: tenant-removal-coverage, status: watchlist, last_verified: 2026-11-19}
-  - {id: admin-tenant-authority, status: watchlist, last_verified: 2026-11-19}
   - {id: generator-autoescape-off, status: watchlist, last_verified: 2026-11-19}
   - {id: cli-prompt-guard-hand-list, status: watchlist, last_verified: 2026-11-19}
   - {id: postgres-image-pin-duplication, status: watchlist, last_verified: 2026-11-19}
@@ -163,123 +277,559 @@ items:
 
 ## Ranked findings
 
-### Finding 1: Tenant M2M through tables are unscoped
+### Finding 1: The destroy/restore lifecycle has no owning seam; each safety concern adds a hook, a record and a lock
 
-**ID:** `tenant-m2m-through-unprotected` · **Status:** open, unchanged. Anchors re-verified: there is no diff to the `crm`/`blog` models or `tenancy.py` in `c0fbb0d5..HEAD`; crm still has 2 `ManyToManyField`s and blog has 1. The only registry change adds `OrganizationRestoreAttempt` as `EXCLUDED_REVIEWED` (control-plane), which is correct.
+- **ID:** `recovery-lifecycle-protocol-unowned` · **Status:** open, **new**. It supersedes `preserved-table-migration-state-hand-coded` (prior Finding 2), `purge-port-hook-surface-growth` (its "ninth hook" trigger fired in SA479), `restore-attempt-outcome-untyped` and `two-filesystem-lock-implementations`.
+- **Rank rationale:** High × High = **9**, Steep.
+  - **Blast radius:** it decides whether purged or erased subjects come back, and whether deploy wedges.
+  - **Likelihood:** SA395/SA396 restore production data now, and Wave E keeps editing this seam.
+  - **Compounding:** the restore/purge core grew from 8,930 to 14,975 lines between 11-05 and 11-19, and orgs' restore/purge code grew from 1,710 to 3,965 lines in 3 days. The port went from 8 to 10 hooks in this delta.
+- **Horizon & trigger:** **now**. It is forced under pressure by the first restore performed for a site migration, or by a second purge consumer (SA457) or the first account-erasure request.
+- **Confidence:** High. Every mechanism was read and the hooks, writers and locks were censused. The falsification search is below.
+- **Context dependence:** wrong-for-now, in reality (C). It becomes urgent with the first erasure obligation or the first non-orgs purge consumer.
+- **Problem:** "data destroyed" and "data restored" are not one owned state machine. Every concern adds its own record, its own lock or liveness rule, and a hook across the core↔orgs boundary:
+  - org purge history;
+  - restore attempt evidence;
+  - replay marker;
+  - commit probe;
+  - artifact `RESTORING` status;
+  - capture lock;
+  - account anonymization.
 
-**Rank rationale:** Medium (2) × Medium (2) = **4**, Steep; it outranks Finding 2 on confidence (High). **Horizon:** 6–18 months, at MIG or a new tenant M2M. **Confidence:** High. **Context dependence:** wrong-for-now, generated application.
+**Evidence (all newly established this pass and re-verified at HEAD):**
+- **Port:**
+  - `quickscale_core/src/quickscale_core/purge_authority.py:125-139`. `PurgeHistoryTable` has 10 hook fields (`read`, `reapply`, `prepare_restore`, `mark/clear_replay_pending`, `begin/finish/complete_restore_attempt`, `clear_on_lease`, `mark_on_lease`); it had 8 at `f7b918cc`.
+  - The only registrant is `orgs/apps.py:366-383` (3 registration calls).
+  - Core keeps a lease path and a legacy path for each marker hook: `dr_engine/_restore.py:798-800`, `# The non-PostgreSQL unit harness uses the legacy lease.`
+- **Stores:**
+  - The file journal was introduced on 11-06 (SA339) and the DB history on 11-17 (SA436); the journal was retired on 11-18 (SA444b).
+  - About 1,800 lines of the retired journal (`_purge_authority_journal.py` 677, `_purge_authority_events.py` 450, `purge_records.py` 545, …) and its write API are still exported from the runtime facade (`runtime/purge_records.py:11-22`).
+  - A fourth store, "Independent per-purge record", is already queued (roadmap "Deferred and monitored").
+- **Two "restore in flight" records, never reconciled:**
+  - `BackupArtifact.status=RESTORING`: claimed by CAS (`backups/services.py:289-318`), declared stale by a 30-minute wall clock (`services.py:705-708`), and stored in the database being replaced.
+  - The orgs replay marker, attempt row and probe, which are dump-excluded.
+  - The status field has **29 writers in 9 files** and no DB constraint (`backups/models.py:91-97`).
+- **Locks:** 7 lock mechanisms with 4 staleness models (PID, mtime, PG session, wall clock). The capture lock is a local file (`_capture.py:513, 605`), and capture and prune do not take the lifecycle lease.
+- **Fencing:**
+  - SA479 verifies lease ownership only on the marker session (`dr_engine/_lock.py:283-286`).
+  - `pg_restore` and `reapply_purge_history` run on other sessions.
+  - The org purge takes the lease but never re-verifies it at commit (`orgs/_purge_support.py:186-230`). E006 (`orgs/checks.py:868-895`) detects the result after the fact.
+- **Erasure gap:**
+  - Account anonymization executors exist in auth, billing, blog, notifications and orgs, plus forms' `anonymize_submissions`. For example, `billing/_anonymization.py:59-66` rewrites `WebhookEvent.payload`.
+  - None of them leaves a dump-excluded record: `git grep -i anonymi -- quickscale_core/src/quickscale_core/dr_engine quickscale_core/src/quickscale_core/purge_authority.py` returns 0. A restore to a point before an anonymization silently restores the email and name.
+- **Preserved-table migration state (carried prior Finding 2, re-verified):** `_purge_history.py:66-82` hand-lists `("quickscale_orgs", "0002_…")`, `0003`, `0004`, plus a column map. MIG will rewrite every one of those labels.
 
-**Problem, Evidence, Counter-evidence, Steelman, Options:** unchanged; see git history `68d55acb:docs/others/arch-audit.md` (Finding 3) and `ce5933b7` (Finding 6). The preferred fix is still an explicit through model with organization scope, or a database same-org trigger, landed with MIG (roadmap "Deferred and monitored"). **Size:** L · **Reversibility:** one-way door · **Guard:** an isolated cross-org insert fails at the database · **Acceptance check:** the derived registry reports 0 `PENDING_REMEDIATION` through tables · **First step:** choose between the model and the trigger, and extend the derivation to explicit through models.
+**Counter-evidence:**
+- **Searched for:** a core state machine or transition table for artifacts (none); a DB `CheckConstraint` on status (none); a shared lease consulted by capture/prune (none); an account-erasure registry (none); a gate forbidding imports of the retired write API (none).
+- **Found and credited:**
+  - pg_restore `--single-transaction` (`primitives.py:400-406`), proven by `test_killed_restore_rolls_back_the_target_database`;
+  - marker clears bound to a generation token (`purge_authority.py:581-595`);
+  - E005/E006 deploy-blocking checks;
+  - the advisory lease, which prevents a double restore;
+  - the accepted DR policy (`purge-history-shares-database-fate`).
 
-### Finding 2: Dump-excluded tables are registered by name, but their migration state is reconciled by hand per table
+  These make each *individual* concern safe. The finding is that every one of them needed a new station.
 
-**ID:** `preserved-table-migration-state-hand-coded` · **Status:** open, **new** (promoted from the watchlist item `history-table-migration-hand-list`, which it supersedes; the trigger fired in a new shape, as a second preserved table).
+**Why it compounds:**
+- **Growth variables:**
+  - restore-safety concerns. SA452 → SA469/SA470 → SA479 each added a hook, a record and a core branch.
+  - personal-data-holding modules: each new executor is a new effect that a restore reverts.
+  - purge consumers.
+- **Manifestations:**
+  - the hook port;
+  - three store generations;
+  - two in-flight records;
+  - 7 locks;
+  - preserved-table migration lists;
+  - the account erasure gap;
+  - unfenced effects.
+- **Built on top:** orgs `_restore_reconciliation.py` (822 lines), `_purge_history.py` (769), `reconcile_restore` and `import_journal_history` commands, the backups admin actions, and the E005/E006 checks.
 
-**Rank rationale:** Medium blast radius (2: a restore that has already replaced the database fails its forward `migrate`, so deploy is blocked until a hand fix; no silent corruption is shown) × Medium likelihood (2: MIG rewrites every orgs migration name and the app label, and preserved tables grew 1 → 2 in one wave) = **4**, Linear. Confidence Medium, because the Django failure mode needs runtime confirmation.
+**Detection signal:**
+- E005/E006 firing after a deploy.
+- An artifact shown as RESTORING or stale while the lease is held.
+- A user reporting that their erased account reappeared.
+- To instrument: log a lease-ownership check at the purge commit and at the replay, and record restore duration against the 30-minute threshold.
 
-**Horizon & trigger:** **6–18 months.** It fires under pressure at the MIG re-freeze (new `0001_initial` under a `qs_` label), or at the first migration that alters `OrganizationRestoreAttempt`. **Context dependence:** wrong-for-now (MIG plus the growing set of restore-preserved tables), in the generated application.
+**Steelman:** the protocol is deliberately incremental. Each SA closes a proven hole with tests (the drills are strong), and core must not name orgs, which forces a port. With no erasure obligation and one registrant, a unifying owner would be premature abstraction. **Do not fix if** after v0.90 the restore path freezes and no new purge consumer or erasure obligation appears.
 
-**Problem:** Core derives *which* tables survive a restore from a registry (`register_dump_excluded_table`), but not *which migrations own them*. So each preserved table's recorder reconciliation is hand-written in orgs, and the second one is not covered by the gate that covers the first.
+**Correct shape:** one owner of a *subject-destruction ledger* (org purge **and** account erasure) and of the restore protocol state. One lease, fenced at every destructive effect. One "restore in flight" record that lives outside the restored relations. Module participation is declared as data: which tables, which subject key and how to re-apply. Modules do not implement protocol steps.
 
-**Evidence (newly established this pass):**
-- `_purge_history.py:66-79`: `_PURGE_HISTORY_MIGRATIONS` hard-codes 3 `("quickscale_orgs", "000N_…")` pairs, and `_PURGE_HISTORY_MIGRATION_COLUMNS` maps one column migration by name.
-- `_purge_history.py:122-140`: the attempt table gets a separate inline block with a literal `("quickscale_orgs", "0005_organizationrestoreattempt")`. It records the migration when the table is present and deletes the recorder row when it is absent. That is a different rule from the history table's (a column-aware, record-only rule).
-- `test_restore_replay_acceptance.py:1020-1036`: the only gate scans migration sources for the substring `organizationpurgehistory`. A future `0006` that alters `OrganizationRestoreAttempt` matches neither the hand list nor the scan.
-- `apps.py:340-377`: orgs registers both tables with `register_dump_excluded_table(name)`. The registry takes a table name only (`purge_authority.py:224-244`), so the station that excludes a table and the station that reconciles its schema state are separate and unlinked.
-- Census: preserved tables 1 → 2, reconciled migrations 3 → 4, stations 1 → 2 (1 gated), all within `c0fbb0d5..HEAD`.
-
-**Counter-evidence:** Searched for a derived link from registered table → owning migrations (none: the registry takes no migration argument and nothing walks the migration graph for the model), a gate over the 0005 block (only `test_migrations.py:161-182`, a behavior test of that one literal), and a generic preserved-table preparer in core (none; `prepare_restore` is an opaque per-module hook). Credited: dump exclusion itself is derived; both blocks fail closed on an introspection error; SA470's two-way recorder rule for 0005 is correct for a table that is only ever created.
-
-**Why it compounds:** The growth variable is preserved tables × their migrations. Each one needs a model, a migration, a `register_dump_excluded_table` call, a hand entry or inline block in `_purge_history.py`, and a gate update that today exists for only one table. That is 5 stations, one gated. MIG multiplies it: every literal name and the label must change in step, and restores of archives from both sides of the freeze must still reconcile. Built on top: every restore path (in place, cross-database, DR execute, MIG move-by-restore) and the SA470 attempt chain.
-
-**Detection signal:** a forward `migrate` after `pg_restore` failing with "relation already exists" or an `InconsistentMigrationHistory`, while E005 blocks deploy. No incidents are recorded.
-
-**Steelman:** There are two tables and one owning module. The hand list is pinned by a test, and MIG will rewrite all of it once anyway, so a derivation now may be thrown away. Do not fix if MIG's plan drops dump-excluded tables, or if it freezes them into a single migration with an explicit rule.
-
-**Correct shape:** For every table the dump excludes, the set of migrations that create or alter it is derived from one declaration, or from the migration graph, and the restore preparer applies one rule to all of them. A preserved table with no reconciliation rule fails a gate.
-
-**Do-nothing cost:** Each new preserved table or column migration adds a hand station that may go ungated (as 0005 did). At MIG, a missed rename breaks the first move-by-restore after `pg_restore` has already replaced the target.
+**Do-nothing cost (12 months):**
+- Every Wave-like hardening adds roughly 1 hook, 1 record and about 200–800 lines in orgs, plus a core branch.
+- MIG must hand-rewrite the migration-label lists.
+- The first erasure request after a restore needs a manual data fix.
+- Capture and prune races remain host-local.
 
 **Options:**
-1. **Registration carries the owning migrations, and one generic preparer reconciles every registered table (S, preferred).** Extend `register_dump_excluded_table` with the model, derive its migrations by walking the orgs migration graph for operations on that model, and replace both blocks with one rule (record when present with the required columns, unrecord when absent). Guard: a test that every registered table has a derived, non-empty migration set. This spends a little generality in core; it is restore-path-only, so there is no new shared fate.
-2. **Keep the hand lists, and widen the gate to every registered dump-excluded table (S).** The scan test iterates `registered_dump_excluded_tables()` and each model's lowercase name. This removes the ungated station but keeps the literals MIG must rewrite.
-3. **Accept and document until MIG (S).** Record that MIG's re-freeze owns the rewrite, with a MIG-plan acceptance check that restores a pre-freeze archive into a post-freeze target. Revoke on any migration touching a preserved table before MIG.
+1. **Core-owned lifecycle ledger.** Core owns one dump-excluded `qs_lifecycle` schema (subjects destroyed, restore attempts and marker, keyed by subject type). Modules register `(table, subject_key, reapply)` declaratively. Effort L; incremental (orgs first, then accounts); reversible. It removes most of the compounding, and spends coupling by putting more DR schema in core.
+2. **Orgs-owned protocol, made explicit.** Accept that orgs owns the protocol. Rename the port to a single `RestoreParticipant` interface, delete the legacy lease branches and the retired journal, and add an account-erasure table in auth through the same interface. Effort M. It removes the dual branches and the gap, but keeps the cross-boundary state.
+3. **Accept and document.** Freeze the hook set (a gate on hook count), record "account erasure is not restore-safe" in the DR policy, and contain it with a restore warning that lists erasures since the artifact time. Revocation trigger: the first erasure obligation, or SA457.
 
-**Recommendation:** Option 2 now (one test, no product-code risk), then option 1 as part of MIG planning, where the literals have to change anyway.
-- **Size:** S · **Reversibility:** two-way door.
-- **Guard:** the widened scan (option 2), or the derived-set test (option 1).
-- **Acceptance check:** source-checkable: a synthetic `0006` altering `OrganizationRestoreAttempt` fails the gate. Runtime (isolated): restore a pre-0005 archive into a 0005 target and a 0005 archive into a pre-0005 target; forward `migrate` succeeds both ways.
-- **First step:** make the scan test iterate the registered dump-excluded tables.
+**Recommendation:** option 2 now (it fits v0.90 scope and settles the protocol), with option 1's ledger shape adopted for accounts when the first erasure obligation lands.
+- **Size:** L
+- **Reversibility:** two-way door. The dump-excluded schema is additive, and the retired journal deletion is recoverable from history.
+- **Guard:**
+  - an architecture test that `PurgeHistoryTable` has ≤ N hooks and exactly one code path per hook;
+  - a gate that every module with an `*_anonymization.py` executor registers an erasure participant;
+  - every destructive effect call takes a lease token argument (type-checked).
+- **Acceptance check (source-supportable):**
+  - 0 `legacy lease` branches;
+  - the retired journal is absent from the facade;
+  - a restore drill that erases an account after capture then restores, and still finds the account anonymized;
+  - **(isolated experiment)** kill the purge's lease session mid-purge and confirm the restore is refused.
+- **First step:** delete the non-lease marker branches (`_restore.py:658-684`, `783-806`) by making the unit harness use the lease, and remove the retired journal write API from the runtime facade.
+
+### Finding 2: Generated projects upgrade through an append-only ledger of manual adoption steps over user-owned files
+
+- **ID:** `upgrade-path-manual-ledger` · **Status:** open, **new**. It supersedes the watch item `adoption-ledger-per-commit`. The prior trigger was evaluated on growth, which was 132 → 140 there and is 141 now; this independent pass judges that it passes all four gates (see Steelman). The resolved IDs `generated-contract-adoption-unverified` and `kit-runtime-in-user-owned-files` stay resolved for their mechanisms (the vintage gate and the kit shell). This finding is the adjacent one: settings-level and launcher contracts are still user-owned.
+- **Rank rationale:** High × High = **9**, Steep.
+  - **Blast radius:** this is the only path by which core changes reach generated projects, so it blocks evolution of the whole (B)→(C) domain.
+  - **Likelihood:** SA395/SA396 migrate two real sites now, and MIG plus N2–N13 will rename labels and packages.
+  - **Compounding:** 0 → 141 steps in 8 weeks (`git log --diff-filter=A`: file created 2026-09-24).
+- **Horizon & trigger:** **now**. The site migrations, then MIG.
+- **Confidence:** High.
+- **Context dependence:** wrong-for-now. Reality (B)→(C), with a growing number of generated projects.
+- **Problem:** load-bearing runtime contracts are emitted as frozen code into user-owned files, so each template change becomes a permanent manual step every project must adopt by hand. There is no code path that can deliver it.
+
+**Evidence (new this pass, re-verified):**
+- **The ledger:** `quickscale_core/src/quickscale_core/data/project_contract.yml` holds 141 `- id:` steps:
+  - 99 `class: manual`
+  - 21 informational
+  - 18 package
+  - 3 managed
+
+  No step is ever retired. SA394 minted a step for a one-line import reorder.
+- **User-owned targets:** `settings/base.py` alone is the target of 27 checks. `production.py.j2:167` reads `QS_RUNTIME_DB_URL` inside a user-owned file.
+- **The env rename (probe 2):** about 53 repo files (11 templates, ~19 product/script files, 23 tests), 5 commits and 541 file-changes. `QS_ORGS_MODE` was renamed twice in 6 weeks and is now in 60 files and 4 contract steps.
+- **A second upgrade path:** the downstream sites use the `website_migration` devtool (about 13k lines), a regenerate-and-port tool.
+- **Ownership is declared in 3–4 taxonomies,** none derived from another (contract step class, website-migration taxonomy, managed-hash set, sa90 golden fixture). In a sample of 12 template commits, 11 co-edited 2–3 of them.
+- **Frozen user files hide drift:** the dev proxy in `vite.config.ts` hard-codes module routes and is already missing 5 declared mounts (analytics, billing, forms, notifications, orgs). Rule 7 scans only `.j2` files (`module_conventions/rules_routes.py:319`).
+
+**Counter-evidence:**
+- **Searched for:** a generic retirement mechanism for steps (none); a runtime-settings facade that would make steps unnecessary (it exists — SA206 `runtime/settings.py` — and covers security settings, not the DB URL selection or the launchers); a codemod or `apply` auto-adoption for manual steps (none; `managed` covers 3 steps).
+- **Found and credited:** the vintage gate derives its watched set from the emission mapping, so drift is *detected* (sound). Managed marker regions let modules extend user-owned Makefile, CI and compose files.
+
+**Why it compounds:**
+- **Growth variables:** template changes (each mints a step), and generated projects (each pays every manual step).
+- The co-change of core `data` with templates (74 shared commits, degree 0.55) is this cost in action.
+- **Built on top:** `check_project_contract_vintage.py`, the website_migration tool, the contract gate, and both downstream sites' adoption logs.
+
+**Detection signal:**
+- Steps per release.
+- Site-migration sessions spending most of their time on manual adoption (SA395/SA396 logs).
+- Proxy and route mismatches such as the vite one.
+
+**Steelman:** "you own the generated code" is the product promise (README, START_HERE). Manual steps respect user edits, and a managed-file approach would take that ownership away. With two downstream projects, hand adoption is cheap. **Do not fix if** the project count stays at about 2 and the template churn falls after v0.90.
+
+**Correct shape:** anything whose correctness core must be able to change later lives behind a versioned runtime call or a managed region, never in frozen user code. Each emitted file has one ownership declaration from which every gate and taxonomy is derived, and manual steps are the exception, with a retirement rule.
+
+**Do-nothing cost (12 months):**
+- At the current rate, about 400 more steps.
+- MIG and N2–N13 each mint dozens of manual steps for every site.
+- The second (port) path keeps diverging from `apply`.
+
+**Options:**
+1. **Move load-bearing logic to the runtime.** Settings selection, the DB role, launcher env checks and route/proxy lists become `quickscale_core.runtime` calls or managed regions. The user file keeps a one-line call, as the kit shell did for templates. Effort M–L; incremental per contract. The competing quality it spends is user ownership.
+2. **One ownership manifest.** Derive the step class, the migration taxonomy, the managed-hash set and the golden fixture from one per-file declaration in the emission mapping, and add step retirement (a step older than the oldest supported vintage is folded away). Effort M. It removes the parallel taxonomies, but not the manual adoption.
+3. **Accept** the manual ledger as the product's upgrade UX, contained by the vintage gate. Revocation trigger: a third generated project, or more than 20 manual steps per release.
+
+**Recommendation:** option 1 for the four hottest contract targets (settings DB URL/role, launchers, proxy routes, env names), plus option 2's retirement rule.
+- **Size:** L
+- **Reversibility:** one-way door. Moving a contract into the runtime commits consumers to a runtime API. Verify with a generated-project upgrade drill from the oldest supported vintage before closing.
+- **Guard:**
+  - a gate that fails when a contract step is added whose target is a user-owned file and whose diff changes behavior (not prose), unless it is marked `exception: reason`;
+  - an ownership-manifest test that each taxonomy is generated from it.
+- **Acceptance check:**
+  - the manual steps minted per release fall to 0 for env/DB/launcher changes;
+  - re-running probe 2 (renaming one env var) touches ≤ 5 files and mints no manual step.
+- **First step:** move runtime DB URL selection out of `production.py.j2`/`local.py.j2` into a runtime call, since that also collapses two of Finding 4's deciders.
+
+### Finding 3: Copies are held honest by parity gates instead of being derived from one source
+
+- **ID:** `parity-gates-instead-of-single-source` · **Status:** open, **new**. The prior `process-ledgers-hand-synced` (resolved) dealt with process ledgers; this finding concerns product declarations and the gate fleet that pins them.
+- **Rank rationale:** Medium × High = **6**, Steep.
+  - **Blast radius:** one feature family, the development process, but it touches every change.
+  - **Likelihood:** already firing.
+  - **Compounding:** `scripts/` grew from 1,703 to 115,502 lines in 12 months, and `ci.yml` from 131 to 989.
+- **Horizon:** now.
+- **Confidence:** High.
+- **Context dependence:** wrong-for-now. With a single author and AI sessions as the contributors, every gate is read and paid for by each cold session.
+- **Problem:** when a fact has several declarations, the repository's default remedy is a gate or parity test that pins them equal, which the fix-regression rule treats as relocation. The gates then become the largest and fastest-growing code in the repository.
+
+**Evidence:**
+- **Privileged commands:** 4 production declarations of the privileged-command set, plus `quickscale_core/tests/test_privileged_command_contract.py:10`, which pins a fifth copy and covers 3 of the 4. `orgs/checks.py:141-143` says "Keep it aligned with the independent fail-closed declarations … none is a SSOT."
+- **File ownership:** the 3–4 ownership taxonomies each have their own gate (Finding 2).
+- **Backup policy:** the 12-field policy is restated across 9+ stations: 2 dataclass or protocol definitions, 2 copy-constructors, `module.yml`, `_settings`, models, admin and a migration.
+- **Code moved to dodge a gate:** `quickscale_core/_dr_remote_storage.py:5-6` records that it was placed outside `dr_engine/` so that directory's AST gate "remains satisfiable". The code was relocated to pass a gate, and the gate was left unchanged.
+- **Ticket-scoped tooling outliving its ticket:** SA117 scope-guard tooling is 8,371 lines plus 38 Makefile lines with 106 hand-listed paths, and the ticket is gone from the roadmap.
+- **Measurements:** process-only commits are 62.3% over 12 months and 65.0% over 6 months. Four of the top five churn × size files are process files.
+
+**Counter-evidence:**
+- **Searched for:** a derived gate inventory, which exists and is sound (`gate_registry.json` → `sync_ci_gate_jobs.py` generates the CI stations); gate diagnostics, which are cheap (file:line plus a fix command); expiring suppressions, which exist.
+- **The gate-addition probe** found 4 hand edits (checker, test, registry entry, `EXPECTED_GATE_COUNT` re-pin), 7 generated files, 2 conditional catalog edits and a vNN reference. That is moderate. The governance *machinery* is well built; the finding is what it is used for.
+
+**Why it compounds:**
+- **Growth variable:** duplicated facts. Each fix adds a parity test instead of removing a copy, so the next change edits N copies **and** the gate.
+- `Makefile` ↔ scripts (61 shared commits, 0.62) and workflows ↔ scripts (51, 0.61) are the coupling this creates.
+
+**Detection signal:**
+- The share of process-only commits per month (13% product in August 2026).
+- The lines in `scripts/` against product source.
+- Gate-count re-pins per release.
+
+**Steelman:** with cold-context AI sessions, executable rules are the only rules that hold (§5.XV), and a parity test is the cheapest executable rule. The repository is deliberately governance-heavy. **Do not fix if** delivery speed is not a constraint.
+
+**Correct shape:** a duplicated fact has one declaration that the others are *generated or imported* from. A parity gate is allowed only where generation is impossible, and the gate names the reason.
+
+**Do-nothing cost:**
+- `scripts/` keeps growing faster than the product.
+- Each rename (MIG, N2–N13) also edits the parity tests.
+- Every session reads more governance before shipping.
+
+**Options:**
+1. **A "derive, don't pin" pass** over the top parity tests. The privileged-command set moves into `runtime` and is imported by the guard, the CLI and devtools. The launcher reads it at generation. Effort M.
+2. **A gate budget.** Each new gate must retire or derive one existing copy, and a ticket-scoped gate carries an expiry. Effort S. It contains growth but does not remove the copies.
+3. **Accept** with a dashboard of the process-commit share. Revocation trigger: a quarter in which process commits exceed 60%. It is firing now.
+
+**Recommendation:** options 1 and 2.
+- **Size:** M
+- **Reversibility:** two-way door
+- **Guard:** a lint that flags a test whose only assertion is equality between two first-party constants ("parity test without a derivation exception"), and `EXPECTED_GATE_COUNT` replaced by the derived registry count.
+- **Acceptance check:** the privileged-command set has one definition and the parity test is deleted; the SA117 tooling is removed or given an owner and an expiry; the process share over 3 months falls below 50%.
+- **First step:** make `quickscale_core.runtime` export the privileged-command set and delete the three other declarations. This also serves Finding 4.
+
+### Finding 4: Database privilege mode is decided in 8 places, and the serving container holds the superuser credential
+
+- **ID:** `privilege-mode-multi-decider` · **Status:** open, **new**.
+- **Rank rationale:** High × Medium = **6**, Linear.
+  - **Blast radius:** a wrong decision bypasses RLS for every tenant.
+  - **Likelihood:** the two site migrations and new DR children add privileged paths, and the values currently agree.
+  - **Compounding:** linear. The command set has been stable at 2, but the number of deciders grows with each launcher or DR child.
+- **Horizon & trigger:** **6–18 months**. A new privileged command (for example the MIG operator script, which needs DDL), a new launcher, or a site-specific start script.
+- **Confidence:** High on the mechanism. Exposure is Medium.
+- **Context dependence:** wrong-regardless for a multi-tenant RLS design. Reality (C).
+- **Problem:** the switch from the RLS-bound runtime role to the BYPASSRLS superuser is an env flag consumed in-process by several independent deciders, and the superuser credential is always present in the serving env. Privilege separation therefore relies on every decider agreeing.
+
+**Evidence (re-verified):**
+
+The deciders:
+1. `runtime/settings.py:673` (`resolve_runtime_database_url`)
+2. `local.py.j2:159-162` (falls back to the superuser `DATABASE_URL`)
+3. `orgs/checks.py:184` plus `_PRIVILEGED_COMMANDS` at `:145`
+4. `predeploy.sh.j2:56,67`
+5. `start.sh.j2:77`, `psycopg2.connect(os.environ["DATABASE_URL"])`, on every boot
+6. `dr_engine/_connection.py:11-25` (`QS_BACKUPS_DB_URL`, then `DATABASE_URL`, in-process)
+7. `dr_engine/adapter.py:384-395` (rewrites the child env to `QS_PRIVILEGED_COMMAND=migrate`)
+8. CLI `development_commands.py:59` plus devtools `constants.py:532`
+
+The literal `frozenset({"migrate", "createcachetable"})` appears 8 times repo-wide. `orgs/checks.py:215` skips the boot guard entirely when `QS_ALLOW_BYPASSRLS == "1"`. References to `PRIVILEGED_COMMAND` went from 0 to 234 in 12 months.
+
+**Counter-evidence:**
+- **Searched for:** a single owning resolver (no: the runtime resolver is one of 8); a runtime check that the process under `QS_PRIVILEGED_COMMAND=migrate` is actually `migrate` (none; launchers reject supplied argv only).
+- **Found and credited:**
+  - the production resolver refuses `QS_ALLOW_BYPASSRLS` while serving (`runtime/settings.py:729-738`);
+  - a privileged command requires a blank runtime URL (`:707-712`);
+  - the boot guard checks `pg_roles`.
+- **Out of view:** whether Railway's web service could be configured without `DATABASE_URL`. The `start.sh` role sync requires it, so the template forces it. Confidence on exposure is therefore capped at Medium.
+
+**Why it compounds:**
+- **Growth variable:** privileged entry points (launchers, DR children, operator scripts, downstream sites' scripts). Each re-derives the mode.
+- **Built on top:** predeploy, start, the backups subprocess env and the CLI dev commands.
+
+**Detection signal:** the boot guard (E-code) firing in prod; a `pg_stat_activity` session from the web service using the superuser role outside boot. To instrument: log the role at the first connection.
+
+**Steelman:** Railway gives one `DATABASE_URL`, and running the role sync at boot avoids a separate provisioning step. Several fail-closed checks are defence in depth. **Do not fix if** the platform cannot separate credentials per process.
+
+**Correct shape:** one component decides the privilege mode, from the process identity rather than an inheritable env flag. The serving process never receives the superuser credential, and role provisioning runs only in predeploy.
+
+**Do-nothing cost:**
+- Each new privileged path adds a decider and a parity edit.
+- One misplaced env flag on the web service runs it with BYPASSRLS.
+
+**Options:**
+1. **A runtime `privilege_mode()` owner** (imported by settings, guard, CLI, DR), with role sync moved from `start.sh` to `predeploy.sh`, and the web service's env stripped of the superuser URL by the launcher (`env -u`). Effort M; incremental.
+2. **Separate credentials at the platform:** a `QS_ADMIN_DB_URL` present only in the predeploy/DR service, documented in the Railway deployment contract. Effort M. It needs out-of-repo configuration.
+3. **Accept** with the parity test extended to all 4 stations. Revocation trigger: a fifth decider.
+
+**Recommendation:** option 1.
+- **Size:** M
+- **Reversibility:** two-way door
+- **Guard:** an architecture test that only `runtime` reads `QS_PRIVILEGED_COMMAND`/`QS_ALLOW_BYPASSRLS`, and a template test that `start.sh.j2` never references `DATABASE_URL` after the launcher strips it.
+- **Acceptance check:** a generated project's web process has no superuser URL in `os.environ` (an isolated container experiment), and the deciders are 1.
+- **First step:** move role sync from `start.sh.j2` to predeploy.
+
+### Finding 5: Cross-tenant operator authority has 4 entry paths with different powers and audit
+
+- **ID:** `operator-authority-multi-path` · **Status:** open, **new**. It supersedes the watch item `admin-tenant-authority` (its trigger, "delegated staff with relevant admin permissions", is not proven fired; this pass promotes on the structural root, which is wider than the admin, and on a stated-vs-actual contradiction with `decisions.md:177`).
+- **Rank rationale:** High × Medium = **6**, Linear.
+  - **Blast radius:** crosses the tenant boundary, with write.
+  - **Likelihood:** real operations start with the site migrations, and support staff are plausible.
+  - **Compounding:** linear. There are 19 `TenantModelAdmin` subclasses, and each new admin-registered tenant model and each new slug route widens it.
+- **Horizon & trigger:** **6–18 months**. The first non-superuser staff or support account in a SaaS deployment, or a new slug route not in the middleware's segment list.
+- **Confidence:** Medium. The mechanism is High, but who receives `is_staff` lives out of view.
+- **Context dependence:** wrong-for-now. It becomes urgent with team growth or a support role.
+- **Problem:** operator authority has no single owning seam:
+  - VIEW-AS: superuser, audited at INFO, then DEBUG per request.
+  - The DB `operator_access` mode: read-only at the policy.
+  - **Django admin org selection:** `orgs/admin.py:180-247` takes `request.POST["organization"]` or `GET["organization__id__exact"]`, enters `org_scope` with read and write, and persists the selection into the same `ACTIVE_ORG_SESSION_KEY` the user middleware trusts, with **no membership or operator check**.
+  - The SaaS middleware lets a superuser use a non-member org.
+
+  Isolation for admin users rests on the prose rule "No tenant should ever have `is_staff=True`" (`organizations.md:652`).
+
+**Evidence:**
+- **Re-verified:**
+  - `admin.py:190-192` and `240-241`;
+  - `permissions.py:30-39`: `is_platform_operator` reads only `is_superuser`;
+  - grep shows 0 `has_permission` overrides in `admin.py` and 0 custom `AdminSite`s in templates or modules;
+  - 0 logger calls on the admin selection.
+- **Related:** the role check and the action resolve the org with opposite precedence:
+  - `resolve_request_org`: `request.org`, then slug;
+  - `get_organization`: slug, then `request.org`.
+
+  The 6 views that combine both are safe only because the middleware's hard-coded segment list (`members`, `settings`, `select`, `debug`) leaves `request.org` unset there.
+- **Context switching:** `set_current_org_id` is a public, ungated tenant switch, called raw from blog and crm (3 callsites).
+- **Contradicts:** `crm/tests/conftest.py:394-401` models a "Staff user who is an admin of Organization A", against `organizations.md:652`.
+
+**Counter-evidence:**
+- **Searched for:** a staff ⇒ superuser check, a gate, or an admin-site permission (none); RLS denying the write (no: `org_scope` matches the FOR ALL policy); an audit sink (absent for 2 of the 4 paths).
+- **Found:** Django admin requires `is_staff` plus model permissions, and `make_same_org_validated_form` keeps related fields within one org.
+
+**Why it compounds:**
+- **Growth variables:** admin-registered tenant models (19), slug routes (each must be added to the segment list), and modules calling `set_current_org_id` directly.
+- **Built on top:** every module admin, VIEW-AS, and the debug views.
+
+**Detection signal:** today, none. Admin selections are not logged. To instrument: an audit event for every operator-path entry with actor, org and path.
+
+**Steelman:** the operator is the project owner, a single superuser. Admin is an operator tool, and the docs forbid tenant staff. A unified authority layer is overhead for a one-operator product. **Do not fix if** staff will always equal superuser. Make that executable instead (option 3).
+
+**Correct shape:** one `operator_scope(actor, org, mode, reason)` seam. Every cross-tenant entry goes through it, it decides read or write, it requires `is_platform_operator` (or membership), and it emits one audit record. The org-resolution precedence is defined once.
+
+**Do-nothing cost:**
+- Each new admin model and slug route inherits the gap.
+- The first support hire with `is_staff` gets cross-tenant write with no audit trail.
+
+**Options:**
+1. **An `operator_scope` seam** used by the admin, VIEW-AS, the middleware non-member path and `operator_access`, with one precedence resolver. Effort M.
+2. **A minimal admin check:** `_resolve_active_org_id` requires `is_platform_operator(request.user)` or membership, and audits. Effort S. It covers the widest hole but leaves the plurality.
+3. **Accept** with an executable invariant: a system check that fails when any non-superuser has `is_staff` in SaaS mode. Revocation trigger: a support role requirement.
+
+**Recommendation:** option 2 now, then option 1 at the extension-model migration of orgs.
+- **Size:** M
+- **Reversibility:** two-way door
+- **Guard:** a test that enumerates every `org_scope`/`set_current_org_id` caller and fails on a caller outside the seam (closed-world).
+- **Acceptance check:** a non-superuser staff member posting another org's UUID to the admin gets an empty queryset, and every operator entry writes one audit record.
+- **First step:** add the operator/membership check and an audit record to `_resolve_active_org_id`.
+
+### Finding 6: Tenant M2M through tables are unscoped
+
+- **ID:** `tenant-m2m-through-unprotected` · **Status:** open, carried from the prior pass.
+- **Independent-pass note:** this pass's trust sweep did not surface it, so it is merged from the prior deliverable per the invoker's instruction.
+- **Anchors re-verified at HEAD:**
+  - `crm/models.py:105` and `:198`: `ManyToManyField(Tag, …)`;
+  - `blog/models.py:474`;
+  - `orgs/tests/_tenant_table_registry.py:279-291`: 3 `PENDING_REMEDIATION` entries.
+- **Delta:** `f7b918cc..HEAD` touched none of these.
+- **Rank rationale:** the prior score is kept, Medium × Medium = **4**, Steep. The blast radius is cross-tenant only through a mis-scoped writer, since the endpoints are RLS-scoped.
+- **Horizon:** 6–18 months, at MIG or a new tenant M2M.
+- **Confidence:** High.
+- **Problem, Counter-evidence, Steelman and Options** are unchanged from the prior pass (git `68d55acb:docs/others/arch-audit.md` Finding 3; `ce5933b7` Finding 6).
+- **Preferred fix:** an explicit through model with organization scope, or a database same-org trigger, landed with MIG (roadmap "Tenant M2M through tables").
+- **Size:** L · **Reversibility:** one-way door.
+- **Guard:** an isolated cross-org insert fails at the database.
+- **Acceptance check:** 0 `PENDING_REMEDIATION` through tables.
+- **First step:** choose between the model and the trigger.
+- **Interaction:** amplified by Finding 5, since an admin write path under the wrong org scope is the realistic writer.
+
+### Finding 7: Long-running and external-effect work runs inside the web request process with no durable owner
+
+- **ID:** `async-work-has-no-owner` · **Status:** open, **new**. It is related to the watch item `restore-outcome-not-durable` (the "already-serving replica" half), which stays carried.
+- **Rank rationale:** Medium × Medium = **4**, Linear.
+  - **Blast radius:** one subsystem family: DR operations and notifications.
+  - **Likelihood:** restores run in the site migrations, and every Railway redeploy restarts the web container.
+- **Horizon:** now.
+- **Confidence:** Medium. Railway's kill semantics and the operator runbook need runtime confirmation.
+- **Context dependence:** wrong-for-now. It becomes urgent with multiple replicas or longer restores.
+- **Problem:** generated projects have no background-work tier, so work lifetime is tied to whichever web worker happened to start it:
+  - admin restore, create and prune spawn `manage.py` via `subprocess.Popen` inside `transaction.on_commit` (`backups/services.py:553`, `594`, `631`, `664`);
+  - notifications call the provider in `on_commit` (`notifications/services.py:147`) with no outbox sweeper and no provider idempotency key.
+
+**Evidence:**
+- Re-verified: 3 `Popen` sites and 10 `on_commit` callsites across modules.
+- The generated templates have no Celery, RQ, Dramatiq or Huey (grep: 0 outside a pnpm lockfile).
+- No serving gate reads the replay marker: E005 blocks only at `check`/`migrate` (`orgs/checks.py:756-762`).
+
+**Counter-evidence:**
+- `pg_restore --single-transaction` makes a killed restore roll back, which is proven by drills.
+- The post-commit kill stays blocked (`test_process_stop_after_commit_bypasses_fallback_replay_and_stays_blocked`).
+- Inbound provider events are idempotent.
+
+So durability of the *database* is sound. The gap is ownership of the *work* (retry, completion, serving during the operation). A runbook might mandate maintenance mode; this was not found.
+
+**Why it compounds:**
+- **Growth variable:** modules with deferred external effects, each inventing on-commit delivery (notifications today; analytics, webhooks and forms notifications next).
+- DB size lengthens the restore window that a deploy can kill.
+
+**Detection signal:** notifications stuck in QUEUED; artifacts stuck RESTORING after a deploy.
+
+**Steelman:** one Railway service and no worker keep the deployment simple (deployment contract). DR operations are rare and operator-driven.
+
+**Correct shape:** durable work is recorded before it runs, owned by a process whose lifetime is independent of a request, and has retry and completion semantics. Serving is gated while the database is being replaced.
+
+**Do-nothing cost:**
+- Lost or duplicated notifications on deploy.
+- A restore killed by a deploy leaves the app serving a blocked state until the next deploy.
+
+**Options:**
+1. **A DB-backed job table plus a `manage.py run_jobs` worker** (an optional second Railway service); DR operations and notifications enqueue. Effort M.
+2. **Keep in-process, add durability:** an outbox row plus a sweeper command (cron) for notifications; DR operations run only from the CLI or a one-off Railway job, never from the web admin. Effort S–M.
+3. **Accept** single-service simplicity, with a maintenance-mode middleware reading the replay marker. Revocation trigger: a second replica.
+
+**Recommendation:** option 2.
+- **Size:** M
+- **Reversibility:** two-way door
+- **Guard:** a gate forbidding `subprocess.Popen` and provider I/O inside `on_commit` in module source (closed-world AST check).
+- **Acceptance check:** killing the web container mid-restore leaves the operation either finished by its owner or reported failed, and the app is not serving a half-restored database (isolated experiment).
+- **First step:** move the admin restore dispatch to a one-off command the operator runs, and add a notifications outbox sweeper.
 
 ## Change-cost probe
 
-**Add a column to `OrganizationRestoreAttempt` (plausible next SA470 follow-up).** Stations: `models.py`, a new `0006`, the inline block in `_purge_history.py:122-140` (it must become column-aware like the history rule), `_restore_reconciliation.py` readers, and tests. The scan gate does not notice a miss. **Verdict:** Finding 2 evidence (5 stations, 0 gated for the reconciliation step).
-
-**Add a paged collection to a module (SA465 path).** The contract test discovers shipped views; the view must use `StableOrderingFilter` or an `order_by` ending on a unique key, or add a documented exception. That is 1–2 stations, gated. **Verdict:** exonerated.
-
-**Change a shipped module's runtime behavior (SA463 path).** The vintage gate derives the module from the path and requires adoption evidence. **Verdict:** exonerated.
+1. **Add a new first-party module X** (settings, URLs, a migration, an env var):
+   - At least **8 stations**: module tree, `MODULE_CATALOG`, `AUTHORITATIVE_MODULE_COUNT`, root pyproject/lock, `.vulture.toml`, `MODULE_LAYERS`, `migration_hashes.json`, split branch and seal.
+   - **10** if the env var is a credential (`module_options` constants, the env_sync spec).
+   - Up to **18** with public pages (5 frozen templates, the rule-7 allowlist, a contract step, the sa90 fixture), plus up to 18 test files that enumerate ≥10 modules.
+   - **Verdict:** settings, URL and app wiring sail through the manifest-driven `modules.py`/`urls_modules.py`, which is sound. The extra stations are evidence for Findings 2 and 3 and for the watch item `core-holds-module-vocabulary`.
+2. **Rename one core env var (`QS_RUNTIME_DB_URL`):** about **53 repo files** (11 templates, ~19 product/script files, 23 tests), new manual contract steps, a retirement-map entry, and every live Railway and `.env` environment. **Verdict:** finding evidence (Finding 2).
+3. **Add one CI gate:** 4 hand edits, 7 generated files, 2 conditional catalog edits. **Verdict:** mostly derived, so exonerated. The cost is the count re-pin (Finding 3).
+4. **Removal probe: retire the file purge journal** (already retired 11-18). About 1,800 lines and the facade exports remain one day later, because a one-shot importer depends on them. **Verdict:** subtractability is weak (Finding 1).
 
 ## Fix order and interactions
 
-- Finding 2's option 2 is independent and can land in SA448. Its option 1 belongs in MIG planning, coordinated with `migration-release-unlisted-label-state` and Finding 1's MIG landing; both change orgs-adjacent migrations at the freeze.
-- Finding 1 lands with MIG.
-- The two are otherwise independent.
+- **Finding 3's first step serves Finding 4's.** Making `runtime` the single owner of the privileged-command set is the first slice of both. Do them together.
+- **Finding 2's first step serves Finding 4.** Moving DB URL selection out of the user-owned settings removes deciders 1 and 2, so do it before or with Finding 4's option 1.
+- **Finding 5 amplifies Finding 6.** The admin path is the realistic mis-scoped writer for the through tables. Finding 5's option 2 (S) is independent and cheap, so do it first.
+- **Finding 1 and Finding 7 interact.** Moving restore dispatch out of the web worker (Finding 7) simplifies the in-flight record question (Finding 1: one record outside the restored relations). Land Finding 1's step 1 (delete the legacy branches) first, since it shrinks the surface Finding 7 touches.
+- **MIG** must land after Finding 1's preserved-table list is derived, and with Finding 6's fix. Otherwise MIG rewrites the hand lists and still has to change the M2M schema separately.
+- **Independent and parallelizable:** Finding 5's option 2 and Finding 7's notifications outbox.
 
 ## Sound load-bearing decisions
 
-1. **Proven-outcome marker clear** (SA469/SA470): additive per-attempt evidence in a dump-excluded table, a commit probe in the one table `pg_restore` is certain to replace, and a lease-held clear that refuses `started`, `committed`, `unknown`, any unresolved prior attempt, history drift or a live purged organization. Ambiguity keeps deploy blocked, as the decision requires.
-2. **The durable replay-pending marker with a deploy-blocking check** (SA452): carried.
-3. **Explicit, typed source-lost acknowledgement with a reported window** (SA450/SA468): never implied, it must match the recorded name, and the restore records the window it cannot cover.
-4. **Derived dump exclusion** through a core registry: carried; Finding 2 extends it rather than replacing it.
-5. **Discovered contract gates** for paging order (SA465) and module runtime adoption (SA463): closed-world over the shipped module tree, with no hand list.
+1. **Manifest-driven wiring with immutable sealed module tags.**
+   - Settings, URLs and apps come from module manifests through the managed `modules.py`/`urls_modules.py`.
+   - The built wheel's bundled manifests are compared byte-for-byte with the sources.
+   - Modules are pinned in lockstep, probed against the oldest claimed core, and embedded from identity-derived immutable tags.
+
+   The tested artifact is the consumed artifact.
+2. **The runtime facade as the only module → core edge:** 0 violations across 12 modules, enforced by a closed-world import gate. Keep it, and watch its surface (`runtime-facade-surface-growth`).
+3. **RLS as the structural tenant boundary,** with a restricted runtime role, 0 `csrf_exempt` uses and 0 raw `SET LOCAL` outside orgs. Every one of the 74 module view classes is guarded except the deliberate public and webhook endpoints. Findings 4 and 5 must preserve it, not replace it.
+4. **A single-transaction restore with a durable marker,** a commit probe, a generation-bound clear, the E005/E006 deploy blocks and the drills (SA452/SA469/SA470/SA479). Finding 1 must keep these guarantees while removing the duplicated stations.
+5. **A derived gate inventory:** `gate_registry.json` generates its CI stations; failures print file:line plus the fix command; suppression ledgers expire. Finding 3 targets what the gates pin, not this machinery.
 
 ## Accepted commitments
 
-- **`purge-history-shares-database-fate`**: after total database loss, purges completed after the available recovery point may be undone. **Decision:** `decisions.md` "Disaster recovery policy" (added in `6f6a50e1`) and roadmap "Database-loss recovery" / "SA339 … The recovery window documented by SA468 is accepted." **Containment:** the typed acknowledgement, the SA468 warning plus the durable `source_lost_acknowledgement` record (`_restore.py:303`), the runbook's window statement and event-driven capture rule (`railway-operations.md:100`, `:215`), and the SA468 empty-target drill. **Revocation trigger:** a recorded erasure obligation, or a deployment needing a shorter window than its captures give (roadmap "Independent per-purge record" / "Storage-backed snapshot history"). **This pass:** not fired.
-- **`production-local-media-flag`**: containment `QS_ALLOW_LOCAL_MEDIA` intact. Revocation trigger (a first real upload, or a second media-bearing project): **not evidenced**; the roadmap asks at SA395 intake.
+- **`purge-history-shares-database-fate`**
+  - **Containment:** the typed lost-source acknowledgement, the SA468 warning and `source_lost_acknowledgement` record, the runbook window, and event-driven capture.
+  - **Revocation trigger:** a recorded erasure obligation, or a deployment needing a shorter window.
+  - **This pass:** not fired. No obligation is recorded, though Finding 1's account-erasure gap would become urgent at the same trigger.
+- **`production-local-media-flag`**
+  - **Containment:** `QS_ALLOW_LOCAL_MEDIA` is intact.
+  - **Revocation trigger:** the first real upload or a second media-bearing project.
+  - **This pass:** not evidenced. The question is asked at SA395 intake.
 
 ## Watchlist
 
-New this pass (wave D):
-- **`restore-attempt-outcome-untyped`**: `OrganizationRestoreAttempt.outcome` is a free `CharField(32)` with no choices. The vocabulary lives in two frozensets that disagree (`_ATTEMPT_OUTCOMES` omits `completed`, which `_RESOLVED_OUTCOMES` and `complete_restore_attempt` use; `_restore_reconciliation.py:66-70`), and `_ATTEMPT_OUTCOMES` is read by nothing. Transitions are written in three hooks. It is one owner and flat today. Trigger: a second writer of `outcome` (an admin action, MIG export) or a new outcome value.
-- **`purge-port-hook-surface-growth`**: `register_purge_history_table` grew from 5 to 8 hooks in this wave (`begin`/`finish`/`complete_restore_attempt`), each with its own validation in `_purge_authority_registration.py`. orgs is the only registrant, so it does not compound yet. Trigger: a second registrant (SA457's "second purge consumer"), or a ninth hook.
+**New this pass:**
+- **`module-tracking-relayed-through-legacy-config`**
+  - What: during apply, embed writes `.quickscale/config.yml` (`_module_embed.py:200-207`), and `state.yml` is then filled from it (`_state.py:283-288`). `_state.py:78` says apply "does not rewrite it", and embed already returns `ModuleEmbedProvenance` with the same fields.
+  - Why it doesn't qualify: `state.yml` stays the sole *owner*, so the resolved `apply-state-dual-owner` is not regressed. The cost is flat.
+  - Trigger: a new tracked module field, or a drift report disagreeing with `state.yml`.
+- **`apply-step-ids-persisted-positional`**
+  - What: 16 step IDs persist in `apply-recovery.yml`. Steps 6–8 are module-named leftovers kept as recovery sentinels. The CLI sequences the steps with about 30 integer literals, and the generic executor has no production caller.
+  - Trigger: a step insertion or removal.
+- **`core-import-cycle-carriers`**
+  - What: `utils`, `generator`, `project_state_hashes`, `manifest`, `contracts` and `schema` form one cycle, carried by 96 function-local imports in 30 files. There is no intra-core layering gate.
+  - Trigger: the carrier count growing, or a second-package extraction.
+- **`runtime-facade-surface-growth`**
+  - What: `quickscale_core.runtime.__all__` grew 95 → 148 in about 11 weeks, with 88 importers and 43 commits to `__init__.py`. It also exports the retired purge-journal writers (Finding 1).
+  - Trigger: `__all__` above 175, or a removal that breaks a module.
+- **`backup-policy-restated`**
+  - What: the 12-field policy is restated in 9+ stations, and the core `dr_engine` (11,970 lines) is 2.6× backups' source; 28 of 64 `dr_engine` commits also touch backups.
+  - Trigger: a 13th policy field. Folded into Finding 3 as evidence.
+- **`transport-store-retention-unowned`**
+  - What: stored webhook payloads, notification messages and analytics events hold personal data with no retention owner. Only backups and forms have one.
+  - Why it doesn't qualify: XVIII is not firing, since no obligation is recorded.
+  - Trigger: a recorded privacy obligation.
+- **`namespace-dual-spelling`**
+  - What: the conformance check accepts both `quickscale_<m>` and `qs_<m>`. 0 product identity names use `qs_`, and the rename is deferred to the migration release.
+  - Trigger: the first `qs_` name landing before N2–N13 are scheduled.
 
-Promoted: `history-table-migration-hand-list` → Finding 2 (superseded).
+**Promoted or superseded this pass:**
+- `admin-tenant-authority` → Finding 5
+- `adoption-ledger-per-commit` → Finding 2
+- `purge-port-hook-surface-growth` → Finding 1 (trigger fired: hooks 8 → 10 in SA479)
+- `restore-attempt-outcome-untyped` and `two-filesystem-lock-implementations` → Finding 1
 
-Wave-D trigger evaluations on carried items:
-- `history-table-sentinel-row`: **not fired, consumers grew inside orgs.** SA470's reconciliation reads the sentinel by `REPLAY_PENDING_ORGANIZATION_ID`, and the readers still filter it. No consumer outside orgs.
-- `restore-outcome-not-durable`: **further addressed** (SA469/SA470 give the outcome durable evidence and a proven clear). Carried only for the already-serving-replica half.
-- `core-holds-module-vocabulary`: **not fired.** `RULE_37_ALLOWED_STRING_SITES` is unchanged. The new core `_recorded_purge_registry.py` speaks "organization" as a registered column parameter (`organization_column`), not as an orgs name. The coherence audit's hand-off (widening to `dr_engine`) is carried here.
-- `test-settings-default-copies`: **not fired;** SA464 widened rule 3's matcher to conditional fallbacks, with documented false-negative limits.
-- `prose-only-marker-sticky`: not fired (14 → 14).
-- `adoption-ledger-per-commit`: growth (132 → 140 top-level steps), not fired.
-- `migration-release-unlisted-label-state`: **amplified** by Finding 2 (more hard-coded `quickscale_orgs` literals); not fired, since MIG is unscheduled.
-- `two-filesystem-lock-implementations`, `session-advisory-lock-pooling`: not fired; the SA470 clear uses the existing advisory lease.
-- Every other carried item: no delta touched its seam; not fired. The full carried list and its prior evaluations are in the prior deliverable (`git show f7b918cc:docs/others/arch-audit.md`, "Watchlist").
+**Carried, with this pass's trigger evaluation:**
+- **`core-holds-module-vocabulary`:** **growth, not promoted.**
+  - Core names specific modules in 54 of 153 non-template `.py` files (social_manifest, `dr_engine`'s string import of storage, `module_options`, the env_sync `ENV_EXAMPLE_MODULE_SPECS` covering 5 modules).
+  - The rule-37 exception tables grew 31 → 46 since 2026-10-15.
+  - The reverse-import gate cannot see `import_module` strings.
+  - Not promoted because the team recorded a decision (roadmap "Module names in core and kit", option (c), 2026-11-17) and the remainder is deferred. This is settled testimony until a new module lands with its own core exception.
+- **`restore-outcome-not-durable`:** carried (the already-serving replica half); now also covered by Finding 7.
+- **`recovery-point-cross-store`:** carried, and amplified by Finding 1 (no consistent cross-store recovery point is owned). Not fired.
+- **`session-advisory-lock-pooling`:** not fired. SA479 adds verification on the lease session; no transaction pooler is in the source.
+- **`migration-release-unlisted-label-state`:** amplified. It is now Finding 1's hand-coded label lists.
+- **`history-table-sentinel-row`:** not fired. SA479's on-lease hooks read it inside orgs only.
+- **Every other carried item:**
+  - `env-replacement-parsed-from-prose`, `e2e-wheel-input-hand-list`, `roster-guard-station-list-open`, `kit-bandit-suppressions-unbounded`, `kit-controls-no-describedby`, `kit-a11y-tests-not-in-ci`
+  - `htmx-swap-live-focus-unowned`, `shell-slot-set-open`, `prose-only-marker-sticky`, `redaction-policy-three-copies`, `package-proof-reads-core-pin-only`, `managed-output-set-hand-enumerated`
+  - `extension-mechanism-plurality`, `manifest-dsl-vocabulary-growth`, `modules-english-only`, `ci-provisioning-hand-pins`, `trigger-inputs-legacy-name`, `subscription-status-single-writer`
+  - `release-gate-version-blind`, `node-pin-duplication`, `tenant-removal-coverage`, `generator-autoescape-off`, `cli-prompt-guard-hand-list`, `postgres-image-pin-duplication`
+  - `extension-setting-environment`, `package-step-pin-not-self-satisfying`, `test-settings-default-copies`, `public-page-contract-unenforced`, `media-row-lifecycle-unowned`, `tenant-fk-equality-advisory`
+  - `session-org-get-mutation`, `social-theme-template-coupling`, `kit-form-markup-two-sources`, `csp-module-templates-unguarded`, `never-public-prefix-table-drift`, `island-tri-contract-unlinked`
+  - `island-consumer-path-hand-synced`, `dynamic-outputs-escape-vintage-watch`, `ui-contract-not-kit-surface-bound`
+
+  Evaluation: **not fired**. The `f7b918cc..HEAD` delta touched none of their seams; it touched only `dr_engine`, `purge_authority`, orgs restore-lease files and 11 contract lines. Their definitions and prior evaluations are in `git show 23603b79:docs/others/arch-audit.md`.
 
 ## Rejected candidates
 
-- `restore-probe-in-django-migrations` (SA469): writing a probe row into Django's recorder looks like abuse of a framework table. It is killed by the steelman: it is the one relation every archive replaces inside the single transaction; the host checks the archive's table list first; the app label is reserved, and the clear removes validated probes. Any other relation would need to be added to every archive.
-- `sa464-settings-matcher-open-world`: an open-world AST matcher with stated limits, and no shipped module uses the uncovered shapes. This is a gate quality issue, not a structural one; it stays under `test-settings-default-copies`.
-- `sa467-prg-redirect`, `sa466-notification-status`: forms behavior fixes inside the existing view shape; tickets.
-- `sa462-admin-template-single-source`: removes a duplicate. It is sound and mints no station.
-- Carried rejections from prior passes stand; their killers have not changed.
+- **Core intra-package import cycle as a finding** (`core-import-cycle-carriers`): parked as a watch item. Nothing outside core depends on core's internal layering, so it is not load-bearing today.
+- **Reverse-gate claim mismatch** (`check_module_core_imports` "zero imports" vs `import_module` strings): a symptom of `core-holds-module-vocabulary`, not a separate root.
+- **Post-commit callbacks have no tenant-context contract** (TRUST-06): killed for now. The 10 `on_commit` callsites were not shown to run without scope; Finding 7 covers the work-ownership root.
+- **Purge-crash orphaned media** (STATE-11): killed. The purge command is idempotent on re-run, and media sync refuses on mismatch. This is a ticket for a standing detector.
+- **Two "restore in flight" records as a standalone finding** (STATE-4): merged into Finding 1. The lease prevents a double restore, so on its own it is UI/operator-truth only.
+- **Process share as a finding on its own** (S7): merged. The share is a measurement; Finding 3 is the structural root.
+- **SA153 prerender revert:** a capability written off, but with no dependents. Not compounding.
+- **Carried rejections from prior passes stand;** their killers have not changed.
 
 ## Questions that would change the ranking
 
-- Will MIG keep dump-excluded tables, and will it freeze them into their own migration? "No preserved tables after MIG" demotes Finding 2 to the watchlist.
-- Does experto-ai-web store uploads (`production-local-media-flag`)? Asked at SA395 intake.
-- Prior question answered: "Is any erasure obligation attached to purge?" No obligation is recorded, and the DR policy now chooses recoverability. Effect: Finding 1 of the prior pass became accepted. The volume-backup question is retired as obsolete under that policy.
+- **Will any generated project grant `is_staff` to a non-superuser** (support, agency or client staff)? Yes promotes Finding 5 to High likelihood. "Never, and we'll make it a system check" demotes it to accepted with a guard.
+- **Is an account-erasure (GDPR-style) obligation expected for experto-ai-web or bap-web?** Yes makes Finding 1's erasure gap urgent and fires `purge-history-shares-database-fate`'s revocation trigger.
+- **Will there be more than about 3 generated projects within 12 months?** No weakens Finding 2's likelihood, and option 3 (accept) becomes reasonable.
+- **Carried:** will MIG keep dump-excluded tables (now under Finding 1)? Does experto-ai-web store uploads (`production-local-media-flag`)?
 
 ## Red flags (out of scope — fix now)
 
-None.
+- **A missing lockfile can ship.** `generator.py` only warns when `poetry lock` fails, and the generated `Dockerfile.j2` copies `poetry.lock*` as optional. A project can therefore build and deploy with unlocked dependency resolution.
+- **Media is public by URL.** The storage default `querystring_auth=False` makes every stored object, including draft-post images, public to anyone with the URL. No tenant-private media exists yet, which is why this is a flag rather than a finding. It becomes urgent with the first private upload (SA339 watch).
 
 ## Coherence hand-offs
 
-- `_ATTEMPT_OUTCOMES` and `_RESOLVED_OUTCOMES` disagree on `completed`, and the former has no reader (`_restore_reconciliation.py:66-70`).
-- The history-table and attempt-table recorder rules differ (record-only and column-aware, versus two-way) for the same "preserved table" role (`_purge_history.py:66-140`). The structural root is Finding 2.
-- Carried from the prior pass: `auth.js` timer and `window.confirm`; the inline-styled VIEW-AS banner; the roster schema validated twice; `reapply_organization_purges` driving private command methods; `frontend_resources` parsed with no consumer.
+- The `vite.config.ts` dev proxy hard-codes module routes and misses 5 declared mounts; the rule-7 scan reads only `.j2` files (`rules_routes.py:319`).
+- The `TenantMiddleware` docstring still says callers must set RLS context themselves, which the priming wrapper now does.
+- The `runtime/purge_records.py:1-6` docstring says the purge command records through it, which contradicts `purge_authority.py:16-19`.
+- The crm staff-org-admin fixture (`crm/tests/conftest.py:394-401`) contradicts `organizations.md:652`.
+- `_generate_react_frontend` is a dead no-op in the generator.
+- A checkpoint write failure in apply prints "Continuing anyway" while other apply failures are fatal.
+- Carried from the prior pass:
+  - `_ATTEMPT_OUTCOMES` vs `_RESOLVED_OUTCOMES` (now under Finding 1);
+  - the history-table vs attempt-table recorder rules;
+  - `auth.js` timer and `window.confirm`;
+  - the inline-styled VIEW-AS banner;
+  - the roster schema validated twice;
+  - `reapply_organization_purges` driving private command methods;
+  - `frontend_resources` parsed with no consumer.
 
 ## Reconciliation log
 
@@ -468,3 +1018,29 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-19 — resolved IDs remain as logged; the delta did not touch their seams except DR, which was re-checked above. Prior red flags: none; none now.
 - 2026-11-19 — questions: the erasure-obligation question was answered by the DR policy (no obligation; recoverability first) and the volume-backup question is retired; the uploads question is carried; one new MIG question.
 - 2026-11-19 — reconciliation counts: **1 still-open**, **0 resolved**, **0 regressed**, **1 new**, **1 moved to accepted**; 2 accepted in total; watchlist +2, −1 superseded. Red flags: 0. Ranked total: **2**.
+
+### Independent full pass — 2026-11-19, 48fced77 (v12, clean tree; built from scratch, then merged with the prior deliverable)
+
+- 2026-11-19 — mode: the invoker asked for a full independent review. Four lens-group workers plus a measurement worker read the code cold, and the findings were judged before the prior deliverable was opened. The prior items were then re-verified and reconciled below.
+- 2026-11-19 — fix-regression audit, `d697d8c5` SA479 (finalize restore on the verified lease session):
+  - **Removed:** a lost lease is now detected at the marker clear, a fail-safe improvement.
+  - **Relocated, not removed:** the hook-growth mechanism. The port grew 8 → 10 hooks (`clear_on_lease`, `mark_on_lease`), and core keeps a legacy-lease branch beside each.
+  - **Minted:** `orgs/_restore_lease.py` (196 lines), a new orgs-side station.
+  - Sound decisions are preserved. The parent root is open as `recovery-lifecycle-protocol-unowned`.
+- 2026-11-19 — `tenant-m2m-through-unprotected`: **still-open** (anchors re-verified; not surfaced by the independent trust sweep and merged from the prior deliverable).
+- 2026-11-19 — `preserved-table-migration-state-hand-coded`: **superseded** by `recovery-lifecycle-protocol-unowned` (shared root; `_purge_history.py:66-82` hand lists re-verified; SA473 option 2 remains its slice).
+- 2026-11-19 — `recovery-lifecycle-protocol-unowned`: **new** (rank 1).
+- 2026-11-19 — `upgrade-path-manual-ledger`: **new** (rank 2), **promoted** from `adoption-ledger-per-commit`. The watch item is superseded: its growth (140 → 141) continued, and the independent pass found the root passes the §0 gates.
+- 2026-11-19 — `parity-gates-instead-of-single-source`: **new** (rank 3).
+- 2026-11-19 — `privilege-mode-multi-decider`: **new** (rank 4).
+- 2026-11-19 — `operator-authority-multi-path`: **new** (rank 5), **promoted** from `admin-tenant-authority`, which is superseded. The promotion rests on the wider root (4 paths) and on the contradiction with `decisions.md:177`; the original delegated-staff trigger remains unverified.
+- 2026-11-19 — `async-work-has-no-owner`: **new** (rank 7).
+- 2026-11-19 — `purge-port-hook-surface-growth`: **promoted** (trigger fired: a ninth and tenth hook in SA479). Superseded by `recovery-lifecycle-protocol-unowned`.
+- 2026-11-19 — `restore-attempt-outcome-untyped`, `two-filesystem-lock-implementations`: **superseded** by `recovery-lifecycle-protocol-unowned`. Lock mechanisms are now censused at 7, with 4 staleness models.
+- 2026-11-19 — `core-holds-module-vocabulary`: **carried** (growth; rule-37 exception tables 31 → 46 since 2026-10-15). Not promoted, because the team decision of 2026-11-17 (option (c)) stands.
+- 2026-11-19 — `apply-state-dual-owner` (resolved): **resolved remains**, since `state.yml` is still the sole owner. The legacy-config relay is a new watch item, `module-tracking-relayed-through-legacy-config`.
+- 2026-11-19 — new watchlist: `module-tracking-relayed-through-legacy-config`, `apply-step-ids-persisted-positional`, `core-import-cycle-carriers`, `runtime-facade-surface-growth`, `backup-policy-restated`, `transport-store-retention-unowned`, `namespace-dual-spelling`.
+- 2026-11-19 — accepted: `purge-history-shares-database-fate` and `production-local-media-flag`, both with **revocation not fired**.
+- 2026-11-19 — all other watch items: **carried**, trigger not fired; the delta did not touch their seams.
+- 2026-11-19 — red flags: prior none. New: 2 (lockfile optional in the generated build; media public by URL).
+- 2026-11-19 — reconciliation counts: **1 still-open**, **0 resolved**, **0 regressed**, **6 new** (2 by promotion), **1 superseded finding**, 4 watch items superseded or promoted, and 7 new watch items. Ranked total: **7**.
