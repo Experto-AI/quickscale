@@ -123,7 +123,7 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 Track 1: ─────────────────────► SA476 → SA477 → SA448 → SA395 → SA396 → SA397 (release close)
 Track 2: SA474 ───────────────┘
 Track 3: SA473 → SA475 ───────┘
-Next ready work: SA473 (Track 3)
+Next ready work: none (SA473 in progress; SA474 blocked)
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -143,8 +143,8 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA476 | no: waits for wave E | — | — | — | SA473, SA474, SA475 |
-| 2 | SA474 | no: implementation in progress; gate repair pending | no | no | no | SA470 orgs convention failures (reported by Track 2) |
-| 3 | SA473 | yes: no dependencies, track idle | yes | — | — | — |
+| 2 | SA474 | no: parked on `sa474-wip`; gate repair pending | no | no | no | SA470 orgs convention failures (reported by Track 2) |
+| 3 | SA473 | no: implementation in progress | — | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
@@ -156,7 +156,8 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 | SA476 | wave-E regressions; coherence unit `packages/U` | 2-full | 1 | SA473, SA474, SA475 | Join |
 | SA477 | SA476 findings | 2-full | 1 | SA476 | Join |
 
-SA471, SA472 and SA479 are complete. SA473 shares no files with SA474's checker work.
+SA471, SA472 and SA479 are complete. SA473 shares no files with SA474's checker work, but SA474's
+four gate repairs are in SA473's files and wait for Track 3.
 SA475 follows SA473 because both append to `project_contract.yml`. SA476 audits the merged wave-E result;
 SA477 schedules its findings; the M5 chain runs in order on that result. No finding needed Tier 3:
 F17 is bounded by the team answer (supersede only on a proven retry under the lease). A recovery action
@@ -310,6 +311,12 @@ deletion is operator-gated.
   (discover and settle any new hit before merging). Coherence gaps 60 and 61 closed in the audit.
   **Dependencies** —. **Sizing** Two checker changes in one package with discovery of the hit set.
   **Gate** Task tier: `make check-module-conventions` and its script tests.
+  **Progress** The checker changes and their controls are parked on branch `sa474-wip`
+  (checkpoint `f82fe077`), synced with `v90`; the focused controls and script suite pass, and the
+  checker reports no new rule 17/37 hit. **Gate dependency** Track 3 must land the four SA470
+  convention repairs on `v90`: the clock, logger and ticket ID in `_restore_reconciliation.py`,
+  and the ticket ID in `quickscale_orgs_reconcile_restore.py`. Then rerun the task gate and close
+  gaps 60 and 61 in the audit.
   why → coherence gaps 60, 61; `core-module-name-references` widening
 
 ### Track 3 — Lifecycle, DR and CLI contracts
