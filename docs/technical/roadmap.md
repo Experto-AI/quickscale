@@ -121,12 +121,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
 | 1 | SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
-| 2 | SA465 → SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
+| 2 | SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA463, SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
-SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on the restore
-acceptance evidence.
+**Ready together** SA463 and SA470. SA466 follows the delivered SA465 because both own forms
+`views.py`; SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on
+the restore acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
