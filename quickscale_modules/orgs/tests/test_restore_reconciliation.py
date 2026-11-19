@@ -78,6 +78,7 @@ def _report(attempts, **overrides):
         "live_purged_organization_ids": (),
         "current_history": (ENTRY,),
         "requested_attempt_id": None,
+        "now": MARKER_TIME + timedelta(minutes=5),
     }
     kwargs.update(overrides)
     return evaluate_restore_reconciliation(**kwargs)
@@ -409,4 +410,15 @@ def test_a_future_dated_attempt_withholds_retry_advice() -> None:
     future = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
     report = _report((future,))
     assert report.clearable is False
+    assert report.retry_eligible is False
+
+
+def test_a_future_dated_attempt_and_marker_withhold_retry_advice() -> None:
+    """A retry now would sort behind a future-dated attempt and marker."""
+    future_marker = MARKER_TIME + timedelta(hours=2)
+    future = _attempt(
+        started_at=MARKER_TIME + timedelta(hours=1),
+        finished_at=future_marker,
+    )
+    report = _report((future,), marker_recorded_at=future_marker, now=MARKER_TIME)
     assert report.retry_eligible is False

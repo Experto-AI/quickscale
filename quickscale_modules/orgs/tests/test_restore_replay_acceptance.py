@@ -2576,6 +2576,34 @@ def test_reconcile_restore_reports_e006_without_a_marker(
         assert Organization.objects.filter(pk=organization.pk).exists()
 
 
+def test_e006_defers_to_the_report_when_the_marker_is_pending(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """E005 and E006 together must not tell the operator to retry unconditionally."""
+    with _isolated_environment(tmp_path, monkeypatch):
+        organization = Organization.objects.create(
+            name="Live E006",
+            slug="live-e006",
+        )
+        OrganizationPurgeHistory.objects.create(
+            purge_id=uuid.uuid4(),
+            organization_id=organization.pk,
+            completed_at=timezone.now(),
+        )
+        mark_organization_purge_replay_pending(())
+        messages = check_purge_history_reconciled(app_configs=None)
+        assert {message.id for message in messages} == {
+            "quickscale_orgs.E005",
+            "quickscale_orgs.E006",
+        }
+        e006 = next(
+            message for message in messages if message.id == "quickscale_orgs.E006"
+        )
+        assert "quickscale_orgs_reconcile_restore" in e006.msg
+        assert "retry the restore before" not in e006.msg.lower()
+
+
 def test_restore_probe_survives_a_rolled_back_archive() -> None:
     """A real archive proves the probe's commit/rollback behavior."""
     if not shutil.which("pg_dump") or not shutil.which("pg_restore"):

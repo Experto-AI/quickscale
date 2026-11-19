@@ -796,7 +796,8 @@ commit probe: a migration-recorder row that the archive's single transaction
 replaces only when it commits, so a surviving probe from a recorded attempt
 proves that attempt did not commit, provided the archive's table of contents
 carries the exact schema-qualified migration-recorder definition; otherwise
-the report marks the probe unsupported and the marker stays escalated. Each
+the report marks the probe unsupported and the marker stays; an unsupported probe blocks
+`--clear`, not necessarily a full retry, so the report's next-step guidance decides the action. Each
 retry is a separate row. A fully successful retry under the lifecycle lease
 supersedes every earlier attempt that started before it and is still
 unresolved, unknown, committed or unfinished: it records those rows

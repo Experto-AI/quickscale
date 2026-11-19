@@ -291,8 +291,8 @@ The restore also records additive per-attempt evidence and a target-database com
 migration-recorder row that the archive's `pg_restore --clean --single-transaction` replaces only
 when it commits. A surviving probe proves an attempt did not commit, provided the archive's table
 of contents carries the exact schema-qualified migration-recorder definition; otherwise the report
-marks the probe unsupported and the marker stays until the lease-loss/unsupported state is
-escalated. The restore records the attempt as `rolled_back` only when the probe write completed
+marks the probe unsupported and the marker stays; an unsupported probe blocks `--clear`, not
+necessarily a full retry, so the report's next-step guidance decides whether to retry or escalate. The restore records the attempt as `rolled_back` only when the probe write completed
 and the runner failure was handled; each retry is a separate attempt. A fully successful retry
 under the lifecycle lease supersedes every earlier attempt that started before it and is still
 `committed`, `unknown`, `preparing`, `started` or otherwise unfinished: it records those rows

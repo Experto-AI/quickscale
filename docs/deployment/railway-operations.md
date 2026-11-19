@@ -67,8 +67,8 @@ The restore records additive per-attempt evidence and a target-database commit p
 `pg_restore`. The probe is a migration-recorder row that the archive's single transaction replaces
 only when it commits, so a surviving probe from a recorded attempt proves that attempt did not
 commit. The archive must carry the exact schema-qualified migration-recorder definition; otherwise
-the report marks the probe unsupported and the marker stays; keep the deploy blocked and
-escalate that state. Each retry is
+the report marks the probe unsupported and the marker stays. An unsupported probe blocks
+`--clear`, not necessarily a full retry, so follow the report's next-step guidance. Each retry is
 a separate evidence row. Run `quickscale_orgs_reconcile_restore` with no arguments for a read-only
 report of the marker, the attempt chain, the probe, the recorded history and E006; it names every
 blocker and prints the exact `--clear --attempt-id <uuid>` action only when the latest attempt is a
