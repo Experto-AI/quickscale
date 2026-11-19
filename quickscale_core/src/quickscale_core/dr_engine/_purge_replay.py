@@ -12,19 +12,36 @@ before serving it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import logging
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 
 from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
-from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.primitives import (
+    BackupError,
+    _redact_database_connection_urls,
+)
 from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
+    RestoreAttempt,
+    begin_restore_attempt as _begin_restore_attempt,
+    complete_restore_attempt as _complete_restore_attempt,
     clear_purge_history_replay_pending,
+    finish_restore_attempt as _finish_restore_attempt,
     mark_purge_history_replay_pending,
     merge_purge_history as _merge_purge_history,
     prepare_purge_history_restore,
     reapply_purge_history,
 )
+
+logger = logging.getLogger(__name__)
+
+#: The longest failure detail an owner stores for an attempt.  The detail is a
+#: diagnostic, never a recovery decision, and the redaction pass has already
+#: removed database URLs from it.
+_RESTORE_ATTEMPT_DETAIL_LIMIT = 2000
 
 
 def merge_purge_history(
@@ -41,7 +58,91 @@ def merge_purge_history(
     return _merge_purge_history(*histories)
 
 
-def mark_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
+def build_restore_attempt(
+    *,
+    source_label: str,
+    target_database: str,
+    cross_database: bool,
+    forward: bool,
+    archive_tables: frozenset[str] | None,
+    history: Sequence[PurgeHistoryRecord],
+) -> RestoreAttempt:
+    """Return one attempt identity for the evidence an owner records.
+
+    The attempt is minted inside the callback that runs after every restore
+    validation and immediately before the marker write, so its start time
+    brackets the destructive step.  ``archive_tables`` is the archive's table
+    of contents when the host could read it; an owner records a target-database
+    commit probe only when the archive carries the probe's table.
+    """
+    return RestoreAttempt(
+        attempt_id=uuid.uuid4(),
+        started_at=datetime.now(timezone.utc),
+        source=str(source_label)[:512],
+        target_database=str(target_database)[:255],
+        cross_database=cross_database,
+        forward=forward,
+        archive_tables=archive_tables,
+        history=tuple(history),
+    )
+
+
+def begin_restore_attempt(attempt: RestoreAttempt) -> None:
+    """Offer the attempt to the owners before the marker write.
+
+    An owner that stores the evidence fails closed: a restore that cannot keep
+    its attempt durable must not reach ``pg_restore``, because a later retry
+    could otherwise hide an unrecorded committed attempt from reconciliation.
+    An owner on a target that predates the evidence table returns without
+    recording and without raising; the durable marker write that follows stays
+    the deploy-blocking state, and a successful restore clears it.
+    """
+    try:
+        _begin_restore_attempt(attempt)
+    except PurgeAuthorityError as exc:
+        raise BackupError(
+            "The database restore was refused before pg_restore because the "
+            f"restore-attempt evidence could not be recorded: {exc}"
+        ) from exc
+
+
+def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str | None:
+    """Offer a failed attempt's redacted detail to the owners.
+
+    The owners derive the outcome from their own target-database probe and
+    record it; nothing here clears the marker.  A recording failure logs a
+    warning and returns a note for the original restore error.
+    """
+    detail = _redact_database_connection_urls(str(error))[
+        :_RESTORE_ATTEMPT_DETAIL_LIMIT
+    ]
+    try:
+        _finish_restore_attempt(attempt, detail)
+    except PurgeAuthorityError as exc:
+        logger.warning("The restore-attempt outcome was not recorded: %s", exc)
+        return str(exc)
+    return None
+
+
+def complete_restore_attempt(attempt: RestoreAttempt) -> None:
+    """Record the attempt as completed after a successful replay.
+
+    The owner marks its evidence row finished; a failure is a backup error
+    because the success clear must not run while its own attempt is still
+    marked in flight.
+    """
+    try:
+        _complete_restore_attempt(attempt)
+    except PurgeAuthorityError as exc:
+        raise BackupError(
+            "The database restore completed, but its restore-attempt evidence "
+            f"could not be completed: {exc}. Retry the restore before deploying."
+        ) from exc
+
+
+def mark_replay_pending(
+    history: Sequence[PurgeHistoryRecord],
+) -> dict[str, object]:
     """Record the durable replay-pending marker before ``pg_restore``.
 
     The restore calls this once it has the final known history and is about to
@@ -51,10 +152,11 @@ def mark_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
     refuses the restore before ``pg_restore``: a restore that cannot leave a
     durable marker must not start, because a crash afterwards would serve the
     restored database with nothing to detect a missed re-application.  A
-    project with no registered history table has nothing to mark.
+    project with no registered history table has nothing to mark.  The returned
+    tokens bind the later clear to this marker generation.
     """
     try:
-        mark_purge_history_replay_pending(history)
+        return mark_purge_history_replay_pending(history)
     except PurgeAuthorityError as exc:
         raise BackupError(
             "The database restore was refused before pg_restore because the "
@@ -62,22 +164,29 @@ def mark_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
         ) from exc
 
 
-def clear_replay_pending(history: Sequence[PurgeHistoryRecord]) -> None:
+def clear_replay_pending(
+    history: Sequence[PurgeHistoryRecord],
+    marker_tokens: Mapping[str, object],
+    attempt_id: uuid.UUID | None = None,
+) -> None:
     """Clear the durable replay-pending marker after the re-application.
 
     The caller has already re-applied every record, or has no records to
-    re-apply and is clearing the restore-level marker.  A failure is reported
-    as a backup error rather than a warning: the database is correct, but the
-    durable state still says a re-application is pending, and the operator must
-    retry the restore so the marker is cleared before a deploy.
+    re-apply and is clearing the restore-level marker.  Each owner receives its
+    generation token and the completing attempt id, so a lease loss cannot let
+    this restore clear a newer marker.  A failure is reported as a backup error
+    rather than a warning: the database is correct, but the durable state still
+    says a re-application is pending, and the operator must retry the restore
+    so the marker is cleared before a deploy.
     """
     try:
-        clear_purge_history_replay_pending(history)
+        clear_purge_history_replay_pending(history, marker_tokens, attempt_id)
     except PurgeAuthorityError as exc:
         raise BackupError(
             "The database restore completed and re-applied the recorded "
             f"purges, but the replay-pending marker could not be cleared: {exc}. "
-            "Retry the restore before deploying."
+            "Retry only when every prior attempt is rolled back, completed or "
+            "not started; otherwise keep the deploy blocked and escalate."
         ) from exc
 
 

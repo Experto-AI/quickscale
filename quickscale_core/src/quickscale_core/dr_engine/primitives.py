@@ -19,7 +19,10 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
-from quickscale_core.purge_authority import registered_purge_history_tables
+from quickscale_core.purge_authority import (
+    registered_dump_excluded_tables,
+    registered_purge_history_tables,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -29,6 +32,10 @@ _REQUIRED_POSTGRESQL_MAJOR: int = 18
 _LEADING_MAJOR_VERSION_PATTERN = re.compile(r"^\s*(\d+)")
 _ANY_MAJOR_VERSION_PATTERN = re.compile(r"(\d+)")
 _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC = b"PGDMP"
+_PG_RESTORE_BINARY = "pg_restore"
+_ARCHIVE_TABLE_TOC_LINE = re.compile(
+    r"^\d+;\s+\d+\s+\d+\s+TABLE\s+(?!DATA\s)(\S+)\s+(\S+)"
+)
 
 _SNAPSHOTS_DIRECTORY_NAME = "snapshots"
 _SNAPSHOT_DB_DIRECTORY_NAME = "database"
@@ -370,6 +377,7 @@ def _build_pg_dump_command(
     parameters = _resolve_postgres_connection_parameters(connection_settings)
     command = ["pg_dump", "--format=c", "--file", str(local_path)]
     tables = set(registered_purge_history_tables())
+    tables.update(registered_dump_excluded_tables())
     if excluded_tables is not None:
         tables.update(excluded_tables)
     for table in sorted(tables):
@@ -405,6 +413,39 @@ def _build_pg_restore_command(
 
     command.extend(["--dbname", parameters.database_name, str(local_path)])
     return command, parameters.environment
+
+
+def _archive_table_names(local_path: Path) -> frozenset[str] | None:
+    """Return an archive's schema-qualified table definitions, or ``None``.
+
+    A restore owner records a target-database commit probe immediately before
+    ``pg_restore``: the probe row lives in an application table that
+    ``pg_restore --clean --single-transaction`` drops and recreates from the
+    archive, so a surviving probe proves the transaction did not commit.  That
+    proof is valid only when the archive carries a **table definition** for the
+    exact relation that holds the probe, so the result keeps the schema and
+    ignores ``TABLE DATA`` entries (which carry rows for an object the archive
+    does not recreate).  A missing client, an unreadable archive, or a TOC with
+    no table definition returns ``None``; the owner then records that the probe
+    is unsupported instead of treating a surviving row as proof.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [_PG_RESTORE_BINARY, "--list", str(local_path)],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    if result.returncode != 0:
+        return None
+    table_names = {
+        f"{match.group(1)}.{match.group(2)}"
+        for line in result.stdout.splitlines()
+        if (match := _ARCHIVE_TABLE_TOC_LINE.match(line))
+    }
+    return frozenset(table_names) if table_names else None
 
 
 def _dump_postgresql_database(

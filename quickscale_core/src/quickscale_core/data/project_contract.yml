@@ -1762,3 +1762,22 @@ steps:
     title: "Adopt the stable collection ordering filter"
     adoption_steps:
       - "Update the QuickScale dependency and refresh the embedded CRM and forms modules (`quickscale update`, or `quickscale apply` when they are not embedded): `quickscale_core.runtime` exposes `StableOrderingFilter`; the shipped CRM lists end every default and `?ordering=` ordering on a unique key, and the shipped forms admin lists end their default ordering on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the result set is unchanged. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed for the shipped module views. A project that copied a CRM list view replaces DRF's `OrderingFilter` with the runtime filter and appends `pk` to its view ordering; a project that copied a forms admin list appends `pk` to the queryset's `order_by(...)` without enabling client ordering."
+
+  - id: sa470-restore-replay-marker-reconciliation
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the interrupted-restore replay-marker reconciliation"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: a database restore records each attempt and a target-database commit probe in the dump-excluded `OrganizationRestoreAttempt` table, and `manage.py quickscale_orgs_reconcile_restore` reports why `quickscale_orgs.E005` blocks deployment without writing state. `--clear --attempt-id <uuid>` clears the replay marker under the target lifecycle lease only when every recorded attempt proved a rollback and no purged organization is live; an ambiguous commit, stale or unproved attempt or unreconciled cross-database history keeps the marker and every purge record. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded orgs module update is the manual step `sa470-restore-reconciliation-orgs`."
+
+  - id: sa470-restore-reconciliation-orgs
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_reconcile_restore.py"
+      contains: '"--clear requires --attempt-id <uuid> from the read-only report."'
+    minimum: "0.90.0"
+    title: "Adopt the orgs restore reconciliation command"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree, then run `migrate`: the appended migration `0005_organizationrestoreattempt` creates the dump-excluded restore-attempt evidence table, and the module ships `quickscale_orgs_reconcile_restore`. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

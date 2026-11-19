@@ -337,6 +337,7 @@ class QuickscaleOrgsConfig(AppConfig):
         # interrupted replay detectable without the core naming this module's
         # table or its purge command.
         from quickscale_core.runtime import (
+            register_dump_excluded_table,
             register_purge_history_table,
             register_recorded_purge_table,
         )
@@ -347,8 +348,14 @@ class QuickscaleOrgsConfig(AppConfig):
             read_organization_purge_history,
             reapply_organization_purges,
         )
+        from quickscale_modules_orgs._restore_reconciliation import (
+            begin_restore_attempt,
+            complete_restore_attempt,
+            finish_restore_attempt,
+        )
         from quickscale_modules_orgs.models import (
             OrganizationPurgeHistory,
+            OrganizationRestoreAttempt,
             OrganizationTombstone,
         )
 
@@ -359,8 +366,15 @@ class QuickscaleOrgsConfig(AppConfig):
             prepare_restore=prepare_organization_purge_history_restore,
             mark_replay_pending=mark_organization_purge_replay_pending,
             clear_replay_pending=clear_organization_purge_replay_pending,
+            begin_restore_attempt=begin_restore_attempt,
+            finish_restore_attempt=finish_restore_attempt,
+            complete_restore_attempt=complete_restore_attempt,
         )
         register_recorded_purge_table(OrganizationTombstone._meta.db_table)
+        # The attempt table is additive evidence, not purge authority: exclude
+        # it from every dump so a restore never replaces the chain it is
+        # reconciling, without requiring purge read/reapply hooks.
+        register_dump_excluded_table(OrganizationRestoreAttempt._meta.db_table)
 
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at

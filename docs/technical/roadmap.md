@@ -75,7 +75,7 @@ references identify source findings, not evidence that their proposed checks hav
 | Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged; the remainder is tracked under Deferred and monitored. |
 | Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. SA339 still covers media identity and retention authority. |
 | Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus captures after completed organization purges. |
-| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA470 adds operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA470 added operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
 | Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. The page says the submission was saved and whether the submitter needs to act. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
@@ -97,8 +97,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | — | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA395 | M5 migrate experto-ai-web | 1 | SA448 | Required |
@@ -114,8 +113,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave D                 Join            M5
 Track 1: ─────────────────────► SA471 → SA472 → SA448 → SA395 → SA396 → SA397 (release close)
 Track 2: — (queue empty)
-Track 3: SA470 (in progress) ─►┘
-Next ready work: none; SA470 continues on Track 3
+Track 3: — (queue empty)
+Next ready work: SA471 (Track 1)
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -126,27 +125,26 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA471 → SA472 → SA448 → SA395 → SA396 → SA397 | SA471 ← SA470 | — | Owns CHANGELOG, roadmap, audits at closeout |
+| 1 | SA471 → SA472 → SA448 → SA395 → SA396 → SA397 | — | — | Owns CHANGELOG, roadmap, audits at closeout |
 | 2 | — | — | — | — |
-| 3 | SA470 | — | SA471 | Orgs purge-history checks; DR seam if needed |
+| 3 | — | — | — | — |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA471 | no: waits on SA470 | yes | — | — | SA470 |
+| 1 | SA471 | yes: no dependencies, track idle | yes | — | — | — |
 | 2 | — | no: queue empty | — | — | — | — |
-| 3 | SA470 | in progress | — | after orgs/backups PostgreSQL integration | after review | — |
+| 3 | — | no: queue empty | — | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore` | 2-full | 3 | — | D |
-| SA471 | wave-D regressions; coherence units `modules/D`, `docs-content/O`, `packages/U` | 2-full | 1 | SA470 | Join |
+| SA471 | wave-D regressions; coherence units `modules/D`, `docs-content/O`, `packages/U` | 2-full | 1 | — | Join |
 | SA472 | SA471 findings | 2-full | 1 | SA471 | Join |
 
-SA467 is complete. SA471 waits for SA470 and audits one merged commit containing both fixes; SA472 schedules
+SA467 and SA470 are complete. SA471 audits one merged commit containing both fixes; SA472 schedules
 its findings; the M5 chain runs in order on that result. A recovery action that could erase valid
 history or mark an incomplete restore safe re-enters the risk stop rule. These are the complete task
 dependencies.
@@ -212,7 +210,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA470. **Sizing** Bounded continuation of three named units.
+  **Dependencies** —. **Sizing** Bounded continuation of three named units.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
   why → coherence coverage limits; wave-D fix regression
 
@@ -282,25 +280,7 @@ deletion is operator-gated.
 - [x] **SA468 — Document lost-source recovery and post-purge backups.**
 - [x] **SA469 — Prove which interrupted restore outcomes can be reconciled.**
 
-- [ ] **SA470 — Give operators a safe way to reconcile a replay marker. Tier 2-full, Track 3.**
-  **Scope** Add a documented operator command that checks restore recovery state, explains
-  what remains blocked and provides an explicit reconciliation action for a proved-safe case.
-  Use the proof from SA469 and provide a read-only diagnostic mode.
-  Take the target lifecycle lease, recheck the exact attempt and the full replay and E006
-  invariants, and make the verified marker transition idempotent. Use additive attempt evidence
-  if needed. Keep deployment blocked while proof is missing, while required history or schema
-  work remains, or while an organization that should be purged is live. Marker clearance
-  requires the explicit operator action.
-  **Files** Orgs `_purge_history.py`, `checks.py`, management command and README, plus restore
-  attempt evidence in the owning DR seam if needed.
-  **Acceptance** Diagnostics report what blocks deployment without writing state.
-  An isolated proven-safe case clears E005 without a second restore, and
-  ambiguous commit, stale attempt, lease contention and unreconciled cross-database history
-  refuse without losing purge records. If the verified proof requires changing restore or purge
-  authority, keep refusal and rescope through the risk stop rule before authorizing mutation.
-  **Dependencies** —. **Sizing** Lease-protected mutation bounded by the SA469 proof.
-  **Gate** Core unit and orgs/backups PostgreSQL integration.
-  why → tech `restore-marker-wedges-deploy-after-failed-pg-restore`
+- [x] **SA470 — Give operators a safe way to reconcile a replay marker.**
 
 ## Out of scope for this release
 

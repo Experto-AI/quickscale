@@ -585,6 +585,48 @@ class OrganizationPurgeHistory(models.Model):
         )
 
 
+class OrganizationRestoreAttempt(models.Model):
+    """Additive evidence for one destructive restore attempt.
+
+    The DR engine records one row before ``pg_restore`` and updates it when a
+    later step fails.  A target-database commit probe identifies whether the
+    archive's single transaction committed; the outcome is the evidence an
+    operator's reconciliation action reads.  The table is excluded from every
+    DR dump so ``pg_restore`` never replaces it, and the rows form the retry
+    chain for the current marker: a later attempt never erases an earlier
+    unresolved one, and the marker clearer removes the whole chain.
+
+    Control-plane model: restore-attempt evidence is DR infrastructure, not
+    tenant-owned data.
+    """
+
+    tenant_excluded = (
+        "Control-plane model: restore-attempt evidence is DR infrastructure, "
+        "not tenant-owned data."
+    )
+
+    attempt_id = models.UUIDField(primary_key=True, editable=False)
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(blank=True, null=True)
+    source = models.CharField(max_length=512, blank=True, default="")
+    target_database = models.CharField(max_length=255, blank=True, default="")
+    cross_database = models.BooleanField(default=False)
+    forward = models.BooleanField(default=False)
+    probe_supported = models.BooleanField(default=False)
+    probe_name = models.CharField(max_length=255, blank=True, default="")
+    outcome = models.CharField(max_length=32, blank=True, default="")
+    detail = models.TextField(blank=True, default="")
+    probe_found = models.BooleanField(blank=True, null=True)
+    legacy_marker = models.BooleanField(default=False)
+    history = models.JSONField(blank=True, default=list)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self) -> str:
+        return f"Restore attempt {self.attempt_id} ({self.outcome or 'unknown'})"
+
+
 class TenantModel(models.Model):
     """Abstract base for tenant-scoped models.
 

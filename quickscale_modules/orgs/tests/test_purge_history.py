@@ -11,15 +11,24 @@ from __future__ import annotations
 
 import os
 import subprocess
+
+import time
 import uuid
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
+from threading import Thread
+from unittest.mock import patch
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import connection, connections
+from django.db.models.query import QuerySet
 from django.test import override_settings
+from django.utils import timezone
+
+from quickscale_core.runtime import PurgeAuthorityError, RestoreAttempt
 
 from quickscale_core.dr_engine.primitives import _build_pg_dump_command
 from quickscale_core.purge_authority import PurgeHistoryRecord
@@ -30,12 +39,19 @@ from quickscale_modules_orgs._purge_history import (
     mark_organization_purge_replay_pending,
     read_organization_purge_history,
 )
+from quickscale_modules_orgs._reconciliation_clear import (
+    clear_reconciled_replay_marker,
+)
+from quickscale_modules_orgs._restore_reconciliation import (
+    finish_restore_attempt,
+)
 from quickscale_modules_orgs.management.commands.quickscale_orgs_purge_organization import (
     Command,
 )
 from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
+    OrganizationRestoreAttempt,
     OrganizationTombstone,
 )
 
@@ -203,6 +219,312 @@ def test_real_dump_excludes_the_purge_history_table(tmp_path: Path) -> None:
     ).stdout
     assert Organization._meta.db_table in listing
     assert table not in listing
+    assert OrganizationRestoreAttempt._meta.db_table not in listing
+
+
+@pytest.mark.django_db(transaction=True)
+def test_clear_removes_the_restore_attempt_chain() -> None:
+    """A successful or operator clear removes the additive attempt evidence."""
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=uuid.uuid4(),
+        started_at=timezone.now(),
+        outcome="rolled_back",
+    )
+    mark_organization_purge_replay_pending(())
+
+    clear_organization_purge_replay_pending()
+
+    assert OrganizationRestoreAttempt.objects.count() == 0
+    assert not OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_refuses_a_newer_marker_generation() -> None:
+    """A completed restore cannot clear a marker a newer attempt wrote."""
+    attempt_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        outcome="started",
+    )
+    marker_completed_at = mark_organization_purge_replay_pending(())
+    OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).update(completed_at=marker_completed_at + timedelta(seconds=1))
+
+    with pytest.raises(PurgeAuthorityError, match="changed after this restore"):
+        clear_organization_purge_replay_pending(
+            marker_completed_at=marker_completed_at,
+            attempt_id=attempt_id,
+        )
+
+    marker = OrganizationPurgeHistory.objects.get(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    )
+    assert marker.replay_pending is True
+    assert OrganizationRestoreAttempt.objects.filter(
+        attempt_id=attempt_id,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_refuses_a_newer_attempt() -> None:
+    """A completed restore cannot delete a newer attempt's evidence."""
+    attempt_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        outcome="started",
+    )
+    marker_completed_at = mark_organization_purge_replay_pending(())
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=uuid.uuid4(),
+        started_at=timezone.now(),
+        outcome="started",
+    )
+
+    with pytest.raises(PurgeAuthorityError, match="newer restore attempt"):
+        clear_organization_purge_replay_pending(
+            marker_completed_at=marker_completed_at,
+            attempt_id=attempt_id,
+        )
+
+    assert (
+        OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        ).replay_pending
+        is True
+    )
+    assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finish_preserves_a_completed_attempt() -> None:
+    """A later clear failure must not rewrite an established completion."""
+    attempt_id = uuid.uuid4()
+    finished_at = timezone.now() - timedelta(seconds=1)
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=finished_at,
+        outcome="completed",
+    )
+    attempt = RestoreAttempt(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        source="source",
+        target_database="target",
+    )
+
+    finish_restore_attempt(attempt, "a later clear error")
+
+    row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
+    assert row.outcome == "completed"
+    assert row.finished_at == finished_at
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finish_marks_a_preparing_attempt_not_started() -> None:
+    """A begin that failed before pg_restore is resolved, not ambiguous."""
+    attempt_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        outcome="preparing",
+        probe_supported=True,
+        probe_name="qs-restore-preparing",
+    )
+    attempt = RestoreAttempt(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        source="source",
+        target_database="target",
+    )
+
+    finish_restore_attempt(attempt, "probe write failed")
+
+    row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
+    assert row.outcome == "not_started"
+    assert row.finished_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_allows_a_not_started_prior_attempt() -> None:
+    """A pre-launch failure is retired by the next successful restore."""
+    prior_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=prior_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=timezone.now() - timedelta(seconds=1),
+        outcome="not_started",
+    )
+    completing_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=completing_id,
+        started_at=timezone.now(),
+        finished_at=timezone.now(),
+        outcome="completed",
+    )
+    marker_completed_at = mark_organization_purge_replay_pending(())
+
+    clear_organization_purge_replay_pending(
+        marker_completed_at=marker_completed_at,
+        attempt_id=completing_id,
+    )
+
+    assert OrganizationRestoreAttempt.objects.count() == 0
+    assert not OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_refuses_an_unresolved_earlier_attempt() -> None:
+    """A prior committed or unknown attempt keeps the newer marker."""
+    prior_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=prior_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=timezone.now() - timedelta(seconds=1),
+        outcome="committed",
+    )
+    completing_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=completing_id,
+        started_at=timezone.now(),
+        finished_at=timezone.now(),
+        outcome="completed",
+    )
+    marker_completed_at = mark_organization_purge_replay_pending(())
+
+    with pytest.raises(PurgeAuthorityError, match="unresolved"):
+        clear_organization_purge_replay_pending(
+            marker_completed_at=marker_completed_at,
+            attempt_id=completing_id,
+        )
+
+    assert (
+        OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        ).replay_pending
+        is True
+    )
+    assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_allows_the_pre_0005_table_created_by_forward_migration() -> None:
+    """A restore that began on 0004 has no evidence row but still clears."""
+    marker_completed_at = mark_organization_purge_replay_pending(())
+
+    clear_organization_purge_replay_pending(
+        marker_completed_at=marker_completed_at,
+        attempt_id=uuid.uuid4(),
+    )
+
+    assert not OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_success_clear_preserves_a_row_inserted_after_the_inspection() -> None:
+    """A concurrent terminal row arriving after the read keeps its evidence."""
+    attempt_id = uuid.uuid4()
+    OrganizationRestoreAttempt.objects.create(
+        attempt_id=attempt_id,
+        started_at=timezone.now() - timedelta(seconds=2),
+        finished_at=timezone.now() - timedelta(seconds=1),
+        outcome="completed",
+    )
+    marker_completed_at = mark_organization_purge_replay_pending(())
+    inserted_id = uuid.uuid4()
+    original_values_list = QuerySet.values_list
+
+    def values_with_insert(self, *args, **kwargs):
+        rows = tuple(original_values_list(self, *args, **kwargs))
+        if args[:4] == (
+            "attempt_id",
+            "started_at",
+            "finished_at",
+            "outcome",
+        ):
+            OrganizationRestoreAttempt.objects.create(
+                attempt_id=inserted_id,
+                started_at=marker_completed_at - timedelta(seconds=3),
+                finished_at=marker_completed_at + timedelta(seconds=1),
+                outcome="unknown",
+            )
+        return rows
+
+    with patch("django.db.models.query.QuerySet.values_list", new=values_with_insert):
+        clear_organization_purge_replay_pending(
+            marker_completed_at=marker_completed_at,
+            attempt_id=attempt_id,
+        )
+
+    assert not OrganizationRestoreAttempt.objects.filter(
+        attempt_id=attempt_id,
+    ).exists()
+    assert OrganizationRestoreAttempt.objects.filter(
+        attempt_id=inserted_id,
+    ).exists()
+    assert not OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_operator_clear_refuses_a_marker_updated_while_waiting() -> None:
+    """The generation predicate is applied at DELETE time, not at selection."""
+    marker_completed_at = mark_organization_purge_replay_pending(())
+    errors: list[BaseException] = []
+
+    def run_clear() -> None:
+        try:
+            clear_reconciled_replay_marker(
+                marker_recorded_at=marker_completed_at,
+                attempt_ids=(),
+                probe_names=(),
+            )
+        except BaseException as exc:  # noqa: BLE001 - captured for the assertion
+            errors.append(exc)
+        finally:
+            connections["default"].close()
+
+    table_name = OrganizationPurgeHistory._meta.db_table
+    with connections["default"].cursor() as cursor:
+        cursor.execute("BEGIN")
+        cursor.execute(
+            f'SELECT organization_id FROM "{table_name}" '  # noqa: S608
+            "WHERE organization_id = %s FOR UPDATE",
+            [REPLAY_PENDING_ORGANIZATION_ID],
+        )
+        thread = Thread(target=run_clear)
+        thread.start()
+        time.sleep(0.5)
+        cursor.execute(
+            f'UPDATE "{table_name}" SET completed_at = %s '  # noqa: S608
+            "WHERE organization_id = %s",
+            [
+                marker_completed_at + timedelta(seconds=1),
+                REPLAY_PENDING_ORGANIZATION_ID,
+            ],
+        )
+        cursor.execute("COMMIT")
+    thread.join(10)
+
+    assert not thread.is_alive()
+    assert errors
+    assert "changed after it was inspected" in str(errors[0])
+    assert (
+        OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        ).replay_pending
+        is True
+    )
 
 
 @pytest.mark.django_db(transaction=True)

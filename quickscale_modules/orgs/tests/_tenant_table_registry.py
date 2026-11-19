@@ -229,6 +229,13 @@ TENANT_TABLE_REGISTRY: list[TenantTableEntry] = [
     ),
     TenantTableEntry(
         app_label="quickscale_orgs",
+        model_name="OrganizationRestoreAttempt",
+        status=TenantTableStatus.EXCLUDED_REVIEWED,
+        reason="Control-plane model: restore-attempt evidence is "
+        "tenancy-infrastructure, not tenant-owned data.",
+    ),
+    TenantTableEntry(
+        app_label="quickscale_orgs",
         model_name="TenantModel",
         status=TenantTableStatus.EXCLUDED_REVIEWED,
         reason="Abstract base model — not concrete.",

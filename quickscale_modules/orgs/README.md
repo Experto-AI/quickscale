@@ -207,6 +207,15 @@ refused.
   or unreadable journal, a pending intent with no terminal intent recorded after it, or another
   lifecycle operation running refuses with no rows written, a rerun adds nothing, and `--dry-run`
   reports the counts without writing.
+- `quickscale_orgs_reconcile_restore` — inspect an interrupted restore's replay marker without
+  writing state. It reports the marker, the recorded restore-attempt chain and outcomes, the
+  target-database commit probe, the recorded purge history and the live-organization (E006)
+  invariant. `--clear --attempt-id <uuid>` takes the shared lifecycle lease, rechecks the latest
+  attempt and every earlier attempt in the chain, and clears the marker and probes only when the
+  whole chain is proved to have rolled back and the latest probe survives. An ambiguous or
+  committed attempt, an unconfirmed or unreadable probe, a stale attempt, lease contention, a live
+  purged organization or an unreconciled cross-database history refuses and preserves every purge
+  record.
 - `quickscale_orgs_promote_to_saas` — normalize every personal organization to a valid unique
   slug and print the required `QS_ORGS_MODE` SaaS setting change. `--dry-run` reports
   the slug changes without saving them.
@@ -274,13 +283,27 @@ and clears it only after every recorded purge is re-applied. If the restore stop
 process death, a failed forward migration or an unreachable source on the re-read — the mark stays
 set even when a fallback replay applied the purges already known, and the orgs system check reports
 `quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate` runs, blocking the deploy
-until a retry clears it. The same check reports `quickscale_orgs.E006` when a live organization
+until a resolved retry or the reconciliation command clears it. The same check reports `quickscale_orgs.E006` when a live organization
 still has a completed purge-history row.
 
-The
+The restore also records additive per-attempt evidence and a target-database commit probe: a
+migration-recorder row that the archive's `pg_restore --clean --single-transaction` replaces only
+when it commits. A surviving probe proves an attempt did not commit, provided the archive's table
+of contents carries the exact schema-qualified migration-recorder definition; otherwise the report
+marks the probe unsupported and the marker stays until the lease-loss/unsupported state is
+escalated; a retry clears only when every prior attempt is `rolled_back`, `completed` or
+`not_started`. The restore records the attempt as `rolled_back` only when the probe write completed
+and the runner failure was handled;
+each retry is a separate attempt, so a later rollback never erases an earlier unresolved one.
+`quickscale_orgs_reconcile_restore` reports the marker and the attempt chain without writing state.
+Its explicit `--clear --attempt-id` action takes the lifecycle lease and clears only when the latest
+attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain also
+proved a rollback, the recorded history is unchanged and no live organization still has a purge
+row; an ambiguous or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a live
+purged organization or an unreconciled cross-database history keeps the marker and every purge
+record. The
 [Railway operations runbook](../../docs/deployment/railway-operations.md#interrupted-or-failed-restore)
-records the destructive-invocation marker behavior, the failed-restore outcomes and the operator
-action.
+records the failed-restore outcomes and the operator action.
 
 ### Tenant isolation
 

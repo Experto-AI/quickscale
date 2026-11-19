@@ -3779,6 +3779,7 @@ class TestLoadProjectContractVintage:
             "sa453-restore-lock-release-completion": "0.90.0",
             "sa454-retired-env-guard-v2": "0.90.0",
             "sa465-stable-collection-ordering": "0.90.0",
+            "sa470-restore-replay-marker-reconciliation": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

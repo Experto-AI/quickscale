@@ -461,7 +461,7 @@ def test_update_records_adoption_after_module_mutations(
     state = _state("0.87.0")
     StateManager(project).save(state)
     for module_name in state.modules:
-        (project / "modules" / module_name).mkdir(parents=True)
+        (project / "modules" / module_name).mkdir(parents=True, exist_ok=True)
         (project / "modules" / module_name / "module.yml").write_text(
             f"name: {module_name}\nversion: '0.89.0'\n"
         )
@@ -705,7 +705,7 @@ def test_update_confirm_contract_adoption_records_and_proceeds(
     state = _state("0.87.0")
     StateManager(project).save(state)
     module_name = next(iter(state.modules))
-    (project / "modules" / module_name).mkdir(parents=True)
+    (project / "modules" / module_name).mkdir(parents=True, exist_ok=True)
     (project / "modules" / module_name / "module.yml").write_text(
         f"name: {module_name}\nversion: '0.89.0'\n"
     )

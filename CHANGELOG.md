@@ -293,6 +293,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the purge-history preflight after acquiring the lock, so a completed erasure is not
     resurrected by an overlapping recovery point, and a refused operation reports that another
     lifecycle operation is running and asks the operator to wait.
+  - **An interrupted restore can be reconciled without a second restore.** The restore records
+    each attempt and a target-database commit probe, and `quickscale_orgs_reconcile_restore`
+    reports the deploy blocker and clears the replay marker only when a recorded attempt's probe
+    proves `pg_restore` rolled back, every earlier attempt also proved a rollback, and no live
+    purged organization remains; an ambiguous commit, stale or unproved attempt or unreconciled
+    cross-database history keeps the marker and every purge record.
   - **Purge-journal variables are retired.** Fresh projects declare neither
     `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
     generated settings at startup, and an existing file journal imports once with

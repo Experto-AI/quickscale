@@ -22,12 +22,23 @@ no purge path writes it.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from quickscale_core._purge_authority_types import (
     PurgeAuthorityError as PurgeAuthorityError,
+)
+
+from quickscale_core._recorded_purge_registry import (
+    RecordedPurgeSource as RecordedPurgeSource,
+    register_recorded_purge_table as register_recorded_purge_table,
+    registered_recorded_purge_sources as registered_recorded_purge_sources,
+    registered_recorded_purge_tables as registered_recorded_purge_tables,
+)
+
+from quickscale_core._purge_authority_registration import (
+    _validated_purge_history_registration as _validated_purge_history_registration,
 )
 
 
@@ -51,6 +62,37 @@ class PurgeHistoryRecord:
 
 
 @dataclass(frozen=True)
+class RestoreAttempt:
+    """One destructive restore attempt and the evidence a host records for it.
+
+    The DR engine builds one attempt immediately before ``pg_restore`` and
+    hands it to every registered purge-history owner that declares the optional
+    attempt hooks.  ``attempt_id`` is unique per attempt, ``started_at`` is
+    timezone-aware, ``source`` names the restore source, and
+    ``target_database`` names the database the operation targets.
+    ``archive_tables`` is the archive's set of schema-qualified table
+    definitions when the host could read its table of contents, or ``None``
+    when it could not; an owner that records a commit probe uses it to prove
+    the exact relation holding the probe is one the archive replaces.
+    ``history`` is the exact union the marker writer is about to record, so the
+    owner can compare the durable rows an operator later inspects with the rows
+    this attempt marked.
+
+    The evidence is additive: it feeds an operator's reconciliation action and
+    never clears a replay marker by itself.
+    """
+
+    attempt_id: uuid.UUID
+    started_at: datetime
+    source: str
+    target_database: str
+    cross_database: bool = False
+    forward: bool = False
+    archive_tables: frozenset[str] | None = None
+    history: tuple[PurgeHistoryRecord, ...] = ()
+
+
+@dataclass(frozen=True)
 class PurgeHistorySource:
     """One registered purge-history table and its owner's restore hooks.
 
@@ -65,20 +107,38 @@ class PurgeHistorySource:
     before the ordinary migration tries to create it again.  The paired
     ``mark_replay_pending`` hook runs immediately before ``pg_restore`` for
     every restore, including when the table has no known records, so the owner
-    can record restore-level state; ``clear_replay_pending`` runs only after the
-    re-application succeeds.
+    can record restore-level state.  The marker hook returns a generation token
+    (the owner's marker identity), and ``clear_replay_pending`` receives that
+    token plus the completing attempt id, so the owner can clear only the
+    generation the restore wrote even after a lease loss.  The optional
+    ``begin_restore_attempt`` hook
+    receives the attempt immediately before that marker write, so an owner can
+    record additive per-attempt evidence and a target-database commit probe;
+    ``finish_restore_attempt`` receives the same attempt with a redacted
+    failure detail when a later step raises.  Neither hook may clear the
+    marker.  A begin failure is fail-closed when the owner's evidence table
+    exists, because an unrecorded committed attempt could never be reconciled;
+    a finish failure is reported as a warning on the original error.
     """
 
     table_name: str
     read: Callable[[], Sequence[PurgeHistoryRecord]]
     reapply: Callable[[Sequence[PurgeHistoryRecord]], None]
     prepare_restore: Callable[[], None] | None = None
-    mark_replay_pending: Callable[[Sequence[PurgeHistoryRecord]], None] | None = None
-    clear_replay_pending: Callable[[], None] | None = None
+    mark_replay_pending: (
+        Callable[[Sequence[PurgeHistoryRecord]], object | None] | None
+    ) = None
+    clear_replay_pending: Callable[[object | None, uuid.UUID | None], None] | None = (
+        None
+    )
+    begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None
+    finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None
+    complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None
 
 
 _PURGE_HISTORY_TABLES: set[str] = set()
 _PURGE_HISTORY_SOURCES: dict[str, PurgeHistorySource] = {}
+_DUMP_EXCLUDED_TABLES: set[str] = set()
 
 
 def register_purge_history_table(
@@ -87,8 +147,15 @@ def register_purge_history_table(
     read: Callable[[], Sequence[PurgeHistoryRecord]] | None = None,
     reapply: Callable[[Sequence[PurgeHistoryRecord]], None] | None = None,
     prepare_restore: Callable[[], None] | None = None,
-    mark_replay_pending: (Callable[[Sequence[PurgeHistoryRecord]], None] | None) = None,
-    clear_replay_pending: Callable[[], None] | None = None,
+    mark_replay_pending: (
+        Callable[[Sequence[PurgeHistoryRecord]], object | None] | None
+    ) = None,
+    clear_replay_pending: (
+        Callable[[object | None, uuid.UUID | None], None] | None
+    ) = None,
+    begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
+    finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None,
+    complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
 ) -> None:
     """Declare one database purge-history table the DR engine must exclude.
 
@@ -112,36 +179,28 @@ def register_purge_history_table(
     restore that carries history for a table without both hooks refuses before
     ``pg_restore``, because a crash after the restore could otherwise leave a
     purged organization served with nothing to detect it.
+
+    An owner that records per-attempt reconciliation evidence passes both
+    ``begin_restore_attempt`` and ``finish_restore_attempt``.  The evidence
+    never clears the marker; when the owner's evidence table exists, a host
+    refuses the restore if the attempt cannot be recorded, because an
+    unrecorded committed attempt could never be reconciled.  A target that
+    predates the owner's table returns without evidence and keeps the marker
+    write and the successful-restore clear.  A ``finish_restore_attempt``
+    failure is reported as a warning on the original restore error: it never
+    clears the marker and never masks that error.
     """
-    if not isinstance(table_name, str):
-        raise TypeError("a purge-history table name must be a string")
-    normalized = table_name.strip()
-    if not normalized:
-        raise ValueError("a purge-history table name must not be empty")
-    if (read is None) != (reapply is None):
-        raise TypeError(
-            "a purge-history table declares both its read and reapply hooks, or neither"
-        )
-    if read is not None and not callable(read):
-        raise TypeError("a purge-history reader must be callable")
-    if reapply is not None and not callable(reapply):
-        raise TypeError("a purge-history replayer must be callable")
-    if prepare_restore is not None and not callable(prepare_restore):
-        raise TypeError("a purge-history restore preparer must be callable")
-    if (mark_replay_pending is None) != (clear_replay_pending is None):
-        raise TypeError(
-            "a purge-history table declares both its replay-pending marker hooks, "
-            "or neither"
-        )
-    if mark_replay_pending is not None and (read is None or reapply is None):
-        raise TypeError(
-            "a purge-history table declares replay-pending marker hooks only "
-            "with its read and reapply hooks"
-        )
-    if mark_replay_pending is not None and not callable(mark_replay_pending):
-        raise TypeError("a purge-history replay-pending marker must be callable")
-    if clear_replay_pending is not None and not callable(clear_replay_pending):
-        raise TypeError("a purge-history replay-pending clearer must be callable")
+    normalized = _validated_purge_history_registration(
+        table_name,
+        read=read,
+        reapply=reapply,
+        prepare_restore=prepare_restore,
+        mark_replay_pending=mark_replay_pending,
+        clear_replay_pending=clear_replay_pending,
+        begin_restore_attempt=begin_restore_attempt,
+        finish_restore_attempt=finish_restore_attempt,
+        complete_restore_attempt=complete_restore_attempt,
+    )
     _PURGE_HISTORY_TABLES.add(normalized)
     if read is not None and reapply is not None:
         _PURGE_HISTORY_SOURCES[normalized] = PurgeHistorySource(
@@ -151,12 +210,38 @@ def register_purge_history_table(
             prepare_restore=prepare_restore,
             mark_replay_pending=mark_replay_pending,
             clear_replay_pending=clear_replay_pending,
+            begin_restore_attempt=begin_restore_attempt,
+            finish_restore_attempt=finish_restore_attempt,
+            complete_restore_attempt=complete_restore_attempt,
         )
 
 
 def registered_purge_history_tables() -> tuple[str, ...]:
     """Return every declared purge-history table in stable order."""
     return tuple(sorted(_PURGE_HISTORY_TABLES))
+
+
+def register_dump_excluded_table(table_name: str) -> None:
+    """Declare one control-plane table every DR dump must exclude.
+
+    A module that keeps control-plane evidence outside its purge-history table
+    registers the table here.  The table joins the dump exclusion without
+    joining the purge-history source set, so it needs no purge read or reapply
+    hooks and a restore never mistakes it for purge authority.  Registration is
+    idempotent, and a malformed name fails closed rather than producing an
+    exclusion that cannot match the table it preserves.
+    """
+    if not isinstance(table_name, str):
+        raise TypeError("a dump-excluded table name must be a string")
+    normalized = table_name.strip()
+    if not normalized:
+        raise ValueError("a dump-excluded table name must not be empty")
+    _DUMP_EXCLUDED_TABLES.add(normalized)
+
+
+def registered_dump_excluded_tables() -> tuple[str, ...]:
+    """Return every table the DR dump must exclude in stable order."""
+    return tuple(sorted(_DUMP_EXCLUDED_TABLES))
 
 
 def read_purge_history() -> tuple[PurgeHistoryRecord, ...]:
@@ -274,6 +359,83 @@ def prepare_purge_history_restore() -> None:
             ) from exc
 
 
+def begin_restore_attempt(attempt: RestoreAttempt) -> None:
+    """Offer one destructive restore attempt to every registered owner.
+
+    The host calls this immediately before the marker write.  An owner that
+    records additive per-attempt evidence accepts the attempt and a
+    target-database commit probe; an owner without the hook is skipped.  The
+    evidence never clears a marker.  A recording failure raises here and the
+    host refuses the restore before ``pg_restore`` when the owner's evidence
+    table exists, because an unrecorded committed attempt could never be
+    reconciled; a pre-0005 owner returns without evidence and keeps the marker
+    path.
+    """
+    for table_name in sorted(_PURGE_HISTORY_SOURCES):
+        source = _PURGE_HISTORY_SOURCES[table_name]
+        begin = source.begin_restore_attempt
+        if begin is None:
+            continue
+        try:
+            begin(attempt)
+        except PurgeAuthorityError:
+            raise
+        except Exception as exc:
+            raise PurgeAuthorityError(
+                "the restore-attempt evidence for the purge-history table "
+                f"{table_name!r} could not be recorded: {exc}"
+            ) from exc
+
+
+def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
+    """Offer one failed restore attempt's detail to every registered owner.
+
+    The host calls this when a step after the attempt began raises, including
+    the ``pg_restore`` runner itself.  An owner records the attempt's outcome
+    from its own probe and the redacted *detail*; it never clears the marker.
+    The hook is skipped when the restore fully succeeds, and a recording
+    failure raises for the host's warning path.
+    """
+    for table_name in sorted(_PURGE_HISTORY_SOURCES):
+        source = _PURGE_HISTORY_SOURCES[table_name]
+        finish = source.finish_restore_attempt
+        if finish is None:
+            continue
+        try:
+            finish(attempt, detail)
+        except PurgeAuthorityError:
+            raise
+        except Exception as exc:
+            raise PurgeAuthorityError(
+                "the restore-attempt outcome for the purge-history table "
+                f"{table_name!r} could not be recorded: {exc}"
+            ) from exc
+
+
+def complete_restore_attempt(attempt: RestoreAttempt) -> None:
+    """Record that a restore attempt completed after its replay succeeded.
+
+    The host calls this on the full success path, before the marker clear.  An
+    owner that keeps per-attempt evidence marks its row complete, so a later
+    overlapping attempt's clear can distinguish a finished attempt from one
+    still in flight.  The evidence never clears the marker.
+    """
+    for table_name in sorted(_PURGE_HISTORY_SOURCES):
+        source = _PURGE_HISTORY_SOURCES[table_name]
+        complete = source.complete_restore_attempt
+        if complete is None:
+            continue
+        try:
+            complete(attempt)
+        except PurgeAuthorityError:
+            raise
+        except Exception as exc:
+            raise PurgeAuthorityError(
+                "the restore-attempt completion for the purge-history table "
+                f"{table_name!r} could not be recorded: {exc}"
+            ) from exc
+
+
 def _grouped_purge_history(
     records: Sequence[PurgeHistoryRecord],
 ) -> dict[str, tuple[PurgeHistoryRecord, ...]]:
@@ -337,7 +499,7 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
 
 def mark_purge_history_replay_pending(
     records: Sequence[PurgeHistoryRecord],
-) -> None:
+) -> dict[str, object]:
     """Record the durable replay-pending marker for every registered table.
 
     Every registered table's marker hook runs, even when the table has no known
@@ -345,7 +507,9 @@ def mark_purge_history_replay_pending(
     ``pg_restore``, and the restore-level marker must already exist for that
     case.  A table with known records but no marker hook refuses the restore
     before the database is replaced; a table with neither records nor a hook
-    has nothing to mark.
+    has nothing to mark.  The returned per-table generation token is what the
+    completing restore later passes to the clearer, so a lease loss cannot let
+    it clear a newer marker.
     """
     grouped = _grouped_purge_history(records)
     unregistered = sorted(set(grouped) - set(_PURGE_HISTORY_SOURCES))
@@ -354,6 +518,7 @@ def mark_purge_history_replay_pending(
             f"the purge-history table {unregistered[0]!r} is no longer "
             "registered, so its recorded purges cannot be marked replay-pending"
         )
+    tokens: dict[str, object] = {}
     for table_name in sorted(_PURGE_HISTORY_SOURCES):
         ordered = grouped.get(table_name, ())
         source = _PURGE_HISTORY_SOURCES[table_name]
@@ -367,7 +532,7 @@ def mark_purge_history_replay_pending(
                 )
             continue
         try:
-            marker(ordered)
+            token = marker(ordered)
         except PurgeAuthorityError:
             raise
         except Exception as exc:
@@ -375,17 +540,24 @@ def mark_purge_history_replay_pending(
                 "the replay-pending marker for the purge-history table "
                 f"{table_name!r} could not be recorded: {exc}"
             ) from exc
+        if token is not None:
+            tokens[table_name] = token
+    return tokens
 
 
 def clear_purge_history_replay_pending(
     records: Sequence[PurgeHistoryRecord],
+    tokens: Mapping[str, object],
+    attempt_id: uuid.UUID | None = None,
 ) -> None:
     """Clear the durable replay-pending marker after a successful re-apply.
 
     Every registered table's clearer runs, even when the table has no known
     records, so a restore-level marker written for an empty history is removed.
-    A marker that cannot be cleared fails the restore closed: leaving it set is
-    safe, because the owner's check keeps refusing and a retry clears it, but
+    Each clearer receives its table's generation token and the completing
+    attempt id, so it clears only the generation this restore wrote.  A marker
+    that cannot be cleared fails the restore closed: leaving it set is safe,
+    because the owner's check keeps refusing and a retry clears it, but
     reporting a clean restore would hide that the durable state is stale.
     """
     grouped = _grouped_purge_history(records)
@@ -407,7 +579,7 @@ def clear_purge_history_replay_pending(
                 )
             continue
         try:
-            clear()
+            clear(tokens.get(table_name), attempt_id)
         except PurgeAuthorityError:
             raise
         except Exception as exc:
@@ -466,86 +638,21 @@ def _validate_purge_history_record(
     return record
 
 
-@dataclass(frozen=True)
-class RecordedPurgeSource:
-    """One module-owned table that records live organization tombstones.
-
-    The source names the table and its two columns so a routed media sync can
-    read a destination database's tombstones without core naming the owning
-    module or importing its ORM model.  The owner registers it from
-    ``AppConfig.ready`` beside its purge-history table.
-    """
-
-    table_name: str
-    organization_column: str
-    purged_at_column: str
-
-
-_RECORDED_PURGE_SOURCES: dict[str, RecordedPurgeSource] = {}
-
-
-def register_recorded_purge_table(
-    table_name: str,
-    *,
-    organization_column: str = "organization_id",
-    purged_at_column: str = "purged_at",
-) -> None:
-    """Declare one live-tombstone table a routed media sync must corroborate.
-
-    Registration is idempotent.  The table and column names must be plain SQL
-    identifiers, so a source cannot inject SQL through model metadata.
-    """
-    normalized = _validated_sql_identifier(table_name, label="purge-recorded table")
-    organization = _validated_sql_identifier(
-        organization_column,
-        label="purge-recorded organization column",
-    )
-    purged_at = _validated_sql_identifier(
-        purged_at_column,
-        label="purge-recorded timestamp column",
-    )
-    _RECORDED_PURGE_SOURCES[normalized] = RecordedPurgeSource(
-        table_name=normalized,
-        organization_column=organization,
-        purged_at_column=purged_at,
-    )
-
-
-def registered_recorded_purge_tables() -> tuple[str, ...]:
-    """Return every declared live-tombstone table in stable order."""
-    return tuple(sorted(_RECORDED_PURGE_SOURCES))
-
-
-def registered_recorded_purge_sources() -> tuple[RecordedPurgeSource, ...]:
-    """Return every declared live-tombstone source in stable order."""
-    return tuple(
-        _RECORDED_PURGE_SOURCES[name] for name in sorted(_RECORDED_PURGE_SOURCES)
-    )
-
-
-def _validated_sql_identifier(value: str, *, label: str) -> str:
-    """Return a plain SQL identifier or refuse a malformed registration."""
-    if not isinstance(value, str):
-        raise TypeError(f"{label} must be a string")
-    normalized = value.strip()
-    if (
-        not normalized
-        or not normalized.replace("_", "").isalnum()
-        or normalized[0].isdigit()
-    ):
-        raise ValueError(f"{label} must be a plain SQL identifier, got {value!r}")
-    return normalized
-
-
 __all__ = [
     "PurgeAuthorityError",
     "PurgeHistoryRecord",
     "PurgeHistorySource",
     "RecordedPurgeSource",
+    "RestoreAttempt",
+    "begin_restore_attempt",
     "clear_purge_history_replay_pending",
+    "complete_restore_attempt",
+    "finish_restore_attempt",
     "mark_purge_history_replay_pending",
     "merge_purge_history",
+    "register_dump_excluded_table",
     "register_recorded_purge_table",
+    "registered_dump_excluded_tables",
     "registered_recorded_purge_sources",
     "registered_recorded_purge_tables",
     "prepare_purge_history_restore",
