@@ -99,10 +99,9 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA463, SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -119,11 +118,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 1 | SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA463, SA467 and SA470. SA467 follows the delivered SA466 to carry the
+**Ready together** SA467 and SA470. SA467 follows the delivered SA466 to carry the
 confirmation through the redirect. SA470 builds on the restore acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
@@ -132,7 +131,6 @@ SA448.
 
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
-| SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
 | SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
@@ -149,7 +147,8 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
 - SA461 (delivered) owns
   orgs templates and rendered accessibility tests. SA470 owns the orgs replay checks and restore
-  fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
+  fixtures. The contract declaration and its vintage gate own the vintage controls. Behavior
+  owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
   `module_conventions.md` and shared gate files. If two tasks discover they need the same file,
   reconcile ownership before both edit it.
@@ -205,17 +204,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 - [x] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
 
-- [ ] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
-  **Scope** Reissue `sa373b-scheduled-enabled-setting` under a new ID and fix the vintage
-  classifier to see shipped module runtime changes. Use `package` and a package minimum only
-  where the lockstep pin proves the behavior. Where the embedded module update is independently
-  required, bind its existing module-vintage evidence so a new core pin alone cannot mark a
-  stale checkout adopted. **Files** `data/project_contract.yml`, `scripts/_vintage_classes.py`,
-  vintage tests and the relevant module manifest only if its adoption declaration needs revision.
-  **Acceptance** Reject the old informational classification and stale adoption, accept updated
-  consumers and informational docs/lockfile-only controls, and preserve existing recorded IDs.
-  **Dependencies** —. **Gate** Core unit, adoption replay and the vintage gate. Apply release-tier
-  checks if shared gate infrastructure changes.
+- [x] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
 
 #### Audit round after wave D
 
@@ -228,7 +217,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA463, SA467, SA470.
+  **Dependencies** SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**
