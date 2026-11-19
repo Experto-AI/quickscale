@@ -626,6 +626,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     The reissued scheduled-command steps check each installed module's effective enabled setting
     and the module service's read, so a core-only upgrade leaves a stale embedded checkout
     unadopted.
+  - **Paged module lists keep a stable order.** CRM list endpoints end both their default and
+    `?ordering=` orderings on a unique key, and the forms admin lists end their default ordering
+    on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the
+    result set is unchanged.
+  - **Public form submissions confirm the save.** The server-rendered form page states that the
+    submission was saved and that the submitter need not send it again or wait for a confirmation
+    email, beside any configured success message; the notification email names its purpose and
+    recipient role, and `notification_status` describes the best-effort email to the form's
+    configured recipients with no delivery promise.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

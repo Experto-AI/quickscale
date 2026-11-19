@@ -193,7 +193,7 @@ coverage:
   - {population: docs-content, aspect: O, activation: active, coverage: partial, runs_sampled: 0, last_basis: "c0fbb0d5", note: "user_manual.md walked; runbook prose and module_architecture MUST-rules unverified"}
   - {population: saas-selection-ui, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "ce5933b7", note: "carried; delta did not touch it"}
   - {population: organization-creation-transports, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "136 steps after SA463 (132 at the c0fbb0d5 basis); class semantics vs header"}
+  - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "132 steps; class semantics vs header"}
   - {population: project-contract-steps, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "166 manual check pairs traced to source"}
   - {population: theme, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "kit tags, shell and kit JS"}
   - {population: theme, aspect: Q, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "translation-tag census over generator, theme, kit and modules"}
@@ -227,17 +227,19 @@ items:
     resolution: "SA460 corrects the manual's plan overwrite, module list, backups commands, production run, managed-file lists and recovery guidance, and the adapter census; quickscale_cli/tests/test_docs_command_parity.py walks the Click tree and the shipped module commands for every fenced example's quickscale and manage.py spans, with the pre-fix --overwrite and backups_create lines as rejecting controls."
   - id: paged-collection-stable-order
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: H
     cost: ["defect"]
     population: json-collections
     members_affected: [crm-companies, crm-contacts, crm-stages, crm-deals, crm-contact-notes, crm-deal-notes, forms-forms, forms-submissions]
-    rule_ref: null # proposed; orgs services.py:293-301 states the intent in a comment
-    check: {kind: structural, state: proposed, model: contract-based}
+    rule_ref: "module_conventions.md:244-256 (rule 9)"
+    check: {kind: structural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    verification_basis: "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19"
+    resolution: "SA465 adds core's StableOrderingFilter: DRF still validates the client's ordering_fields terms, and the filter appends pk unless the final term is already the primary key. CRM's seven viewsets use it, the six tie-prone defaults and both nested note actions end on pk, and forms' form and submission lists order by title, pk and -submitted_at, pk; the tag name and orgs organization_id stay accepted as keys unique in their result scope. quickscale_core/tests/test_collection_ordering_contract.py discovers every pagination_class collection and every paginate_queryset call, rejecting a tie-prone declaration or a raw OrderingFilter; its rejecting control is a two-name contact ordering and its accepting controls are the shipped tree plus documented unique-key fixtures."
   - id: post-redirect-get
     kind: drift
     status: open
@@ -294,22 +296,23 @@ items:
     first_seen: "2026-11-18"
     last_verified: "2026-11-19"
     verification_basis: "the focused vintage-gate controls and the live gate ran 2026-11-19"
-    resolution: "SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications."
+    resolution: "SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a non-optional modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications."
   - id: post-commit-send-failure-status
     kind: rule-violation
-    status: decided
+    status: resolved
     verification: confirmed
     aspect: F
     secondary_aspects: [S, D]
     cost: ["ambiguity"]
     population: post-commit-senders
     members_affected: [forms]
-    rule_ref: "decisions.md:698 (post-commit sender failure policy)"
-    check: {kind: behavioural, state: proposed, model: contract-based}
+    rule_ref: "decisions.md:687-693 (post-commit sender failure policy and public forms exception)"
+    check: {kind: behavioural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
-    note: "medium confidence: the decision names orgs as the first adopter, so its applicability to forms needs one confirming sentence"
+    last_verified: "2026-11-19"
+    verification_basis: "the focused forms and core contract suites ran 2026-11-19; the retained orgs invitation checks stay the policy control"
+    resolution: "SA466 records forms as the exception the decision now names: the committed submission stays, notification_status keeps its workflow value, and a raised NotificationsError or a provider failure persisted on the returned message is logged without recipient addresses. The public HTML page signals the successful submission independently of the optional success message and shows a fixed plain confirmation, the notification email names its purpose and recipient role, and the README distinguishes the public status values from the helper-only skipped_spam value. quickscale_core/tests/test_post_commit_sender_contract.py reads each module's declared notification workflow (the rule 4 notification_templates key, which also covers orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests are the exception control and the retained orgs HTML and JSON invitation checks are the accepting policy controls."
   - id: generator-shadowed-admin-templates
     kind: drift
     status: resolved
@@ -655,48 +658,46 @@ gaps:
   - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
   - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
   - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
-  - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
-  - {id: 54, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: contract-step-class-runtime-only, note: "SA463 watches quickscale_modules/<name>/src/ and refuses informational for core or shipped-module runtime changes; a core runtime change is package or manual, a module runtime change is manual and must bind every changed module with a modules/<name>/ target; the boundary keeps historical commits exempt. Rejecting controls are the pre-fix informational and core-pin-only shapes; accepting controls are the lockfile-only informational step, the package step and the bound manual step"}
+  - {id: 53, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: post-commit-send-failure-status, note: "SA466 adds quickscale_core/tests/test_post_commit_sender_contract.py, which reads every shipped module's declared notification workflow (the rule 4 notification_templates key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests pin the recorded exception (submission kept, queued status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status; rejecting control is a synthetic second key through the same discovery, accepting controls are the shipped registry and the orgs checks"}
+  - {id: 54, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: contract-step-class-runtime-only, note: "SA463 watches quickscale_modules/<name>/src/ and refuses informational for core or shipped-module runtime changes; a core runtime step is package or manual, a shipped-module runtime step is manual and must bind every changed module with a modules/<name>/ target; the boundary keeps historical commits exempt. Rejecting controls are the pre-fix informational and core-pin-only shapes; accepting controls are the lockfile-only informational step, the package step and the bound manual step"}
   - {id: 55, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: generator-shadowed-admin-templates, note: "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"}
   - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
-  - {id: 58, state: open, evidence: proposed, linked_item: paged-collection-stable-order, note: "nothing requires a paged collection's ordering to end on a unique key; crm ordering_fields let a client drop it"}
+  - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 4 # 3 open + 1 decided
-  cost_defect: 2
+  unique_confirmed_open: 2 # 2 open
+  cost_defect: 1
   cost_collision: 0
   cost_tax: 1
-  cost_ambiguity: 2
-  current_resolved_confirmed: 18
+  cost_ambiguity: 1
+  current_resolved_confirmed: 20
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 3
+  open_enforcement_gaps: 1
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Four unique confirmed items need work (three `open`, one `decided`); three enforcement gaps are open.** Overlapping cost totals: **defect 2, collision 0, tax 1, ambiguity 2**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Eighteen current items are resolved and confirmed at source.
+**Two unique confirmed items need work (two `open`); one enforcement gap is open.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 1**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Twenty current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53, 58 and 59 are open; gaps 51, 52, 54, 55, 56 and 57 are closed.
+- Gap 59 is open; gaps 51–58 are closed.
 
-Ranking (§6): the two defects lead because a reader or user meets them on a supported path today. Paged ordering leads for exposure (8 API collections), despite medium confidence.
+Ranking (§6): the remaining defect leads because a reader or user meets it on a supported path today.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `paged-collection-stable-order` | drift | H / json-collections | defect | 8 of 12 | open / medium |
-| 2 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 3 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 4 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 1 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
+| 2 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 4, 5, 6, 8 and 9 are resolved by SA435, SA460, SA461, SA462, SA463 and SA464; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 4, 5, 6, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA463, SA464, SA465 and SA466; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above.
 
 ## 4. Aspect sections
 
@@ -1041,7 +1042,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 4, 5, 6, 8 and 9 are resolved by SA435, SA460, SA461, SA462, SA463 and SA464. Item 2 remains open, and Items 7, 10 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 4, 5, 6, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA463, SA464, SA465 and SA466. Item 2 remains open, and Item 11 remains current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1312,54 +1313,61 @@ not require a name remains with the technical audit.
 
 **Recommended rule (settled; compliance only):** a step whose change reaches the project only through package code is `package` and names its `package_minimum`.
 
-**Enforcement (delivered by SA463, 2026-11-19).** The vintage gate now watches
+**Enforcement (delivered by SA463, 2026-11-19).** The vintage gate watches
 `quickscale_modules/<name>/src/` as a runtime surface and refuses `informational` for a new step whose
 diff touches core or shipped-module runtime code. A core runtime change may be `package` with its
 `package_minimum` or `manual`; a shipped-module runtime change is `manual` and must bind every
-changed module with a content-check target under `modules/<name>/`. The `runtime_adoption_since`
-boundary keeps historical commits exempt. Gap 54 is closed. Rejecting controls: the pre-fix
-`informational` classification and a core-pin-only module step. Accepting controls: a lockfile-only
-`informational` step, a `package` core-runtime step and a bound `manual` module step. A content check proves the declared text is present; a deliberately edited comment that reproduces the block and the source read is outside a text check, as with every content check.
+changed module with a non-optional content-check target under `modules/<name>/`, with one scoped
+step per changed module. The `runtime_adoption_since` boundary keeps historical commits exempt.
+Gap 54 is closed. Rejecting controls: the pre-fix `informational` classification and a core-pin-only
+module step. Accepting controls: a lockfile-only `informational` step, a `package` core-runtime
+step, a bound `manual` module step and a mixed package-plus-scoped-manual commit. A content check
+proves the declared text is present; a deliberately edited comment that reproduces the block and
+the source read is outside a text check, as with every content check.
 
-**Migration / acceptance:** step IDs are persisted adoption records, so the steps are reissued as
-`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2`. They are `manual` rather than `package` because the embedded
-module update is independently required and a `package` step cannot carry the check that binds it;
-the check reads each installed module's `modules/<name>/module.yml` enabled-setting declaration, so
-a core-pin-only upgrade leaves the step outstanding. Owner: `unassigned`.
+**Migration / acceptance:** step IDs are persisted adoption records, so the helper is reissued as
+`sa373b-scheduled-enabled-setting-v2` (class `package`) and the four module steps are
+`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` (class `manual`, each scoped by
+`requires_modules` to its non-optional `modules/<module>/module.yml` block and the module service's
+`settings.QS_<MODULE>_ENABLED` read). A core-pin-only upgrade leaves the module steps outstanding and
+a module-only upgrade leaves the package step outstanding. Owner: `unassigned`.
 
-**Resolution (SA463, 2026-11-19):** the reissued helper is the package step `sa373b-scheduled-enabled-setting-v2`, with four manual steps
-`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` (class `manual`, each scoped by `requires_modules` to a non-optional `modules/<module>/module.yml`
-block and the module service's `settings.QS_<MODULE>_ENABLED` read), and the gate's runtime-adoption clause refuses the old `informational` and core-pin-only
-shapes while accepting updated consumers, the package core-runtime control and lockfile-only
-documentation controls. Existing recorded step IDs are preserved.
+**Resolution (SA463, 2026-11-19):** the gate's runtime-adoption clause refuses the old
+`informational` and core-pin-only shapes while accepting updated consumers, the package core-runtime
+control, the lockfile-only documentation control and a mixed commit's package-plus-manual split.
+Existing recorded step IDs are preserved.
 
 **Confidence:** high on the class mismatch; whether any project skipped the module update is unknown.
 
 ### Item 7: F — Post-commit senders surface a failed send differently
 
-**ID / kind / status:** `post-commit-send-failure-status` · rule-violation · decided (new).
+**ID / kind / status:** `post-commit-send-failure-status` · rule-violation · resolved (new; resolved by SA466).
 
 **Aspect / population / context:** F, with S and D secondary; `post-commit-senders` (2); public form submissions, and the API or HTML caller that reads `notification_status`.
 
-**Table / evidence:**
+**Table / evidence (audit basis `c0fbb0d5`):**
 - orgs conforms. After a failed send it re-reads the message status, records FAILED and warns on the HTML surface (`orgs/services.py:123-160`).
 - forms catches `NotificationsError` and only logs (`forms/_email.py:116-124`). It returns `"queued"` before commit (`:126-132`), and the submission result carries that value (`forms/services.py:249`).
 
 **Difference and cost — ambiguity.** For a forms submission whose send then fails, the caller and any client reading the payload see `queued`. Orgs exposes the same failure as FAILED. The same apparent contract carries two meanings.
 
-**Declared rule:** `decisions.md:698`: a sender whose write commits "catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning)". It names orgs as the "first adopter".
+**Declared rule:** `decisions.md:687-693`: a sender whose write commits "catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning)". It names orgs as the "first adopter" and records the public forms exception.
 
 **Options:** the rule is settled, so the work is compliance.
 - (a) forms records a terminal delivery status after dispatch and exposes it on the submission.
 - (b) The decision records forms as an exception, because its recipient is the form owner and not the submitter, with a revisit trigger.
 
-**Recommended rule:** (a) unless the team records (b). "First adopter" reads as an ordering, not an exemption; §11 asks the team to confirm.
+**Recommended rule (audit basis):** (a) unless the team records (b). "First adopter" read as an ordering, not an exemption; the team recorded (b) on 2026-11-19 (see Decision).
 
-**Enforcement:** proposed (gap 53). A shared behavioural test runs each discovered post-commit sender with a failing `send_notification` and asserts a non-queued status. Rejecting control: forms today. Accepting control: orgs.
+**Decision:** the Notifications Contract records option (b): forms is the public forms exception, keeps best-effort sends and the existing `notification_status` values, names the configured recipients, and requires the public confirmation copy to say the submission was saved and the submitter need not resend it or wait for an email confirmation. A provider failure persisted on the tracked message is refreshed and logged; the response value stays `queued`.
 
-**Migration / acceptance:** `notification_status` meaning changes for API consumers (release note). No data migration. Owner: `unassigned`.
+**Enforcement:** implemented (gap 53). `quickscale_core/tests/test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow — the rule 4 `notification_templates` key, which also covers orgs' injected sender — and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new declared key and fails until recorded, and a declaration with no literal key fails closed; a mapping unpacked beside literal keys is outside the literal-key read boundary (neither shipped sender unpacks). Forms' tests pin the recorded exception — the committed submission stays, `notification_status` stays `queued`, and a raised or persisted failure is logged without recipient addresses — and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key in the forms app through the same discovery. Accepting controls: the shipped registry and the retained orgs checks.
 
-**Confidence:** medium (the decision's applicability to forms). The durability lead (a send inside `on_commit` is lost on a crash) goes to the technical audit.
+**Migration / acceptance:** no status meaning changes for API consumers under option (b); the README now states whose email `notification_status` describes and that it carries no delivery promise. No data migration. Owner: `unassigned`.
+
+**Resolution (SA466, 2026-11-19):** the public form page signals a successful submission independently of the optional success message and shows a fixed plain confirmation beside it: the submission was saved and the submitter need not send it again or wait for a confirmation email. The notification email names its purpose and recipient role without listing addresses, and the forms README documents the public status values, the absent-recipient and switched-off paths, the helper-only `skipped_spam` value, and the raised or persisted post-commit failure that stays `queued` for operators to find in logs. `quickscale_core/tests/test_post_commit_sender_contract.py` binds both declared notification workflows to the decision, with forms' failure tests as the exception control and the retained orgs HTML and JSON checks as the accepting controls.
+
+**Confidence:** high on the recorded exception. The durability lead (a send inside `on_commit` is lost on a crash) goes to the technical audit.
 
 ### Item 8: L — Two generator admin templates are shadowed copies named canonical
 
@@ -1419,26 +1427,39 @@ pre-fix shapes and accept a raw read and an explicit `None` fallback;
 
 ### Item 10: H — Paged collections end their ordering on a unique key in 4 of 12
 
-**ID / kind / status:** `paged-collection-stable-order` · drift · open (new, pass 4).
+**ID / kind / status:** `paged-collection-stable-order` · drift · resolved (new, pass 4; resolved by SA465).
 
 **Aspect / population / context:** H; `json-collections` (12 routed GET collections on `PlainListPagination`); every API client that pages. Coverage: complete.
 
-**Table / evidence:**
+**Table / evidence (audit basis `c0fbb0d5`):**
 - Deterministic (4): billing's plans and transactions (`pk`/`-id` tie-break); orgs' my-orgs list (`order_by("organization__name", "organization_id")`, `orgs/services.py:293-301`, with the comment "Names are not unique, so the membership's organization id keeps every page boundary stable"); crm tags by `name`, unique per org (`crm/views.py:306`).
 - Tie-prone (8): crm companies by `name` (`crm/views.py:319`; Company `name` is not unique, `models.py:60-68`), contacts by last and first name (`:342`), stages by `order` (`:393`), deals and both note lists by `-created_at` (`:418`); forms' form list by `title` and submissions by `-submitted_at`.
 - crm's `ordering_fields` let a client reorder by a non-unique field, which drops even the tags' unique key.
 
 **Difference and cost — defect.** PostgreSQL gives no stable order among rows that tie under `ORDER BY`. Offset paging can therefore repeat a row on one page and skip another, for example two contacts with the same name. A client syncing a list can silently miss records.
 
-**Declared rule:** none; the orgs comment states the intent in source.
+**Declared rule (audit basis):** none; the orgs comment stated the intent in source. Rule 9 now declares the requirement (see Resolution).
 
-**Recommended rule (proposal):** every paged collection's effective ordering, including client-selected orderings, ends on a unique key (the primary key).
+**Recommended rule (proposal at the audit basis):** every paged collection's effective ordering, including client-selected orderings, ends on a unique key (the primary key).
 
-**Enforcement:** proposed (gap 58). A test discovers every view using `PlainListPagination` and asserts that the final `ordering` or `order_by` term is unique, appending `pk` to client orderings. Rejecting control: crm contacts. Accepting control: orgs my-orgs.
+**Enforcement (proposed at the audit basis):** gap 58. A test discovers every view using `PlainListPagination` and asserts that the final `ordering` or `order_by` term is unique, appending `pk` to client orderings. Rejecting control: crm contacts. Accepting control: orgs my-orgs.
 
 **Migration / acceptance:** append `pk` to eight orderings and the ordering filter. Response order changes only among ties, so there is no compatibility concern. Owner: `unassigned`.
 
 **Confidence:** medium. The ordering and the PostgreSQL semantics are verified; no repeat or skip has been observed.
+
+**Resolution (SA465, 2026-11-19):** core's `StableOrderingFilter` reuses DRF's
+`ordering_fields` validation and appends `pk` unless the final term is already the primary key;
+CRM's seven viewsets install it in place of DRF's `OrderingFilter`. The six tie-prone CRM
+defaults (companies, contacts, stages, deals, contact notes and deal notes) end on `pk`, both
+nested note actions order their relation by `-created_at, pk`, and forms' form and submission
+lists order by `title, pk` and `-submitted_at, pk`. CRM's tag name and orgs' membership
+`organization_id` are accepted as keys unique in their result scope.
+`quickscale_core/tests/test_collection_ordering_contract.py` discovers every
+`pagination_class` collection and every direct `paginate_queryset` call, rejecting a tie-prone
+declaration, an unordered direct call, or a raw `OrderingFilter`. Rejecting controls are a
+two-name contact ordering and an unordered nested note query; accepting controls are the
+shipped tree, the documented unique-key fixtures, and the CRM/forms tied-page integration tests.
 
 ### Item 11: P — Successful HTML POSTs redirect, except one forms path
 
@@ -1454,7 +1475,7 @@ Compact form.
 
 ## 6. Proposed rules
 
-The rules below are proposals; Items 3–5 and 8's checks are delivered, and the others remain unrecorded decisions.
+The rules below are proposals made at the audit basis; Items 3–5 and 8's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
 
 1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
 2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
@@ -1463,17 +1484,18 @@ The rules below are proposals; Items 3–5 and 8's checks are delivered, and the
 4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`; SA461 implements the template scan.
 5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`; SA461 implements the template scan and the optional `qs_select` argument.
 6. **One template source per emitted path (Item 8).** A root template may not duplicate a `common/` fallback's emitted path; an intentional theme-specific override is separate and takes precedence. A constant naming a shared fallback says so, while an assertion about the effective winner applies the theme-then-common precedence.
-7. **Stable paging (Item 10).** Every paged collection's effective ordering ends on a unique key.
+7. **Stable paging (Item 10; adopted as rule 9).** Every paged collection's effective ordering ends on a unique key; SA465 delivers the check.
 8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
 
 **Compliance work under settled rules:**
 - Item 6: SA463 reissues `sa373b` as the package step `sa373b-scheduled-enabled-setting-v2` plus four `sa373b-scheduled-enabled-setting-<module>-v2` manual steps, and the gate refuses `informational` for core or shipped-module runtime changes.
-- Item 7: forms surfaces its failed send, or the decision records forms as an exception.
+- Item 7: SA466 records forms as the exception and adds the sender contract test with its behavioural controls.
 - Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
+- Item 10: SA465 adds core's stable ordering filter and the collection ordering contract test.
 
 ## 7. Enforcement gaps
 
-Three gaps are open (53, 58 and 59); gaps 44, 47–52, 54 and 55–57 are closed. Each is counted once per rule.
+One gap is open (59); gaps 44, 47–58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1483,12 +1505,12 @@ Three gaps are open (53, 58 and 59); gaps 44, 47–52, 54 and 55–57 are closed
 | 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
 | 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
 | 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
-| 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
+| 53 | closed (source and run) | SA466's `test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow (the rule 4 `notification_templates` key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. The forms failure tests pin the recorded exception (submission kept, `queued` status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key; accepting controls: the shipped registry and the orgs checks | `post-commit-send-failure-status` |
 | 54 | closed (source and run) | SA463 watches `quickscale_modules/<name>/src/` and refuses `informational` for core or shipped-module runtime changes; a core runtime step is `package` or `manual`, a shipped-module runtime step is `manual` and must bind every changed module with a `modules/<name>/` target. The pre-fix `informational` and core-pin-only shapes are the rejecting controls; the lockfile-only `informational` step, the `package` core-runtime step and the bound `manual` module step are the accepting controls; the focused gate suite and the live gate pass | `contract-step-class-runtime-only` |
 | 55 | closed (source and run) | SA462's `test_themes.py` `_shadowed_root_templates` scan rejects a root template whose emitted path a `common/` copy claims; the pre-fix root admin pair is the rejecting control, and an unshadowed root template plus a theme-specific override are accepting controls | `generator-shadowed-admin-templates` |
 | 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
-| 58 | open (proposed) | Nothing requires a paged ordering to end on a unique key | `paged-collection-stable-order` |
+| 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
 | 59 | open (proposed) | No check that a successful HTML POST redirects | `post-redirect-get` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
@@ -1589,7 +1611,7 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 
 ## 11. Questions that would change a rule
 
-5. **Post-commit sender policy (Item 7).** Does `decisions.md:698` bind every post-commit sender, forms included, or is orgs' adoption optional for others? The answer decides between compliance and a recorded exception.
+5. **Post-commit sender policy (Item 7).** Answered 2026-11-19: `decisions.md:687-693` binds every post-commit sender and records the public forms exception; SA466 implements the wording and the sender contract test closes gap 53.
 6. **Missing-org write policy for APIs.** One of four org-scoped write APIs (blog) falls back to the personal or System org; three refuse (crm, listings, billing's `org_selection_required`). Is that spread intended? A caller must learn which behaviour each API has.
 7. **Snapshot casts versus "no coercion".** analytics, backups, billing and notifications wrap validated snapshot reads in `bool()`, `str()` or `int()`, while social reads raw, and rule 42's docstrings say "no coercion". Is a no-op cast within the rule?
 8. **Contract `minimum` meaning.** The header says `minimum` is the release that introduced a step, yet about nine 0.90 steps say 0.89.0. Should `minimum` mean "introduced in", or "earliest release the step applies to"?
@@ -1625,7 +1647,9 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 
 **2026-11-19 — post-delivery SA462.** `generator-shadowed-admin-templates` is resolved: the root `templates/admin/{index,app_index}.html.j2` pair is deleted, `common/templates/admin/` is the shared fallback and the source when no theme override exists, and `test_themes.py` asserts the theme-then-common mapping and rejects a root template shadowed by a `common/` copy. Gap 55 is closed. Counts: five items need work (four open, one decided), seventeen current items resolved and confirmed, four open enforcement gaps.
 
-**2026-11-19 — post-delivery SA463.** `contract-step-class-runtime-only` is resolved: the helper is reissued as the package step `sa373b-scheduled-enabled-setting-v2`, and the four manual steps `sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` are each scoped by `requires_modules` to a non-optional `modules/<module>/module.yml` block and the module service's `settings.QS_<MODULE>_ENABLED` read, and the vintage gate refuses `informational` for core or shipped-module runtime changes. A core runtime change is `package` or `manual`; a shipped-module runtime change is `manual` and must bind every changed module through a `modules/<name>/` target. The `runtime_adoption_since` boundary keeps historical commits exempt. Gap 54 is closed. Counts: four items need work (three open, one decided), eighteen current items resolved and confirmed, three open enforcement gaps.
+**2026-11-19 — post-delivery SA466.** `post-commit-send-failure-status` is resolved: forms is the recorded exception, the public form page shows a fixed plain confirmation beside any configured success message, the notification email names its purpose and recipient role, and `quickscale_core/tests/test_post_commit_sender_contract.py` binds both declared notification workflows to the decision while the forms raised and persisted failure tests and the retained orgs HTML and JSON checks pin the two outcomes. Gap 53 is closed. Counts: three items need work (three open), nineteen current items resolved and confirmed, two open enforcement gaps.
+
+**2026-11-19 — post-delivery SA463.** `contract-step-class-runtime-only` is resolved: the helper is reissued as the package step `sa373b-scheduled-enabled-setting-v2`, and the four manual steps `sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` are each scoped by `requires_modules` to a non-optional `modules/<module>/module.yml` block and the module service's `settings.QS_<MODULE>_ENABLED` read. The vintage gate refuses `informational` for core or shipped-module runtime changes and filters comment/docstring-only Python edits; the `runtime_adoption_since` boundary keeps historical commits exempt. Gap 54 is closed. Counts: two items need work (two open), twenty current items resolved and confirmed, one open enforcement gap.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

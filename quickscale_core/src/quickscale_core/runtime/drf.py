@@ -15,6 +15,7 @@ from typing import Any, cast
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.authentication import SessionAuthentication
+from rest_framework.filters import OrderingFilter
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -26,6 +27,7 @@ __all__ = [
     "PlainListPagination",
     "QuickscaleScopedRateThrottle",
     "QuickscaleSessionAuthentication",
+    "StableOrderingFilter",
 ]
 
 
@@ -104,6 +106,41 @@ class PlainListPagination(PageNumberPagination):
             return []
         page = super().paginate_queryset(queryset, request, view=view)
         return cast("list[Any] | None", page)
+
+
+class StableOrderingFilter(OrderingFilter):
+    """DRF's ordering filter with a unique tie-breaker on every ordering.
+
+    This is core's one ordering filter for a paged collection that accepts
+    ``?ordering=`` (rule 9).  DRF validates the client's terms against the
+    view's ``ordering_fields`` and falls back to the view's default on an
+    invalid one; this subclass then appends the primary key unless the final
+    term already names it.  PostgreSQL orders tied rows arbitrarily, so a
+    page boundary over a non-unique ordering can repeat one row and skip
+    another; ending every effective ordering on ``pk`` keeps offset paging
+    stable over an unchanged dataset.
+
+    Django ordering expressions are preserved: an expression can never prove
+    uniqueness, so ``pk`` follows it.  A string term is accepted as the final
+    key only when it is ``pk`` or the queryset model's own primary-key field
+    name; an unrelated field called ``id`` still receives the tie-breaker.
+    """
+
+    def get_ordering(self, request: Request, queryset: Any, view: Any) -> list[Any]:
+        """Return DRF's validated ordering with a unique final term."""
+        ordering = list(super().get_ordering(request, queryset, view) or [])
+        if not ordering:
+            return ordering
+        primary_key_name = "pk"
+        model = getattr(queryset, "model", None)
+        if model is not None:
+            primary_key_name = model._meta.pk.name
+        final_term = ordering[-1]
+        if isinstance(final_term, str):
+            if final_term.lstrip("-") in {"pk", primary_key_name}:
+                return ordering
+        ordering.append("pk")
+        return ordering
 
 
 class QuickscaleSessionAuthentication(SessionAuthentication):

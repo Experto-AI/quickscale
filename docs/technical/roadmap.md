@@ -99,11 +99,10 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA465 | Stabilize collection pagination | 2 | — | Required |
-| SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
-| SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
+| SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
+| SA467 | Redirect successful HTML form POSTs | 2 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA463, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -120,13 +119,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
-| 2 | SA465 → SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
+| 1 | SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 2 | SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
-SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on the restore
-acceptance evidence.
+**Ready together** SA463, SA467 and SA470. SA467 follows the delivered SA466 to carry the
+confirmation through the redirect. SA470 builds on the restore acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -134,8 +132,7 @@ SA448.
 
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
-| SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
-| SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
+| SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
 | SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
@@ -152,8 +149,7 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
 - SA461 (delivered) owns
   orgs templates and rendered accessibility tests. SA470 owns the orgs replay checks and restore
-  fixtures. The contract declaration and its vintage gate own the vintage controls. Behavior owners
-  assess their own adoption steps.
+  fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
   `module_conventions.md` and shared gate files. If two tasks discover they need the same file,
   reconcile ownership before both edit it.
@@ -209,7 +205,17 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 - [x] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
 
-- [x] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
+- [ ] **SA463 — Require adoption evidence for scheduled-command behavior. Tier 2-full, Track 1.**
+  **Scope** Reissue `sa373b-scheduled-enabled-setting` under a new ID and fix the vintage
+  classifier to see shipped module runtime changes. Use `package` and a package minimum only
+  where the lockstep pin proves the behavior. Where the embedded module update is independently
+  required, bind its existing module-vintage evidence so a new core pin alone cannot mark a
+  stale checkout adopted. **Files** `data/project_contract.yml`, `scripts/_vintage_classes.py`,
+  vintage tests and the relevant module manifest only if its adoption declaration needs revision.
+  **Acceptance** Reject the old informational classification and stale adoption, accept updated
+  consumers and informational docs/lockfile-only controls, and preserve existing recorded IDs.
+  **Dependencies** —. **Gate** Core unit, adoption replay and the vintage gate. Apply release-tier
+  checks if shared gate infrastructure changes.
 
 #### Audit round after wave D
 
@@ -222,7 +228,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA467, SA470.
+  **Dependencies** SA463, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**
@@ -292,29 +298,9 @@ deletion is operator-gated.
 
 - [x] **SA464 — Read blog and social settings without coercion or copied defaults. Tier 2-full, Track 2.**
 
-- [ ] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
-  **Scope** Keep the existing primary sort and add a unique tie-breaker wherever effective
-  ordering is tie-prone in CRM and forms, including CRM's client-selected sorts. Reuse DRF's
-  ordering validation and the current paginator. **Files** CRM and forms `views.py`, focused API
-  tests and the collection contract check. **Acceptance** Static tied data appears once across
-  page boundaries for default and client ordering. Check every routed `PlainListPagination`
-  collection and accept existing keys that are unique in their result scope.
-  **Dependencies** —. **Gate** Core unit and CRM/forms PostgreSQL integration.
+- [x] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
 
-- [ ] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
-  **Scope** Use plain submission confirmation in public HTML and clarify the existing
-  `notification_status` for API consumers. The optional email alerts the people who receive
-  submissions for the form. Existing values describe the send workflow and carry no promise
-  of delivery or a reply. Preserve custom success messages, best-effort sends and operator
-  failure logging. **Files** Forms `views.py`, confirmation templates, forms README and
-  API/HTML tests.
-  **Acceptance** The submitter can tell the submission was saved and they need neither to
-  resubmit nor wait for a confirmation email. Any notification copy names its purpose and
-  recipient role without exposing addresses. Example copy is “Your submission was saved. You
-  don’t need to send it again or wait for a confirmation email.” Cover configured and absent recipients, a send
-  failure and the preserved API status values. Reconcile gap 53 with the recorded forms
-  exception and retain the orgs sender-policy check.
-  **Dependencies** SA465 (forms `views.py`). **Gate** Forms/orgs integration.
+- [x] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
 
 - [ ] **SA467 — Redirect after successful public form submissions. Tier 2-full, Track 2.**
   **Scope** Use post/redirect/get when no destination is configured and carry the success
@@ -322,8 +308,8 @@ deletion is operator-gated.
   validation rendering. **Files** Forms `views.py`, public form/thanks templates and HTML tests.
   **Acceptance** Successful POSTs redirect in both configurations, refreshing the resulting
   GET creates no submission or notification, and the rejecting control is the old 200-on-POST
-  path. Keep the JSON response contract. **Dependencies** SA466 (forms response handling).
-  **Gate** Forms integration.
+  path. Keep the JSON response contract.
+  **Dependencies** — (SA466 delivered; forms response handling is free). **Gate** Forms integration.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

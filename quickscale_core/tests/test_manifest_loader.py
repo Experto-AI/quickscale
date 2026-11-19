@@ -3778,6 +3778,7 @@ class TestLoadProjectContractVintage:
             "sa439-purge-consumer-declaration": "0.90.0",
             "sa453-restore-lock-release-completion": "0.90.0",
             "sa454-retired-env-guard-v2": "0.90.0",
+            "sa465-stable-collection-ordering": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

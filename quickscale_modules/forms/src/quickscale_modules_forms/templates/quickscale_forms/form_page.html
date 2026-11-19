@@ -12,9 +12,12 @@
         {% endif %}
     {% endqs_card_header %}
     {% qs_card_content %}
-        {% if success_message %}
+        {% if submission_saved %}
             {% qs_alert variant="info" role="status" %}
-                {{ success_message }}
+                <div class="space-y-1">
+                    {% if success_message %}<p>{{ success_message }}</p>{% endif %}
+                    <p>Your submission was saved. You don't need to send it again or wait for a confirmation email.</p>
+                </div>
             {% endqs_alert %}
         {% else %}
             {% for error in form_errors.non_field_errors %}

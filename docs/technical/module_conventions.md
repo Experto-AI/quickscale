@@ -247,12 +247,17 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   the bare list; a page past the end answers the empty list, so following pages terminates any
   list. Generated project code that serves JSON follows this rule like module code.
   A mounted JSON API route is a first-class collection when it is a DRF list view/viewset list route, or when its GET answers a bare list or a one-list-key document; it must declare its paginator, and a detail route, a composite document, a POST-only action or an upload endpoint is not a collection. A collection that omits its paginator fails even when it defines no declaration to validate (gap 37).
+  Every paged collection's effective ordering ends on a key unique in its result scope: a view that
+  accepts `?ordering=` uses core's `StableOrderingFilter` (it reuses DRF's `ordering_fields`
+  validation and appends `pk`), a direct `paginate_queryset` call passes an explicit `order_by`,
+  and a default ordering ends on `pk` or on a key a constraint makes unique in that scope.
   Throttles are DRF throttles fed by the module's `_RATE_LIMIT` setting (rule 32).
 - ❌ `JsonResponse` APIs, error bodies built in module code, a third-party error-format library, hand-written rate
   parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme is
   SA154 inventory), a module-defined `SessionAuthentication` subclass,
   `authentication_classes` naming DRF's class directly on a non-webhook view, a
-  `PageNumberPagination` subclass outside core, a literal `page_size`, or a per-view
+  `PageNumberPagination` subclass outside core, a raw `OrderingFilter` on a paged collection, a
+  literal `page_size`, or a per-view
   `renderer_classes`/`parser_classes` pin other than a webhook's raw-body parser and a file
   upload's multipart parser.
 

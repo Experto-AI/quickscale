@@ -36,6 +36,14 @@ working while the JSON adapters are off.
 
 ## Public surface
 
+### Submission confirmation
+
+The server-rendered form page answers a valid POST with plain confirmation copy: the submission
+was saved and the submitter does not need to send it again or wait for a confirmation email. A
+form's configured `success_message` is shown alongside that copy, and a configured `redirect_url`
+still takes precedence. The optional notification email goes to the form's configured recipients,
+not to the submitter.
+
 ### API
 
 | Method | Path | Auth | Description |
@@ -92,8 +100,22 @@ The message is dispatched through the notifications module's `send_notification`
 `templates/quickscale_forms/email/`, so delivery is tracked; the module declares
 `notifications` in `required_modules` and carries no fallback sender. The send runs only after
 the submission commits, so a rolled-back submission sends nothing; delivery failures are logged
-and never block submission processing, and a skipped send (notifications disabled, spam, or no
-recipients) reports a non-`queued` notification status.
+and never block submission processing, and a skipped send (notifications disabled or no
+recipients) reports a non-`queued` notification status; a honeypot spam submission returns no
+status at all.
+
+The email goes only to the recipients configured on that form; the submitter receives no
+confirmation email. Its copy names its purpose and recipient role and never lists the recipient
+addresses.
+
+The public submit response's `notification_status` describes this best-effort send workflow and
+carries no promise of delivery. `queued` means the send to the form's configured recipients was
+scheduled after the submission committed (a raised sender error or a persisted provider failure
+is logged for operators and does not change the value); `no_recipients` means the form names
+none; `skipped` means the notifications module is switched off; and `enqueue_error` means the
+send could not be prepared. The honeypot response omits the field; the notification helper
+reports `skipped_spam` for a submission already flagged as spam, and the public payload never
+carries that value.
 
 ### Access model
 

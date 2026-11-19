@@ -82,7 +82,7 @@ class TestNotifySubmission:
         submission.is_spam = True
         with org_scope(submission.organization):
             submission.save()
-        notify_submission(submission)
+        assert notify_submission(submission) == "skipped_spam"
         assert len(mail.outbox) == 0
 
     def test_queues_email_through_notifications(
@@ -124,6 +124,32 @@ class TestNotifySubmission:
         assert f"submission #{submission.pk}" in messages
         assert "2 recipient(s)" in messages
 
+    def test_notification_copy_names_purpose_and_recipient_role_without_addresses(
+        self,
+        submission,
+        field_value,
+        django_capture_on_commit_callbacks,
+    ):
+        """The email says why and to whom it was sent, never the addresses."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        submission.form.notify_emails = "hidden-a@example.com, hidden-b@example.com"
+        with org_scope(submission.organization):
+            submission.form.save()
+        with django_capture_on_commit_callbacks(execute=True):
+            notify_submission(submission)
+
+        assert len(mail.outbox) == 2
+        for message in mail.outbox:
+            assert "configured to notify you of new submissions" in message.body
+            assert "hidden-a@example.com" not in message.body
+            assert "hidden-b@example.com" not in message.body
+            html_body, mimetype = message.alternatives[0]
+            assert mimetype == "text/html"
+            assert "configured to notify you of new submissions" in html_body
+            assert "hidden-a@example.com" not in html_body
+            assert "hidden-b@example.com" not in html_body
+
     def test_declares_an_explicit_empty_about_users(
         self,
         submission,
@@ -152,9 +178,10 @@ class TestNotifySubmission:
         submission,
         field_value,
         monkeypatch,
+        caplog,
         django_capture_on_commit_callbacks,
     ):
-        """A failing tracked delivery reports through NotificationsError (rule 43)."""
+        """A failing tracked delivery is logged and leaves the workflow value."""
         from quickscale_modules_notifications.services import NotificationsError
 
         def failing_send(*args, **kwargs):
@@ -165,9 +192,13 @@ class TestNotifySubmission:
             failing_send,
         )
         # Should NOT raise
-        with django_capture_on_commit_callbacks(execute=True):
-            status = notify_submission(submission)
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            with django_capture_on_commit_callbacks(execute=True):
+                status = notify_submission(submission)
         assert status == "queued"
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Failed to send notification email" in messages
+        assert "admin@example.com" not in messages
 
     def test_delivery_configuration_error_propagates(
         self,
@@ -232,6 +263,60 @@ class TestNotifySubmission:
 
         with pytest.raises(AttributeError, match="QS_NOTIFICATIONS_ENABLED"):
             notify_submission(submission)
+
+    def test_status_read_failure_is_logged_without_raising(
+        self,
+        submission,
+        field_value,
+        monkeypatch,
+        caplog,
+        django_capture_on_commit_callbacks,
+    ):
+        """A status read that fails is logged without escaping the callback (rule 21)."""
+
+        class UnreadableMessage:
+            status = "queued"
+
+            def refresh_from_db(self, fields=None):
+                raise RuntimeError("database connection lost")
+
+        monkeypatch.setattr(
+            "quickscale_modules_forms._email.send_notification",
+            lambda **kwargs: UnreadableMessage(),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            with django_capture_on_commit_callbacks(execute=True):
+                status = notify_submission(submission)
+
+        assert status == "queued"
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Could not read notification status" in messages
+        assert "admin@example.com" not in messages
+
+    def test_preparation_failure_reports_enqueue_error(
+        self,
+        submission,
+        field_value,
+        monkeypatch,
+        caplog,
+    ):
+        """A preparation failure is logged and reports enqueue_error (rule 43)."""
+
+        def failing_prepare(*args, **kwargs):
+            raise RuntimeError("template lookup failed")
+
+        monkeypatch.setattr(
+            "quickscale_modules_forms._email._prepare_submission_notification",
+            failing_prepare,
+        )
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            status = notify_submission(submission)
+
+        assert status == "enqueue_error"
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Unexpected error preparing notification" in messages
 
     def test_subject_without_name_field(
         self, form, db, django_capture_on_commit_callbacks
