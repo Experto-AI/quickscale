@@ -84,7 +84,7 @@ fully successful retry under the lifecycle lease supersedes every earlier attemp
 `committed` or `unknown` and started before it, recording it `superseded` by the completing attempt
 before clearing the marker. An unfinished attempt (its runner is not fenced by the lease), a
 late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence and the marker;
-an unresolved copy needs a cross-database retry with its source re-read or acknowledged. Restore records the marker and
+an unresolved copy keeps the marker and deployment blocked until source identity is bound. Restore records the marker and
 finalizes the replay on the original
 PostgreSQL lock session. If that backend dies before the finalization commits, the marker and
 attempt evidence remain unchanged and E005 still blocks deployment. This does not fence

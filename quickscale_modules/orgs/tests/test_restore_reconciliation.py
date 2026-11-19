@@ -454,3 +454,21 @@ def test_an_unresolved_prior_copy_withholds_retry_advice() -> None:
     )
     report = _report((prior, _attempt()))
     assert report.retry_eligible is False
+
+
+def test_a_future_dated_resolved_attempt_withholds_retry_advice() -> None:
+    """A resolved row that starts after the prospective retry sorts ahead of it."""
+    future = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
+    report = _report((future,), now=MARKER_TIME)
+    assert report.retry_eligible is False
+
+
+def test_a_prior_late_finish_withholds_retry_advice() -> None:
+    """A prior row finishing after the prospective retry start blocks the advice."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME + timedelta(minutes=1),
+        outcome="committed",
+    )
+    report = _report((prior, _attempt()), now=MARKER_TIME)
+    assert report.retry_eligible is False

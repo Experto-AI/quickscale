@@ -804,7 +804,7 @@ started before it: it records those rows `superseded` by the completing attempt
 before clearing the marker. An unfinished attempt (the lease does not fence its
 runner), a late-skewed attempt, a lost lease or a competing restore keeps the
 earlier evidence and the marker; an unresolved cross-database attempt also
-needs a retry that re-reads or acknowledges the source.
+keeps the marker and deployment blocked until source identity is bound.
 `quickscale_orgs_reconcile_restore` reports the marker and the chain without
 writing state; its explicit `--clear --attempt-id` action clears only when the
 latest attempt is a terminal `rolled_back`, every earlier attempt is resolved

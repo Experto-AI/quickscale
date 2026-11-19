@@ -886,8 +886,8 @@ def check_purge_history_reconciled(
     if live:
         if replay_marker_pending:
             next_step = (
-                "run quickscale_orgs_reconcile_restore and follow its next-step "
-                "guidance before deploying or serving"
+                "run quickscale_orgs_reconcile_restore and follow its next-step guidance "
+                "before deploying or serving"
             )
             hint = (
                 "Run quickscale_orgs_reconcile_restore for the attempt evidence "

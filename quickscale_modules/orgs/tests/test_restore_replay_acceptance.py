@@ -2425,6 +2425,54 @@ def test_successful_retry_keeps_an_unresolved_copy(
         ).exists()
 
 
+def test_successful_retry_keeps_a_future_resolved_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A resolved row that sorts ahead still refuses before the runner."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        prior_id = uuid.uuid4()
+        OrganizationRestoreAttempt.objects.create(
+            attempt_id=prior_id,
+            started_at=timezone.now() + timedelta(hours=1),
+            finished_at=timezone.now() + timedelta(hours=2),
+            outcome="rolled_back",
+        )
+        mark_organization_purge_replay_pending(())
+
+        with (
+            _patched_restore_target() as persist,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+            pytest.raises(
+                BackupError,
+                match="did not start before this restore",
+            ),
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        persist.assert_not_called()
+        prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert prior.outcome == "rolled_back"
+        assert OrganizationRestoreAttempt.objects.count() == 1
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+
 def test_successful_retry_keeps_a_late_finisher(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

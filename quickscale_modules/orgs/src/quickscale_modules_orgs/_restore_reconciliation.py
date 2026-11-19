@@ -190,6 +190,51 @@ class RestoreAttemptEvidence:
         )
 
 
+def _supersede_problem(
+    *,
+    started_at: datetime,
+    finished_at: datetime | None,
+    outcome: str,
+    cross_database: bool,
+    retry_started_at: datetime,
+) -> str | None:
+    """Return why an existing attempt blocks a retry, or ``None``.
+
+    The preflight, the finalizer and the reconciliation report share this one
+    predicate so their advice cannot disagree.  A row that started at or after
+    the retry would sort ahead of it; a resolved row is otherwise harmless; an
+    unfinished row may still be writing because the lease does not fence the
+    runner; an unresolved copy has no verified source binding; and a row that
+    finished after the retry started could have written later.
+    """
+    if started_at >= retry_started_at:
+        return (
+            "An earlier restore attempt did not start before this restore; "
+            "its marker and evidence were kept."
+        )
+    if outcome in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+        return None
+    if finished_at is None or outcome not in {
+        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+    }:
+        return (
+            "An earlier restore attempt has not finished; its marker and "
+            "evidence were kept."
+        )
+    if cross_database:
+        return (
+            "An earlier cross-database restore attempt's source history is "
+            "not reconciled; its marker and evidence were kept."
+        )
+    if finished_at >= retry_started_at:
+        return (
+            "An earlier restore attempt finished after this restore started; "
+            "its marker and evidence were kept."
+        )
+    return None
+
+
 def _attempt_probe_supported(attempt: RestoreAttempt) -> bool:
     """Return whether the archive replaces the exact recorder relation."""
     relation = _probe_relation()
@@ -469,37 +514,25 @@ def evaluate_restore_reconciliation(
 
     retry_eligible = True
     if current is not None:
-        # A fully successful retry under the lifecycle lease supersedes every
-        # earlier attempt that started before it, so an unresolved outcome or
-        # an unproved probe no longer means a retry cannot clear the marker.
-        # Evidence recorded for another target, or an attempt dated after this
-        # report's clock (the next retry would sort behind it), is the state a
-        # same-target retry cannot discharge.  The old marker's generation is
-        # not a veto: once the clock passes the attempt, a retry can supersede
-        # it, and the clear's own bracket check still rejects a stale attempt.
+        # The retry advice follows the same chain predicate as the lease
+        # preflight: a future-started row, an unfinished attempt, an unresolved
+        # copy, or a row that finished after the prospective retry all withhold
+        # the advice.  The target check is separate because it is about this
+        # database, not the chain.
         retry_at = now or django_timezone.now()
         if current.target_database and current.target_database != target_database:
             retry_eligible = False
-        if current.started_at > retry_at:
-            retry_eligible = False
-        # The lease does not fence the earlier runner or replay, so an
-        # unfinished attempt keeps the marker until that work is fenced.
-        if current.finished_at is None:
-            retry_eligible = False
-        # The advice must follow the whole chain: a prior unfinished attempt or
-        # an unresolved copy blocks the retry just as the current row does.
-        prior = tuple(
-            attempt for attempt in attempts if attempt.attempt_id != current.attempt_id
-        )
-        if any(attempt.finished_at is None for attempt in prior):
-            retry_eligible = False
         if any(
-            attempt.cross_database
-            and attempt.outcome not in RESOLVED_RESTORE_ATTEMPT_OUTCOMES
-            for attempt in prior
+            _supersede_problem(
+                started_at=attempt.started_at,
+                finished_at=attempt.finished_at,
+                outcome=attempt.outcome,
+                cross_database=attempt.cross_database,
+                retry_started_at=retry_at,
+            )
+            is not None
+            for attempt in attempts
         ):
-            retry_eligible = False
-        if current.cross_database:
             retry_eligible = False
     clearable = (
         resolved_marker_present
