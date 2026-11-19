@@ -490,6 +490,7 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
                         ),
                         "form_errors": kwargs.get("form_errors") or {},
                         "success_message": kwargs.get("success_message", ""),
+                        "submission_saved": kwargs.get("submission_saved", False),
                         "honeypot_name": (
                             HONEYPOT_FIELD_NAME
                             if is_form_spam_protection_enabled(form)
@@ -528,5 +529,8 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
         if result.redirect_url:
             return HttpResponseRedirect(result.redirect_url)
         return self.render_to_response(
-            self.get_context_data(success_message=result.message)
+            self.get_context_data(
+                success_message=result.message,
+                submission_saved=True,
+            )
         )

@@ -297,19 +297,20 @@ items:
     last_verified: "2026-11-18"
   - id: post-commit-send-failure-status
     kind: rule-violation
-    status: decided
+    status: resolved
     verification: confirmed
     aspect: F
     secondary_aspects: [S, D]
     cost: ["ambiguity"]
     population: post-commit-senders
     members_affected: [forms]
-    rule_ref: "decisions.md:698 (post-commit sender failure policy)"
-    check: {kind: behavioural, state: proposed, model: contract-based}
+    rule_ref: "decisions.md:687-693 (post-commit sender failure policy and public forms exception)"
+    check: {kind: behavioural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
-    note: "medium confidence: the decision names orgs as the first adopter, so its applicability to forms needs one confirming sentence"
+    last_verified: "2026-11-19"
+    verification_basis: "the focused forms and core contract suites ran 2026-11-19; the retained orgs invitation checks stay the policy control"
+    resolution: "SA466 records forms as the exception the decision now names: the committed submission stays, notification_status keeps its workflow value, and a raised NotificationsError or a provider failure persisted on the returned message is logged without recipient addresses. The public HTML page signals the successful submission independently of the optional success message and shows a fixed plain confirmation, the notification email names its purpose and recipient role, and the README distinguishes the public status values from the helper-only skipped_spam value. quickscale_core/tests/test_post_commit_sender_contract.py reads each module's declared notification workflow (the rule 4 notification_templates key, which also covers orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests are the exception control and the retained orgs HTML and JSON invitation checks are the accepting policy controls."
   - id: generator-shadowed-admin-templates
     kind: drift
     status: resolved
@@ -655,7 +656,7 @@ gaps:
   - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
   - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
   - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
-  - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
+  - {id: 53, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: post-commit-send-failure-status, note: "SA466 adds quickscale_core/tests/test_post_commit_sender_contract.py, which reads every shipped module's declared notification workflow (the rule 4 notification_templates key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests pin the recorded exception (submission kept, queued status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status; rejecting control is a synthetic second key through the same discovery, accepting controls are the shipped registry and the orgs checks"}
   - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
   - {id: 55, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: generator-shadowed-admin-templates, note: "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"}
   - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
@@ -663,27 +664,27 @@ gaps:
   - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 4 # 3 open + 1 decided
+  unique_confirmed_open: 3 # 3 open
   cost_defect: 1
   cost_collision: 0
   cost_tax: 1
-  cost_ambiguity: 3
-  current_resolved_confirmed: 18
+  cost_ambiguity: 2
+  current_resolved_confirmed: 19
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 3
+  open_enforcement_gaps: 2
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Four unique confirmed items need work (three `open`, one `decided`); three enforcement gaps are open.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Eighteen current items are resolved and confirmed at source.
+**Three unique confirmed items need work (three `open`); two enforcement gaps are open.** Overlapping cost totals: **defect 1, collision 0, tax 1, ambiguity 2**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Nineteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53, 54 and 59 are open; gaps 51, 52 and 55–58 are closed.
+- Gaps 54 and 59 are open; gaps 51–53 and 55–58 are closed.
 
 Ranking (§6): the remaining defect leads because a reader or user meets it on a supported path today.
 
@@ -691,12 +692,11 @@ Ranking (§6): the remaining defect leads because a reader or user meets it on a
 |---|---|---|---|---|---|
 | 1 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
 | 2 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
-| 3 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 4 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 3 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 4, 5, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464 and SA465; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 4, 5, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464, SA465 and SA466; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above.
 
 ## 4. Aspect sections
 
@@ -1041,7 +1041,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 4, 5, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464 and SA465. Item 2 remains open, and Items 6, 7 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 4, 5, 7, 8, 9 and 10 are resolved by SA435, SA460, SA461, SA462, SA464, SA465 and SA466. Item 2 remains open, and Items 6 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1320,29 +1320,33 @@ not require a name remains with the technical audit.
 
 ### Item 7: F — Post-commit senders surface a failed send differently
 
-**ID / kind / status:** `post-commit-send-failure-status` · rule-violation · decided (new).
+**ID / kind / status:** `post-commit-send-failure-status` · rule-violation · resolved (new; resolved by SA466).
 
 **Aspect / population / context:** F, with S and D secondary; `post-commit-senders` (2); public form submissions, and the API or HTML caller that reads `notification_status`.
 
-**Table / evidence:**
+**Table / evidence (audit basis `c0fbb0d5`):**
 - orgs conforms. After a failed send it re-reads the message status, records FAILED and warns on the HTML surface (`orgs/services.py:123-160`).
 - forms catches `NotificationsError` and only logs (`forms/_email.py:116-124`). It returns `"queued"` before commit (`:126-132`), and the submission result carries that value (`forms/services.py:249`).
 
 **Difference and cost — ambiguity.** For a forms submission whose send then fails, the caller and any client reading the payload see `queued`. Orgs exposes the same failure as FAILED. The same apparent contract carries two meanings.
 
-**Declared rule:** `decisions.md:698`: a sender whose write commits "catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning)". It names orgs as the "first adopter".
+**Declared rule:** `decisions.md:687-693`: a sender whose write commits "catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning)". It names orgs as the "first adopter" and records the public forms exception.
 
 **Options:** the rule is settled, so the work is compliance.
 - (a) forms records a terminal delivery status after dispatch and exposes it on the submission.
 - (b) The decision records forms as an exception, because its recipient is the form owner and not the submitter, with a revisit trigger.
 
-**Recommended rule:** (a) unless the team records (b). "First adopter" reads as an ordering, not an exemption; §11 asks the team to confirm.
+**Recommended rule (audit basis):** (a) unless the team records (b). "First adopter" read as an ordering, not an exemption; the team recorded (b) on 2026-11-19 (see Decision).
 
-**Enforcement:** proposed (gap 53). A shared behavioural test runs each discovered post-commit sender with a failing `send_notification` and asserts a non-queued status. Rejecting control: forms today. Accepting control: orgs.
+**Decision:** the Notifications Contract records option (b): forms is the public forms exception, keeps best-effort sends and the existing `notification_status` values, names the configured recipients, and requires the public confirmation copy to say the submission was saved and the submitter need not resend it or wait for an email confirmation. A provider failure persisted on the tracked message is refreshed and logged; the response value stays `queued`.
 
-**Migration / acceptance:** `notification_status` meaning changes for API consumers (release note). No data migration. Owner: `unassigned`.
+**Enforcement:** implemented (gap 53). `quickscale_core/tests/test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow — the rule 4 `notification_templates` key, which also covers orgs' injected sender — and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new declared key and fails until recorded, and a declaration with no literal key fails closed; a mapping unpacked beside literal keys is outside the literal-key read boundary (neither shipped sender unpacks). Forms' tests pin the recorded exception — the committed submission stays, `notification_status` stays `queued`, and a raised or persisted failure is logged without recipient addresses — and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key in the forms app through the same discovery. Accepting controls: the shipped registry and the retained orgs checks.
 
-**Confidence:** medium (the decision's applicability to forms). The durability lead (a send inside `on_commit` is lost on a crash) goes to the technical audit.
+**Migration / acceptance:** no status meaning changes for API consumers under option (b); the README now states whose email `notification_status` describes and that it carries no delivery promise. No data migration. Owner: `unassigned`.
+
+**Resolution (SA466, 2026-11-19):** the public form page signals a successful submission independently of the optional success message and shows a fixed plain confirmation beside it: the submission was saved and the submitter need not send it again or wait for a confirmation email. The notification email names its purpose and recipient role without listing addresses, and the forms README documents the public status values, the absent-recipient and switched-off paths, the helper-only `skipped_spam` value, and the raised or persisted post-commit failure that stays `queued` for operators to find in logs. `quickscale_core/tests/test_post_commit_sender_contract.py` binds both declared notification workflows to the decision, with forms' failure tests as the exception control and the retained orgs HTML and JSON checks as the accepting controls.
+
+**Confidence:** high on the recorded exception. The durability lead (a send inside `on_commit` is lost on a crash) goes to the technical audit.
 
 ### Item 8: L — Two generator admin templates are shadowed copies named canonical
 
@@ -1464,13 +1468,13 @@ The rules below are proposals made at the audit basis; Items 3–5 and 8's check
 
 **Compliance work under settled rules:**
 - Item 6: reissue `sa373b` as `package`.
-- Item 7: forms surfaces its failed send, or the decision records forms as an exception.
+- Item 7: SA466 records forms as the exception and adds the sender contract test with its behavioural controls.
 - Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
 - Item 10: SA465 adds core's stable ordering filter and the collection ordering contract test.
 
 ## 7. Enforcement gaps
 
-Three gaps are open (53, 54 and 59); gaps 44, 47–52 and 55–58 are closed. Each is counted once per rule.
+Two gaps are open (54 and 59); gaps 44, 47–53 and 55–58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1480,7 +1484,7 @@ Three gaps are open (53, 54 and 59); gaps 44, 47–52 and 55–58 are closed. Ea
 | 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
 | 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
 | 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
-| 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
+| 53 | closed (source and run) | SA466's `test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow (the rule 4 `notification_templates` key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. The forms failure tests pin the recorded exception (submission kept, `queued` status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key; accepting controls: the shipped registry and the orgs checks | `post-commit-send-failure-status` |
 | 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
 | 55 | closed (source and run) | SA462's `test_themes.py` `_shadowed_root_templates` scan rejects a root template whose emitted path a `common/` copy claims; the pre-fix root admin pair is the rejecting control, and an unshadowed root template plus a theme-specific override are accepting controls | `generator-shadowed-admin-templates` |
 | 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
@@ -1586,7 +1590,7 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 
 ## 11. Questions that would change a rule
 
-5. **Post-commit sender policy (Item 7).** Does `decisions.md:698` bind every post-commit sender, forms included, or is orgs' adoption optional for others? The answer decides between compliance and a recorded exception.
+5. **Post-commit sender policy (Item 7).** Answered 2026-11-19: `decisions.md:687-693` binds every post-commit sender and records the public forms exception; SA466 implements the wording and the sender contract test closes gap 53.
 6. **Missing-org write policy for APIs.** One of four org-scoped write APIs (blog) falls back to the personal or System org; three refuse (crm, listings, billing's `org_selection_required`). Is that spread intended? A caller must learn which behaviour each API has.
 7. **Snapshot casts versus "no coercion".** analytics, backups, billing and notifications wrap validated snapshot reads in `bool()`, `str()` or `int()`, while social reads raw, and rule 42's docstrings say "no coercion". Is a no-op cast within the rule?
 8. **Contract `minimum` meaning.** The header says `minimum` is the release that introduced a step, yet about nine 0.90 steps say 0.89.0. Should `minimum` mean "introduced in", or "earliest release the step applies to"?
@@ -1621,6 +1625,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 **2026-11-19 — post-delivery SA461.** `module-page-main-landmark` and `kit-select-accessible-name` are resolved: the analytics dashboard renders inside the shell's single `<main>`, each orgs member-row role selector carries a per-member `aria_label` through the kit's optional `qs_select` argument, and `quickscale_core/tests/test_module_page_style_contract.py` scans module templates for a nested `<main>` and for unnamed `qs_select`/`qs_input`/`qs_textarea` controls. Gap 56 is closed. Counts: six items need work (five open, one decided), sixteen current items resolved and confirmed, five open enforcement gaps.
 
 **2026-11-19 — post-delivery SA462.** `generator-shadowed-admin-templates` is resolved: the root `templates/admin/{index,app_index}.html.j2` pair is deleted, `common/templates/admin/` is the shared fallback and the source when no theme override exists, and `test_themes.py` asserts the theme-then-common mapping and rejects a root template shadowed by a `common/` copy. Gap 55 is closed. Counts: five items need work (four open, one decided), seventeen current items resolved and confirmed, four open enforcement gaps.
+
+**2026-11-19 — post-delivery SA466.** `post-commit-send-failure-status` is resolved: forms is the recorded exception, the public form page shows a fixed plain confirmation beside any configured success message, the notification email names its purpose and recipient role, and `quickscale_core/tests/test_post_commit_sender_contract.py` binds both declared notification workflows to the decision while the forms raised and persisted failure tests and the retained orgs HTML and JSON checks pin the two outcomes. Gap 53 is closed. Counts: three items need work (three open), nineteen current items resolved and confirmed, two open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

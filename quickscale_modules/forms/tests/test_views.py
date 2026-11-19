@@ -2,6 +2,7 @@
 
 import csv
 import io
+import logging
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -68,19 +69,49 @@ def test_form_page_rejects_a_blank_required_field(client, form, form_field):
 
 @pytest.mark.django_db
 def test_form_page_submits_a_valid_payload(client, form, form_field):
-    """A valid submission persists and shows the form's success message."""
+    """A valid submission persists and shows both confirmation messages."""
     response = client.post(
         reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
         {"full_name": "Ada Lovelace"},
     )
 
     assert response.status_code == 200
-    assert "Thank you, we will be in touch." in response.content.decode()
+    content = response.content.decode()
+    assert "Thank you, we will be in touch." in content
+    assert (
+        "Your submission was saved. You don't need to send it again or wait for "
+        "a confirmation email." in content
+    )
     from quickscale_modules_orgs.current_org import org_scope
 
     with org_scope(form.organization):
         submission = FormSubmission.all_objects.get(form=form)
         assert submission.values.get(field_name="full_name").value == "Ada Lovelace"
+
+
+@pytest.mark.django_db
+def test_form_page_confirms_even_when_the_success_message_is_empty(
+    client, form, form_field
+):
+    """Successful submission never depends on optional display text."""
+    from quickscale_modules_orgs.current_org import org_scope
+
+    form.success_message = ""
+    with org_scope(form.organization):
+        form.save(update_fields=["success_message"])
+
+    response = client.post(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
+        {"full_name": "Ada Lovelace"},
+    )
+
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert (
+        "Your submission was saved. You don't need to send it again or wait for "
+        "a confirmation email." in content
+    )
+    assert 'name="full_name"' not in content
 
 
 @pytest.mark.django_db
@@ -121,6 +152,160 @@ def test_form_page_html_submission_is_throttled(client, form, form_field):
     assert second.status_code == 200
     assert third.status_code == 429
     cache.clear()
+
+
+@pytest.mark.django_db
+class TestPublicSubmissionNotificationStatus:
+    """The public response's notification status describes the send workflow.
+
+    The recorded forms exception keeps best-effort sends and the existing
+    values: the email goes to the form's configured recipients, never the
+    submitter, and a send that fails after commit keeps the submission and
+    leaves the value at ``queued``.
+    """
+
+    def _submit(self, api_client):
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"})
+        return api_client.post(
+            url,
+            data={"full_name": "Alice", "email": "alice@example.com"},
+            format="json",
+        )
+
+    def test_configured_recipients_report_queued(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A configured recipient schedules the tracked send and reports queued."""
+        with django_capture_on_commit_callbacks(execute=True):
+            response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "queued"
+        assert len(mail.outbox) == 1
+        assert mail.outbox[0].recipients() == ["admin@example.com"]
+
+    def test_absent_recipients_report_no_recipients(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A form with no configured recipients sends nothing and says so."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        form.notify_emails = ""
+        with org_scope(form.organization):
+            form.save(update_fields=["notify_emails"])
+
+        with django_capture_on_commit_callbacks(execute=True):
+            response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "no_recipients"
+        assert mail.outbox == []
+
+    def test_disabled_notifications_report_skipped(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A switched-off notifications module schedules nothing and reports skipped."""
+        with override_settings(QS_NOTIFICATIONS_ENABLED=False):
+            with django_capture_on_commit_callbacks(execute=True):
+                response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "skipped"
+        assert mail.outbox == []
+
+    def test_send_failure_keeps_the_submission_and_reports_queued(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        caplog,
+        monkeypatch,
+        django_capture_on_commit_callbacks,
+    ):
+        """A post-commit failure keeps the write, logs it and reports the workflow value."""
+        from quickscale_modules_notifications.services import NotificationsError
+        from quickscale_modules_orgs.current_org import org_scope
+
+        def failing_send(*args, **kwargs):
+            raise NotificationsError("SMTP connection refused")
+
+        monkeypatch.setattr(
+            "quickscale_modules_forms._email.send_notification",
+            failing_send,
+        )
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            with django_capture_on_commit_callbacks(execute=True):
+                response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "queued"
+        with org_scope(form.organization):
+            assert FormSubmission.all_objects.filter(form=form).exists()
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Failed to send notification email" in messages
+        assert "admin@example.com" not in messages
+
+
+@pytest.mark.django_db(transaction=True)
+def test_provider_failure_is_persisted_logged_and_reports_queued(
+    api_client, form, form_field, email_field, caplog, monkeypatch
+):
+    """A real tracked dispatch failure is persisted, logged and reports queued."""
+    from quickscale_modules_notifications.models import NotificationMessage
+    from quickscale_modules_notifications.services import (
+        ensure_default_settings,
+        send_notification,
+    )
+    from quickscale_modules_orgs.current_org import org_scope
+
+    ensure_default_settings()
+
+    def failing_mailer(mail):
+        raise RuntimeError("provider is down")
+
+    def provider_sender(**kwargs):
+        return send_notification(**kwargs, mailer=failing_mailer)
+
+    monkeypatch.setattr(
+        "quickscale_modules_forms._email.send_notification",
+        provider_sender,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+        response = api_client.post(
+            reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"}),
+            data={"full_name": "Alice", "email": "alice@example.com"},
+            format="json",
+        )
+
+    assert response.status_code == 201
+    assert response.data["notification_status"] == "queued"
+    message = NotificationMessage.objects.get(
+        template_key="quickscale_forms.submission"
+    )
+    assert message.status == NotificationMessage.Status.FAILED
+    with org_scope(form.organization):
+        assert FormSubmission.all_objects.filter(form=form).exists()
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Notification delivery failed for submission" in messages
+    assert "admin@example.com" not in messages
 
 
 @pytest.mark.django_db
