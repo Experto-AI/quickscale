@@ -3,7 +3,8 @@
 A ``manual`` project-contract step names user-owned generated files the
 operator edits.  Its declared ``content_check`` says how a verifier can prove
 that the project actually carries the change: each target path plus text it
-must contain, its SHA-256 digest, or a logging-filter coverage rule.  A step
+must contain, its SHA-256 digest, a logging-filter coverage rule, or the
+enabled setting its module manifest declares.  A step
 may name several targets
 (SA336c1), so a check that spans a lane — the tenant-isolation tests, the
 Makefile target, the CI job, and the production settings — passes only when
@@ -286,6 +287,24 @@ def check_applies(
     return set(check.requires_modules) <= set(installed_modules)
 
 
+def _manifest_enabled_setting_problem(manifest_path: Path, expected: str) -> str | None:
+    """Return why a manifest's effective enabled setting differs, or ``None``."""
+    from quickscale_core.manifest import ManifestError, load_manifest_from_path
+
+    try:
+        manifest = load_manifest_from_path(manifest_path, require_vintage_id=False)
+        declared = manifest.get_django_settings_mapping()["enabled"]
+    except (ManifestError, UnicodeDecodeError) as error:
+        return f"target manifest is invalid: {error}"
+    except KeyError:
+        return "target manifest declares no enabled setting"
+    if declared != expected:
+        return (
+            f"target manifest declares enabled setting {declared!r}, not {expected!r}"
+        )
+    return None
+
+
 def _check_target(
     step: ProjectContractStep,
     target: ContentCheckTarget,
@@ -340,6 +359,21 @@ def _check_target(
             outcome=CHECK_FAILED,
             reason=f"target could not be read: {error}",
             contains=contains,
+        )
+
+    if target.manifest_enabled_setting is not None:
+        problem = _manifest_enabled_setting_problem(
+            resolved, target.manifest_enabled_setting
+        )
+        if problem is not None:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason=problem,
+            )
+        return ContentCheckResult(
+            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
         )
 
     if target.sha256 is not None:

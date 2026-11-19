@@ -619,6 +619,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The generated admin pages have one template source.** A fresh `showcase_react` project
     renders its admin index and app-index overrides from the shared `common/templates/admin/`
     files, and the generator no longer carries shadowed root copies.
+  - **Runtime contract changes bind their adoption evidence.** A new generated-project step for a
+    changed core or shipped-module runtime tree cannot be `informational`: a core runtime change
+    records from the lockstep pin as `package` or from a verified manual edit, while a
+    shipped-module runtime change must bind the embedded module evidence under `modules/<name>/`.
+    The reissued scheduled-command steps check each installed module's effective enabled setting
+    and the module service's read, so a core-only upgrade leaves a stale embedded checkout
+    unadopted.
   - **Paged module lists keep a stable order.** CRM list endpoints end both their default and
     `?ordering=` orderings on a unique key, and the forms admin lists end their default ordering
     on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the

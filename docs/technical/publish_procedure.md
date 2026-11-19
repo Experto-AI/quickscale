@@ -51,11 +51,18 @@ id instead. Contract changes are declared once in
 `quickscale_core/src/quickscale_core/data/project_contract.yml` (SA207, SA316): every change to a
 template the generator emits, every generator change that alters the emitted file set — the gate
 derives its watched set from the generator's emission mapping and evaluates a generator-touching
-revision with its own code — and every change to a public module of `quickscale_core.runtime` must
-add its adoption step there under a new step id in the same commit; a private runtime module is an
-internal refactor and stays outside the rule. The runtime watch applies from the commit that
-introduces the declaration's `runtime_watch_since` boundary onward, so historical runtime changes
-in a release range stay exempt. A module manifest's `contract_vintage` step whose
+revision with its own code — every change to a public module of `quickscale_core.runtime`, and,
+from the `runtime_adoption_since` boundary, every change under a shipped module's `src/` runtime
+tree must add its adoption step there under a new step id in the same commit; a private runtime
+module is an internal refactor and stays outside the rule. The runtime watch applies from the
+commit that introduces the declaration's `runtime_watch_since` boundary onward, so historical
+runtime changes in a release range stay exempt. A comment- or docstring-only Python edit changes no
+behavior and may carry an `informational` step; the gate filters it from the runtime watch. Any other
+new step for a runtime change cannot be `informational`: a core runtime change is `package` with its
+`package_minimum` or `manual`, while a shipped module runtime change is `manual` and its content
+check carries a target under `modules/<name>/` for every changed module, because the core pin does
+not prove the embedded copy.
+A module manifest's `contract_vintage` step whose
 text changes needs a new id in the same manifest. An existing project step's class, content/hash
 check (including every target and its optionality), or package minimum is its evidence: changing
 one under the same id must reissue the step, while a prose-only edit keeps its id only with an

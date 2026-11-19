@@ -722,7 +722,8 @@ def _report(violations: tuple[Violation, ...]) -> None:
             print(f"    {path}", file=sys.stderr)
     print(
         f"\nDeclare the change in {DECLARATION_PATH} under a new adoption step id "
-        "in the same commit, or give the changed module manifest step a new id "
+        "in the same commit, give the changed module manifest step a new id, or "
+        "bind a shipped-module runtime change to its embedded module evidence "
         "(see the SA207/SA211 declaration blocks).",
         file=sys.stderr,
     )

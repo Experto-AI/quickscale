@@ -18,20 +18,19 @@ from quickscale_core.contracts.module_options import (
     resolve_adoption_step_tokens,
 )
 from quickscale_core.manifest.loader_errors import ManifestError
+from quickscale_core.manifest._loader_contract_checks import (
+    _parse_contract_content_check,
+)
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
     ConfigOption,
-    ContentCheckTarget,
-    ContractContentCheck,
     ContractVintage,
     ManagedFileDeclaration,
     ModuleOperations,
     ProjectContractStep,
     ProjectContractVintage,
 )
-
-_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _validate_managed_file_path(
@@ -636,126 +635,6 @@ def _parse_contract_step_class(raw_class: Any, label: str) -> str:
             f"'{label}.class' must be one of {allowed} (got {raw_class!r})"
         )
     return raw_class
-
-
-def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckTarget:
-    """Parse one content/hash check target, refusing an ambiguous shape."""
-    if not isinstance(raw_target, dict):
-        raise ManifestError(f"'{label}' must be a mapping")
-
-    path = raw_target.get("path")
-    if not isinstance(path, str) or not path:
-        raise ManifestError(f"'{label}.path' must be a non-empty string")
-
-    contains = raw_target.get("contains")
-    sha256 = raw_target.get("sha256")
-    required_filter = raw_target.get("logging_handlers_require_filter")
-    declared_modes = sum(
-        mode is not None for mode in (contains, sha256, required_filter)
-    )
-    if declared_modes != 1:
-        raise ManifestError(
-            f"'{label}' must declare exactly one of 'contains', 'sha256' or "
-            "'logging_handlers_require_filter'"
-        )
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        raise ManifestError(f"'{label}.contains' must be a non-empty string")
-    if sha256 is not None and (
-        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
-    ):
-        raise ManifestError(f"'{label}.sha256' must be a 64-character hex digest")
-    if required_filter is not None and (
-        not isinstance(required_filter, str) or not required_filter
-    ):
-        raise ManifestError(
-            f"'{label}.logging_handlers_require_filter' must be a non-empty string"
-        )
-    optional = raw_target.get("optional", False)
-    if not isinstance(optional, bool):
-        raise ManifestError(f"'{label}.optional' must be a boolean")
-    return ContentCheckTarget(
-        path=path,
-        contains=contains,
-        sha256=sha256,
-        logging_handlers_require_filter=required_filter,
-        optional=optional,
-    )
-
-
-def _parse_contract_content_check(
-    raw_check: Any, label: str
-) -> ContractContentCheck | None:
-    """Parse a step's optional content/hash check.
-
-    A check declares either one target with ``path`` plus exactly one of
-    ``contains``, ``sha256`` and ``logging_handlers_require_filter`` (the
-    original forms), or a non-empty ``targets`` list of such targets
-    (SA336c1).  The forms are mutually exclusive, so a check never mixes a
-    single path with a target list.  A malformed check fails closed instead
-    of being dropped.
-    ``requires_modules`` optionally limits the whole check to projects that
-    install every named module.
-    """
-    if raw_check is None:
-        return None
-    if not isinstance(raw_check, dict):
-        raise ManifestError(f"'{label}.content_check' must be a mapping")
-
-    requires_modules = raw_check.get("requires_modules", [])
-    if not isinstance(requires_modules, list) or any(
-        not isinstance(module, str) or not module for module in requires_modules
-    ):
-        raise ManifestError(
-            f"'{label}.content_check.requires_modules' must be a list of "
-            "non-empty module names"
-        )
-
-    if "targets" in raw_check:
-        if any(
-            key in raw_check
-            for key in (
-                "path",
-                "contains",
-                "sha256",
-                "logging_handlers_require_filter",
-            )
-        ):
-            raise ManifestError(
-                f"'{label}.content_check' must declare either one target "
-                "with 'path' or a 'targets' list, not both"
-            )
-        raw_targets = raw_check.get("targets")
-        if not isinstance(raw_targets, list) or not raw_targets:
-            raise ManifestError(
-                f"'{label}.content_check.targets' must be a non-empty list"
-            )
-        return ContractContentCheck(
-            targets=tuple(
-                _parse_contract_content_target(
-                    raw_target, f"{label}.content_check.targets[{index}]"
-                )
-                for index, raw_target in enumerate(raw_targets)
-            ),
-            requires_modules=tuple(requires_modules),
-        )
-
-    return ContractContentCheck(
-        targets=(
-            _parse_contract_content_target(
-                {
-                    "path": raw_check.get("path"),
-                    "contains": raw_check.get("contains"),
-                    "sha256": raw_check.get("sha256"),
-                    "logging_handlers_require_filter": raw_check.get(
-                        "logging_handlers_require_filter"
-                    ),
-                    "optional": raw_check.get("optional", False),
-                },
-                f"{label}.content_check",
-            ),
-        ),
-        requires_modules=tuple(requires_modules),
-    )
 
 
 def _parse_required_adoption_steps(adoption_raw: Any, label: str) -> list[str]:

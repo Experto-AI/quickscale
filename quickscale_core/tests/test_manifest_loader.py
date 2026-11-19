@@ -3769,6 +3769,7 @@ class TestLoadProjectContractVintage:
             "sa339b-durable-purge-record-surface": "0.90.0",
             "sa339b1-purge-authority-port": "0.90.0",
             "sa339c1-restore-purge-preflight": "0.90.0",
+            "sa373b-scheduled-enabled-setting-v2": "0.90.0",
             "sa380a-seo-context-builder": "0.90.0",
             "sa404-extension-helper": "0.90.0",
             "sa408-lifecycle-lease": "0.90.0",

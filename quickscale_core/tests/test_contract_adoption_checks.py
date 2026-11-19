@@ -1095,3 +1095,60 @@ def test_sa391b_adoption_requires_the_island_typescript_paths(
         result.outcome == CHECK_PASSED
         for result in check_contract_content(step, tmp_path, package="example")
     )
+
+
+def test_single_target_manifest_enabled_setting_declaration_loads() -> None:
+    """A path plus manifest_enabled_setting is the single-target form (SA463)."""
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    declaration = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "sa463-single",
+                    "class": "manual",
+                    "content_check": {
+                        "path": "modules/forms/module.yml",
+                        "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                    },
+                    "minimum": "0.90.0",
+                    "title": "Adopt the enabled setting",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+
+    check = declaration.steps[0].content_check
+    assert check is not None
+    assert check.targets[0].manifest_enabled_setting == "QS_FORMS_ENABLED"
+
+
+def test_mixed_manifest_enabled_setting_declaration_is_refused() -> None:
+    """The single-target mode cannot sit beside a targets list (SA463)."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "sa463-mixed",
+                        "class": "manual",
+                        "content_check": {
+                            "targets": [
+                                {
+                                    "path": "modules/forms/module.yml",
+                                    "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                                }
+                            ],
+                            "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                        },
+                        "minimum": "0.90.0",
+                        "title": "Adopt the enabled setting",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )

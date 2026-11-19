@@ -128,6 +128,12 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from _vintage_adoption import (
+    _runtime_adoption_applies as _runtime_adoption_applies,
+)
+from _vintage_adoption import (
+    _runtime_adoption_introduction as _runtime_adoption_introduction,
+)
 from _vintage_classes import (
     _step_class_violations as _step_class_violations,
 )
@@ -392,6 +398,12 @@ from _vintage_manifest import (
 from _vintage_merge import (
     _merge_commit_violations as _merge_commit_violations,
 )
+from _vintage_module_runtime import (
+    _module_runtime_contract_paths as _module_runtime_contract_paths,
+)
+from _vintage_module_runtime import (
+    _runtime_beyond_prose as _runtime_beyond_prose,
+)
 from _vintage_staged import (
     _staged_manifest_violation as _staged_manifest_violation,
 )
@@ -494,6 +506,7 @@ def _ordinary_commit_violations(
     runtime_watched: bool,
     step_classes_checked: bool,
     step_identity_checked: bool,
+    runtime_adoption_checked: bool,
 ) -> list[Violation]:
     """Violations for one non-merge commit, against its first parent."""
     violations: list[Violation] = []
@@ -520,11 +533,37 @@ def _ordinary_commit_violations(
         if runtime_watched
         else ()
     )
+    runtime_paths = _runtime_beyond_prose(
+        runtime_paths,
+        before_text=lambda path: (
+            (_file_at_commit(parent, path),)
+            if parent is not None and _path_exists_at(parent, path)
+            else ()
+        ),
+        after_text=lambda path: (
+            _file_at_commit(commit, path) if _path_exists_at(commit, path) else None
+        ),
+    )
+    module_runtime_paths = (
+        _module_runtime_contract_paths(
+            paths,
+            before_text=lambda path: (
+                (_file_at_commit(parent, path),)
+                if parent is not None and _path_exists_at(parent, path)
+                else ()
+            ),
+            after_text=lambda path: (
+                _file_at_commit(commit, path) if _path_exists_at(commit, path) else None
+            ),
+        )
+        if runtime_adoption_checked
+        else ()
+    )
     mapping_changed = bool(_generator_paths(paths)) and _revision_emission_mapping_changed(commit)
     contract_violation = _contract_change_violation(
         commit,
         paths,
-        template_paths + runtime_paths,
+        template_paths + runtime_paths + module_runtime_paths,
         mapping_changed,
         pre_baseline,
     )
@@ -545,6 +584,8 @@ def _ordinary_commit_violations(
                 runtime_paths=runtime_paths,
                 mapping_changed=mapping_changed,
                 revisions=(parent, commit),
+                module_runtime_paths=module_runtime_paths,
+                runtime_adoption_checked=runtime_adoption_checked,
                 region_confined=region_changes_confined(
                     template_paths,
                     revisions=(parent, commit),
@@ -564,6 +605,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
     )
     baseline = _introduction_commit(head)
     runtime_baseline = _runtime_watch_introduction(head)
+    runtime_adoption_baseline = _runtime_adoption_introduction(head)
     class_baseline = _step_class_introduction(head)
     identity_baseline = _step_identity_introduction(head)
     violations: list[Violation] = []
@@ -572,6 +614,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
         runtime_watched = runtime_baseline is not None and not _is_ancestor(
             commit, runtime_baseline
         )
+        runtime_adoption_checked = _runtime_adoption_applies(commit, runtime_adoption_baseline)
         step_classes_checked = class_baseline is not None and not _is_ancestor(
             commit, class_baseline
         )
@@ -588,6 +631,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
                     runtime_watched,
                     step_classes_checked,
                     step_identity_checked,
+                    runtime_adoption_checked,
                 )
             )
         else:
@@ -600,6 +644,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
                     runtime_watched,
                     step_classes_checked,
                     step_identity_checked,
+                    runtime_adoption_checked,
                 )
             )
     return tuple(violations)
@@ -609,7 +654,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Fail when a generated-project contract template, a public "
-            "runtime module, or a module manifest adoption step changes "
+            "runtime module (a comment/docstring-only edit is exempt), a "
+            "shipped module runtime tree (a comment/docstring-only Python "
+            "edit is exempt), or a module manifest adoption step changes "
             "without a new step id."
         )
     )
