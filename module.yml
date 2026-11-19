@@ -172,8 +172,8 @@ frontend_resources:
       public_path: string
       integration_base_path: string
       integration_embeds_path: string
-      provider_allowlist: "string[]"
-      embed_provider_allowlist: "string[]"
+      provider_allowlist: "string[] | null"
+      embed_provider_allowlist: "string[] | null"
       error: "string | null"
     SocialLinkTreePayload:
       module: "'social'"
@@ -183,11 +183,11 @@ frontend_resources:
       public_path: string
       integration_base_path: string
       integration_embeds_path: string
-      provider_allowlist: "string[]"
-      embed_provider_allowlist: "string[]"
+      provider_allowlist: "string[] | null"
+      embed_provider_allowlist: "string[] | null"
       error: "string | null"
-      layout_variant: string
-      links_per_page: number
+      layout_variant: "string | null"
+      links_per_page: "number | null"
       total_links: number
       links: "SocialLinkRecord[]"
     SocialEmbedsPayload:
@@ -198,11 +198,11 @@ frontend_resources:
       public_path: string
       integration_base_path: string
       integration_embeds_path: string
-      provider_allowlist: "string[]"
-      embed_provider_allowlist: "string[]"
+      provider_allowlist: "string[] | null"
+      embed_provider_allowlist: "string[] | null"
       error: "string | null"
-      cache_ttl_seconds: number
-      embeds_per_page: number
+      cache_ttl_seconds: "number | null"
+      embeds_per_page: "number | null"
       total_embeds: number
       embeds: "SocialEmbedRecord[]"
 

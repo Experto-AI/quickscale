@@ -144,6 +144,12 @@ Embed payload additions:
 when a stored embed's resolution failed; the raw resolver error stays operator-visible on the
 model and in the admin, and the public payload never echoes it.
 
+When a payload's `status` is `error`, the option-derived fields (`provider_allowlist`,
+`embed_provider_allowlist`, `layout_variant`, `links_per_page`, `cache_ttl_seconds`,
+`embeds_per_page`) are `null`: no valid runtime settings exist, so the payload reports no value
+rather than a manifest default the project never configured. `error` names what to fix or
+`quickscale apply` to run.
+
 Supported providers:
 
 - Link tree: the default allowlist is `facebook`, `instagram`, `linkedin`, `tiktok`, `x`, and
