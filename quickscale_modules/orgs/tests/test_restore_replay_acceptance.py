@@ -32,6 +32,7 @@ from unittest.mock import MagicMock, patch
 import psycopg2
 import pytest
 from psycopg2 import sql
+from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import DatabaseError, connections, transaction
@@ -52,13 +53,19 @@ from quickscale_core.dr_engine.primitives import (
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
-from quickscale_core.purge_authority import PurgeHistoryRecord, _PURGE_HISTORY_SOURCES
+from quickscale_core.purge_authority import (
+    PurgeHistoryRecord,
+    _PURGE_HISTORY_SOURCES,
+    registered_dump_excluded_tables,
+    registered_purge_history_tables,
+)
 from quickscale_core.runtime import (
     BackupLockError,
     PurgeAuthorityError,
     lifecycle_lease,
 )
 from quickscale_modules_orgs._purge_history import (
+    _PRESERVED_TABLE_MIGRATIONS,
     _PURGE_HISTORY_MIGRATIONS,
     REPLAY_PENDING_ORGANIZATION_ID,
     clear_organization_purge_replay_pending,
@@ -1009,51 +1016,112 @@ def test_preserved_history_table_is_reconciled_with_an_older_archive() -> None:
     assert recorder.filter(app=app_label, name=migration_name).count() == 1
 
 
-def _migration_touches_purge_history(source: str) -> bool:
-    """Return whether migration *operations* reference the history model.
+def _migration_touches_model(source: str, model_name: str) -> bool:
+    """Return whether migration *operations* reference one model.
 
-    Django's writer emits AddField/AlterField with the lowercase model name
-    (``model_name='organizationpurgehistory'``), so the check is
-    case-insensitive.  The dependency chain is excluded: every later migration
-    names its predecessor, and a migration that depends on a history-table
-    migration without changing that table must not join the reconciliation
-    list.  An operation that builds the model name dynamically is outside this
-    bounded guard; the reconciliation list's comment requires the author to
-    add such a migration deliberately.
+    Django's writer emits AddField/AlterField with the lowercase model name, so
+    the check is case-insensitive.  The dependency chain is excluded: every
+    later migration names its predecessor, and a migration that depends on a
+    preserved-table migration without changing that table must not join the
+    reconciliation list.  An operation that builds the model name dynamically
+    is outside this bounded guard; the reconciliation list's comment requires
+    the author to add such a migration deliberately.
     """
     _, separator, operations = source.partition("operations =")
     operation_source = operations if separator else source
-    return "organizationpurgehistory" in operation_source.lower()
+    return model_name.lower() in operation_source.lower()
 
 
-def test_history_migration_list_covers_every_table_migration() -> None:
-    """A future migration that touches the table joins the reconciliation list."""
+def _migration_sources() -> dict[str, str]:
+    """Return every orgs migration source by stem."""
     import quickscale_modules_orgs
 
     migrations_directory = (
         Path(quickscale_modules_orgs.__file__).resolve().parent / "migrations"
     )
-    touching = {
-        path.stem
+    return {
+        path.stem: path.read_text(encoding="utf-8")
         for path in migrations_directory.glob("0*.py")
-        if _migration_touches_purge_history(path.read_text(encoding="utf-8"))
     }
-    assert touching == {name for _app_label, name in _PURGE_HISTORY_MIGRATIONS}
 
 
-def test_history_migration_guard_detects_lowercase_model_names() -> None:
+def _preserved_table_models() -> dict[str, str]:
+    """Map every registered preserved table to its model's lowercase name."""
+    registered = set(registered_purge_history_tables()) | set(
+        registered_dump_excluded_tables()
+    )
+    models = {
+        model._meta.db_table: model._meta.model_name
+        for model in apps.get_models()
+        if model._meta.db_table in registered
+    }
+    assert set(models) == registered
+    return models
+
+
+def _unreconciled_preserved_migrations(
+    sources: dict[str, str],
+) -> dict[str, tuple[str, ...]]:
+    """Return the migrations that disagree with each preserved table's hand list."""
+    unreconciled: dict[str, tuple[str, ...]] = {}
+    for table, model_name in _preserved_table_models().items():
+        declared = {
+            name for _app_label, name in _PRESERVED_TABLE_MIGRATIONS.get(table, ())
+        }
+        touching = {
+            name
+            for name, source in sources.items()
+            if _migration_touches_model(source, model_name)
+        }
+        if touching != declared:
+            unreconciled[table] = tuple(sorted(touching ^ declared))
+    return unreconciled
+
+
+def test_preserved_table_migration_scan_covers_every_registered_model() -> None:
+    """Every dump-excluded table reconciles exactly the migrations that touch it."""
+    assert set(_PRESERVED_TABLE_MIGRATIONS) == set(_preserved_table_models())
+    assert _unreconciled_preserved_migrations(_migration_sources()) == {}
+
+
+def test_preserved_table_migration_scan_fails_a_synthetic_restore_attempt_change() -> (
+    None
+):
+    """A migration altering OrganizationRestoreAttempt without a rule fails."""
+    sources = _migration_sources()
+    sources["0006_organizationrestoreattempt_synthetic"] = (
+        "operations = [\n"
+        "    migrations.AddField(\n"
+        "        model_name='organizationrestoreattempt',\n"
+        "        name='synthetic',\n"
+        "        field=models.TextField(default=''),\n"
+        "    ),\n"
+        "]"
+    )
+    assert _unreconciled_preserved_migrations(sources) == {
+        OrganizationRestoreAttempt._meta.db_table: (
+            "0006_organizationrestoreattempt_synthetic",
+        )
+    }
+
+
+def test_migration_scan_detects_lowercase_model_names() -> None:
     """Django's writer uses the lowercase model name in field operations."""
-    assert _migration_touches_purge_history(
-        "migrations.AddField(model_name='organizationpurgehistory', name='x')"
+    assert _migration_touches_model(
+        "operations = [migrations.AddField(model_name='organizationpurgehistory', "
+        "name='x')]",
+        "organizationpurgehistory",
     )
-    assert not _migration_touches_purge_history(
-        "migrations.AddField(model_name='post', name='x')"
+    assert not _migration_touches_model(
+        "operations = [migrations.AddField(model_name='post', name='x')]",
+        "organizationpurgehistory",
     )
-    assert not _migration_touches_purge_history(
+    assert not _migration_touches_model(
         "dependencies = [('quickscale_orgs', "
         "'0004_organizationpurgehistory_replay_pending')]\n"
         "operations = [migrations.CreateModel("
-        "name='OrganizationRestoreAttempt')]"
+        "name='OrganizationRestoreAttempt')]",
+        "organizationpurgehistory",
     )
 
 
@@ -2162,6 +2230,326 @@ def test_reconcile_restore_refuses_a_retry_chain_after_a_committed_attempt(
 
         assert _restore_check_ids() == ("quickscale_orgs.E005",)
         assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+@contextmanager
+def _recording_restore_attempts() -> Iterator[list[Any]]:
+    """Record every restore attempt the DR engine mints during a restore."""
+    from quickscale_core.dr_engine._purge_replay import build_restore_attempt
+
+    attempts: list[Any] = []
+
+    def build(**kwargs: Any) -> Any:
+        attempt = build_restore_attempt(**kwargs)
+        attempts.append(attempt)
+        return attempt
+
+    with patch(
+        "quickscale_core.dr_engine._restore._purge_replay.build_restore_attempt",
+        side_effect=build,
+    ):
+        yield attempts
+
+
+def _successful_retry_simulation(organization: Organization) -> Any:
+    """Return a restore simulation that replaces the pre-purge rows and succeeds."""
+
+    def simulate_restore(*_args: object, **kwargs: object) -> RestoreResult:
+        kwargs["before_restore"]()
+        OrganizationTombstone.objects.filter(organization_id=organization.pk).delete()
+        Organization.objects.create(
+            pk=organization.pk,
+            name="Restored by the successful retry",
+            slug="restored-by-the-successful-retry",
+        )
+        return RestoreResult(executed=True, dry_run=False, message="restored")
+
+    return simulate_restore
+
+
+def test_successful_retry_supersedes_a_committed_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A completed retry records the earlier committed attempt superseded."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact, commit=True)
+        prior = current_attempt(read_attempts())
+        assert prior is not None
+        assert prior.outcome == "committed"
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+        with (
+            _patched_restore_target() as persist,
+            _recording_restore_attempts() as built,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+        ):
+            result = restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        assert result.executed is True
+        assert len(built) == 1
+        persist.assert_called_once()
+        assert _restore_check_ids() == ()
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert not OrganizationPurgeHistory.objects.filter(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        ).exists()
+        superseded = OrganizationRestoreAttempt.objects.get(
+            attempt_id=prior.attempt_id,
+        )
+        assert superseded.outcome == "superseded"
+        assert f"superseded by {built[0].attempt_id}" in superseded.detail
+        assert not OrganizationRestoreAttempt.objects.filter(
+            attempt_id=built[0].attempt_id,
+        ).exists()
+
+
+def test_successful_retry_supersedes_an_unfinished_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A completed retry records an attempt that never finished superseded."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        prior_id = uuid.uuid4()
+        OrganizationRestoreAttempt.objects.create(
+            attempt_id=prior_id,
+            started_at=timezone.now() - timedelta(minutes=1),
+            outcome="started",
+        )
+        mark_organization_purge_replay_pending(())
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+        with (
+            _patched_restore_target() as persist,
+            _recording_restore_attempts() as built,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+        ):
+            result = restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        assert result.executed is True
+        assert len(built) == 1
+        persist.assert_called_once()
+        assert _restore_check_ids() == ()
+        superseded = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert superseded.outcome == "superseded"
+        assert superseded.finished_at is not None
+        assert f"superseded by {built[0].attempt_id}" in superseded.detail
+
+
+def test_successful_retry_keeps_a_late_skewed_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A row ordered ahead of the completing attempt keeps its evidence."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        skewed = OrganizationRestoreAttempt.objects.create(
+            attempt_id=uuid.uuid4(),
+            started_at=timezone.now() + timedelta(hours=1),
+            finished_at=timezone.now() + timedelta(hours=1, seconds=1),
+            outcome="unknown",
+            detail="clock skew",
+        )
+        mark_organization_purge_replay_pending(())
+
+        with (
+            _patched_restore_target() as persist,
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=_successful_retry_simulation(organization),
+            ),
+            pytest.raises(BackupError, match="newer restore attempt") as caught,
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+            )
+
+        assert "quickscale_orgs_reconcile_restore" in str(caught.value)
+        assert "Retry the restore" not in str(caught.value)
+        persist.assert_not_called()
+        skewed.refresh_from_db()
+        assert skewed.outcome == "unknown"
+        assert skewed.detail == "clock skew"
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        assert OrganizationPurgeHistory.objects.filter(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+            replay_pending=True,
+        ).exists()
+        report = _reconcile_command()
+        assert "Keep the deploy blocked and escalate" in report
+        assert "Next step: retry the restore" not in report
+
+
+@pytest.mark.parametrize("failure", ["during", "competitor"])
+def test_supersede_requires_the_retry_live_lease(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+    failure: str,
+) -> None:
+    """A lost lease or a competing restore keeps the earlier attempt unchanged."""
+    opened: list[Any] = []
+    opener = _lock._open_lifecycle_connection
+    verified_transaction = _lock._PostgreSQLLease.verified_transaction
+    verifying_clear = False
+    competitor_attempt_id = uuid.uuid4()
+
+    def open_session(target: Any) -> Any:
+        db = opener(target)
+        opened.append(db)
+        return db
+
+    def terminate_original() -> None:
+        with connections["default"].cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_terminate_backend(%s, 5000)",
+                [opened[0].get_backend_pid()],
+            )
+            assert cursor.fetchone() == (True,)
+
+    @contextmanager
+    def kill_before_commit(lease: Any) -> Iterator[Any]:
+        with verified_transaction(lease) as cursor:
+            yield cursor
+            if not verifying_clear:
+                return
+            # The supersede UPDATE has executed but is not committed yet.
+            cursor.execute(
+                sql.SQL("SELECT outcome FROM {} WHERE attempt_id = %s::uuid").format(
+                    sql.Identifier(OrganizationRestoreAttempt._meta.db_table)
+                ),
+                (str(prior_id),),
+            )
+            assert cursor.fetchone() == ("superseded",)
+            terminate_original()
+
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        prior_id = uuid.uuid4()
+        OrganizationRestoreAttempt.objects.create(
+            attempt_id=prior_id,
+            started_at=timezone.now() - timedelta(minutes=1),
+            finished_at=timezone.now() - timedelta(seconds=30),
+            outcome="committed",
+            detail="prior commit",
+        )
+        mark_organization_purge_replay_pending(())
+        monkeypatch.setattr(_lock, "_open_lifecycle_connection", open_session)
+        if failure == "during":
+            monkeypatch.setattr(
+                _lock._PostgreSQLLease,
+                "verified_transaction",
+                kill_before_commit,
+            )
+        competitor_marker: Any = None
+        with ExitStack() as stack, _patched_restore_target() as persist:
+
+            def simulate_restore(*_args: object, **kwargs: object) -> RestoreResult:
+                nonlocal verifying_clear, competitor_marker
+                kwargs["before_restore"]()
+                if failure == "competitor":
+                    terminate_original()
+                    stack.enter_context(
+                        lifecycle_lease(
+                            base_dir,
+                            connections["default"].settings_dict,
+                            resolved_connection=_suite_connection(),
+                        )
+                    )
+                    OrganizationRestoreAttempt.objects.create(
+                        attempt_id=competitor_attempt_id,
+                        started_at=timezone.now(),
+                        outcome="started",
+                    )
+                    competitor_marker = mark_organization_purge_replay_pending(())
+                OrganizationTombstone.objects.filter(
+                    organization_id=organization.pk
+                ).delete()
+                Organization.objects.create(
+                    pk=organization.pk,
+                    name="Restored without a live lease",
+                    slug="restored-without-a-live-lease",
+                )
+                verifying_clear = True
+                return RestoreResult(executed=True, dry_run=False, message="restored")
+
+            stack.enter_context(
+                patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    side_effect=simulate_restore,
+                )
+            )
+            with pytest.raises(BackupError, match="lease"):
+                restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    allow_restore=True,
+                )
+
+        persist.assert_not_called()
+        prior = OrganizationRestoreAttempt.objects.get(attempt_id=prior_id)
+        assert prior.outcome == "committed"
+        assert prior.detail == "prior commit"
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        marker = OrganizationPurgeHistory.objects.get(
+            organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        )
+        assert marker.replay_pending is True
+        if failure == "competitor":
+            assert OrganizationRestoreAttempt.objects.filter(
+                attempt_id=competitor_attempt_id,
+                outcome="started",
+            ).exists()
+            assert marker.completed_at == competitor_marker
 
 
 def test_reconcile_restore_reports_e006_without_a_marker(

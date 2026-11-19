@@ -838,20 +838,24 @@ def check_purge_history_reconciled(
             message += (
                 ". The restored database may serve a purged organization. "
                 "Run quickscale_orgs_reconcile_restore to inspect the attempt. "
-                "Retry the restore before deploying or serving when every prior "
-                "attempt is resolved, or let the command clear a proved rolled-back "
-                "attempt; otherwise keep the deploy blocked and escalate. Do not "
-                "delete the marker by hand."
+                "Retry the restore only when its report names the retry as the next "
+                "step: a fully successful retry supersedes earlier attempts that "
+                "started before it, while a late-skewed attempt, a lost lease or a "
+                "competing restore keeps the evidence and the marker. Otherwise let "
+                "the command clear a proved rollback, or keep the deploy blocked and "
+                "escalate. Do not delete the marker by hand."
             )
             messages.append(
                 Error(
                     message,
                     hint=(
                         "Run quickscale_orgs_reconcile_restore for the attempt "
-                        "evidence and its blockers. Retry against the same target only "
-                        "when every prior attempt is resolved, unless the command "
-                        "proves the attempt rolled back. Otherwise keep the deploy "
-                        "blocked and escalate. Do not delete the marker by hand."
+                        "evidence and its blockers. A fully successful retry against "
+                        "the same target supersedes earlier attempts that started "
+                        "before it; the command clears only when the latest attempt "
+                        "is a proved rollback and every earlier attempt is resolved. "
+                        "Otherwise keep the deploy blocked and escalate. Do not "
+                        "delete the marker by hand."
                     ),
                     id="quickscale_orgs.E005",
                 )

@@ -796,15 +796,18 @@ commit probe: a migration-recorder row that the archive's single transaction
 replaces only when it commits, so a surviving probe from a recorded attempt
 proves that attempt did not commit, provided the archive's table of contents
 carries the exact schema-qualified migration-recorder definition; otherwise
-the report marks the probe unsupported and the marker stays escalated. A retry
-clears only when every prior attempt is `rolled_back`, `completed` or
-`not_started`. Each retry is a separate row, so a later rollback never erases
-an earlier unresolved attempt.
+the report marks the probe unsupported and the marker stays escalated. Each
+retry is a separate row. A fully successful retry under the lifecycle lease
+supersedes every earlier attempt that started before it and is still
+unresolved, unknown, committed or unfinished: it records those rows
+`superseded` by the completing attempt before clearing the marker. A
+late-skewed attempt, a lost lease or a competing restore keeps the earlier
+evidence and the marker.
 `quickscale_orgs_reconcile_restore` reports the marker and the chain without
 writing state; its explicit `--clear --attempt-id` action clears only when the
-latest attempt is a terminal `rolled_back`, every earlier attempt also proved a
-rollback, the history is unchanged and E006 is clear, under the lifecycle
-lease. An ambiguous or committed attempt, an unconfirmed or unreadable probe, a
+latest attempt is a terminal `rolled_back`, every earlier attempt is resolved
+(`rolled_back`, `completed`, `not_started` or `superseded`), the history is
+unchanged and E006 is clear, under the lifecycle lease. An ambiguous or committed attempt, an unconfirmed or unreadable probe, a
 stale attempt, lease contention, a live purged organization or an unreconciled
 cross-database history refuses and preserves every purge record. The same check reports
 `quickscale_orgs.E006` when a live organization still has a completed

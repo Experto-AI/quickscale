@@ -195,8 +195,11 @@ def clear_replay_pending(
         raise BackupError(
             "The database restore completed and re-applied the recorded "
             f"purges, but the replay-pending marker could not be cleared: {exc}. "
-            "Retry only when every prior attempt is rolled back, completed or "
-            "not started; otherwise keep the deploy blocked and escalate."
+            "Run quickscale_orgs_reconcile_restore before repeating the restore: "
+            "a fully successful retry supersedes earlier attempts that started "
+            "before it under the lifecycle lease, while a late-skewed attempt, a "
+            "lost lease or a competing restore keeps this state. Otherwise keep "
+            "the deploy blocked and escalate."
         ) from exc
 
 

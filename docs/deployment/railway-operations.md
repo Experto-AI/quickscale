@@ -69,19 +69,22 @@ only when it commits, so a surviving probe from a recorded attempt proves that a
 commit. The archive must carry the exact schema-qualified migration-recorder definition; otherwise
 the report marks the probe unsupported and the marker stays; keep the deploy blocked and
 escalate that state. Each retry is
-a separate evidence row, so a later rollback never erases an earlier unresolved attempt. Run `quickscale_orgs_reconcile_restore` with no arguments for a read-only
+a separate evidence row. Run `quickscale_orgs_reconcile_restore` with no arguments for a read-only
 report of the marker, the attempt chain, the probe, the recorded history and E006; it names every
 blocker and prints the exact `--clear --attempt-id <uuid>` action only when the latest attempt is a
-terminal `rolled_back`, its probe survives, every earlier attempt in the chain also proved a
-rollback, the recorded history is unchanged and E006 is clear. The clear takes the target lifecycle
+terminal `rolled_back`, its probe survives, every earlier attempt in the chain is resolved
+(`rolled_back`, `completed`, `not_started` or `superseded`), the recorded history is unchanged and
+E006 is clear. The clear takes the target lifecycle
 lease, rechecks the chain and history, and removes the marker and probes atomically. An ambiguous
 or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a concurrent lifecycle
 operation, a live purged organization or an unreconciled cross-database history refuses and
-preserves every purge record. When the command refuses, retry only when every prior attempt is
-`rolled_back`, `completed` or `not_started`; otherwise keep the deploy blocked and escalate. A retry that completes proves its own replay, but a prior attempt with no recorded outcome
-keeps the marker set because its process may still commit; the same applies to a prior
-`committed` or `unknown` outcome. A retry clears only when every prior attempt is `rolled_back`,
-`completed` or `not_started`. Restore records the marker and finalizes the replay on the original
+preserves every purge record. When the command refuses, read its blockers before repeating the
+restore: retry against the same target only when the report names the retry as the next step. A
+fully successful retry under the lifecycle lease supersedes every earlier attempt that started
+before it and is still unresolved, unknown, committed or unfinished, recording it `superseded` by
+the completing attempt before clearing the marker. A late-skewed attempt, a lost lease or a
+competing restore keeps the earlier evidence and the marker. Restore records the marker and
+finalizes the replay on the original
 PostgreSQL lock session. If that backend dies before the finalization commits, the marker and
 attempt evidence remain unchanged and E005 still blocks deployment. This does not fence
 `pg_restore` or replay effects on other connections; that remains the open
