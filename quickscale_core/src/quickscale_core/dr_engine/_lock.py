@@ -173,7 +173,7 @@ def lifecycle_lease(
     *,
     now: datetime | None = None,
     resolved_connection: Any | None = None,
-) -> Iterator[None]:
+) -> Iterator[_PostgreSQLLease | None]:
     """Serialize a purge, restore or media sync across processes and hosts.
 
     A PostgreSQL target takes one session-level advisory lock in the target
@@ -237,13 +237,65 @@ def lifecycle_lease(
             verify_role=False,
         )
     key = _lifecycle_advisory_lock_key(connection_settings)
-    with _postgresql_lifecycle_lock(connection, key=key):
+    with _postgresql_lifecycle_lock(connection, key=key) as lease:
         _refuse_live_legacy_lease(
             base_dir,
             connection_settings,
             now=lock_time,
         )
-        yield
+        yield lease
+
+
+@dataclass(frozen=True)
+class _PostgreSQLLease:
+    """An original lock session; never reconnect during finalization."""
+
+    connection: Any
+    key: int
+    backend_pid: int
+
+    @contextmanager
+    def verified_transaction(self) -> Iterator[Any]:
+        """Yield a cursor and commit only on the verified lock-owning session."""
+        import psycopg2
+
+        db = self.connection
+        try:
+            # psycopg2's connection context starts a transaction even with
+            # autocommit enabled and rolls it back on an exception.
+            with db, db.cursor() as cursor:
+                cursor.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks "
+                    "WHERE locktype = 'advisory' AND pid = pg_catalog.pg_backend_pid() "
+                    "AND pid = %s "
+                    "AND mode = 'ExclusiveLock' AND granted AND objsubid = 1 "
+                    "AND database = (SELECT oid FROM pg_catalog.pg_database "
+                    "WHERE datname = pg_catalog.current_database()) "
+                    "AND classid = %s::oid AND objid = %s::oid)",
+                    (
+                        self.backend_pid,
+                        (self.key >> 32) & 0xFFFFFFFF,
+                        self.key & 0xFFFFFFFF,
+                    ),
+                )
+                if cursor.fetchone() != (True,):
+                    raise BackupLockError(
+                        "The restore no longer owns its lifecycle lease."
+                    )
+                yield cursor
+        except psycopg2.Error as exc:
+            raise BackupLockError(
+                "The restore lifecycle lease transaction failed; verify the "
+                "replay marker and attempt evidence before deploying."
+            ) from exc
+
+
+def _require_restore_lease(engine: str, lease: _PostgreSQLLease | None) -> None:
+    """Prevent a PostgreSQL restore from taking the file-lease fallback."""
+    if lease is None and _database_engine_family(engine) == "postgresql":
+        raise BackupLockError(
+            "PostgreSQL restore requires a live lifecycle lease session."
+        )
 
 
 @contextmanager
@@ -251,14 +303,16 @@ def _postgresql_lifecycle_lock(
     connection: Any,
     *,
     key: int,
-) -> Iterator[None]:
+) -> Iterator[_PostgreSQLLease]:
     """Hold one PostgreSQL session advisory lock on a dedicated connection."""
     database_connection = _open_lifecycle_connection(connection)
     try:
         if not _try_advisory_lock(database_connection, key=key):
             raise BackupLockError(_LIFECYCLE_LOCK_BUSY_MESSAGE)
         try:
-            yield
+            yield _PostgreSQLLease(
+                database_connection, key, database_connection.get_backend_pid()
+            )
         except BaseException as body_error:
             try:
                 _release_advisory_lock(database_connection, key=key)

@@ -103,8 +103,7 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA479 | Verify restore lease ownership in the marker-clear transaction | 3 | — | Required |
-| SA473 | Supersede unresolved restore attempts on a successful retry | 3 | SA479 | Required |
+| SA473 | Supersede unresolved restore attempts on a successful retry | 3 | — | Required |
 | SA474 | Rule 17 preview and rule 37 path-segment detection | 2 | — | Required |
 | SA475 | Backups contract step for the SA468 help text | 3 | SA473 | Required |
 | SA476 | Re-run the three audits after wave E | 1 | SA473, SA474, SA475 | Required |
@@ -325,12 +324,7 @@ deletion is operator-gated.
 
 - [x] **SA470 — Give operators a safe way to reconcile a replay marker.**
 
-- [ ] **SA479 — Verify the restore lease when clearing the replay marker. Tier 2-full, Track 3.**
-  **Scope** Carry the lock-holding session to finalization without reconnecting. In the marker-clear transaction on that session, verify the granted advisory lock in `pg_locks` for its backend PID and exact key before writing. Keep the marker-generation check and commit completion only with the clear. Fail closed without retiring evidence; leave manual reconciliation unchanged. Superseding earlier attempts is SA473, not this slice.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_purge_replay.py`, `quickscale_core/src/quickscale_core/purge_authority.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py`, `quickscale_modules/orgs/tests/test_restore_replay_acceptance.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
-  **Acceptance** Isolated PostgreSQL: a valid lease allows the existing successful clear; terminate its backend before the clear and E005 and unresolved evidence remain; repeat with a competitor holding the lease and its marker and evidence remain untouched. Keep the complete-retry supersession checks in SA473.
-  **Dependencies** —. **Sizing** One restore-finalization seam across lock, core registry and orgs; no change to other lifecycle operations.
-  **Gate** Task tier: orgs PostgreSQL suites, core restore tests and `make check-project-contract-vintage`.
+- [x] **SA479 — Verify the restore lease when clearing the replay marker.**
 
 - [ ] **SA473 — Let a successful retry supersede unresolved restore attempts, and gate every preserved table's migrations. Tier 2-full, Track 3.**
   **Scope** (1) Tech F17: in the successful-restore clear (lease held, replay complete), record

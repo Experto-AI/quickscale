@@ -81,8 +81,11 @@ preserves every purge record. When the command refuses, retry only when every pr
 `rolled_back`, `completed` or `not_started`; otherwise keep the deploy blocked and escalate. A retry that completes proves its own replay, but a prior attempt with no recorded outcome
 keeps the marker set because its process may still commit; the same applies to a prior
 `committed` or `unknown` outcome. A retry clears only when every prior attempt is `rolled_back`,
-`completed` or `not_started`. That lease-loss recovery is the open
-`dr-advisory-lock-loss-unfenced` watch, not something this command can clear. A committed restore
+`completed` or `not_started`. Restore records the marker and finalizes the replay on the original
+PostgreSQL lock session. If that backend dies before the finalization commits, the marker and
+attempt evidence remain unchanged and E005 still blocks deployment. This does not fence
+`pg_restore` or replay effects on other connections; that remains the open
+`dr-advisory-lock-loss-unfenced` watch. A committed restore
 can replace the catalog row an artifact-ID retry looks up. When that
 row is gone, restore the dump through the saved report as described under
 [Restoring without a catalog row](#restoring-without-a-catalog-row). Keep the dump and its JSON

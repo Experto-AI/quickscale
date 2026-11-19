@@ -525,6 +525,9 @@ class _FakeDatabaseConnection:
     def cursor(self) -> _FakeCursor:
         return self.cursor_instance
 
+    def get_backend_pid(self) -> int:
+        return 1234
+
     def close(self) -> None:
         self.closed = True
 

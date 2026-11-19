@@ -16,6 +16,7 @@ import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from typing import Any
 
 from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
 from quickscale_core.dr_engine.primitives import (
@@ -142,6 +143,9 @@ def complete_restore_attempt(attempt: RestoreAttempt) -> None:
 
 def mark_replay_pending(
     history: Sequence[PurgeHistoryRecord],
+    *,
+    lease_cursor: Any = None,
+    attempt: RestoreAttempt | None = None,
 ) -> dict[str, object]:
     """Record the durable replay-pending marker before ``pg_restore``.
 
@@ -156,7 +160,9 @@ def mark_replay_pending(
     tokens bind the later clear to this marker generation.
     """
     try:
-        return mark_purge_history_replay_pending(history)
+        return mark_purge_history_replay_pending(
+            history, lease_cursor=lease_cursor, attempt=attempt
+        )
     except PurgeAuthorityError as exc:
         raise BackupError(
             "The database restore was refused before pg_restore because the "
@@ -168,6 +174,8 @@ def clear_replay_pending(
     history: Sequence[PurgeHistoryRecord],
     marker_tokens: Mapping[str, object],
     attempt_id: uuid.UUID | None = None,
+    *,
+    lease_cursor: Any = None,
 ) -> None:
     """Clear the durable replay-pending marker after the re-application.
 
@@ -180,7 +188,9 @@ def clear_replay_pending(
     so the marker is cleared before a deploy.
     """
     try:
-        clear_purge_history_replay_pending(history, marker_tokens, attempt_id)
+        clear_purge_history_replay_pending(
+            history, marker_tokens, attempt_id, lease_cursor=lease_cursor
+        )
     except PurgeAuthorityError as exc:
         raise BackupError(
             "The database restore completed and re-applied the recorded "
