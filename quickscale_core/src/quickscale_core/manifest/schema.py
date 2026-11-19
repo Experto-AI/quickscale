@@ -152,9 +152,9 @@ class ContentCheckTarget:
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
-    of ``contains``, ``sha256`` and ``logging_handlers_require_filter`` is
-    declared per target, so each target has one meaning and never passes on
-    an ambiguous comparison.
+    of ``contains``, ``sha256``, ``logging_handlers_require_filter`` and
+    ``manifest_enabled_setting`` is declared per target, so each target has
+    one meaning and never passes on an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
@@ -168,6 +168,11 @@ class ContentCheckTarget:
             a dict literal with a dict-literal ``handlers`` mapping; anything
             the check cannot prove, such as a reference to ``LOGGING``
             outside its assignment or a dict unpacking, fails closed.
+        manifest_enabled_setting: The Django setting name the target
+            manifest's effective ``enabled`` option must declare.  The target
+            is parsed through the authoritative module-manifest loader, so
+            comments, quoting and line endings do not affect the comparison
+            and a differently named setting fails.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -178,6 +183,7 @@ class ContentCheckTarget:
     sha256: str | None = None
     logging_handlers_require_filter: str | None = None
     optional: bool = False
+    manifest_enabled_setting: str | None = None
 
 
 @dataclass(frozen=True)

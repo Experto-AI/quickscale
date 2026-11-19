@@ -28,6 +28,7 @@ from _vintage_git import (
     _file_at_commit,
     _git,
     _merge_resolution_paths,
+    _path_exists_at,
 )
 from _vintage_identity import _merge_commit_identity_violations
 from _vintage_manifest import (
@@ -40,6 +41,10 @@ from _vintage_manifest import (
     _merge_declares_new_step,
     _merge_manifest_violation,
     _merge_new_declaration_step_ids,
+)
+from _vintage_module_runtime import (
+    _module_runtime_contract_paths,
+    _runtime_beyond_prose,
 )
 
 
@@ -141,6 +146,8 @@ def _merge_step_class_violations(
     runtime_paths: tuple[str, ...],
     mapping_changed: bool,
     step_classes_checked: bool,
+    module_runtime_paths: tuple[str, ...],
+    runtime_adoption_checked: bool,
 ) -> list[Violation]:
     """Return step-class violations for one merge resolution."""
     if not step_classes_checked or DECLARATION_PATH not in resolution_paths:
@@ -154,6 +161,8 @@ def _merge_step_class_violations(
         runtime_paths=runtime_paths,
         mapping_changed=mapping_changed,
         revisions=(*parents, commit),
+        module_runtime_paths=module_runtime_paths,
+        runtime_adoption_checked=runtime_adoption_checked,
         region_confined=region_changes_confined(
             template_paths,
             revisions=(*parents, commit),
@@ -170,12 +179,37 @@ def _merge_commit_violations(
     runtime_watched: bool,
     step_classes_checked: bool,
     step_identity_checked: bool,
+    runtime_adoption_checked: bool,
 ) -> list[Violation]:
     """Violations for one merge commit, against every parent."""
     resolution_paths, template_paths, runtime_paths, mapping_changed = _merge_contract_paths(
         commit, parents, runtime_watched
     )
-    contract_paths = template_paths + runtime_paths
+    runtime_paths = _runtime_beyond_prose(
+        runtime_paths,
+        before_text=lambda path: tuple(
+            _file_at_commit(parent, path) if _path_exists_at(parent, path) else None
+            for parent in parents
+        ),
+        after_text=lambda path: (
+            _file_at_commit(commit, path) if _path_exists_at(commit, path) else None
+        ),
+    )
+    module_runtime_paths = (
+        _module_runtime_contract_paths(
+            resolution_paths,
+            before_text=lambda path: tuple(
+                _file_at_commit(parent, path) if _path_exists_at(parent, path) else None
+                for parent in parents
+            ),
+            after_text=lambda path: (
+                _file_at_commit(commit, path) if _path_exists_at(commit, path) else None
+            ),
+        )
+        if runtime_adoption_checked
+        else ()
+    )
+    contract_paths = template_paths + runtime_paths + module_runtime_paths
     violations: list[Violation] = []
     violations.extend(
         _merge_commit_identity_violations(commit, parents, resolution_paths, step_identity_checked)
@@ -207,6 +241,8 @@ def _merge_commit_violations(
             runtime_paths,
             mapping_changed,
             step_classes_checked,
+            module_runtime_paths,
+            runtime_adoption_checked,
         )
     )
     return violations

@@ -190,7 +190,9 @@ def _file_in_index(path: str) -> str:
 
 
 def _staged_paths() -> tuple[str, ...]:
-    output = _git("diff", "--cached", "--name-only")
+    # A rename must keep both sides: moving a watched runtime file out of the
+    # tree is a contract change, and rename detection would hide its source.
+    output = _git("diff", "--cached", "--name-only", "--no-renames")
     return tuple(line for line in output.splitlines() if line)
 
 

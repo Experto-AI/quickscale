@@ -619,6 +619,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The generated admin pages have one template source.** A fresh `showcase_react` project
     renders its admin index and app-index overrides from the shared `common/templates/admin/`
     files, and the generator no longer carries shadowed root copies.
+  - **Runtime contract changes bind their adoption evidence.** A new generated-project step for a
+    changed core or shipped-module runtime tree cannot be `informational`: a core runtime change
+    records from the lockstep pin as `package` or from a verified manual edit, while a
+    shipped-module runtime change must bind the embedded module evidence under `modules/<name>/`.
+    The reissued scheduled-command steps check each installed module's effective enabled setting
+    and the module service's read, so a core-only upgrade leaves a stale embedded checkout
+    unadopted.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

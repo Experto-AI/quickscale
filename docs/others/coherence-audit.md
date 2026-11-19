@@ -31,7 +31,7 @@ Versions are lockstep at 0.90.0.
 | json-collections | First-class routed GET collections | 12 / 12 / 0 | Carried; the orgs paginator was rechecked |
 | scripts-gates | `scripts/gate_registry.json` `gates` rows | 26 / 26 / 0 | Implication recomputed: 0 local+hosted rows lack publish |
 | models | Module `models.py` classes, with approved abstract bases | 41 / 41 / 0 | No class added or removed in the delta (diff of `^class` lines) |
-| project-contract-steps | Top-level `id` entries in `project_contract.yml` | 132 / 132 / 0 | **Correction:** 132, not 126 (already 130 at `fbe6bda9`). 92 manual / 22 informational / 3 managed / 15 package / 0 region; 166 manual check pairs traced to source |
+| project-contract-steps | Top-level `id` entries in `project_contract.yml` | 136 / 136 / 0 | **Correction:** 136 after SA463's package step and four per-module steps; 96 manual / 21 informational / 3 managed / 16 package / 0 region; 177 manual check targets traced to source |
 | manifest-wiring-fields | Executable `wiring_projections` fields | 4 / 4 / 0 | apps, middleware, url_includes, pre_home_url_includes; `spa_routes` is now refused by name |
 | kit-consuming-modules | Modules whose templates load `qs_ui` | 7 / 7 / 0 | auth, billing, blog, CRM, forms, listings, orgs |
 | template-declaring-modules | Manifests that declare `templates` | 9 / 9 / 0 | Unchanged |
@@ -115,7 +115,7 @@ All namespace rows from the prior run hold. The delta added no new public name.
 | docs-content | O | active / partial | CLI surface complete; every section of `user_manual.md` walked; railway runbook prose and `module_architecture.md` MUST-rules not re-verified |
 | saas-selection-ui | P | active / complete | Carried |
 | organization-creation-transports | D | active / complete | Shared form/service rechecked |
-| project-contract-steps | R, L | active / complete | 132 steps; class semantics checked against the header; 166 manual check pairs traced; whether checks prove every prose obligation stays a stated limit |
+| project-contract-steps | R, L | active / complete | 136 steps; class semantics checked against the header; 177 manual check targets traced; whether checks prove every prose obligation stays a stated limit |
 | theme | P | active / complete | Kit tags, shell and all six kit JS files plus `auth.js` |
 | theme | Q | active / complete | Translation-tag census over generator, theme, kit and modules |
 | packages | N | active / complete | Seventeen distributions |
@@ -155,7 +155,7 @@ populations:
   - {id: theme, size: 1, inspected: 1, unknown: 0, discovery: "showcase_react generated scaffold"}
   - {id: saas-selection-ui, size: 2, inspected: 2, unknown: 0, discovery: "organization list and dashboard/select session route"}
   - {id: organization-creation-transports, size: 2, inspected: 2, unknown: 0, discovery: "orgs HTML and JSON creation routes"}
-  - {id: project-contract-steps, size: 126, inspected: 126, unknown: 0, discovery: "project_contract.yml top-level ids; 252 nested instructions"}
+  - {id: project-contract-steps, size: 136, inspected: 136, unknown: 0, discovery: "project_contract.yml top-level ids; 268 nested instructions"}
   - {id: org-page-shells, size: 6, inspected: 6, unknown: 0, discovery: "module page bases under the active-org shell"}
   - {id: kit-consuming-modules, size: 7, inspected: 7, unknown: 0, discovery: "modules whose templates load qs_ui"}
   - {id: template-declaring-modules, size: 9, inspected: 9, unknown: 0, discovery: "extension_surfaces containing templates"}
@@ -193,7 +193,7 @@ coverage:
   - {population: docs-content, aspect: O, activation: active, coverage: partial, runs_sampled: 0, last_basis: "c0fbb0d5", note: "user_manual.md walked; runbook prose and module_architecture MUST-rules unverified"}
   - {population: saas-selection-ui, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "ce5933b7", note: "carried; delta did not touch it"}
   - {population: organization-creation-transports, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "132 steps; class semantics vs header"}
+  - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "136 steps after SA463 (132 at the c0fbb0d5 basis); class semantics vs header"}
   - {population: project-contract-steps, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "166 manual check pairs traced to source"}
   - {population: theme, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "kit tags, shell and kit JS"}
   - {population: theme, aspect: Q, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "translation-tag census over generator, theme, kit and modules"}
@@ -281,18 +281,20 @@ items:
     resolution: "SA461 adds an optional aria_label to qs_select, names every orgs member-row role selector from its member, and adds a core module-template scan requiring aria_label or an id bound to a kit or native label; the pre-fix members select is the rejecting control and listings/forms are accepting controls."
   - id: contract-step-class-runtime-only
     kind: rule-violation
-    status: open
+    status: resolved
     verification: confirmed
     aspect: R
     secondary_aspects: [L]
     cost: ["ambiguity"]
     population: project-contract-steps
-    members_affected: ["sa373b-scheduled-enabled-setting"]
-    rule_ref: "project_contract.yml header :40-67 (class definitions)"
-    check: {kind: vintage-gate, state: observed-in-source, model: contract-based, note: "derives classes from changed paths; cannot see a runtime-only change declared informational"}
+    members_affected: ["sa373b-scheduled-enabled-setting-v2", "sa373b-scheduled-enabled-setting-analytics-v2", "sa373b-scheduled-enabled-setting-crm-v2", "sa373b-scheduled-enabled-setting-forms-v2", "sa373b-scheduled-enabled-setting-storage-v2"]
+    rule_ref: "project_contract.yml header (class definitions and the runtime-adoption clause)"
+    check: {kind: vintage-gate, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    verification_basis: "the focused vintage-gate controls and the live gate ran 2026-11-19"
+    resolution: "SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications."
   - id: post-commit-send-failure-status
     kind: rule-violation
     status: decided
@@ -654,34 +656,34 @@ gaps:
   - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
   - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
   - {id: 53, state: open, evidence: proposed, linked_item: post-commit-send-failure-status, note: "no check binds each post-commit sender to the decisions.md:698 status policy"}
-  - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
+  - {id: 54, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: contract-step-class-runtime-only, note: "SA463 watches quickscale_modules/<name>/src/ and refuses informational for core or shipped-module runtime changes; a core runtime change is package or manual, a module runtime change is manual and must bind every changed module with a modules/<name>/ target; the boundary keeps historical commits exempt. Rejecting controls are the pre-fix informational and core-pin-only shapes; accepting controls are the lockfile-only informational step, the package step and the bound manual step"}
   - {id: 55, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: generator-shadowed-admin-templates, note: "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"}
   - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
   - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
   - {id: 58, state: open, evidence: proposed, linked_item: paged-collection-stable-order, note: "nothing requires a paged collection's ordering to end on a unique key; crm ordering_fields let a client drop it"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 5 # 4 open + 1 decided
+  unique_confirmed_open: 4 # 3 open + 1 decided
   cost_defect: 2
   cost_collision: 0
   cost_tax: 1
-  cost_ambiguity: 3
-  current_resolved_confirmed: 17
+  cost_ambiguity: 2
+  current_resolved_confirmed: 18
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 4
+  open_enforcement_gaps: 3
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Five unique confirmed items need work (four `open`, one `decided`); four enforcement gaps are open.** Overlapping cost totals: **defect 2, collision 0, tax 1, ambiguity 3**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Seventeen current items are resolved and confirmed at source.
+**Four unique confirmed items need work (three `open`, one `decided`); three enforcement gaps are open.** Overlapping cost totals: **defect 2, collision 0, tax 1, ambiguity 2**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Eighteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 53, 54, 58 and 59 are open; gaps 51, 52, 55, 56 and 57 are closed.
+- Gaps 53, 58 and 59 are open; gaps 51, 52, 54, 55, 56 and 57 are closed.
 
 Ranking (§6): the two defects lead because a reader or user meets them on a supported path today. Paged ordering leads for exposure (8 API collections), despite medium confidence.
 
@@ -689,13 +691,12 @@ Ranking (§6): the two defects lead because a reader or user meets them on a sup
 |---|---|---|---|---|---|
 | 1 · `paged-collection-stable-order` | drift | H / json-collections | defect | 8 of 12 | open / medium |
 | 2 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 3 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
-| 4 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 5 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 3 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
+| 4 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Items 1, 3, 4, 5, 8 and 9 are resolved by SA435, SA460, SA461, SA462 and SA464; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1, 3, 4, 5, 6, 8 and 9 are resolved by SA435, SA460, SA461, SA462, SA463 and SA464; Item 2 stays open on its scheduled retirements. Items 4–8, 10 and 11 were new this run; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -915,20 +916,20 @@ All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/C
 
 | Effective declaration / state | Members / count | Source |
 |---|---|---|
-| present manual class, content_check declared | 91 contract IDs | `project_contract.yml`; 252 nested instructions |
-| present informational class | 22 IDs | Same declaration |
+| present manual class, content_check declared | 96 contract IDs | `project_contract.yml`; 268 nested instructions |
+| present informational class | 21 IDs | Same declaration |
 | present managed class | 3 IDs | Same declaration |
-| present package class | 10 IDs | Same declaration |
+| present package class | 16 IDs | Same declaration |
 | region class | absent / 0 | Closed vocabulary permits it; no current step uses it |
 | retired SPA cleanup step present | `sa390-spa-retirement` / 1 | Project contract; release note |
 
-Denominator 126 IDs; no duplicate top-level ID. **Already consistent:** class vocabulary agrees across loader/gate; all manual steps declare a check; module manifests/pyprojects share the release stamp. **Items:** none; `manifest-declared-surface` and `spa-retirement-residue` are resolved. The historical `sa235-module-shell-routes-v2` step (minimum 0.89.0) still tells an older project to regenerate routes from `spa_routes` (`project_contract.yml:377`); the later `sa390-spa-retirement` step supersedes it for any project crossing 0.90, and dated contract text may name retired artifacts (Proposed rule 4 of the prior run), so this is consistent by design. The contract's own steps are correctly classed. **Unknowns:** whether every content/hash predicate proves all prose obligations; actual adoption, downgrade/restore results.
+Denominator 136 IDs; no duplicate top-level ID. The class counts and 177 target total are the current declaration after SA463; the `c0fbb0d5` basis had 132 steps and 166 traced manual pairs, retained in the reconciliation history. **Already consistent:** class vocabulary agrees across loader/gate; all manual steps declare a check; module manifests/pyprojects share the release stamp. **Items:** none; `manifest-declared-surface` and `spa-retirement-residue` are resolved. The historical `sa235-module-shell-routes-v2` step (minimum 0.89.0) still tells an older project to regenerate routes from `spa_routes` (`project_contract.yml:377`); the later `sa390-spa-retirement` step supersedes it for any project crossing 0.90, and dated contract text may name retired artifacts (Proposed rule 4 of the prior run), so this is consistent by design. The contract's own steps are correctly classed. **Unknowns:** whether every content/hash predicate proves all prose obligations; actual adoption, downgrade/restore results.
 
 | Contract-step layout (L) / state | Count / value | Source |
 |---|---|---|
-| top-level IDs / nested adoption instructions | 126 / 252 | `project_contract.yml` |
-| class vocabulary | 91 manual, 22 informational, 3 managed, 10 package, 0 region | Same |
-| content checks / package minimums | 91 / 10 | Same |
+| top-level IDs / nested adoption instructions | 136 / 268 | `project_contract.yml` |
+| class vocabulary | 96 manual, 21 informational, 3 managed, 16 package, 0 region | Same |
+| content checks / package minimums | 96 / 16 | Same |
 | duplicate IDs | 0 | Same |
 
 ### S — Asynchronous work and delivery
@@ -1040,7 +1041,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Items 1, 3, 4, 5, 8 and 9 are resolved by SA435, SA460, SA461, SA462 and SA464. Item 2 remains open, and Items 6, 7, 10 and 11 remain current; §3 orders them by priority.
+Items 1, 3, 4, 5, 6, 8 and 9 are resolved by SA435, SA460, SA461, SA462, SA463 and SA464. Item 2 remains open, and Items 7, 10 and 11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1296,11 +1297,11 @@ not require a name remains with the technical audit.
 
 ### Item 6: R — A runtime-only contract step is classed `informational`
 
-**ID / kind / status:** `contract-step-class-runtime-only` · rule-violation · open (new).
+**ID / kind / status:** `contract-step-class-runtime-only` · rule-violation · resolved (new 2026-11-18; resolved by SA463, 2026-11-19).
 
-**Aspect / population / context:** R, with L secondary; `project-contract-steps` (132); the subgroup is the 16 steps whose change reaches the project only through package code. Coverage: complete.
+**Aspect / population / context:** R, with L secondary; `project-contract-steps` (136); the subgroup is the 16 steps whose change reaches the project only through package code. Coverage: complete.
 
-**Table / evidence:** 15 runtime-only steps are `package`, with a `package_minimum` that the installed pin proves. `sa373b-scheduled-enabled-setting` (`project_contract.yml:1116-1121`) is `informational`. Its own prose says "the shared scheduled-command refusal now resolves each module's manifest-declared enabled setting" and asks for an embedded-module update.
+**Table / evidence:** 15 runtime-only steps are `package`, with a `package_minimum` that the installed pin proves. At the audit basis `sa373b-scheduled-enabled-setting` (`project_contract.yml:1116-1121`) was `informational`. Its own prose says "the shared scheduled-command refusal now resolves each module's manifest-declared enabled setting" and asks for an embedded-module update.
 
 **Difference and cost — ambiguity.**
 - The header defines `informational` as "no generated-project runtime behavior changes" and routes a runtime-only change to `package` (`:40-67`).
@@ -1311,9 +1312,26 @@ not require a name remains with the technical audit.
 
 **Recommended rule (settled; compliance only):** a step whose change reaches the project only through package code is `package` and names its `package_minimum`.
 
-**Enforcement:** existing, observed in source. The vintage gate derives the class from changed paths, so it cannot see a runtime change made through module code (gap 54). Proposed: the gate also refuses `informational` for a step whose diff touches shipped module or core runtime code. Rejecting control: `sa373b`. Accepting control: a lockfile-only step.
+**Enforcement (delivered by SA463, 2026-11-19).** The vintage gate now watches
+`quickscale_modules/<name>/src/` as a runtime surface and refuses `informational` for a new step whose
+diff touches core or shipped-module runtime code. A core runtime change may be `package` with its
+`package_minimum` or `manual`; a shipped-module runtime change is `manual` and must bind every
+changed module with a content-check target under `modules/<name>/`. The `runtime_adoption_since`
+boundary keeps historical commits exempt. Gap 54 is closed. Rejecting controls: the pre-fix
+`informational` classification and a core-pin-only module step. Accepting controls: a lockfile-only
+`informational` step, a `package` core-runtime step and a bound `manual` module step. A content check proves the declared text is present; a deliberately edited comment that reproduces the block and the source read is outside a text check, as with every content check.
 
-**Migration / acceptance:** step IDs are persisted adoption records, so reissue the step as `sa373b-…-v2` with class `package`, as SA432 did for `sa413-log-redaction-v2`. Owner: `unassigned`.
+**Migration / acceptance:** step IDs are persisted adoption records, so the steps are reissued as
+`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2`. They are `manual` rather than `package` because the embedded
+module update is independently required and a `package` step cannot carry the check that binds it;
+the check reads each installed module's `modules/<name>/module.yml` enabled-setting declaration, so
+a core-pin-only upgrade leaves the step outstanding. Owner: `unassigned`.
+
+**Resolution (SA463, 2026-11-19):** the reissued helper is the package step `sa373b-scheduled-enabled-setting-v2`, with four manual steps
+`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` (class `manual`, each scoped by `requires_modules` to a non-optional `modules/<module>/module.yml`
+block and the module service's `settings.QS_<MODULE>_ENABLED` read), and the gate's runtime-adoption clause refuses the old `informational` and core-pin-only
+shapes while accepting updated consumers, the package core-runtime control and lockfile-only
+documentation controls. Existing recorded step IDs are preserved.
 
 **Confidence:** high on the class mismatch; whether any project skipped the module update is unknown.
 
@@ -1449,13 +1467,13 @@ The rules below are proposals; Items 3–5 and 8's checks are delivered, and the
 8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
 
 **Compliance work under settled rules:**
-- Item 6: reissue `sa373b` as `package`.
+- Item 6: SA463 reissues `sa373b` as the package step `sa373b-scheduled-enabled-setting-v2` plus four `sa373b-scheduled-enabled-setting-<module>-v2` manual steps, and the gate refuses `informational` for core or shipped-module runtime changes.
 - Item 7: forms surfaces its failed send, or the decision records forms as an exception.
 - Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
 
 ## 7. Enforcement gaps
 
-Four gaps are open (53, 54, 58 and 59); gaps 44, 47–52 and 55–57 are closed. Each is counted once per rule.
+Three gaps are open (53, 58 and 59); gaps 44, 47–52, 54 and 55–57 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1466,7 +1484,7 @@ Four gaps are open (53, 54, 58 and 59); gaps 44, 47–52 and 55–57 are closed.
 | 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
 | 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
 | 53 | open (proposed) | No check binds post-commit senders to `decisions.md:698` | `post-commit-send-failure-status` |
-| 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
+| 54 | closed (source and run) | SA463 watches `quickscale_modules/<name>/src/` and refuses `informational` for core or shipped-module runtime changes; a core runtime step is `package` or `manual`, a shipped-module runtime step is `manual` and must bind every changed module with a `modules/<name>/` target. The pre-fix `informational` and core-pin-only shapes are the rejecting controls; the lockfile-only `informational` step, the `package` core-runtime step and the bound `manual` module step are the accepting controls; the focused gate suite and the live gate pass | `contract-step-class-runtime-only` |
 | 55 | closed (source and run) | SA462's `test_themes.py` `_shadowed_root_templates` scan rejects a root template whose emitted path a `common/` copy claims; the pre-fix root admin pair is the rejecting control, and an unshadowed root template plus a theme-specific override are accepting controls | `generator-shadowed-admin-templates` |
 | 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
@@ -1606,6 +1624,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 **2026-11-19 — post-delivery SA461.** `module-page-main-landmark` and `kit-select-accessible-name` are resolved: the analytics dashboard renders inside the shell's single `<main>`, each orgs member-row role selector carries a per-member `aria_label` through the kit's optional `qs_select` argument, and `quickscale_core/tests/test_module_page_style_contract.py` scans module templates for a nested `<main>` and for unnamed `qs_select`/`qs_input`/`qs_textarea` controls. Gap 56 is closed. Counts: six items need work (five open, one decided), sixteen current items resolved and confirmed, five open enforcement gaps.
 
 **2026-11-19 — post-delivery SA462.** `generator-shadowed-admin-templates` is resolved: the root `templates/admin/{index,app_index}.html.j2` pair is deleted, `common/templates/admin/` is the shared fallback and the source when no theme override exists, and `test_themes.py` asserts the theme-then-common mapping and rejects a root template shadowed by a `common/` copy. Gap 55 is closed. Counts: five items need work (four open, one decided), seventeen current items resolved and confirmed, four open enforcement gaps.
+
+**2026-11-19 — post-delivery SA463.** `contract-step-class-runtime-only` is resolved: the helper is reissued as the package step `sa373b-scheduled-enabled-setting-v2`, and the four manual steps `sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` are each scoped by `requires_modules` to a non-optional `modules/<module>/module.yml` block and the module service's `settings.QS_<MODULE>_ENABLED` read, and the vintage gate refuses `informational` for core or shipped-module runtime changes. A core runtime change is `package` or `manual`; a shipped-module runtime change is `manual` and must bind every changed module through a `modules/<name>/` target. The `runtime_adoption_since` boundary keeps historical commits exempt. Gap 54 is closed. Counts: four items need work (three open, one decided), eighteen current items resolved and confirmed, three open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|

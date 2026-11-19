@@ -44,6 +44,7 @@ from quickscale_cli.commands.contract_vintage import (
 )
 from quickscale_core.contracts.adoption_checks import (
     CHECK_FAILED,
+    CHECK_NOT_APPLICABLE,
     CHECK_PASSED,
     check_contract_content,
 )
@@ -136,8 +137,26 @@ def _write_declared_content_checks(
                     f"{step.id} declares a sha256 check; this fixture cannot "
                     "synthesize its target"
                 )
+            if content_target.path.startswith("modules/"):
+                module_name = content_target.path.split("/")[1]
+                if module_name not in modules:
+                    # The fixture owns only the modules it declares; an
+                    # absent optional module target already verifies.
+                    continue
             target = project / content_target.path.replace("{package}", package)
             target.parent.mkdir(parents=True, exist_ok=True)
+            if content_target.manifest_enabled_setting is not None:
+                module_name = content_target.path.split("/")[1]
+                source_manifest = (
+                    Path(__file__).parents[2]
+                    / "quickscale_modules"
+                    / module_name
+                    / "module.yml"
+                )
+                target.write_text(
+                    source_manifest.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+                continue
             prefix = target.read_text(encoding="utf-8") if target.exists() else ""
             if content_target.logging_handlers_require_filter is not None:
                 required = content_target.logging_handlers_require_filter
@@ -2967,14 +2986,15 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
         installed_modules=modules,
     )
 
-    # A check on an embedded module's own source (``modules/<name>/...``)
-    # cannot exist in a generated project before ``apply`` embeds it; verify
-    # the shipped module source that `quickscale update` installs instead.
+    # A check on an embedded module's own manifest or source
+    # (``modules/<name>/...``) cannot exist in a generated project before
+    # ``apply`` embeds it; verify the shipped module tree that
+    # `quickscale update` installs instead.
     repository_root = Path(__file__).parents[2]
     for failure in failures:
         step = next(step for step in steps if step.id == failure.step_id)
         parts = failure.path.split("/")
-        assert parts[0] == "modules" and len(parts) > 3, failure
+        assert parts[0] == "modules" and len(parts) >= 3, failure
         check = step.content_check
         assert check is not None
         target = next(
@@ -2985,6 +3005,14 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
         assert target.sha256 is None
         source = repository_root / "quickscale_modules" / "/".join(parts[1:])
         assert source.is_file(), failure
+        if target.manifest_enabled_setting is not None:
+            manifest = load_manifest_from_path(source, require_vintage_id=False)
+            assert (
+                manifest.get_django_settings_mapping()["enabled"]
+                == target.manifest_enabled_setting
+            )
+            continue
+        assert target.contains is not None
         assert target.contains in source.read_text(encoding="utf-8")
 
     unverified = tuple(
@@ -3131,6 +3159,141 @@ def test_confirmed_update_defers_an_embedded_module_check_until_after_the_pull(
     _module_update._validate_update_preconditions(
         state, project, acknowledged=True, confirming=True
     )
+
+
+def test_scheduled_enabled_steps_bind_installed_module_evidence(
+    tmp_path: Path,
+) -> None:
+    """Stale, wrong, missing, absent and updated evidence stay distinct (SA463)."""
+    declared = {step.id: step for step in load_project_contract_vintage().steps}
+    assert declared["sa373b-scheduled-enabled-setting-v2"].step_class == "package"
+    steps = [
+        step
+        for step in declared.values()
+        if step.id.startswith("sa373b-scheduled-enabled-setting-")
+        and step.step_class == "manual"
+    ]
+    assert len(steps) == 4
+    forms = next(step for step in steps if "forms" in step.id)
+    check = forms.content_check
+    assert check is not None
+    assert check.requires_modules == ("forms",)
+    assert check.targets[0].path == "modules/forms/module.yml"
+    assert check.targets[0].manifest_enabled_setting == "QS_FORMS_ENABLED"
+    assert check.targets[1].path.endswith("/services.py")
+    assert check.targets[1].contains == "settings.QS_FORMS_ENABLED"
+    assert all(target.optional is False for target in check.targets)
+
+    repository_root = Path(__file__).parents[2]
+    current = (repository_root / "quickscale_modules/forms/module.yml").read_text(
+        encoding="utf-8"
+    )
+    current_source = (
+        repository_root
+        / "quickscale_modules/forms/src/quickscale_modules_forms/services.py"
+    ).read_text(encoding="utf-8")
+    project = tmp_path / "example"
+    module = project / "modules" / "forms"
+    source = module / "src" / "quickscale_modules_forms" / "services.py"
+    module.mkdir(parents=True)
+    source.parent.mkdir(parents=True)
+    source.write_text(current_source, encoding="utf-8")
+
+    def run() -> tuple[str, ...]:
+        return tuple(
+            result.outcome
+            for result in check_contract_content(
+                forms, project, package="example", installed_modules=("forms",)
+            )
+        )
+
+    stale = current.replace(
+        "django_setting: QS_FORMS_ENABLED",
+        "django_setting: QUICKSCALE_FORMS_ENABLED",
+    )
+    (module / "module.yml").write_text(stale, encoding="utf-8")
+    assert run()[0] == CHECK_FAILED
+
+    wrong = current.replace(
+        "django_setting: QS_FORMS_ENABLED",
+        "django_setting: QS_FORMS_ENABLED_LEGACY",
+    )
+    (module / "module.yml").write_text(wrong, encoding="utf-8")
+    assert run()[0] == CHECK_FAILED
+
+    (module / "module.yml").write_bytes(b"\xff")
+    assert run()[0] == CHECK_FAILED
+
+    (module / "module.yml").write_text(current.replace("\n", "\r\n"), encoding="utf-8")
+    assert run() == (CHECK_PASSED, CHECK_PASSED)
+
+    (module / "module.yml").unlink()
+    assert run()[0] == CHECK_FAILED
+
+    assert (
+        check_contract_content(forms, project, package="example", installed_modules=())[
+            0
+        ].outcome
+        == CHECK_NOT_APPLICABLE
+    )
+
+    (module / "module.yml").write_text(current, encoding="utf-8")
+    assert run() == (CHECK_PASSED, CHECK_PASSED)
+
+
+def test_scheduled_enabled_requires_the_pin_and_module_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The core pin and the embedded module are independent prerequisites."""
+    declared = {step.id: step for step in load_project_contract_vintage().steps}
+    package = declared["sa373b-scheduled-enabled-setting-v2"]
+    forms = declared["sa373b-scheduled-enabled-setting-forms-v2"]
+    steps = (package, forms)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=("forms",))
+    current = (project / "modules/forms/module.yml").read_text(encoding="utf-8")
+    stale = current.replace(
+        "django_setting: QS_FORMS_ENABLED",
+        "django_setting: QUICKSCALE_FORMS_ENABLED",
+    )
+
+    _write_core_pin(project, ">=0.89.0,<0.90.0")
+    state = _state("0.90.0", modules=("forms",))
+    adoption = _contract_vintage.apply_contract_adoption(state, project_path=project)
+    assert adoption is not None
+    assert "sa373b-scheduled-enabled-setting-forms-v2" in (
+        state.project.adopted_contract_steps or ()
+    )
+    assert "sa373b-scheduled-enabled-setting-v2" not in (
+        state.project.adopted_contract_steps or ()
+    )
+    assert not adoption.complete
+
+    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    (project / "modules/forms/module.yml").write_text(stale, encoding="utf-8")
+    state = _state("0.90.0", modules=("forms",))
+    adoption = _contract_vintage.apply_contract_adoption(state, project_path=project)
+    assert adoption is not None
+    assert "sa373b-scheduled-enabled-setting-v2" in (
+        state.project.adopted_contract_steps or ()
+    )
+    assert "sa373b-scheduled-enabled-setting-forms-v2" not in (
+        state.project.adopted_contract_steps or ()
+    )
+    assert not adoption.complete
+
+    (project / "modules/forms/module.yml").write_text(current, encoding="utf-8")
+    state = _state("0.90.0", modules=("forms",))
+    adoption = _contract_vintage.apply_contract_adoption(state, project_path=project)
+    assert adoption is not None
+    assert adoption.complete
+    assert set(state.project.adopted_contract_steps or ()) == {
+        "sa373b-scheduled-enabled-setting-v2",
+        "sa373b-scheduled-enabled-setting-forms-v2",
+    }
 
 
 def test_preflight_defers_only_checks_the_region_sync_can_write(

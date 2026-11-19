@@ -13,6 +13,14 @@ emits, and the destination's ownership decides what the operator must do.
 because the installed pin carries it; every other destination is user-owned
 and therefore ``manual``.
 
+SA463 also watches the shipped modules' runtime trees.  A change under
+``quickscale_modules/<name>/src/`` reaches an existing project through the
+embedded module, not the core pin, so it is never ``informational`` or
+``package``: the new step is ``manual`` and binds that module's update evidence
+with a content-check target under ``modules/<name>/``.  The runtime clause
+applies from the declaration's ``runtime_adoption_since`` boundary onward, so
+history reviewed under the earlier class rule stays exempt.
+
 The vocabulary mirrors the authoritative path constants in
 ``quickscale_core`` (``DEFAULT_MANAGED_WIRING_PATHS``,
 ``DEFAULT_MANAGED_PROJECT_PATHS``, ``managed_region_paths``).  The gate keeps
@@ -32,6 +40,10 @@ from _vintage_emission import (
     _mapping_changed_destinations,
 )
 from _vintage_manifest import DECLARATION_PATH, DeclaredStep, Violation
+from _vintage_module_runtime import (
+    _content_check_target_entries,
+    _module_runtime_modules,
+)
 
 STEP_CLASS_INFORMATIONAL = "informational"
 STEP_CLASS_MANAGED = "managed"
@@ -111,18 +123,24 @@ _REGION_ACCEPTABLE = frozenset({STEP_CLASS_REGION, STEP_CLASS_MANUAL})
 _CI_OUTSIDE_ACCEPTABLE = frozenset({STEP_CLASS_INFORMATIONAL, STEP_CLASS_MANUAL})
 _INFORMATIONAL_ACCEPTABLE = frozenset({STEP_CLASS_INFORMATIONAL})
 _MANUAL_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL})
-#: A public runtime-module change reaches a project through the versioned
-#: dependency, so it is either a package-only fix or a user-owned edit
-#: (manual).  A runtime-only change is the one shape that may declare
-#: ``package``; a commit that also changes an emitted destination is not
-#: package-only, because the pin cannot prove that destination.
-_RUNTIME_ACCEPTABLE = frozenset({STEP_CLASS_INFORMATIONAL, STEP_CLASS_MANUAL})
-_RUNTIME_ONLY_ACCEPTABLE = frozenset(
+#: A public core runtime-module change reaches a project through the versioned
+#: dependency, so ``package`` is its canonical proof and a user-owned edit
+#: (``manual``) also satisfies the evidence.  ``informational`` claims no
+#: generated-project runtime behavior changed, which the runtime watch
+#: contradicts (SA463).  A commit that also changes an emitted destination is
+#: not package-only, because the pin cannot prove that destination.
+_RUNTIME_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL})
+_RUNTIME_ONLY_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL, STEP_CLASS_PACKAGE})
+#: History reviewed before ``runtime_adoption_since`` keeps the prior reading.
+_LEGACY_RUNTIME_ACCEPTABLE = frozenset({STEP_CLASS_INFORMATIONAL, STEP_CLASS_MANUAL})
+_LEGACY_RUNTIME_ONLY_ACCEPTABLE = frozenset(
     {STEP_CLASS_INFORMATIONAL, STEP_CLASS_MANUAL, STEP_CLASS_PACKAGE}
 )
+#: A shipped module's runtime code is not carried by the core pin, so the
+#: embedded module update is the adoption: only a manual step can bind it.
+_MODULE_RUNTIME_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL})
 
 _DOTTED_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
-
 _REGION_START_RE = re.compile(r"^\s*# QuickScale .* \(managed\)\s*$")
 #: The generated templates append the end marker to a Jinja expression line
 #: (``{{ module_make }}# End ...``), so the marker is searched, not anchored.
@@ -254,7 +272,9 @@ def acceptable_step_classes(
     template_destinations: Iterable[str] = (),
     mapping_destinations: Iterable[str] = (),
     runtime_paths: Iterable[str] = (),
+    module_runtime_paths: Iterable[str] = (),
     region_confined: bool = False,
+    runtime_adoption_checked: bool = True,
 ) -> frozenset[str] | None:
     """
     Return the classes a new step may declare for one emitted change.
@@ -262,13 +282,17 @@ def acceptable_step_classes(
     The strongest ownership among the changed destinations decides the class;
     same-rank destinations intersect their accepted classes.  A lockfile-only
     change is therefore informational and a user-owned change is manual, while
-    a manual declaration is still accepted for a managed change.  ``None``
-    means the emission mapping was unavailable, so the class cannot be derived;
-    the caller still validates the declared shape.
+    a manual declaration is still accepted for a managed change.  A core
+    runtime change is package-only or manual; a shipped module runtime change
+    is manual only, because the embedded module update is its evidence
+    (SA463).  ``None`` means the emission mapping was unavailable, so the class
+    cannot be derived; the caller still validates the declared shape.  Before
+    ``runtime_adoption_since`` the prior acceptance is kept.
     """
     destinations = [*template_destinations, *mapping_destinations]
     has_runtime = bool(tuple(runtime_paths))
-    if not destinations and not has_runtime:
+    module_paths = tuple(module_runtime_paths) if runtime_adoption_checked else ()
+    if not destinations and not has_runtime and not module_paths:
         return None
 
     requirements = [
@@ -276,12 +300,17 @@ def acceptable_step_classes(
         for destination in destinations
     ]
     if has_runtime:
-        requirements.append(
-            (
-                _RANK_MANUAL,
-                _RUNTIME_ONLY_ACCEPTABLE if not destinations else _RUNTIME_ACCEPTABLE,
+        runtime_acceptable = _RUNTIME_ONLY_ACCEPTABLE if not destinations else _RUNTIME_ACCEPTABLE
+        if not runtime_adoption_checked:
+            runtime_acceptable = (
+                _LEGACY_RUNTIME_ONLY_ACCEPTABLE if not destinations else _LEGACY_RUNTIME_ACCEPTABLE
             )
-        )
+        requirements.append((_RANK_MANUAL, runtime_acceptable))
+    if module_paths and not has_runtime:
+        # A mixed commit may carry the core pin's package step plus one scoped
+        # manual step per changed module; the coverage rule still proves each
+        # module, so the package proof is not accepted on its own.
+        requirements.append((_RANK_MANUAL, _MODULE_RUNTIME_ACCEPTABLE))
     strongest = max(rank for rank, _ in requirements)
     acceptable: frozenset[str] | None = None
     for rank, allowed in requirements:
@@ -302,10 +331,12 @@ def _content_check_target_problem(raw_target: object) -> str | None:
     contains = raw_target.get("contains")
     sha256 = raw_target.get("sha256")
     required_filter = raw_target.get("logging_handlers_require_filter")
-    if sum(mode is not None for mode in (contains, sha256, required_filter)) != 1:
+    enabled_setting = raw_target.get("manifest_enabled_setting")
+    if sum(mode is not None for mode in (contains, sha256, required_filter, enabled_setting)) != 1:
         return (
             "declares a content/hash target with exactly one of "
-            "contains/sha256/logging_handlers_require_filter required"
+            "contains/sha256/logging_handlers_require_filter/"
+            "manifest_enabled_setting required"
         )
     if contains is not None and (not isinstance(contains, str) or not contains):
         return "declares a content/hash target with an empty contains value"
@@ -315,6 +346,10 @@ def _content_check_target_problem(raw_target: object) -> str | None:
         not isinstance(required_filter, str) or not required_filter
     ):
         return "declares a content/hash target with an empty logging filter name"
+    if enabled_setting is not None and (
+        not isinstance(enabled_setting, str) or not enabled_setting
+    ):
+        return "declares a content/hash target with an empty manifest enabled setting"
     return None
 
 
@@ -360,7 +395,13 @@ def content_check_problem(raw_check: object) -> str | None:
 
     if any(
         key in raw_check
-        for key in ("path", "contains", "sha256", "logging_handlers_require_filter")
+        for key in (
+            "path",
+            "contains",
+            "sha256",
+            "logging_handlers_require_filter",
+            "manifest_enabled_setting",
+        )
     ):
         return "declares a content/hash check that mixes one target with a targets list"
     raw_targets = raw_check.get("targets")
@@ -384,6 +425,8 @@ def _step_class_violations(
     mapping_changed: bool,
     revisions: tuple[str | None, ...],
     region_confined: bool,
+    module_runtime_paths: tuple[str, ...] = (),
+    runtime_adoption_checked: bool = True,
 ) -> list[Violation]:
     """
     Validate the class and content check of every newly declared step (SA336a).
@@ -400,6 +443,11 @@ def _step_class_violations(
     not carry ``package_minimum``.  When the mapping is unavailable the class
     cannot be derived, so only the declared shape is checked rather than
     guessing.
+
+    A changed shipped module runtime tree is evidence the core pin does not
+    carry (SA463): its new step is manual, and each changed module needs a
+    content-check target under ``modules/<module>/`` so the embedded update is
+    bound.  The clause applies from ``runtime_adoption_since`` onward.
     """
     if not new_ids:
         return []
@@ -408,7 +456,9 @@ def _step_class_violations(
         template_destinations=_destinations_for_template_paths(template_paths, revisions),
         mapping_destinations=(_mapping_changed_destinations(commit) if mapping_changed else ()),
         runtime_paths=runtime_paths,
+        module_runtime_paths=module_runtime_paths,
         region_confined=region_confined,
+        runtime_adoption_checked=runtime_adoption_checked,
     )
     violations: list[Violation] = []
     for step_id in sorted(new_ids):
@@ -417,74 +467,237 @@ def _step_class_violations(
             # The id-only and body parsers disagree only on a malformed
             # declaration, which the id parser already fails closed on.
             continue
-        step_class = step.step_class
-        if not isinstance(step_class, str) or step_class not in STEP_CLASSES:
-            violations.append(
-                Violation(
-                    commit,
-                    subject,
-                    (DECLARATION_PATH,),
-                    reason=f"new step {step_id} declares no valid class",
-                )
+        violations.extend(
+            _one_step_class_violations(
+                commit=commit,
+                subject=subject,
+                step_id=step_id,
+                step=step,
+                acceptable=acceptable,
+                module_runtime_paths=module_runtime_paths,
+                runtime_adoption_checked=runtime_adoption_checked,
             )
+        )
+    violations.extend(
+        _module_coverage_violations(
+            commit=commit,
+            subject=subject,
+            steps=steps,
+            new_ids=new_ids,
+            module_runtime_paths=module_runtime_paths,
+            runtime_adoption_checked=runtime_adoption_checked,
+        )
+    )
+    return violations
+
+
+def _module_evidence_violations(
+    *,
+    commit: str,
+    subject: str,
+    step_id: str,
+    step: DeclaredStep,
+    check_problem: str | None,
+    module_runtime_paths: tuple[str, ...],
+    runtime_adoption_checked: bool,
+) -> list[Violation]:
+    """Require a module-scoped, non-optional evidence target per step."""
+    if not (
+        runtime_adoption_checked
+        and module_runtime_paths
+        and step.step_class == STEP_CLASS_MANUAL
+        and check_problem is None
+    ):
+        return []
+    check = step.content_check if isinstance(step.content_check, dict) else {}
+    raw_requires = check.get("requires_modules", [])
+    requires = (
+        tuple(module for module in raw_requires if isinstance(module, str))
+        if isinstance(raw_requires, list)
+        else ()
+    )
+    targets = _content_check_target_entries(check)
+    if not any(
+        isinstance(target.get("path"), str) and target["path"].startswith("modules/")
+        for target in targets
+    ):
+        # A project-wide manual step is independent evidence; the module
+        # coverage check still requires a scoped step for every changed module.
+        return []
+    if len(requires) != 1:
+        return [
+            Violation(
+                commit,
+                subject,
+                (DECLARATION_PATH,),
+                reason=(
+                    f"new manual step {step_id} must declare exactly one module in requires_modules"
+                ),
+            )
+        ]
+    module_name = requires[0]
+    prefix = f"modules/{module_name}/"
+    if any(
+        isinstance(target.get("path"), str)
+        and (target["path"] == prefix[:-1] or target["path"].startswith(prefix))
+        and target.get("optional") is not True
+        for target in targets
+    ):
+        return []
+    return [
+        Violation(
+            commit,
+            subject,
+            (DECLARATION_PATH,),
+            reason=(
+                f"new manual step {step_id} must bind the embedded "
+                f"{module_name} module evidence with a non-optional content "
+                f"check under {prefix}"
+            ),
+        )
+    ]
+
+
+def _module_coverage_violations(
+    *,
+    commit: str,
+    subject: str,
+    steps: Mapping[str, DeclaredStep],
+    new_ids: set[str],
+    module_runtime_paths: tuple[str, ...],
+    runtime_adoption_checked: bool,
+) -> list[Violation]:
+    """Require the new manual steps to cover every changed module."""
+    if not (runtime_adoption_checked and module_runtime_paths):
+        return []
+    covered: set[str] = set()
+    for step_id in sorted(new_ids):
+        step = steps.get(step_id)
+        if step is None or step.step_class != STEP_CLASS_MANUAL:
             continue
-        if step_class == STEP_CLASS_PACKAGE:
-            problem = package_minimum_problem(step.package_minimum)
-            if problem is not None:
-                violations.append(
-                    Violation(
-                        commit,
-                        subject,
-                        (DECLARATION_PATH,),
-                        reason=f"new package step {step_id} {problem}",
-                    )
-                )
-            if step.content_check is not None:
-                violations.append(
-                    Violation(
-                        commit,
-                        subject,
-                        (DECLARATION_PATH,),
-                        reason=(
-                            f"new package step {step_id} declares a content/hash "
-                            "check; the installed pin is its proof"
-                        ),
-                    )
-                )
-        elif step.package_minimum is not None:
+        if content_check_problem(step.content_check) is not None:
+            continue
+        check = step.content_check if isinstance(step.content_check, dict) else {}
+        raw_requires = check.get("requires_modules", [])
+        requires = (
+            tuple(module for module in raw_requires if isinstance(module, str))
+            if isinstance(raw_requires, list)
+            else ()
+        )
+        if len(requires) != 1:
+            continue
+        module_name = requires[0]
+        prefix = f"modules/{module_name}/"
+        if any(
+            isinstance(target.get("path"), str)
+            and (target["path"] == prefix[:-1] or target["path"].startswith(prefix))
+            and target.get("optional") is not True
+            for target in _content_check_target_entries(check)
+        ):
+            covered.add(module_name)
+    return [
+        Violation(
+            commit,
+            subject,
+            (DECLARATION_PATH,),
+            reason=(f"no new manual step binds the embedded {module_name} module evidence"),
+        )
+        for module_name in _module_runtime_modules(module_runtime_paths)
+        if module_name not in covered
+    ]
+
+
+def _one_step_class_violations(
+    *,
+    commit: str,
+    subject: str,
+    step_id: str,
+    step: DeclaredStep,
+    acceptable: frozenset[str] | None,
+    module_runtime_paths: tuple[str, ...],
+    runtime_adoption_checked: bool,
+) -> list[Violation]:
+    """Validate one new step's class, proof and module evidence."""
+    step_class = step.step_class
+    if not isinstance(step_class, str) or step_class not in STEP_CLASSES:
+        return [
+            Violation(
+                commit,
+                subject,
+                (DECLARATION_PATH,),
+                reason=f"new step {step_id} declares no valid class",
+            )
+        ]
+    violations: list[Violation] = []
+    if step_class == STEP_CLASS_PACKAGE:
+        problem = package_minimum_problem(step.package_minimum)
+        if problem is not None:
             violations.append(
                 Violation(
                     commit,
                     subject,
                     (DECLARATION_PATH,),
-                    reason=(f"new step {step_id} declares package_minimum on a {step_class} step"),
+                    reason=f"new package step {step_id} {problem}",
                 )
             )
-        if step_class == STEP_CLASS_MANUAL or (
-            step.content_check is not None and step_class != STEP_CLASS_PACKAGE
-        ):
-            problem = content_check_problem(step.content_check)
-            if problem is not None:
-                qualifier = "new manual step" if step_class == STEP_CLASS_MANUAL else "new step"
-                violations.append(
-                    Violation(
-                        commit,
-                        subject,
-                        (DECLARATION_PATH,),
-                        reason=f"{qualifier} {step_id} {problem}",
-                    )
-                )
-        if acceptable is not None and step_class not in acceptable:
-            allowed = " or ".join(sorted(acceptable))
+        if step.content_check is not None:
             violations.append(
                 Violation(
                     commit,
                     subject,
                     (DECLARATION_PATH,),
                     reason=(
-                        f"new step {step_id} declares class {step_class!r}; "
-                        f"the changed files require {allowed}"
+                        f"new package step {step_id} declares a content/hash "
+                        "check; the installed pin is its proof"
                     ),
                 )
             )
+    elif step.package_minimum is not None:
+        violations.append(
+            Violation(
+                commit,
+                subject,
+                (DECLARATION_PATH,),
+                reason=(f"new step {step_id} declares package_minimum on a {step_class} step"),
+            )
+        )
+    check_problem: str | None = None
+    if step_class == STEP_CLASS_MANUAL or (
+        step.content_check is not None and step_class != STEP_CLASS_PACKAGE
+    ):
+        check_problem = content_check_problem(step.content_check)
+        if check_problem is not None:
+            qualifier = "new manual step" if step_class == STEP_CLASS_MANUAL else "new step"
+            violations.append(
+                Violation(
+                    commit,
+                    subject,
+                    (DECLARATION_PATH,),
+                    reason=f"{qualifier} {step_id} {check_problem}",
+                )
+            )
+    violations.extend(
+        _module_evidence_violations(
+            commit=commit,
+            subject=subject,
+            step_id=step_id,
+            step=step,
+            check_problem=check_problem,
+            module_runtime_paths=module_runtime_paths,
+            runtime_adoption_checked=runtime_adoption_checked,
+        )
+    )
+    if acceptable is not None and step_class not in acceptable:
+        allowed = " or ".join(sorted(acceptable))
+        violations.append(
+            Violation(
+                commit,
+                subject,
+                (DECLARATION_PATH,),
+                reason=(
+                    f"new step {step_id} declares class {step_class!r}; "
+                    f"the changed files require {allowed}"
+                ),
+            )
+        )
     return violations

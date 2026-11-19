@@ -46,12 +46,16 @@ check-commit-testimony:
 # to any template the generator emits (the watched set derives from the
 # generator's emission mapping), a generator change that alters the emitted
 # file set, a change to a public module of quickscale_core.runtime (the runtime
-# surface every generated project imports), or a module manifest step whose
-# text changes without a new id requires a fresh adoption step id in the same
-# commit (the project declaration or the module manifest), so a generated-project
-# contract change cannot ship without its adoption steps.  A private
-# (underscore-prefixed) runtime module is an internal refactor and stays
-# outside the rule.
+# surface every generated project imports), a change under a shipped module's
+# runtime tree (quickscale_modules/<name>/src/, which reaches a project through
+# the embedded copy), or a module manifest step whose text changes without a
+# new id requires a fresh adoption step id in the same commit (the project
+# declaration or the module manifest), so a generated-project contract change
+# cannot ship without its adoption steps.  A runtime change may not declare
+# `informational`: a core runtime change is `package` or `manual`, while a
+# shipped module runtime change is `manual` and binds the module update through
+# a modules/<name>/ content target.  A private (underscore-prefixed) runtime
+# module is an internal refactor and stays outside the rule.
 check-project-contract-vintage:
 	@$(PYTHON) scripts/check_project_contract_vintage.py
 

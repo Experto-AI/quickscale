@@ -41,8 +41,9 @@
 # through the installed `quickscale-core` lockstep pin, with no project-file
 # edit), or `informational` (no generated-project runtime behavior changes:
 # tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
-# the target and either text it must contain, its SHA-256 digest, or the filter
-# every handler in every `LOGGING` block must list.  The
+# the target and either text it must contain, its SHA-256 digest, the filter
+# every handler in every `LOGGING` block must list, or the enabled setting its
+# module manifest declares.  The
 # loader refuses a manual step without one.  The vintage gate's new-step class
 # rule applies from `step_classes_since` onward, and it refuses a new manual
 # step that declares no content/hash check.
@@ -97,8 +98,26 @@
 # the same id only when the step declares `prose_only: true`, the explicit
 # reviewed marker.  The rule applies from `step_identity_since` onward;
 # history reviewed under the earlier id-only and class rules stays exempt.
+#
+# SA463 makes runtime adoption evidence explicit.  A new step for a changed
+# public `quickscale_core.runtime` module cannot be `informational`: the
+# installed pin carries the behavior, so only `package` (with its
+# `package_minimum`) or `manual` can adopt it.  A change under a shipped
+# module's runtime tree (`quickscale_modules/<name>/src/`) is also a contract
+# change: the core pin does not prove the embedded copy, so each changed
+# module needs its own `manual` step, scoped to that module and carrying a
+# non-optional target under `modules/<name>/`; individually scoped steps
+# collectively cover the changed modules, and both `informational` and
+# `package` are refused for them.  A comment- or docstring-only Python edit
+# changes no behavior and is not a runtime change.  The clause applies from the
+# commit that introduces `runtime_adoption_since` onward, so history reviewed
+# under the earlier class rule stays exempt.  A commit that changes both
+# runtime surfaces may carry the pin-proven `package` step for the core part
+# plus one `manual` step per changed module; the module coverage rule still
+# requires each changed module's non-optional evidence.
 runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
+runtime_adoption_since: "0.90.0"
 step_identity_since: "0.90.0"
 
 steps:
@@ -1113,12 +1132,73 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current templates/index.html: the React shell reads the frontend origin from settings.QS_FRONTEND_ORIGIN and the deployment mode from settings.QS_ORGS_MODE, so a project that adopts only one side reports a stale stylesheet origin or deployment mode. Rebuild the frontend after the edit."
 
-  - id: sa373b-scheduled-enabled-setting
-    class: informational
+  - id: sa373b-scheduled-enabled-setting-v2
+    class: package
+    package_minimum: "0.90.0"
     minimum: "0.90.0"
-    title: "Adopt the manifest-declared enabled setting in scheduled commands"
+    title: "Adopt the shared scheduled-command enabled-setting resolution"
     adoption_steps:
-      - "No project file edit is required: the shared scheduled-command refusal now resolves each module's manifest-declared enabled setting, so a renamed module's scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. Update the embedded modules (`quickscale update`, or `quickscale apply` when the modules are not embedded) before the first scheduled run after upgrading."
+      - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded module updates are the four per-module manual steps below; both prerequisites are required."
+
+  - id: sa373b-scheduled-enabled-setting-analytics-v2
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/module.yml"
+          manifest_enabled_setting: QS_ANALYTICS_ENABLED
+        - path: "modules/analytics/src/quickscale_modules_analytics/services.py"
+          contains: "settings.QS_ANALYTICS_ENABLED"
+    minimum: "0.90.0"
+    title: "Adopt the manifest-declared analytics enabled setting"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. The helper ships in `quickscale-core`, so the installed lockstep pin carries it."
+      - "Update the embedded analytics module (`quickscale update`, or `quickscale apply` when it is not embedded): its manifest declares `django_setting: QS_ANALYTICS_ENABLED` in the `enabled` option. The check applies only while analytics is installed and reads the manifest's effective `enabled` setting and the module service's `settings.QS_ANALYTICS_ENABLED` read, so a missing manifest for an installed module leaves the step outstanding and a core pin alone cannot record it; `quickscale apply` cannot satisfy a module target, so run `quickscale update` from a clean tree and let its post-pull recorder verify it. The shared helper is the package step `sa373b-scheduled-enabled-setting-v2`; this manual step binds the embedded module update, so a core pin alone does not mark a stale checkout adopted."
+
+  - id: sa373b-scheduled-enabled-setting-crm-v2
+    class: manual
+    content_check:
+      requires_modules: [crm]
+      targets:
+        - path: "modules/crm/module.yml"
+          manifest_enabled_setting: QS_CRM_ENABLED
+        - path: "modules/crm/src/quickscale_modules_crm/services.py"
+          contains: "settings.QS_CRM_ENABLED"
+    minimum: "0.90.0"
+    title: "Adopt the manifest-declared CRM enabled setting"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. The helper ships in `quickscale-core`, so the installed lockstep pin carries it."
+      - "Update the embedded CRM module (`quickscale update`, or `quickscale apply` when it is not embedded): its manifest declares `django_setting: QS_CRM_ENABLED` in the `enabled` option. The check applies only while CRM is installed and reads the manifest's effective `enabled` setting and the module service's `settings.QS_CRM_ENABLED` read, so a missing manifest for an installed module leaves the step outstanding and a core pin alone cannot record it; `quickscale apply` cannot satisfy a module target, so run `quickscale update` from a clean tree and let its post-pull recorder verify it. The shared helper is the package step `sa373b-scheduled-enabled-setting-v2`; this manual step binds the embedded module update, so a core pin alone does not mark a stale checkout adopted."
+
+  - id: sa373b-scheduled-enabled-setting-forms-v2
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/module.yml"
+          manifest_enabled_setting: QS_FORMS_ENABLED
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "settings.QS_FORMS_ENABLED"
+    minimum: "0.90.0"
+    title: "Adopt the manifest-declared forms enabled setting"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. The helper ships in `quickscale-core`, so the installed lockstep pin carries it."
+      - "Update the embedded forms module (`quickscale update`, or `quickscale apply` when it is not embedded): its manifest declares `django_setting: QS_FORMS_ENABLED` in the `enabled` option. The check applies only while forms is installed and reads the manifest's effective `enabled` setting and the module service's `settings.QS_FORMS_ENABLED` read, so a missing manifest for an installed module leaves the step outstanding and a core pin alone cannot record it; `quickscale apply` cannot satisfy a module target, so run `quickscale update` from a clean tree and let its post-pull recorder verify it. The shared helper is the package step `sa373b-scheduled-enabled-setting-v2`; this manual step binds the embedded module update, so a core pin alone does not mark a stale checkout adopted."
+
+  - id: sa373b-scheduled-enabled-setting-storage-v2
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/module.yml"
+          manifest_enabled_setting: QS_STORAGE_ENABLED
+        - path: "modules/storage/src/quickscale_modules_storage/services.py"
+          contains: "settings.QS_STORAGE_ENABLED"
+    minimum: "0.90.0"
+    title: "Adopt the manifest-declared storage enabled setting"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the shared scheduled-command refusal resolves each module's manifest-declared enabled setting, so a scheduled run reads its `QS_<MODULE>_ENABLED` setting rather than the retired `QUICKSCALE_<MODULE>_ENABLED` name. The helper ships in `quickscale-core`, so the installed lockstep pin carries it."
+      - "Update the embedded storage module (`quickscale update`, or `quickscale apply` when it is not embedded): its manifest declares `django_setting: QS_STORAGE_ENABLED` in the `enabled` option. The check applies only while storage is installed and reads the manifest's effective `enabled` setting and the module service's `settings.QS_STORAGE_ENABLED` read, so a missing manifest for an installed module leaves the step outstanding and a core pin alone cannot record it; `quickscale apply` cannot satisfy a module target, so run `quickscale update` from a clean tree and let its post-pull recorder verify it. The shared helper is the package step `sa373b-scheduled-enabled-setting-v2`; this manual step binds the embedded module update, so a core pin alone does not mark a stale checkout adopted."
 
   - id: sa373a-merged-theme-settings
     class: manual
