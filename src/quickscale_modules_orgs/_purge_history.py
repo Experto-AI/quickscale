@@ -45,17 +45,18 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from quickscale_core.runtime import (
-    BackupError,
     LegacyPurgeJournalState,
     PurgeAuthorityError,
     PurgeHistoryRecord,
-    lifecycle_lease,
     read_legacy_purge_journal,
 )
+
+from quickscale_modules_orgs._lifecycle import lifecycle_operation_lease
 
 from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
+    OrganizationRestoreAttempt,
     OrganizationTombstone,
 )
 from quickscale_modules_orgs._removal_types import RemovalBoundary
@@ -74,6 +75,13 @@ _PURGE_HISTORY_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("quickscale_orgs", "0004_organizationpurgehistory_replay_pending"),
 )
 
+#: The column each appended column migration adds.  A preserved table is
+#: reconciled only with the migrations whose column it really has; a migration
+#: that creates the table or alters no column is always recorded.
+_PURGE_HISTORY_MIGRATION_COLUMNS: dict[str, str] = {
+    "0004_organizationpurgehistory_replay_pending": "replay_pending",
+}
+
 #: The reserved organization UUID of the restore-level replay-pending row.
 #:
 #: The row is not a purge: the nil organization UUID and the fixed purge ID
@@ -82,6 +90,12 @@ _PURGE_HISTORY_MIGRATIONS: tuple[tuple[str, str], ...] = (
 #: still durable, still detectable, and never re-applied.
 REPLAY_PENDING_ORGANIZATION_ID = uuid.UUID(int=0)
 REPLAY_PENDING_PURGE_ID = uuid.UUID(int=1)
+
+#: The migration-recorder ``app`` label the restore commit probe uses.  No
+#: installed app declares it, so the row can never collide with a real
+#: migration.  It is defined here because the exact-generation clear removes
+#: the validated probes.
+RESTORE_PROBE_APP = "quickscale_restore_probe"
 
 
 def prepare_organization_purge_history_restore() -> None:
@@ -93,7 +107,10 @@ def prepare_organization_purge_history_restore() -> None:
     migration try to create the existing table.  When the table is present, the
     migrations that own it are recorded as applied before that migration runs;
     the preserved rows stay untouched and the ordinary schema advancement only
-    applies what the archive lacks.
+    applies what the archive lacks.  The dump-excluded restore-attempt table is
+    reconciled in both directions: a surviving table records its migration and
+    an absent one unrecords it, so a forward migration creates it instead of
+    tripping over a recorder row that claims it already exists.
     """
     table_name = OrganizationPurgeHistory._meta.db_table
     alias = OrganizationPurgeHistory.objects.db
@@ -102,6 +119,26 @@ def prepare_organization_purge_history_restore() -> None:
     except Exception as exc:
         raise PurgeAuthorityError(
             f"Could not inspect the restored database for {table_name}: {exc}"
+        ) from exc
+    # The attempt table is dump-excluded too, so the archive's recorder and the
+    # preserved table can disagree in either direction.  A surviving table
+    # records its migration; an absent table unrecords it so the forward
+    # migration creates it.  Evidence rows are never dropped here.
+    attempt_table = OrganizationRestoreAttempt._meta.db_table
+    attempt_app, attempt_migration = (
+        "quickscale_orgs",
+        "0005_organizationrestoreattempt",
+    )
+    try:
+        recorder = MigrationRecorder.Migration.objects.using(alias)
+        if attempt_table in present_tables:
+            recorder.get_or_create(app=attempt_app, name=attempt_migration)
+        else:
+            recorder.filter(app=attempt_app, name=attempt_migration).delete()
+    except Exception as exc:
+        raise PurgeAuthorityError(
+            "Could not reconcile the restore-attempt table "
+            f"{attempt_table} with the restored migration state: {exc}"
         ) from exc
     if table_name not in present_tables:
         return
@@ -122,8 +159,8 @@ def prepare_organization_purge_history_restore() -> None:
     migrations_to_record = [
         (app_label, migration_name)
         for app_label, migration_name in _PURGE_HISTORY_MIGRATIONS
-        if migration_name != "0004_organizationpurgehistory_replay_pending"
-        or "replay_pending" in columns
+        if migration_name not in _PURGE_HISTORY_MIGRATION_COLUMNS
+        or _PURGE_HISTORY_MIGRATION_COLUMNS[migration_name] in columns
     ]
     try:
         for app_label, migration_name in migrations_to_record:
@@ -175,22 +212,25 @@ def read_organization_purge_history() -> tuple[PurgeHistoryRecord, ...]:
 
 def mark_organization_purge_replay_pending(
     records: Sequence[PurgeHistoryRecord],
-) -> None:
+) -> datetime:
     """Record the durable restore-level marker and the known history rows.
 
     The reserved marker row is written even when *records* is empty: a
     cross-database restore can discover a purge on the source only after
     ``pg_restore``, and a process that stops before that purge is written must
     still leave a detectable pending state.  The known rows also carry the
-    flag so the check can name their organizations.
+    flag so the check can name their organizations.  The returned completion
+    time is the marker generation the completing restore must present to the
+    clearer.
     """
+    marker_completed_at = timezone.now()
     try:
         with transaction.atomic():
             OrganizationPurgeHistory.objects.update_or_create(
                 organization_id=REPLAY_PENDING_ORGANIZATION_ID,
                 defaults={
                     "purge_id": REPLAY_PENDING_PURGE_ID,
-                    "completed_at": timezone.now(),
+                    "completed_at": marker_completed_at,
                     "effects_completed_at": None,
                     "replay_pending": True,
                 },
@@ -214,21 +254,110 @@ def mark_organization_purge_replay_pending(
         raise PurgeAuthorityError(
             f"The replay-pending marker could not be written: {exc}"
         ) from exc
+    return marker_completed_at
 
 
-def clear_organization_purge_replay_pending() -> None:
-    """Clear the restore-level marker and every row's pending flag.
+def clear_organization_purge_replay_pending(
+    marker_completed_at: datetime | None = None,
+    attempt_id: uuid.UUID | None = None,
+) -> None:
+    """Clear the restore-level marker, its attempt chain and every pending flag.
 
-    Clearing every row is safe because the restore holds the lifecycle lease,
-    so no purge can be writing history concurrently; a record the source
-    re-read added after the marker was written is covered by the same clear.
+    The restore passes the marker completion time it wrote and its attempt id;
+    the marker row is locked and both must still describe the current
+    generation, so losing the lease session cannot let a completed restore
+    clear a newer attempt's marker.  A direct call with neither value (the
+    tests' reset path and pre-0005 compatibility) keeps the original
+    unconditional behaviour.  Clearing every row is safe because the caller
+    holds the lifecycle lease; a record the source re-read added after the
+    marker was written is covered by the same clear.  The additive
+    restore-attempt chain is removed with the marker when its table exists.
+    The table is optional so a target still at migration 0004 can run a retry
+    restore: the marker write and this clear never require the evidence table,
+    and the next ``migrate`` installs it after the marker is gone.
     """
+    alias = OrganizationPurgeHistory.objects.db
     try:
         with transaction.atomic():
+            marker = (
+                OrganizationPurgeHistory.objects.using(alias)
+                .select_for_update()
+                .filter(organization_id=REPLAY_PENDING_ORGANIZATION_ID)
+                .first()
+            )
+            if marker_completed_at is not None and (
+                marker is None
+                or not marker.replay_pending
+                or marker.completed_at != marker_completed_at
+            ):
+                raise PurgeAuthorityError(
+                    "The replay marker changed after this restore inspected it; "
+                    "a newer operation may have superseded it. Its marker and "
+                    "evidence were kept."
+                )
+            attempt_table = OrganizationRestoreAttempt._meta.db_table
+            attempt_table_present = (
+                attempt_table in connections[alias].introspection.table_names()
+            )
+            inspected: tuple[tuple[uuid.UUID, datetime, datetime | None, str], ...] = ()
+            retire_ids: tuple[uuid.UUID, ...] = ()
+            if attempt_id is not None and attempt_table_present:
+                # One snapshot supplies the validation and the retirement set.
+                # A row that lands after this read is never in the ids, so a
+                # skewed late attempt keeps its evidence.
+                inspected = tuple(
+                    OrganizationRestoreAttempt.objects.using(alias).values_list(
+                        "attempt_id",
+                        "started_at",
+                        "finished_at",
+                        "outcome",
+                    )
+                )
+                if inspected:
+                    latest = max(
+                        inspected,
+                        key=lambda row: (row[1], str(row[0])),
+                    )
+                    if latest[0] != attempt_id:
+                        raise PurgeAuthorityError(
+                            "A newer restore attempt superseded this completion; "
+                            "its marker and evidence were kept."
+                        )
+                    prior = tuple(row for row in inspected if row[0] != attempt_id)
+                    if any(row[2] is None for row in prior):
+                        raise PurgeAuthorityError(
+                            "An overlapping restore attempt has not completed; "
+                            "its marker and evidence were kept."
+                        )
+                    if any(
+                        row[3] not in ("rolled_back", "completed", "not_started")
+                        for row in prior
+                    ):
+                        raise PurgeAuthorityError(
+                            "An earlier restore attempt has an unresolved "
+                            "outcome; its marker and evidence were kept."
+                        )
+                    retire_ids = tuple(
+                        row[0]
+                        for row in inspected
+                        if marker_completed_at is not None
+                        and row[1] <= marker_completed_at
+                        and row[2] is not None
+                        and row[3] in ("rolled_back", "completed", "not_started")
+                    )
+            if attempt_table_present:
+                if attempt_id is not None:
+                    OrganizationRestoreAttempt.objects.using(alias).filter(
+                        attempt_id__in=retire_ids,
+                    ).delete()
+                else:
+                    OrganizationRestoreAttempt.objects.using(alias).all().delete()
             OrganizationPurgeHistory.objects.filter(
                 organization_id=REPLAY_PENDING_ORGANIZATION_ID
             ).delete()
             OrganizationPurgeHistory.objects.update(replay_pending=False)
+    except PurgeAuthorityError:
+        raise
     except Exception as exc:
         raise PurgeAuthorityError(
             f"The replay-pending marker could not be cleared: {exc}"
@@ -380,46 +509,20 @@ def _configured_base_dir() -> Path:
 
 @contextmanager
 def _journal_import_lease() -> Iterator[None]:
-    """Hold the purge/restore/media-sync lease across the whole import.
+    """Hold the shared lease across the whole journal import.
 
     The journal's readers take no lock, and a purge appends its intent while
-    holding the shared lifecycle lease.  Taking the same lease means a concurrent
-    purge cannot append a pending intent between the pending and terminal reads,
-    and a restore or media sync cannot read the database history this import is
-    changing.
+    holding the shared lifecycle lease.  Taking the same lease means a
+    concurrent purge cannot append a pending intent between the pending and
+    terminal reads, and a restore or media sync cannot read the database
+    history this import is changing.
     """
-    try:
-        lease = lifecycle_lease(
-            _configured_base_dir(),
-            connection.settings_dict,
-        )
-        lease.__enter__()
-    except (BackupError, OSError) as exc:
-        raise PurgeAuthorityError(
-            "The purge-history import was refused because another lifecycle "
-            f"operation is running: {exc}"
-        ) from exc
-    try:
+    with lifecycle_operation_lease(
+        _configured_base_dir(),
+        connection.settings_dict,
+        operation="purge-history import",
+    ):
         yield
-    except BaseException as body_error:
-        try:
-            lease.__exit__(
-                type(body_error),
-                body_error,
-                body_error.__traceback__,
-            )
-        except (BackupError, OSError) as release_error:
-            body_error.add_note(
-                f"The lifecycle lease could not be released: {release_error}"
-            )
-        raise
-    try:
-        lease.__exit__(None, None, None)
-    except (BackupError, OSError) as exc:
-        raise PurgeAuthorityError(
-            "The purge-history import completed, but its lifecycle lease could "
-            f"not be released: {exc}"
-        ) from exc
 
 
 def _latest_terminal_states(

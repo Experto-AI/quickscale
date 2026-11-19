@@ -46,8 +46,9 @@ The checks:
    marker when no purge row was known), or while a live organization has a
    completed purge-history row; warns (W009) when that state cannot be
    inspected.  It is registered as a system check only: it reads live database
-   state, the table may not exist before its migrations, and the restore
-   command that clears the marker must be able to run while the check is red.
+    state, the table may not exist before its migrations, and the restore and
+    reconciliation commands that clear the marker must run while the check is
+    red.
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
@@ -755,10 +756,10 @@ def check_purge_history_reconciled(
 
     The check stays registered through ``@register`` rather than the eager
     runner because it reads live database state, the table or its new column
-    may not exist before this app's migrations, and the restore command that
-    clears the marker must run while the check is red.  It still fails
-    ``manage.py check`` and the ``migrate`` command the generated pre-deploy
-    bootstrap runs, at ERROR level.
+    may not exist before this app's migrations, and the restore and
+    reconciliation commands that clear the marker must run while the check is
+    red.  It still fails ``manage.py check`` and the ``migrate`` command the
+    generated pre-deploy bootstrap runs, at ERROR level.
 
     Returns:
         A list of ``Error`` instances while a replay is pending or a purged
@@ -836,15 +837,21 @@ def check_purge_history_reconciled(
                 )
             message += (
                 ". The restored database may serve a purged organization. "
-                "Retry the restore before deploying or serving; the retry "
-                "clears the marker."
+                "Run quickscale_orgs_reconcile_restore to inspect the attempt. "
+                "Retry the restore before deploying or serving when every prior "
+                "attempt is resolved, or let the command clear a proved rolled-back "
+                "attempt; otherwise keep the deploy blocked and escalate. Do not "
+                "delete the marker by hand."
             )
             messages.append(
                 Error(
                     message,
                     hint=(
-                        "Run the restore again against the same target. Do not "
-                        "delete the marker by hand."
+                        "Run quickscale_orgs_reconcile_restore for the attempt "
+                        "evidence and its blockers. Retry against the same target only "
+                        "when every prior attempt is resolved, unless the command "
+                        "proves the attempt rolled back. Otherwise keep the deploy "
+                        "blocked and escalate. Do not delete the marker by hand."
                     ),
                     id="quickscale_orgs.E005",
                 )
