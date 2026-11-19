@@ -215,9 +215,10 @@ This module ships no URLs.
   `--allow-production` records explicit destructive-restore intent.
   `--source-lost SOURCE_DATABASE` acknowledges that the recorded source database is
   permanently lost by typing its exact recorded name; it skips the source read, applies the
-  target's and every retained report's captured history, and warns that purges completed on
-  the source after the newest retained capture cannot be re-applied. It is never implied by
-  another flag.
+  target's and every retained report's captured history, and warns which capture starts the
+  unrecoverable window: the newest readable retained capture of that source when it is strictly
+  newer than the restored capture, otherwise the restored capture. It is never implied by another
+  flag.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
   snapshot. It copies the captured media set from the snapshot; a version 1 snapshot without
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`

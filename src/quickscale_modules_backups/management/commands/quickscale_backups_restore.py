@@ -19,10 +19,12 @@ retained report of the same source, so restoring an older point keeps a purge
 recorded only in a newer capture; an unreadable retained report refuses.  When
 the source database is permanently lost, the operator types its recorded name
 in ``--source-lost`` instead: that explicit acknowledgement skips the source
-read, applies the target's and every retained report's history, warns that
-purges completed on the source after the newest retained capture cannot be
-re-applied, and records the acknowledgement in the restored artifact's
-metadata (``source_lost_acknowledgement``).
+read, applies the target's and every retained report's history, warns which
+capture starts the unrecoverable window — the newest readable same-source
+retained capture when one is strictly later than the restored capture,
+otherwise the restored capture — and records the acknowledgement and that
+window in the restored artifact's metadata
+(``source_lost_acknowledgement``).
 
 The admin parent now persists Status.RESTORING before
 Popen (not after), so a fast child terminal update is never missed or
@@ -190,8 +192,10 @@ class Command(BaseCommand):
             help=(
                 "Acknowledge the recorded source database is permanently lost by "
                 "typing its exact recorded name. Skips the source read and warns "
-                "that purges completed on it after the newest retained capture "
-                "cannot be re-applied. Never implied by another flag."
+                "which capture starts the unrecoverable window: the newest "
+                "readable retained capture of that source when it is strictly "
+                "newer than the restored capture, otherwise the restored capture. "
+                "Never implied by another flag."
             ),
         )
 
