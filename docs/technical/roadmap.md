@@ -11,7 +11,7 @@
 ## Goal and finish line
 
 1. The env-var rename ships; naming slices N2+ stay out of scope.
-2. Wave E (SA479 and SA473–SA475), wave F (SA480–SA490), their re-audit (SA476) and follow-up schedule,
+2. Wave E (SA479 and SA473–SA475), wave F (SA480–SA491), their re-audit (SA476) and follow-up schedule,
    SA448 and both site migrations pass in order.
    SA397 then ships v0.90.
 3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
@@ -117,9 +117,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA473 | Supersede unresolved restore attempts on a successful retry | 3 | — | Required |
 | SA474 | Rule 17 preview and rule 37 path-segment detection | 2 | — | Required |
-| SA475 | Backups contract step for the SA468 help text | 3 | SA473 | Required |
+| SA475 | Backups contract step for the SA468 help text | 3 | — | Required |
 | SA480 | Require a lockfile in generated projects | 1 | — | Required |
 | SA481 | Gate admin org selection; staff implies superuser | 2 | SA474 | Required |
 | SA482 | Delete the legacy lease branches and retired purge journal | 3 | SA475 | Required |
@@ -131,7 +130,8 @@ scope, sizing, write ownership and acceptance.
 | SA488 | Retire contract steps older than the supported vintage | 1 | SA487 | Required |
 | SA489 | Maintenance mode while a restore is unfinished | 3 | SA483 | Required |
 | SA490 | Gate cleanup: derive counts, delete expired tooling | 1 | SA488 | Required |
-| SA476 | Re-run the three audits after waves E and F | 1 | SA473, SA474, SA475, SA481, SA489, SA490 | Required |
+| SA491 | Fence the restore runner and replay to the lifecycle lease | 3 | SA482 | Required |
+| SA476 | Re-run the three audits after waves E and F | 1 | SA474, SA475, SA481, SA489, SA490, SA491 | Required |
 | SA477 | Schedule the SA476 findings | 1 | SA476 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | M5 migrate experto-ai-web | 1 | SA448 | Required |
@@ -147,8 +147,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Waves E and F                                              Join            M5
 Track 1: SA480 → SA484 → SA485 → SA486 → SA487 → SA488 → SA490 ──► SA476 → SA477 → SA448 → SA395 → SA396 → SA397
 Track 2: SA474 → SA481 ──┘ (SA484 waits for SA481)                ┘
-Track 3: SA473 → SA475 → SA482 → SA483 → SA489 ───────────────────┘
-Next ready work: SA480 (Track 1). SA473 in progress; SA474 blocked.
+Track 3: SA475 → SA482 → SA491 → SA483 → SA489 ──────────────────┘
+Next ready work: SA480 (Track 1), SA474 (Track 2, resume parked work) and SA475 (Track 3).
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -159,25 +159,24 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 
 | Track | Queue (in order) | Depends on (cross-track) | Blocks | Shared files / conflict notes |
 |---|---|---|---|---|
-| 1 | SA480 → SA484 → SA485 → SA486 → SA487 → SA488 → SA490 → SA476 → SA477 → SA448 → SA395 → SA396 → SA397 | SA481 (for SA484); SA473, SA474, SA475, SA489 (for SA476) | — | Owns CHANGELOG, roadmap, audits at closeout; generator templates and vintage scripts in wave F |
+| 1 | SA480 → SA484 → SA485 → SA486 → SA487 → SA488 → SA490 → SA476 → SA477 → SA448 → SA395 → SA396 → SA397 | SA481 (for SA484); SA474, SA475, SA489, SA491 (for SA476) | — | Owns CHANGELOG, roadmap, audits at closeout; generator templates and vintage scripts in wave F |
 | 2 | SA474 → SA481 | — | SA476, SA484 | `scripts/module_conventions/`, `module_conventions.md`; SA481 and SA484 share orgs `checks.py` |
-| 3 | SA473 → SA475 → SA482 → SA483 → SA489 | — | SA476 | SA473 and SA475 share `project_contract.yml`; SA482/SA483 share `dr_engine/_restore.py` |
+| 3 | SA475 → SA482 → SA491 → SA483 → SA489 | — | SA476 | SA475 owns the wave-E contract step; SA482/SA491/SA483 share `dr_engine/_restore.py` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA480 | yes | — | — | — | — |
-| 2 | SA474 | no: parked on `sa474-wip`; gate repair pending | no | no | no | SA470 orgs convention failures (reported by Track 2) |
-| 3 | SA473 | no: implementation in progress | — | — | — | — |
+| 2 | SA474 | yes: gate repairs landed; resume the parked checker work | no | no | no | — |
+| 3 | SA475 | yes: no dependencies, track idle | — | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA473 | tech `restore-retry-cannot-clear-after-unresolved-attempt` (F17); arch `preserved-table-migration-state-hand-coded` option 2; arch hand-off on the outcome sets | 2-full | 3 | — | E |
 | SA474 | coherence gaps 60 and 61; `core-module-name-references` path-segment widening | 2-full | 2 | — | E |
-| SA475 | coherence `module-runtime-step-help-text` | 2-full | 3 | SA473 | E |
+| SA475 | coherence `module-runtime-step-help-text` | 2-full | 3 | — | E |
 | SA480 | arch red flag (lockfile optional) | 2-fast | 1 | — | F |
 | SA481 | arch `operator-authority-multi-path` (Finding 5) options 2 and 3 | 2-full | 2 | SA474 | F |
 | SA482 | arch `recovery-lifecycle-protocol-unowned` (Finding 1) first step | 2-full | 3 | SA475 | F |
@@ -189,7 +188,8 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 | SA488 | arch Finding 2 step retirement | 2-full | 1 | SA487 | F |
 | SA489 | arch `async-work-has-no-owner` (Finding 7) option 3 | 2-full | 3 | SA483 | F |
 | SA490 | arch `parity-gates-instead-of-single-source` (Finding 3) | 2-full | 1 | SA488 | F |
-| SA476 | wave-E/F regressions; coherence unit `packages/U` | 2-full | 1 | SA473–SA475, SA481, SA489, SA490 | Join |
+| SA491 | SA473 remainder: the lease does not fence the restore runner/replay | 2-full | 3 | SA482 | F |
+| SA476 | wave-E/F regressions; coherence unit `packages/U` | 2-full | 1 | SA474, SA475, SA481, SA489, SA490, SA491 | Join |
 | SA477 | SA476 findings | 2-full | 1 | SA476 | Join |
 
 Wave F maps the `48fced77` architecture audit: Findings 1, 2, 3, 4, 5 and 7 and the lockfile red flag
@@ -198,9 +198,10 @@ intake (Decisions locked). Wave F's edges follow shared files: SA484 waits for S
 Track 3's chain shares orgs restore files and `dr_engine/_restore.py`, and Track 1's chain shares the
 generated launchers, settings templates and vintage scripts.
 
-SA471, SA472 and SA479 are complete. SA473 shares no files with SA474's checker work, but SA474's
-four gate repairs are in SA473's files and wait for Track 3.
-SA475 follows SA473 because both append to `project_contract.yml`. SA476 audits the merged wave-E result;
+SA471, SA472, SA473 and SA479 are complete. SA473 landed the four SA470 convention repairs in
+SA474's files; SA474 resumes its checker work. SA473's unfinished-attempt remainder is SA491:
+the lease does not fence an earlier runner, so an unfinished attempt keeps E005 until SA491 lands.
+SA475 adds the backups step to `project_contract.yml`. SA476 audits the merged wave-E and wave-F result;
 SA477 schedules its findings; the M5 chain runs in order on that result. No finding needed Tier 3:
 F17 is bounded by the team answer (supersede only on a proven retry under the lease). A recovery action
 that could erase valid history or mark an incomplete restore safe re-enters the risk stop rule. These
@@ -345,14 +346,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   why → arch Finding 3
 
 - [ ] **SA476 — Re-run the architecture, technical and coherence audits after waves E and F. Tier 2-full, Track 1.**
-  **Scope** Review the SA479, SA473–SA475 and SA480–SA490 fix regressions and re-verify open findings
+  **Scope** Review the SA479, SA473–SA475 and SA480–SA491 fix regressions and re-verify open findings
   and fired watches on one merged product commit, including whether wave F closed arch Findings 2–5,
   the Finding 1 scope taken, the Finding 7 acceptance and the lockfile flag. Close `packages/U` with local 0.90 candidate artifacts built from that
   commit (the roster-driven installed-wheel lifecycle), or CI evidence for the same commit. Run the
   PostgreSQL restore-reconciliation suite that SA471 left as a paper trace.
   **Files** The three audit reports. **Acceptance** Each report names the same product basis and
   records the tested controls, coverage and any specific limits with their next check; observed
-  results are distinguished from source-only claims. **Dependencies** SA473–SA475, SA481, SA489, SA490.
+  results are distinguished from source-only claims. **Dependencies** SA474, SA475, SA481, SA489, SA490, SA491.
   **Sizing** Bounded continuation of one named unit plus the wave E and F delta.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
   why → coherence coverage limit `packages/U`; wave-E and wave-F fix regressions
@@ -432,10 +433,10 @@ deletion is operator-gated.
   **Gate** Task tier: `make check-module-conventions` and its script tests.
   **Progress** The checker changes and their controls are parked on branch `sa474-wip`
   (checkpoint `f82fe077`), synced with `v90`; the focused controls and script suite pass, and the
-  checker reports no new rule 17/37 hit. **Gate dependency** Track 3 must land the four SA470
-  convention repairs on `v90`: the clock, logger and ticket ID in `_restore_reconciliation.py`,
-  and the ticket ID in `quickscale_orgs_reconcile_restore.py`. Then rerun the task gate and close
-  gaps 60 and 61 in the audit.
+  checker reports no new rule 17/37 hit. **Gate dependency** SA473 landed the four SA470 convention
+  repairs on `v90`: the clock, logger and ticket ID in `_restore_reconciliation.py`, and the ticket
+  ID in `quickscale_orgs_reconcile_restore.py`. Resume the parked checker work, rerun the task gate
+  and close gaps 60 and 61 in the audit.
   why → coherence gaps 60, 61; `core-module-name-references` widening
 
 - [ ] **SA481 — Gate admin org selection and make "staff implies superuser" executable. Tier 2-full, Track 2.**
@@ -463,29 +464,7 @@ deletion is operator-gated.
 
 - [x] **SA479 — Verify the restore lease when clearing the replay marker.**
 
-- [ ] **SA473 — Let a successful retry supersede unresolved restore attempts, and gate every preserved table's migrations. Tier 2-full, Track 3.**
-  **Scope** (1) Tech F17: in the successful-restore clear (lease held, replay complete), record
-  earlier unresolved, unknown, committed or unfinished attempts as `superseded` by the completing
-  attempt, only when their `started_at` precedes it and the held lease generation matches; keep the
-  `quickscale_orgs_reconcile_restore --clear` refusal. Define the outcome vocabulary once (replaces
-  `_ATTEMPT_OUTCOMES`/`_RESOLVED_OUTCOMES`; no migration, per Decisions locked). Update the
-  `_purge_replay.py` escalation text and the orgs README retry promise. Add the orgs `manual` step
-  and the core `package` step the vintage gate requires. (2) Arch Finding 2 option 2: the
-  migration-scan test iterates `registered_dump_excluded_tables()` and each model's lowercase name, so
-  a migration altering `OrganizationRestoreAttempt` without a reconciliation entry fails.
-  **Files** orgs `_purge_history.py`, `_restore_reconciliation.py`, `README.md`,
-  `tests/test_restore_replay_acceptance.py`, `tests/test_restore_reconciliation.py`; core
-  `dr_engine/_purge_replay.py`; `project_contract.yml`. **Acceptance** PostgreSQL acceptance: a
-  `committed` attempt, then (separately) an unfinished attempt, followed by a successful retry, clears
-   the marker, clears E005 and records the earlier attempt `superseded`; a late-skewed row keeps its
-   evidence. Terminate the retry's lock backend before clear: E005 and all otherwise-supersedable
-   rows stay unchanged, including when a competing restore acquires the lease; its evidence and
-   marker stay untouched. Keep the existing reconcile refusal test unchanged. A synthetic `0006`
-   touching `OrganizationRestoreAttempt` fails the widened scan (keep this guard in SA473).
-   **Dependencies** —. **Sizing** One restore clear path plus one test widening; medium risk
-   bounded by the team answer. **Gate** Task tier with
-  the orgs PostgreSQL suites and `make check-project-contract-vintage`.
-  why → tech F17 (S3, SA470 regression of the SA452 retry); arch Finding 2
+- [x] **SA473 — Let a successful retry supersede unresolved restore attempts, and gate every preserved table's migrations.**
 
 - [ ] **SA475 — Add the backups contract step for the SA468 help text, and confirm the vintage gate sees it. Tier 2-full, Track 3.**
   **Scope** Coherence Item 12 option (a): add one `manual` step bound to `modules/backups/` with a
@@ -494,8 +473,8 @@ deletion is operator-gated.
   fix the gate (`scripts/_vintage_module_runtime.py` / `_vintage_adoption.py`) with a rejecting
   control. **Files** `project_contract.yml`, the vintage gate scripts and their tests if the gate
   is at fault. **Acceptance** `make check-project-contract-vintage` passes on a range including
-  `5253f791`, and fails on that range without the new step. **Dependencies** SA473 (shared
-  `project_contract.yml`). **Sizing** One step plus a bounded gate investigation.
+  `5253f791`, and fails on that range without the new step. **Dependencies** —. **Sizing** One
+  step plus a bounded gate investigation.
   **Gate** Task tier with the vintage gate and its script tests.
   why → coherence `module-runtime-step-help-text`
 
@@ -531,6 +510,19 @@ deletion is operator-gated.
   503 and health check reports it; marker cleared → serving resumes; no extra query when no restore
   ever ran beyond one cheap read. **Dependencies** SA483 (queue). **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch Finding 7
+
+- [ ] **SA491 — Fence the restore runner and replay to the lifecycle lease. Tier 2-full, Track 3.**
+  **Scope** Restore finalization holds the lease, but `pg_restore` and replay run on separate
+  connections. Make a restore that loses its lease session stop its runner and replay, or prove
+  they cannot write, with a paused-runner control: the old runner resumes after a retry and must
+  not replace the database. Then a successful retry may supersede an unfinished earlier attempt
+  (the SA473 remainder). **Files** core `dr_engine/_restore.py`, `_lock.py`, orgs
+  `_restore_lease.py`, `quickscale_modules/orgs/tests/test_restore_replay_acceptance.py`. **Acceptance** A terminated lease backend
+  stops the runner/replay before it writes; the paused-runner regression leaves E005 and the
+  retry's marker intact; a lease loss keeps the marker while a separately successful fenced retry
+  clears it; the unfinished-attempt supersede control flips to supersede only after the fence. **Dependencies** SA482 (shared `dr_engine/_restore.py`). **Sizing** One fence plus one
+  regression. **Gate** Task tier with the orgs PostgreSQL suites and the restore drill.
+  why → SA473's bounded remainder; `dr-advisory-lock-loss-unfenced`
 
 ## Out of scope for this release
 
