@@ -25,6 +25,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from quickscale_core._purge_authority_types import (
     PurgeAuthorityError as PurgeAuthorityError,
@@ -134,6 +135,8 @@ class PurgeHistorySource:
     begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None
     complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None
+    clear_on_lease: Callable[[Any, object | None, uuid.UUID], None] | None = None
+    mark_on_lease: Callable[[Any, RestoreAttempt], object] | None = None
 
 
 _PURGE_HISTORY_TABLES: set[str] = set()
@@ -156,6 +159,8 @@ def register_purge_history_table(
     begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None,
     complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
+    clear_on_lease: Callable[[Any, object | None, uuid.UUID], None] | None = None,
+    mark_on_lease: Callable[[Any, RestoreAttempt], object] | None = None,
 ) -> None:
     """Declare one database purge-history table the DR engine must exclude.
 
@@ -188,7 +193,10 @@ def register_purge_history_table(
     predates the owner's table returns without evidence and keeps the marker
     write and the successful-restore clear.  A ``finish_restore_attempt``
     failure is reported as a warning on the original restore error: it never
-    clears the marker and never masks that error.
+    clears the marker and never masks that error. PostgreSQL restores require
+    ``mark_on_lease`` and ``clear_on_lease`` with the existing marker hooks.
+    They write the marker and attempt evidence using the supplied transaction cursor.
+    The host owns the transaction; the hook never commits or reconnects.
     """
     normalized = _validated_purge_history_registration(
         table_name,
@@ -200,6 +208,8 @@ def register_purge_history_table(
         begin_restore_attempt=begin_restore_attempt,
         finish_restore_attempt=finish_restore_attempt,
         complete_restore_attempt=complete_restore_attempt,
+        mark_on_lease=mark_on_lease,
+        clear_on_lease=clear_on_lease,
     )
     _PURGE_HISTORY_TABLES.add(normalized)
     if read is not None and reapply is not None:
@@ -213,6 +223,8 @@ def register_purge_history_table(
             begin_restore_attempt=begin_restore_attempt,
             finish_restore_attempt=finish_restore_attempt,
             complete_restore_attempt=complete_restore_attempt,
+            clear_on_lease=clear_on_lease,
+            mark_on_lease=mark_on_lease,
         )
 
 
@@ -499,6 +511,9 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
 
 def mark_purge_history_replay_pending(
     records: Sequence[PurgeHistoryRecord],
+    *,
+    lease_cursor: Any = None,
+    attempt: RestoreAttempt | None = None,
 ) -> dict[str, object]:
     """Record the durable replay-pending marker for every registered table.
 
@@ -519,6 +534,20 @@ def mark_purge_history_replay_pending(
             "registered, so its recorded purges cannot be marked replay-pending"
         )
     tokens: dict[str, object] = {}
+    if lease_cursor is not None:
+        for source in _PURGE_HISTORY_SOURCES.values():
+            if (
+                source.mark_replay_pending is not None
+                or source.begin_restore_attempt is not None
+            ) and (
+                source.clear_on_lease is None
+                or source.mark_on_lease is None
+                or attempt is None
+            ):
+                raise PurgeAuthorityError(
+                    f"the purge-history table {source.table_name!r} cannot finalize "
+                    "on the restore lease; update the embedded module first"
+                )
     for table_name in sorted(_PURGE_HISTORY_SOURCES):
         ordered = grouped.get(table_name, ())
         source = _PURGE_HISTORY_SOURCES[table_name]
@@ -532,7 +561,11 @@ def mark_purge_history_replay_pending(
                 )
             continue
         try:
-            token = marker(ordered)
+            if lease_cursor is not None:
+                assert source.mark_on_lease is not None and attempt is not None  # noqa: S101 - checked before any write
+                token = source.mark_on_lease(lease_cursor, attempt)
+            else:
+                token = marker(ordered)
         except PurgeAuthorityError:
             raise
         except Exception as exc:
@@ -549,6 +582,8 @@ def clear_purge_history_replay_pending(
     records: Sequence[PurgeHistoryRecord],
     tokens: Mapping[str, object],
     attempt_id: uuid.UUID | None = None,
+    *,
+    lease_cursor: Any = None,
 ) -> None:
     """Clear the durable replay-pending marker after a successful re-apply.
 
@@ -579,7 +614,14 @@ def clear_purge_history_replay_pending(
                 )
             continue
         try:
-            clear(tokens.get(table_name), attempt_id)
+            if lease_cursor is None:
+                clear(tokens.get(table_name), attempt_id)
+            elif source.clear_on_lease is not None and attempt_id is not None:
+                source.clear_on_lease(lease_cursor, tokens.get(table_name), attempt_id)
+            else:
+                raise PurgeAuthorityError(
+                    f"the purge-history table {table_name!r} cannot finalize on the restore lease"
+                )
         except PurgeAuthorityError:
             raise
         except Exception as exc:

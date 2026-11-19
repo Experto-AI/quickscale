@@ -29,6 +29,8 @@ def _validated_purge_history_registration(
     begin_restore_attempt: Callable[[RestoreAttempt], None] | None,
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None,
     complete_restore_attempt: Callable[[RestoreAttempt], None] | None,
+    mark_on_lease: Callable[..., object] | None,
+    clear_on_lease: Callable[..., None] | None,
 ) -> str:
     """Return the normalized table name or refuse a malformed registration."""
     normalized = _validated_table_name(table_name)
@@ -48,6 +50,22 @@ def _validated_purge_history_registration(
         read=read,
         reapply=reapply,
     )
+    if mark_on_lease is not None or clear_on_lease is not None:
+        if (
+            mark_replay_pending is None
+            or mark_on_lease is None
+            or clear_on_lease is None
+        ):
+            raise TypeError(
+                "lease-bound restore hooks require a complete marker and clearer pair"
+            )
+        for callback, count in ((mark_on_lease, 2), (clear_on_lease, 3)):
+            try:
+                inspect.signature(callback).bind(*([None] * count))
+            except (TypeError, ValueError) as exc:
+                raise TypeError(
+                    "lease-bound restore hook has an invalid signature"
+                ) from exc
     return normalized
 
 

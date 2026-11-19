@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import uuid
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -38,7 +39,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import override_settings
 from django.utils import timezone
 
-from quickscale_core.dr_engine import _media, _purge_barrier
+from quickscale_core.dr_engine import _lock, _media, _purge_barrier
 from quickscale_core.dr_engine._restore import restore_backup_artifact
 from quickscale_core.dr_engine.orchestration import create_backup
 from quickscale_core.dr_engine.persistence import (
@@ -51,7 +52,7 @@ from quickscale_core.dr_engine.primitives import (
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
-from quickscale_core.purge_authority import PurgeHistoryRecord
+from quickscale_core.purge_authority import PurgeHistoryRecord, _PURGE_HISTORY_SOURCES
 from quickscale_core.runtime import (
     BackupLockError,
     PurgeAuthorityError,
@@ -61,6 +62,7 @@ from quickscale_modules_orgs._purge_history import (
     _PURGE_HISTORY_MIGRATIONS,
     REPLAY_PENDING_ORGANIZATION_ID,
     clear_organization_purge_replay_pending,
+    mark_organization_purge_replay_pending,
     prepare_organization_purge_history_restore,
     read_organization_purge_history,
     reapply_organization_purges,
@@ -489,6 +491,7 @@ def test_in_place_restore_reapplies_the_database_purge_history(
 
         def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
             """Bring back the rows a pre-purge recovery point contains."""
+            cast(Any, _kwargs["before_restore"])()
             OrganizationTombstone.objects.filter(
                 organization_id=organization.pk
             ).delete()
@@ -581,6 +584,7 @@ def test_cross_database_restore_applies_the_source_purge_history(
 
             def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
                 """Bring back the rows the pre-purge recovery point contains."""
+                cast(Any, _kwargs["before_restore"])()
                 OrganizationTombstone.objects.filter(
                     organization_id=organization.pk
                 ).delete()
@@ -696,6 +700,7 @@ def test_restore_of_older_report_uses_every_retained_report(
 
         def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
             """Bring back the rows the pre-purge older recovery point contains."""
+            cast(Any, _kwargs["before_restore"])()
             Organization.objects.create(
                 pk=organization.pk,
                 name="Restored retained-report copy",
@@ -802,6 +807,7 @@ def test_empty_catalog_restore_names_the_restored_capture_window(
 
         def simulate_restore(*_args: object, **_kwargs: object) -> RestoreResult:
             """Bring back the rows the pre-purge recovery point contains."""
+            cast(Any, _kwargs["before_restore"])()
             Organization.objects.create(
                 pk=organization.pk,
                 name="Restored without a catalog",
@@ -1163,6 +1169,118 @@ def _probe_rows() -> tuple[str, ...]:
     )
 
 
+@pytest.mark.parametrize(
+    "failure", [None, "before", "during", "competitor", "before-marker"]
+)
+def test_restore_finalizes_only_in_its_live_lease_transaction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+    failure: str | None,
+) -> None:
+    """A terminated session cannot commit either the marker or attempt change."""
+    opened: list[Any] = []
+    opener = _lock._open_lifecycle_connection
+    verified_transaction = _lock._PostgreSQLLease.verified_transaction
+    verifying_clear = False
+
+    def open_session(target: Any) -> Any:
+        db = opener(target)
+        opened.append(db)
+        return db
+
+    def terminate_original() -> None:
+        with connections["default"].cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_terminate_backend(%s, 5000)", [opened[0].get_backend_pid()]
+            )
+            assert cursor.fetchone() == (True,)
+
+    @contextmanager
+    def kill_before_commit(lease: Any) -> Iterator[Any]:
+        with verified_transaction(lease) as cursor:
+            yield cursor
+            if not verifying_clear:
+                return
+            # Both writes have executed but are still invisible to Django.
+            assert cursor.connection is opened[0]
+            for model in (OrganizationPurgeHistory, OrganizationRestoreAttempt):
+                cursor.execute(
+                    sql.SQL("SELECT count(*) FROM {}").format(
+                        sql.Identifier(model._meta.db_table)
+                    )
+                )
+                assert cursor.fetchone() == (0,)
+                assert model.objects.count() == 1
+            terminate_original()
+
+    with _isolated_environment(tmp_path, monkeypatch) as (base_dir, _, backup_dir):
+        artifact, _ = _capture(backup_dir, superuser, now=timezone.now())
+        monkeypatch.setattr(_lock, "_open_lifecycle_connection", open_session)
+        if failure == "during":
+            monkeypatch.setattr(
+                _lock._PostgreSQLLease, "verified_transaction", kill_before_commit
+            )
+        expected: list[Any] = []
+        with ExitStack() as stack, _patched_restore_target() as persist:
+
+            def simulate_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+                nonlocal verifying_clear
+                if failure != "before-marker":
+                    kwargs["before_restore"]()
+                if failure in {"before", "competitor", "before-marker"}:
+                    terminate_original()
+                if failure in {"competitor", "before-marker"}:
+                    stack.enter_context(
+                        lifecycle_lease(
+                            base_dir,
+                            connections["default"].settings_dict,
+                            resolved_connection=_suite_connection(),
+                        )
+                    )
+                    OrganizationRestoreAttempt.objects.create(
+                        attempt_id=uuid.uuid4(),
+                        started_at=timezone.now(),
+                        outcome="started",
+                    )
+                    mark_organization_purge_replay_pending(())
+                expected.extend(
+                    (
+                        read_attempts(),
+                        OrganizationPurgeHistory.objects.get().completed_at,
+                    )
+                )
+                assert _restore_check_ids() == ("quickscale_orgs.E005",)
+                if failure == "before-marker":
+                    kwargs["before_restore"]()
+                verifying_clear = True
+                return RestoreResult(executed=True, dry_run=False, message="restored")
+
+            stack.enter_context(
+                patch(
+                    "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
+                    side_effect=simulate_restore,
+                )
+            )
+            if failure is not None:
+                stack.enter_context(
+                    pytest.raises(BackupError, match="lease transaction failed")
+                )
+            restore_backup_artifact(
+                artifact, confirmation=artifact.filename, allow_restore=True
+            )
+
+        if failure is None:
+            assert _restore_check_ids() == ()
+            assert read_attempts() == ()
+            persist.assert_called_once()
+        else:
+            assert _restore_check_ids() == ("quickscale_orgs.E005",)
+            assert read_attempts() == expected[0]
+            assert OrganizationPurgeHistory.objects.get().completed_at == expected[1]
+            persist.assert_not_called()
+
+
 def _probe_archive_tables() -> frozenset[str] | None:
     """Return the schema-qualified recorder relation the suite resolves."""
     with connections["default"].cursor() as cursor:
@@ -1173,6 +1291,37 @@ def _probe_archive_tables() -> frozenset[str] | None:
         )
         row = cursor.fetchone()
     return frozenset({row[0]}) if row is not None else None
+
+
+def test_restore_rejects_legacy_hooks_before_recording_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, superuser: object
+) -> None:
+    """A mismatched embedded module cannot leave an unstarted restore wedged."""
+    with _isolated_environment(tmp_path, monkeypatch) as (_, _, backup_dir):
+        artifact, _ = _capture(backup_dir, superuser, now=timezone.now())
+        table = OrganizationPurgeHistory._meta.db_table
+        monkeypatch.setitem(
+            _PURGE_HISTORY_SOURCES,
+            table,
+            replace(
+                _PURGE_HISTORY_SOURCES[table], clear_on_lease=None, mark_on_lease=None
+            ),
+        )
+        runner = MagicMock()
+        with (
+            _patched_restore_target(),
+            pytest.raises(BackupError, match="update the embedded module first"),
+        ):
+            restore_backup_artifact(
+                artifact,
+                confirmation=artifact.filename,
+                allow_restore=True,
+                shell_runner=runner,
+            )
+        runner.assert_not_called()
+        assert read_attempts() == ()
+        assert _probe_rows() == ()
+        assert not OrganizationPurgeHistory.objects.exists()
 
 
 def _run_failed_restore_with_probe(

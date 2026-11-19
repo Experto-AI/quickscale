@@ -1061,6 +1061,10 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
         report["authoritative_dump"].pop("capture_started_at")
     expected_start = dump_capture if include_capture_started_at else snapshot_time
 
+    def execute_with_marker(*_args: Any, **kwargs: Any) -> RestoreResult:
+        kwargs["before_restore"]()
+        return RestoreResult(executed=True, dry_run=False, message="done")
+
     with (
         patch.object(
             _report._persistence,
@@ -1082,7 +1086,9 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
         patch.object(
             _restore._lock,
             "lifecycle_lease",
-            return_value=nullcontext(),
+            return_value=nullcontext(
+                SimpleNamespace(verified_transaction=lambda: nullcontext(object()))
+            ),
         ),
         patch.object(
             _restore._purge_barrier,
@@ -1097,7 +1103,7 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
         patch.object(
             _restore,
             "_core_execute_restore_for_resolved_source",
-            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+            side_effect=execute_with_marker,
         ),
         patch.object(
             _restore._metadata,

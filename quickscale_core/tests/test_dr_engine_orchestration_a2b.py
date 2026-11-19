@@ -1272,7 +1272,7 @@ class TestRestoreLockIntegration:
             observed.append(
                 (base_dir, dict(settings), kwargs.get("resolved_connection"))
             )
-            yield
+            yield object()
 
         def run_with_serving_host(serving_host: str) -> None:
             monkeypatch.setenv(

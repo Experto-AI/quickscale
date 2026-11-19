@@ -348,6 +348,10 @@ class QuickscaleOrgsConfig(AppConfig):
             read_organization_purge_history,
             reapply_organization_purges,
         )
+        from quickscale_modules_orgs._restore_lease import (
+            clear_organization_replay_on_lease,
+            mark_organization_replay_on_lease,
+        )
         from quickscale_modules_orgs._restore_reconciliation import (
             begin_restore_attempt,
             complete_restore_attempt,
@@ -369,6 +373,8 @@ class QuickscaleOrgsConfig(AppConfig):
             begin_restore_attempt=begin_restore_attempt,
             finish_restore_attempt=finish_restore_attempt,
             complete_restore_attempt=complete_restore_attempt,
+            clear_on_lease=clear_organization_replay_on_lease,
+            mark_on_lease=mark_organization_replay_on_lease,
         )
         register_recorded_purge_table(OrganizationTombstone._meta.db_table)
         # The attempt table is additive evidence, not purge authority: exclude

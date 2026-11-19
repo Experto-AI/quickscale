@@ -293,6 +293,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the purge-history preflight after acquiring the lock, so a completed erasure is not
     resurrected by an overlapping recovery point, and a refused operation reports that another
     lifecycle operation is running and asks the operator to wait.
+  - **A database restore verifies its lease before clearing pending replay.** The replay marker
+    and attempt evidence change in one transaction on the original PostgreSQL lock session,
+    so losing that session before commit leaves deployment blocked.
   - **An interrupted restore can be reconciled without a second restore.** The restore records
     each attempt and a target-database commit probe, and `quickscale_orgs_reconcile_restore`
     reports the deploy blocker and clears the replay marker only when a recorded attempt's probe

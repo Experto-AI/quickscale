@@ -1781,3 +1781,14 @@ steps:
     title: "Adopt the orgs restore reconciliation command"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree, then run `migrate`: the appended migration `0005_organizationrestoreattempt` creates the dump-excluded restore-attempt evidence table, and the module ships `quickscale_orgs_reconcile_restore`. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa479-orgs-restore-lease-finalization
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/apps.py"
+      contains: "clear_on_lease=clear_organization_replay_on_lease"
+    title: "Adopt the orgs lease-bound restore finalizer"
+    adoption_steps:
+      - "Upgrade the QuickScale core pin and update embedded orgs with `quickscale update` from a clean tree. Restore finalization uses the original direct PostgreSQL lock session; a lost session does not clear pending replay or retire evidence. No project-file or schema edit is needed."
