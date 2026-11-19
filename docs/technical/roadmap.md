@@ -100,8 +100,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
-| SA465 | Stabilize collection pagination | 2 | — | Required |
-| SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
+| SA466 | Clarify form confirmation and notification status | 2 | — | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
 | SA471 | Re-run the three audits after wave D | 1 | SA463, SA467, SA470 | Required |
@@ -136,7 +135,6 @@ SA448.
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
 | SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
-| SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
 | SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
@@ -303,14 +301,7 @@ deletion is operator-gated.
 
 - [x] **SA464 — Read blog and social settings without coercion or copied defaults. Tier 2-full, Track 2.**
 
-- [ ] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
-  **Scope** Keep the existing primary sort and add a unique tie-breaker wherever effective
-  ordering is tie-prone in CRM and forms, including CRM's client-selected sorts. Reuse DRF's
-  ordering validation and the current paginator. **Files** CRM and forms `views.py`, focused API
-  tests and the collection contract check. **Acceptance** Static tied data appears once across
-  page boundaries for default and client ordering. Check every routed `PlainListPagination`
-  collection and accept existing keys that are unique in their result scope.
-  **Dependencies** —. **Gate** Core unit and CRM/forms PostgreSQL integration.
+- [x] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
 
 - [ ] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
   **Scope** Use plain submission confirmation in public HTML and clarify the existing
@@ -325,7 +316,7 @@ deletion is operator-gated.
   don’t need to send it again or wait for a confirmation email.” Cover configured and absent recipients, a send
   failure and the preserved API status values. Reconcile gap 53 with the recorded forms
   exception and retain the orgs sender-policy check.
-  **Dependencies** SA465 (forms `views.py`). **Gate** Forms/orgs integration.
+  **Dependencies** — (SA465 delivered; forms `views.py` is free). **Gate** Forms/orgs integration.
 
 - [ ] **SA467 — Redirect after successful public form submissions. Tier 2-full, Track 2.**
   **Scope** Use post/redirect/get when no destination is configured and carry the success
