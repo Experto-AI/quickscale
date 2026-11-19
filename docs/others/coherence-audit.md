@@ -1,10 +1,10 @@
 # Coherence Audit — Cross-Module Conformance
 
-Audited: `c0fbb0d5b27fbb88f663e7edd0ebcc474c3b949f` (v90) · 2026-11-18 · working tree dirty (only the three audit deliverables, excluded from product evidence) · visibility public · prompt: deep-coherence-audit v4 · passes: 4 · stopping reason: this continuation paid the §3c.3 debt. All 24 pairs at `runs_sampled: 3` received a full census by five delegated workers. A fourth pass (three more workers) closed five of the seven partial sub-questions, and a fresh cold verifier confirmed every new item. Two pairs stay partial on named limits (six modules' export bodies; deployment-runbook prose), and `packages/U` has no 0.90 artifact. No test, build, generator, linter or detector was run · run: partial
+Audited: `f7b918cc6044433d9b2f0a047e52aea3971a802a` (v90) · 2026-11-19 · working tree dirty (only the audit deliverables, excluded from product evidence) · visibility public · prompt: deep-coherence-audit v4 · passes: 3 · stopping reason: this pass reverified the nine resolutions that the SA460–SA467 commits had written into this report, completed the two partial pairs (`modules/D`, `docs-content/O`) and classified the 21-commit delta; a final gap pass added no further supported item. `packages/U` stays partial (no 0.90 artifact built). No test, build, generator, linter or gate was run · run: partial
 
-Source basis: HEAD `c0fbb0d5`. The product tree is clean. The only changed paths are the audit deliverables: `docs/others/tech-audit.md` and `docs/others/arch-audit.md` are dirty, at SHA-256 prefixes `e079de52…` and `f47c680a…`. This file was `50f6e38e…` before this pass (committed at basis `fbe6bda9`). Scratch notes and worker ledgers are in `/tmp/claude-1000/-home-victor-code-quickscale/66302e10-2046-4e7e-b62d-7ead93cd5eb2/scratchpad/coh/`. This file is the audit's only repository write.
+Source basis: HEAD `f7b918cc`. The product tree is clean; `docs/others/tech-audit.md` and `docs/others/arch-audit.md` are dirty (SHA-256 prefixes `5d1b6c16…` and `ac542edd…`) and excluded. This file was `d9f7d9bc…` at HEAD before this pass. Scratch ledgers are in `/tmp/claude-1000/-home-victor-code-quickscale/63d8d6c2-0187-45a4-93d4-65a8c3a6171b/scratchpad/coh/` (`w1.md`–`w3.md`). This file is the audit's only repository write.
 
-This pass is a continuation (§3c) over `fbe6bda9..c0fbb0d5`: 14 non-merge commits (SA450–SA456 plus roadmap rebalances), 72 changed files outside `docs/`. **Delegation was used (§3a):** five general-purpose workers on the same model each took a disjoint set of the 24 sampled pairs, wrote full tables to their own scratch ledgers (`worker-1.md` … `worker-5.md`) and returned candidate cards only. The main agent judged every card against §0 and reopened each confirmed anchor itself; in pass 4 a fresh cold verifier, given only claims and anchors, rechecked the seven pass-3 items: all survive, with two anchor refinements applied below. Workers 6–8 extended pass 3's tables; the two pass-4 items were rechecked at source by the main agent only. Workers and the main agent executed only read-only `git`, `grep`, `sed`, `awk`, `diff`, `cmp` and `sha256sum`, plus one worker's regex comparison of manifests against READMEs in scratch. No repository test, build, generator, linter, hook or detector was run. The latest hosted CI run remains 2026-11-01, so no supplied run evidence covers either delta.
+This pass is a continuation (§3c) over `c0fbb0d5..f7b918cc`: 21 non-merge commits (SA460–SA470 plus roadmap rebalances), 107 changed files outside `docs/`. **Between audit runs the implementing commits edited this report** and set nine items to `resolved` with `verification: confirmed`. Those statuses were treated as claims, not evidence: a worker re-censused every affected population at HEAD and found each resolution holds at source (details in the 2026-11-19 reconciliation entry). The guards' rejecting and accepting controls are `observed-in-source`; the "ran 2026-11-19" statements in `verification_basis` are supplied by the implementing commits, not by this audit. **Delegation (§3a):** three general-purpose workers on the same model (resolution recheck; `modules/D` export census; `docs-content/O` plus delta classification) returned candidate cards; the main agent judged every card against §0 and reopened each confirmed anchor itself. No separate cold verifier ran this pass; the main agent's source reopen is the second pass (disclosed limitation). Only read-only `git`, `grep`, `sed`, `find` and `sha256sum` were used.
 
 Visibility is **public** (carried from verified hosting metadata). Item 1 overlaps a technical finding that the public tech report already states. This report keeps it at the rule level: it gives file anchors only, and no operating procedure for causing the mismatch.
 
@@ -98,6 +98,14 @@ All namespace rows from the prior run hold. The delta added no new public name.
 
 **Unrelated:** SA450, SA451, SA452 and SA453 are restore behaviour fixes owned by the technical audit; roadmap rebalances. Every classification was read at source.
 
+### Delta after the prior source basis (`c0fbb0d5..f7b918cc`)
+
+**Convention-applying:** SA460 (manual/CLI parity guard), SA461 (landmark and accessible-name template scans), SA462 (one generator admin source), SA463 (runtime-adoption clause), SA464 (rule 3 coercion/default clauses), SA465 (stable ordering contract), SA466 (post-commit sender policy), SA467 (forms PRG). SA470 adds `quickscale_orgs_reconcile_restore`: `BaseCommand`, `CommandError` refusals, README parity (`orgs/README.md:210,298`), migration hash recorded, a `package` step for the core runtime change and a bound `manual` orgs step (`project_contract.yml:1766-1782`).
+
+**Convention-breaking:** SA468 (`5253f791`) edits the `--source-lost` `help=` literal of `quickscale_backups_restore`; that is an AST change under `quickscale_modules/backups/src/`, and no backups `manual` step was added (Item 12).
+
+**Unrelated:** SA469 (tests and docs only), `6f6a50e1` and the roadmap rebalances.
+
 ### Aspect × population activation / coverage
 
 | Population | Aspect(s) | Activation / coverage | Evidence bounds |
@@ -105,14 +113,14 @@ All namespace rows from the prior run hold. The delta added no new public name.
 | modules | A | active / complete | Twelve identities |
 | modules | B, C, E, F, G, K, L, M, O, R, S, V | active / complete | Full 12-member census this run (workers 1–5); bounds per aspect in the index notes |
 | modules | H, I, P, T | active / complete | Pass 4 closed the sub-questions: 12 paged collections' ordering; SDK effective defaults (stripe 15.3.1, posthog 7.33.0, botocore 1.43.58; anymail unpinned); 22 form templates and duplicate-submit handling; backups child leases, analytics exit behaviour |
-| modules | D | active / partial | crm 34/34, orgs 38/38, backups 44/44 exports classified; export bodies of blog, billing, forms, listings, notifications and storage unread |
+| modules | D | active / complete | 2026-11-19: the six remaining modules' 96 `services.__all__` exports classified (one `<Module>Error` base each, no async export, keyword-only signatures, `is_enabled()` in all); private raise paths read by signature only |
 | modules | Q | inert | English-only rule; the template i18n lead stays pending |
 | commands | J | active / complete | 18/18: errors, exit codes, `--dry-run`, `--json`, `--confirm`, `--trigger`, README parity |
 | cli-commands | J | active / complete | Shared abort rechecked |
 | json-collections | H | active / complete | Carried with an orgs recheck |
 | scripts-gates | N, U | active / complete | Implication recomputed |
 | authoring-guides | O | active / complete | Carried; SA424 checklist confirmed |
-| docs-content | O | active / partial | CLI surface complete; every section of `user_manual.md` walked; railway runbook prose and `module_architecture.md` MUST-rules not re-verified |
+| docs-content | O | active / complete | 2026-11-19: the four Railway documents' flags, 37 `QS_*` names, `quickscale dr`/`deploy` options and management commands checked against source with no contradiction; `module_architecture.md` MUST-rules checked. Step-order prose in the interrupted-restore section was checked by name, not by behaviour |
 | saas-selection-ui | P | active / complete | Carried |
 | organization-creation-transports | D | active / complete | Shared form/service rechecked |
 | project-contract-steps | R, L | active / complete | 136 steps; class semantics checked against the header; 177 manual check targets traced; whether checks prove every prose obligation stays a stated limit |
@@ -139,8 +147,8 @@ All namespace rows from the prior run hold. The delta added no new public name.
 schema: coherence-audit/v3
 prompt: deep-coherence-audit/v4
 run: partial
-audited: "c0fbb0d5b27fbb88f663e7edd0ebcc474c3b949f"
-snapshot_basis: "HEAD c0fbb0d5 product source (clean); dirty tech/arch deliverables excluded (e079de52…, f47c680a…); prior deliverable sha256 50f6e38e… at basis fbe6bda9"
+audited: "f7b918cc6044433d9b2f0a047e52aea3971a802a"
+snapshot_basis: "HEAD f7b918cc product source (clean); dirty tech/arch deliverables excluded; prior deliverable sha256 d9f7d9bc… at HEAD"
 visibility: public
 populations:
   - {id: modules, size: 12, inspected: 12, unknown: 0, discovery: "module.yml, catalog, root editable dependencies"}
@@ -168,7 +176,7 @@ coverage:
   - {population: modules, aspect: A, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: modules, aspect: B, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; registration, is_enabled, own-setting and env reads, snapshot form"}
   - {population: modules, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; required_modules vs imports, direction, published names"}
-  - {population: modules, aspect: D, activation: active, coverage: partial, runs_sampled: 0, last_basis: "c0fbb0d5", note: "crm, orgs, backups exports classified; six modules' export bodies unread"}
+  - {population: modules, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "f7b918cc", note: "all twelve modules' exports classified; billing cancel None-return judged a no-op (question 11)"}
   - {population: modules, aspect: E, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; views, API bases, webhooks; host overrides out of scope"}
   - {population: modules, aspect: F, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; rule 21 effects; file effects unassessed"}
   - {population: modules, aspect: G, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; concrete/abstract models, field types, ordering"}
@@ -190,7 +198,7 @@ coverage:
   - {population: scripts-gates, aspect: N, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: scripts-gates, aspect: U, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: authoring-guides, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: docs-content, aspect: O, activation: active, coverage: partial, runs_sampled: 0, last_basis: "c0fbb0d5", note: "user_manual.md walked; runbook prose and module_architecture MUST-rules unverified"}
+  - {population: docs-content, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "f7b918cc", note: "Railway runbooks and module_architecture MUST-rules checked against source"}
   - {population: saas-selection-ui, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "ce5933b7", note: "carried; delta did not touch it"}
   - {population: organization-creation-transports, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
   - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "132 steps; class semantics vs header"}
@@ -223,7 +231,7 @@ items:
     check: {kind: docs-parity, state: observed-in-source, model: contract-based}
     handoff: ["tech"]
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     resolution: "SA460 corrects the manual's plan overwrite, module list, backups commands, production run, managed-file lists and recovery guidance, and the adapter census; quickscale_cli/tests/test_docs_command_parity.py walks the Click tree and the shipped module commands for every fenced example's quickscale and manage.py spans, with the pre-fix --overwrite and backups_create lines as rejecting controls."
   - id: paged-collection-stable-order
     kind: drift
@@ -237,7 +245,7 @@ items:
     check: {kind: structural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     verification_basis: "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19"
     resolution: "SA465 adds core's StableOrderingFilter: DRF still validates the client's ordering_fields terms, and the filter appends pk unless the final term is already the primary key. CRM's seven viewsets use it, the six tie-prone defaults and both nested note actions end on pk, and forms' form and submission lists order by title, pk and -submitted_at, pk; the tag name and orgs organization_id stay accepted as keys unique in their result scope. quickscale_core/tests/test_collection_ordering_contract.py discovers every pagination_class collection and every paginate_queryset call, rejecting a tie-prone declaration or a raw OrderingFilter; its rejecting control is a two-name contact ordering and its accepting controls are the shipped tree plus documented unique-key fixtures."
   - id: post-redirect-get
@@ -252,7 +260,7 @@ items:
     check: {kind: behavioural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     resolution: "SA467 redirects both public forms success paths; the Forms PostgreSQL control fails on the old 200-on-POST path and checks that repeated GETs create no second submission or notification."
   - id: module-page-main-landmark
     kind: drift
@@ -266,7 +274,7 @@ items:
     check: {kind: template-structure, state: observed-in-source, model: open-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     resolution: "SA461 renders the analytics dashboard in a <div>, adds a core module-template scan that refuses a <main> start tag under every module's templates, and proves the pre-fix dashboard and crm's base as rejecting and accepting controls."
   - id: kit-select-accessible-name
     kind: drift
@@ -280,7 +288,7 @@ items:
     check: {kind: template-structure, state: observed-in-source, model: contract-based}
     handoff: ["tech"]
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     resolution: "SA461 adds an optional aria_label to qs_select, names every orgs member-row role selector from its member, and adds a core module-template scan requiring aria_label or an id bound to a kit or native label; the pre-fix members select is the rejecting control and listings/forms are accepting controls."
   - id: contract-step-class-runtime-only
     kind: rule-violation
@@ -295,7 +303,7 @@ items:
     check: {kind: vintage-gate, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     verification_basis: "the focused vintage-gate controls and the live gate ran 2026-11-19"
     resolution: "SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a non-optional modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications."
   - id: post-commit-send-failure-status
@@ -311,7 +319,7 @@ items:
     check: {kind: behavioural, state: observed-in-source, model: contract-based}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     verification_basis: "the focused forms and core contract suites ran 2026-11-19; the retained orgs invitation checks stay the policy control"
     resolution: "SA466 records forms as the exception the decision now names: the committed submission stays, notification_status keeps its workflow value, and a raised NotificationsError or a provider failure persisted on the returned message is logged without recipient addresses. The public HTML page signals the successful submission independently of the optional success message and shows a fixed plain confirmation, the notification email names its purpose and recipient role, and the README distinguishes the public status values from the helper-only skipped_spam value. quickscale_core/tests/test_post_commit_sender_contract.py reads each module's declared notification workflow (the rule 4 notification_templates key, which also covers orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests are the exception control and the retained orgs HTML and JSON invitation checks are the accepting policy controls."
   - id: generator-shadowed-admin-templates
@@ -326,7 +334,7 @@ items:
     check: {kind: structural, state: observed-in-source, model: closed-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     verification_basis: "the focused generator suite ran the structural guard's rejecting and accepting controls on 2026-11-19"
     resolution: "SA462 deletes the shadowed root templates/admin pair, keeps common/templates/admin as the shared fallback and the winning source when no theme override exists, points REACT_THEME_SHARED_DJANGO_TEMPLATES and test_themes.py at that source, and adds a structural scan that rejects a root template shadowed by a common/ copy; an intentional theme-specific override still takes precedence."
   - id: settings-reader-coercion-defaults
@@ -341,7 +349,7 @@ items:
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: []
     first_seen: "2026-11-18"
-    last_verified: "2026-11-19"
+    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
     verification_basis: "focused module-conventions controls and the live-tree check ran 2026-11-19"
     resolution: "SA464 reads QS_BLOG_RSS_ENABLED directly in blog's RSS gate and reports social's option-derived error-payload fields (the provider allowlists included) as null; rule_3_settings_reads rejects an isinstance() branch over a declared read (direct or a local alias bound only from declared reads) and a None-guarded conditional fallback that repeats a manifest default when its configured branch reads that option. Rejecting controls are the two pre-fix shapes, accepting controls are a raw read and an explicit null fallback."
   - id: dr-backup-connection-guard-pairing
@@ -359,6 +367,20 @@ items:
     first_seen: "2026-11-17"
     last_verified: "2026-11-17"
     resolution: "SA435 adds resolve_guarded_backup_connection: capture and restore apply the identity guard (restore also on dry run) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection; test_dr_engine_connection_guards.py auto-discovers every resolver call and rejects the pre-fix form."
+  - id: module-runtime-step-help-text
+    kind: rule-violation
+    status: open
+    verification: confirmed
+    aspect: R
+    secondary_aspects: [L]
+    cost: ["ambiguity"]
+    population: project-contract-steps
+    members_affected: [backups]
+    rule_ref: "project_contract.yml:102-117 (SA463 runtime-adoption clause, runtime_adoption_since 0.90.0)"
+    check: {kind: vintage-gate, state: observed-in-source, model: contract-based}
+    handoff: []
+    first_seen: "2026-11-19"
+    last_verified: "2026-11-19"
   - id: core-module-name-references
     kind: rule-violation
     status: open
@@ -372,8 +394,9 @@ items:
     check: {kind: structural, state: observed-in-source, model: open-world}
     handoff: ["arch"]
     first_seen: "2026-11-17"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
     regressed: false # the item never closed
+    note: "2026-11-19: three unlisted path-segment sites — core writes DR state under the backups module's default directory `.quickscale/backups/` (dr_engine/_lock.py:162, _purge_authority_journal.py:62, purge_records.py:69); the detector does not read bare names in path segments (gap 61)"
     note: "every site is listed; gap 51 closed with SA456"
   - id: view-as-banner-coverage
     kind: rule-violation
@@ -689,11 +712,14 @@ counts:
 - Two IDs are superseded.
 - Gap 59 is open; gaps 51–58 are closed.
 
-Ranking (§6): the only remaining confirmed item is the module-name retirement work.
+**2026-11-19 update.** Two unique confirmed items need work: `core-module-name-references` (widened by three path-segment sites) and the new `module-runtime-step-help-text`. Overlapping cost totals: defect 0, collision 0, tax 1, ambiguity 2. Two enforcement gaps were opened (60, 61). The nine SA460–SA467 resolutions were reverified at source by this audit.
+
+Ranking (§6): `core-module-name-references` leads; it covers the most sites and has scheduled retirements. `module-runtime-step-help-text` is a single missed step whose consequence is limited to stale help text in embedded projects.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 10 listed sites plus 3 unlisted `.quickscale/backups/` path segments | open / high (cost: medium) |
+| 2 · `module-runtime-step-help-text` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 commit (SA468), 1 module (backups) | open / medium |
 | `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 at audit basis | resolved / high |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
@@ -1474,6 +1500,25 @@ Compact form.
 - **Resolution:** Forms redirects to the configured URL or to its own page with a one-time browser confirmation; no API change. The Forms integration test checks both branches, notification count and persisted count after GET refresh. The cross-module guard remains a proposal.
 - **Confidence:** high.
 
+### Item 12: R — A shipped-module runtime change landed without its manual contract step
+
+- **ID / kind / status:** `module-runtime-step-help-text` · rule-violation · open.
+- **Aspect / population / context:** R (secondary L); the commits that change `quickscale_modules/<name>/src/` since `runtime_adoption_since` (0.90.0). In this delta, three commits change module source: SA464 (blog, social), SA470 (orgs) and SA468 (backups).
+- **Evidence:**
+  - SA470 → `sa470-restore-reconciliation-orgs` (`manual`, orgs-bound): conforms.
+  - SA468 → no step. `git show 5253f791 -- quickscale_modules/backups/src` changes the `help=` literal of `--source-lost` in `quickscale_backups_restore.py`.
+  - `scripts/_vintage_module_runtime.py:82-111` strips only docstrings before comparing ASTs. A help literal is therefore runtime, and no step after `:1741` names `modules/backups/`.
+  - SA464's steps were not re-checked by name this pass (unknown).
+- **Difference and cost:** an embedded backups copy keeps the old `--source-lost` help, which describes the unrecoverable window differently from `railway-operations.md` and the module README after SA468 (ambiguity for an operator in a recovery incident). The clause and the gate also disagree in practice: either the gate refused this commit and the refusal was bypassed, or the gate admits it. Both outcomes are unknown, because no gate run was supplied.
+- **Declared rule:** `project_contract.yml:102-117`. A comment- or docstring-only edit is exempt; nothing else is.
+- **Options:**
+  - (a) Add a `manual` backups step that adopts the new help text.
+  - (b) Widen the exemption to argparse `help=` literals in management commands, with the gate changed to match.
+- **Recommended rule:** keep the clause as written and add the step (a). Option (b) would make a user-visible string unadoptable.
+- **Enforcement:** existing, `observed-in-source`. Rejecting control: SA468's diff. Accepting control: SA470's bound orgs step. Whether the vintage gate evaluated `5253f791` is unknown.
+- **Migration / acceptance:** one `manual` step bound to `modules/backups/` with a non-optional content target. Acceptance is the vintage gate passing on a range that includes `5253f791`.
+- **Confidence:** medium. The violation is verified at source; whether the gate saw the commit is not.
+
 ## 6. Proposed rules
 
 The rules below are proposals made at the audit basis; Items 3–5 and 8's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
@@ -1496,7 +1541,7 @@ The rules below are proposals made at the audit basis; Items 3–5 and 8's check
 
 ## 7. Enforcement gaps
 
-One gap is open (59); gaps 44, 47–58 are closed. Each is counted once per rule.
+Three gaps are open (59–61); gaps 44, 47–58 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1513,6 +1558,8 @@ One gap is open (59); gaps 44, 47–58 are closed. Each is counted once per rule
 | 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
 | 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
 | 59 | open (cross-module only) | SA467 guards both successful Forms POST paths and rejects the pre-fix 200 response; no cross-module discovery check | `post-redirect-get` |
+| 60 | open (proposed) | Rule 17's destructive-command check (`scripts/module_conventions/_package_commands.py:333-380`) keys on the name of the operation a command calls. `quickscale_orgs_reconcile_restore` deletes the replay marker through `reconcile_restore(clear=True)`, so the check does not classify it as destructive. Proposed: classify a command by the service's declared effect, or require `--dry-run` on any flag that selects a write mode. Rejecting control: a flag-selected delete. Accepting control: a read-only default whose report equals the preview (see question 12) | none (question 12) |
+| 61 | open (proposed) | Rule 37's detector reads package names, labels, stem paths and `QS_<M>_` names, but not bare module names used as path segments. Three core constants place DR state under `.quickscale/backups/`. Proposed: add path-segment literals to the vocabulary scan. Rejecting control: `_DR_STATE_DIRECTORY_NAME = "backups"`. Accepting control: a core-owned directory name | `core-module-name-references` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
 
 Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
@@ -1612,6 +1659,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 
 ## 11. Questions that would change a rule
 
+11. **Billing cancel in capture mode.** `cancel_current_subscription` returns `None` when `capture_transition=True` finds no subscription (`_subscription_mutations.py:177-180`), but raises `BillingValidationError` for the same case by default (`:301-302`). The only capture-mode caller is billing's own account-deletion hook (`apps.py:383`), where `None` means "nothing to cancel", so this is not an item. Should rule 23 name idempotent no-op returns explicitly? It is the only `None`-typed return among the 96 exports of the six modules.
+12. **Read-only default as the `--dry-run` equivalent.** `quickscale_orgs_reconcile_restore` has no `--dry-run`. Its default run is read-only and reports what `--clear` would remove. Rule 17 says a deleting command takes `--dry-run`. Does a read-only default report satisfy the rule? The command also exits 0 when it reports "Deployment blocked", so a script cannot detect that state from the exit code.
 5. **Post-commit sender policy (Item 7).** Answered 2026-11-19: `decisions.md:687-693` binds every post-commit sender and records the public forms exception; SA466 implements the wording and the sender contract test closes gap 53.
 6. **Missing-org write policy for APIs.** One of four org-scoped write APIs (blog) falls back to the personal or System org; three refuse (crm, listings, billing's `org_selection_required`). Is that spread intended? A caller must learn which behaviour each API has.
 7. **Snapshot casts versus "no coercion".** analytics, backups, billing and notifications wrap validated snapshot reads in `bool()`, `str()` or `int()`, while social reads raw, and rule 42's docstrings say "no coercion". Is a no-op cast within the rule?
@@ -1759,3 +1808,23 @@ The 2026-11-15 rows above are preserved from the prior report. The 2026-11-17 re
 - The two superseded IDs: unchanged.
 
 Counts: one open item, one open enforcement gap, and 24 pairs at `runs_sampled: 3`.
+
+**2026-11-19 — continuation pass (basis `f7b918cc`).** All 66 prior IDs are accounted for; one new ID was added (67 total).
+- The implementing commits had written these resolutions into this report between runs. Each was reverified at source this pass:
+  - `user-manual-plan-section`: resolved. Guard `test_docs_command_parity.py:259-301`; it scans tracked `docs/**/*.md` only, and module READMEs are clean today.
+  - `paged-collection-stable-order`: resolved. Guard `test_collection_ordering_contract.py:512-547`; the population re-counted includes billing, which ends on a unique key.
+  - `post-redirect-get`: resolved. No peer HTML POST success path renders a page; gap 59 stays open.
+  - `module-page-main-landmark`: resolved. No `<main` remains in any module template.
+  - `kit-select-accessible-name`: resolved. Multi-line kit calls were not grepped, but the scan covers them.
+  - `contract-step-class-runtime-only`: resolved. Every `informational` step predates the clause.
+  - `post-commit-send-failure-status`: resolved. crm's `on_commit` only seeds stages, so crm is not a sender.
+  - `generator-shadowed-admin-templates`: resolved. Only the 404 and 500 pages remain at the root.
+  - `settings-reader-coercion-defaults`: resolved. No peer coercion or copied default was found.
+- `core-module-name-references`: still-open, widened by three unlisted path-segment sites; gap 61 opened.
+- `module-runtime-step-help-text`: new, open (SA468).
+- `dr-backup-connection-guard-pairing`: resolved, carried; the delta touched `dr_engine` (SA470) but not the resolver call sites' guard pairing, which was not re-censused this pass.
+- `core-cli-module-knowledge`: accepted; the trigger has not fired.
+- The 50 IDs at `verification: unknown`: unverified, prior status retained.
+- The two superseded IDs: unchanged.
+
+Counts: two open items, three open enforcement gaps (59–61), one partial pair (`packages/U`).
