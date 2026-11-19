@@ -211,8 +211,8 @@ def _retire_attempts(
     the completing row are removed.  An unfinished earlier attempt keeps the
     marker and its evidence: the lease does not fence its runner or replay on
     another connection, so a paused process could still replace the database.
-    An unresolved cross-database attempt always keeps the marker: no retry
-    can bind its source history yet (SA491).  A row ordered ahead of the completing attempt
+    An unresolved cross-database attempt always keeps the marker and
+    deployment blocked: no retry can bind its source history yet.  A row ordered ahead of the completing attempt
     (a late-skewed start) or one that did not start strictly earlier refuses
     the clear and keeps every row.  Every write runs on the caller's lease
     cursor, so a terminated backend or a competing restore rolls it back
@@ -236,9 +236,6 @@ def _retire_attempts(
     delete_ids = [current[0]]
     superseded: list[tuple[str, str]] = []
     for row in prior:
-        if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
-            delete_ids.append(row[0])
-            continue
         problem = _supersede_problem(
             started_at=row[1],
             finished_at=row[2],
@@ -248,6 +245,9 @@ def _retire_attempts(
         )
         if problem is not None:
             raise PurgeAuthorityError(problem)
+        if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+            delete_ids.append(row[0])
+            continue
         detail = f"superseded by {attempt_id}"
         if row[4]:
             detail = f"{detail}; {row[4]}"
