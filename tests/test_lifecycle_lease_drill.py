@@ -39,7 +39,11 @@ from quickscale_modules_backups.models import BackupArtifact
 from quickscale_modules_orgs.management.commands import (
     quickscale_orgs_purge_organization as _purge_command,  # noqa: F401
 )
-from quickscale_modules_orgs.models import Organization
+from quickscale_modules_orgs.models import (
+    Organization,
+    OrganizationPurgeHistory,
+    OrganizationRestoreAttempt,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -83,9 +87,12 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
     checkpoint = threading.Event()
     resume = threading.Event()
     observed: dict[str, Any] = {}
-    execute = MagicMock(
-        return_value=RestoreResult(executed=True, dry_run=False, message="restored")
-    )
+
+    def simulate_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+        kwargs["before_restore"]()
+        return RestoreResult(executed=True, dry_run=False, message="restored")
+
+    execute = MagicMock(side_effect=simulate_restore)
     real_lease = _lock.lifecycle_lease
 
     @contextmanager
@@ -94,8 +101,8 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
         observed["settings"] = settings
         checkpoint.set()
         assert resume.wait(30), "the drill did not resume the paused restore"
-        with real_lease(base_dir, settings, **kwargs):
-            yield
+        with real_lease(base_dir, settings, **kwargs) as lease:
+            yield lease
 
     def run_restore() -> None:
         try:
@@ -148,6 +155,8 @@ def test_purge_between_restore_preflight_and_load_is_reapplied(
     assert observed.get("executed") is True
     assert "error" not in observed
     execute.assert_called_once()
+    assert not OrganizationPurgeHistory.objects.filter(replay_pending=True).exists()
+    assert not OrganizationRestoreAttempt.objects.exists()
     assert not (
         _lock.lifecycle_lease_directory(observed["base_dir"], observed["settings"])
         / ".quickscale-lifecycle.lock"
