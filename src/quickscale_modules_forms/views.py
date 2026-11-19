@@ -209,7 +209,7 @@ class AdminFormListAPIView(FormsAdminApiMixin, ListAPIView):
         return (
             services.admin_forms(user=self.request.user)
             .annotate(submission_count=Count("submissions"))
-            .order_by("title")
+            .order_by("title", "pk")
         )
 
 
@@ -273,7 +273,10 @@ class AdminSubmissionListAPIView(FormsAdminApiMixin, ListAPIView):
                 )
             )
 
-        return qs
+        # The model default sorts only by the submission timestamp; tied
+        # timestamps would let PostgreSQL order the page differently on each
+        # request, so the primary key closes the ordering.
+        return qs.order_by("-submitted_at", "pk")
 
 
 class AdminSubmissionDetailAPIView(FormsAdminApiMixin, RetrieveUpdateAPIView):
