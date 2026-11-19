@@ -307,7 +307,7 @@ class Rule37Site(NamedTuple):
 
 
 #: Rule 37's string-form module-identity exceptions (SA440).  The detector
-#: reads core and the kit for a module's package, app label, stem path, and
+#: reads core and the kit for a module's package, app label, path segments, and
 #: ``QS_<MODULE>_`` setting or environment prefix in a non-docstring string
 #: constant, including the literal arguments of ``getattr``, ``os.getenv``/
 #: ``os.environ.get``, ``import_module`` and ``is_installed``.  Each site
@@ -315,6 +315,14 @@ class Rule37Site(NamedTuple):
 #: that trigger schedules; a constant finding is allowed here by its module
 #: name as well.  Keys are (tree, relative path, module name or constant name).
 RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
+    **{
+        ("core", path, "backups"): Rule37Site(
+            reason="existing projects store DR state under `.quickscale/backups/`",
+            trigger="SA478 — v0.90 released; with SA446 or the N5 backups rename",
+            fix="move DR state to a core-owned directory with compatible adoption",
+        )
+        for path in ("dr_engine/_lock.py", "_purge_authority_journal.py", "purge_records.py")
+    },
     ("core", "contracts/module_options.py", "backups"): Rule37Site(
         reason=(
             "the DR env-var portability classifier recognizes backups' destructive "
