@@ -297,8 +297,8 @@ and the runner failure was handled; each retry is a separate attempt. A fully su
 under the lifecycle lease supersedes every earlier attempt that finished as `committed` or `unknown`
 and started before it: it records those rows `superseded` by the completing attempt before clearing
 the marker. An unfinished `started`/`preparing` attempt, a late-skewed attempt, a lost lease or a
-competing restore keeps the earlier evidence and the marker; an unresolved copy also needs a
-cross-database retry that re-reads or acknowledges its source.
+competing restore keeps the earlier evidence and the marker; an unresolved copy keeps the
+marker and deployment blocked until source identity is bound, so escalate it.
 `quickscale_orgs_reconcile_restore` reports the marker and the attempt chain without writing state.
 Its explicit `--clear --attempt-id` action takes the lifecycle lease and clears only when the latest
 attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain is

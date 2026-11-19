@@ -19,15 +19,14 @@ from quickscale_modules_orgs._restore_reconciliation import (
     RESTORE_PROBE_TABLE,
     _attempt_history,
     _DETAIL_LIMIT,
+    _supersede_problem,
 )
 from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
     RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
-    RESTORE_ATTEMPT_OUTCOME_COMMITTED,
     RESTORE_ATTEMPT_OUTCOME_STARTED,
     RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
-    RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
 )
 
 
@@ -87,40 +86,14 @@ def mark_organization_replay_on_lease(cursor: Any, attempt: RestoreAttempt) -> d
     return token
 
 
-def _supersede_problem(row: tuple, *, started_at: datetime) -> str | None:
-    """Return why an earlier attempt cannot be superseded here, or ``None``."""
-    if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
-        return None
-    if row[2] is None or row[3] not in {
-        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
-        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
-    }:
-        return (
-            "An earlier restore attempt has not finished; its marker and "
-            "evidence were kept."
-        )
-    if row[5]:
-        return (
-            "An earlier cross-database restore attempt's source history is "
-            "not reconciled; its marker and evidence were kept."
-        )
-    if row[1] >= started_at:
-        return (
-            "An earlier restore attempt did not start before this restore; "
-            "its marker and evidence were kept."
-        )
-    if row[2] >= started_at:
-        return (
-            "An earlier restore attempt finished after this restore started; "
-            "its marker and evidence were kept."
-        )
-    return None
-
-
 def _require_supersedable_chain(
     cursor: Any, table: sql.Identifier, attempt: RestoreAttempt
 ) -> None:
-    """Refuse before the marker or runner when an earlier attempt blocks it."""
+    """Refuse before the marker or runner when an earlier attempt blocks it.
+
+    The shared predicate refuses an earlier attempt that has not finished and
+    one that finished after this restore started; both keep E005.
+    """
     cursor.execute(
         sql.SQL(
             "SELECT attempt_id::text, started_at, finished_at, outcome, detail, "
@@ -129,7 +102,13 @@ def _require_supersedable_chain(
         ).format(table)
     )
     for row in cursor.fetchall():
-        problem = _supersede_problem(row, started_at=attempt.started_at)
+        problem = _supersede_problem(
+            started_at=row[1],
+            finished_at=row[2],
+            outcome=row[3],
+            cross_database=row[5],
+            retry_started_at=attempt.started_at,
+        )
         if problem is not None:
             raise PurgeAuthorityError(problem)
 
@@ -232,9 +211,8 @@ def _retire_attempts(
     the completing row are removed.  An unfinished earlier attempt keeps the
     marker and its evidence: the lease does not fence its runner or replay on
     another connection, so a paused process could still replace the database.
-    An unresolved cross-database attempt also keeps the marker unless the
-    completing retry is itself a cross-database restore that re-read or
-    acknowledged the source.  A row ordered ahead of the completing attempt
+    An unresolved cross-database attempt always keeps the marker: no retry
+    can bind its source history yet (SA491).  A row ordered ahead of the completing attempt
     (a late-skewed start) or one that did not start strictly earlier refuses
     the clear and keeps every row.  Every write runs on the caller's lease
     cursor, so a terminated backend or a competing restore rolls it back
@@ -261,7 +239,13 @@ def _retire_attempts(
         if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
             delete_ids.append(row[0])
             continue
-        problem = _supersede_problem(row, started_at=current[1])
+        problem = _supersede_problem(
+            started_at=row[1],
+            finished_at=row[2],
+            outcome=row[3],
+            cross_database=row[5],
+            retry_started_at=current[1],
+        )
         if problem is not None:
             raise PurgeAuthorityError(problem)
         detail = f"superseded by {attempt_id}"
