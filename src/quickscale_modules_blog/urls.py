@@ -16,20 +16,12 @@ app_name = "quickscale_blog"
 def _blog_rss_enabled() -> bool:
     """Return whether the blog RSS route should be exposed.
 
-    Must be explicitly configured.  Startup validation in
-    ``AppConfig.ready()`` ensures this setting is always present
-    — no fallback default.
+    Rule 3: the declared setting is read directly, with no coercion and no
+    fallback.  The generic startup check registered in ``AppConfig.ready()``
+    validates it against the manifest's boolean type and refuses a missing or
+    non-boolean value before the URLconf loads.
     """
-    value = settings.QS_BLOG_RSS_ENABLED
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in {"0", "false", "no", "off"}:
-            return False
-        if normalized in {"1", "true", "yes", "on"}:
-            return True
-    return bool(value)
+    return settings.QS_BLOG_RSS_ENABLED
 
 
 urlpatterns = [
