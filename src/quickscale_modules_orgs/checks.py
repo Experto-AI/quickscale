@@ -887,11 +887,12 @@ def check_purge_history_reconciled(
                 + _format_organization_ids(live)
                 + " are live while a completed purge-history row records their "
                 "purge. A restore or an interrupted purge left a purged "
-                "organization live; retry the restore before deploying or "
-                "serving.",
+                "organization live; run quickscale_orgs_reconcile_restore and "
+                "follow its next-step guidance before deploying or serving.",
                 hint=(
-                    "Run the restore again against the same target. Do not "
-                    "delete the history row by hand."
+                    "Run quickscale_orgs_reconcile_restore for the attempt "
+                    "evidence and its next step. Do not delete the history row "
+                    "by hand."
                 ),
                 id="quickscale_orgs.E006",
             )

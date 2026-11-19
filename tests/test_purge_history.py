@@ -461,10 +461,12 @@ def test_finish_keeps_a_supersede_committed_after_its_read() -> None:
         target_database="target",
     )
 
+    superseded_at = timezone.now()
+
     def supersede_after_read(_probe_name: str) -> bool:
         OrganizationRestoreAttempt.objects.filter(attempt_id=attempt_id).update(
             outcome="superseded",
-            finished_at=timezone.now(),
+            finished_at=superseded_at,
             detail=f"superseded by {superseding_id}",
         )
         return True
@@ -478,7 +480,7 @@ def test_finish_keeps_a_supersede_committed_after_its_read() -> None:
     row = OrganizationRestoreAttempt.objects.get(attempt_id=attempt_id)
     assert row.outcome == "superseded"
     assert row.detail == f"superseded by {superseding_id}"
-    assert row.finished_at is not None
+    assert row.finished_at == superseded_at
 
 
 @pytest.mark.django_db(transaction=True)
