@@ -1881,3 +1881,14 @@ steps:
     title: "Adopt the finalizer chain order"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer applies the shared start-order predicate to every predecessor before it deletes a resolved row, so a row with an equal or later start keeps the marker even when its outcome is already resolved. The check reads the shipped finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-finalizer-order-v2
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "before the resolved-row deletion"
+    title: "Adopt the finalizer chain order (blocking branch)"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer runs the shared chain predicate before it queues a resolved predecessor for deletion, so an equal or later start keeps the marker. The check reads the corrected branch order, so a checkout with the earlier deletion-first finalizer does not mark it adopted. No project-side file edit is needed."
