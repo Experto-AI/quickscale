@@ -221,8 +221,7 @@ def _claim_remaining_entry(
     if emitted in theme_claimed:
         return
     # Root-level templates defer to common/ when they map to the same
-    # emitted project path (e.g. templates/admin/index.html.j2 exists
-    # both at root and under common/ — common wins).
+    # emitted project path; a shadowed root copy never wins.
     if parts[0] not in ("project_name", "github") and emitted in common_claimed:
         return
     _claim_emitted_destination(mapping, emitted, stem, allow_idempotent=True)
