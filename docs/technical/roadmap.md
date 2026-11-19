@@ -100,8 +100,7 @@ scope, sizing, write ownership and acceptance.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
-| SA466 | Clarify form confirmation and notification status | 2 | — | Required |
-| SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
+| SA467 | Redirect successful HTML form POSTs | 2 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
 | SA471 | Re-run the three audits after wave D | 1 | SA463, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
@@ -135,7 +134,6 @@ SA448.
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
 | SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
-| SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
 | SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
@@ -303,20 +301,7 @@ deletion is operator-gated.
 
 - [x] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
 
-- [ ] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
-  **Scope** Use plain submission confirmation in public HTML and clarify the existing
-  `notification_status` for API consumers. The optional email alerts the people who receive
-  submissions for the form. Existing values describe the send workflow and carry no promise
-  of delivery or a reply. Preserve custom success messages, best-effort sends and operator
-  failure logging. **Files** Forms `views.py`, confirmation templates, forms README and
-  API/HTML tests.
-  **Acceptance** The submitter can tell the submission was saved and they need neither to
-  resubmit nor wait for a confirmation email. Any notification copy names its purpose and
-  recipient role without exposing addresses. Example copy is “Your submission was saved. You
-  don’t need to send it again or wait for a confirmation email.” Cover configured and absent recipients, a send
-  failure and the preserved API status values. Reconcile gap 53 with the recorded forms
-  exception and retain the orgs sender-policy check.
-  **Dependencies** — (SA465 delivered; forms `views.py` is free). **Gate** Forms/orgs integration.
+- [x] **SA466 — Clarify form confirmation and notification status. Tier 2-full, Track 2.**
 
 - [ ] **SA467 — Redirect after successful public form submissions. Tier 2-full, Track 2.**
   **Scope** Use post/redirect/get when no destination is configured and carry the success
