@@ -102,12 +102,11 @@ scope, sizing, write ownership and acceptance.
 | SA461 | Fix page landmarks and role selector names | 1 | — | Required |
 | SA462 | Remove shadowed admin template copies | 1 | — | Required |
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
-| SA464 | Remove blog/social reader coercion and copied defaults | 2 | — | Required |
 | SA465 | Stabilize collection pagination | 2 | — | Required |
 | SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA464, SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -124,13 +123,13 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
-| 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
+| 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 2 | SA465 → SA466 → SA467 | SA467 feeds SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA461, SA464 and SA470. SA465 can also proceed if SA464 is waiting on its own
-environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
-the confirmation through the redirect. SA470 builds on the restore acceptance evidence.
+**Ready together** SA461, SA465 and SA470. SA466 follows SA465 because both own forms `views.py`.
+SA467 follows SA466 to carry the confirmation through the redirect. SA470 builds on the restore
+acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -253,7 +252,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA461, SA462, SA463, SA464, SA467, SA470.
+  **Dependencies** SA461, SA462, SA463, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**
@@ -321,13 +320,7 @@ deletion is operator-gated.
 
 #### Wave-D audit fixes — module settings and forms
 
-- [ ] **SA464 — Read blog and social settings without coercion or copied defaults. Tier 2-full, Track 2.**
-  **Scope** Use validated booleans for blog RSS and manifest-owned inputs for social's
-  missing-configuration path. Add a targeted rule 3 detector for coercing readers and copied
-  option defaults. **Files** blog `urls.py`, social `services.py`, `rules_settings.py` and tests.
-  **Acceptance** Existing valid settings work, invalid or missing configuration remains explicit,
-  the old sites fail the detector, and a raw reader passes. **Dependencies** —.
-  **Gate** Blog/social integration and module conventions.
+- [x] **SA464 — Read blog and social settings without coercion or copied defaults. Tier 2-full, Track 2.**
 
 - [ ] **SA465 — Keep pagination stable when sort values tie. Tier 2-full, Track 2.**
   **Scope** Keep the existing primary sort and add a unique tie-breaker wherever effective

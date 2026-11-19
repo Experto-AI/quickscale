@@ -22,6 +22,7 @@ import pytest
 
 from scripts.check_module_conventions import Module
 from scripts.module_conventions import (
+    _settings_defaults,
     _settings_manifest,
     _settings_names,
     _settings_reads,
@@ -39,6 +40,7 @@ from scripts.tests_module_conventions._support import (
 )
 
 SPLIT_SIBLINGS = {
+    "_settings_defaults": _settings_defaults,
     "_settings_manifest": _settings_manifest,
     "_settings_names": _settings_names,
     "_settings_reads": _settings_reads,
