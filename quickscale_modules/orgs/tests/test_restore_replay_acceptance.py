@@ -17,7 +17,7 @@ organization purge command with the suite's local default storage.
 from __future__ import annotations
 
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -29,7 +29,7 @@ import psycopg2
 import pytest
 from psycopg2 import sql
 from django.core.management import call_command
-from django.db import connections
+from django.db import connections, transaction
 from django.test import override_settings
 from django.utils import timezone
 
@@ -40,17 +40,23 @@ from quickscale_core.dr_engine.persistence import (
     get_authoritative_snapshot_for_artifact,
 )
 from quickscale_core.dr_engine.primitives import (
+    BackupError,
     BackupPolicySnapshot,
     ShellCommandRunner,
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked, RestoreResult
+from quickscale_core.purge_authority import PurgeHistoryRecord
+from quickscale_core.runtime import BackupLockError, lifecycle_lease
 from quickscale_modules_orgs._purge_history import (
     _PURGE_HISTORY_MIGRATIONS,
+    REPLAY_PENDING_ORGANIZATION_ID,
+    clear_organization_purge_replay_pending,
     prepare_organization_purge_history_restore,
     read_organization_purge_history,
     reapply_organization_purges,
 )
+from quickscale_modules_orgs.checks import check_purge_history_reconciled
 from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
@@ -1065,3 +1071,536 @@ def test_interrupted_restore_marker_blocks_the_check_until_a_retry_clears_it() -
     clear_organization_purge_replay_pending()
 
     assert check_purge_history_reconciled(app_configs=None) == []
+
+
+# ---------------------------------------------------------------------------
+# Interrupted restore outcomes
+#
+# A restore writes its replay-pending marker immediately before `pg_restore`.
+# These tests establish the durable evidence each failure outcome leaves: what
+# a rolled-back attempt, a committed-but-acknowledgement-lost attempt and a
+# committed-but-unreplayed attempt share, and what still blocks a deploy.
+# ---------------------------------------------------------------------------
+
+
+def _pending_organization_ids() -> tuple[uuid.UUID, ...]:
+    """Return every organization UUID whose replay-pending flag is set."""
+    return tuple(
+        OrganizationPurgeHistory.objects.filter(replay_pending=True)
+        .order_by("organization_id")
+        .values_list("organization_id", flat=True)
+    )
+
+
+def _restore_check_ids() -> tuple[str, ...]:
+    """Return the ids of the orgs checks that currently fail."""
+    return tuple(
+        message.id for message in check_purge_history_reconciled(app_configs=None)
+    )
+
+
+def _suite_connection() -> SimpleNamespace:
+    """Return the guarded connection the patched restore and leases resolve."""
+    return SimpleNamespace(settings=dict(connections["default"].settings_dict))
+
+
+@contextmanager
+def _patched_restore_target() -> Iterator[Any]:
+    """Bind the restore to the suite database and capture metadata writes."""
+    persist = MagicMock(return_value=())
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=_suite_connection(),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                persist,
+            )
+        )
+        yield persist
+
+
+def test_failed_pg_restore_after_the_marker_stays_blocked_and_releases_the_lease(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A non-zero pg_restore leaves the marker set even though the target is intact."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        lease_probes: list[str] = []
+        commands: list[list[str]] = []
+
+        def failing_runner(
+            command: list[str],
+            *,
+            env: dict[str, str] | None = None,
+        ) -> None:
+            """Fail where the child process runs, after the real path wrote the marker."""
+            del env
+            commands.append(command)
+            assert _pending_organization_ids() == (
+                REPLAY_PENDING_ORGANIZATION_ID,
+                organization.pk,
+            )
+            with pytest.raises(BackupLockError):
+                with lifecycle_lease(
+                    base_dir,
+                    connections["default"].settings_dict,
+                    resolved_connection=_suite_connection(),
+                ):
+                    pass
+            lease_probes.append("held")
+            raise BackupError(
+                "Command failed: pg_restore --single-transaction :: connection lost"
+            )
+
+        with _patched_restore_target() as persist:
+            with pytest.raises(BackupError, match="Command failed: pg_restore"):
+                restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    allow_restore=True,
+                    shell_runner=failing_runner,
+                )
+
+        assert lease_probes == ["held"]
+        assert len(commands) == 1
+        assert "--single-transaction" in commands[0]
+        # The runner failed before the archive was applied, so the target is intact;
+        # the applied-then-rolled-back case is the transaction control below.
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+        # The marker and the known row are pending, and the deploy check is red.
+        assert _pending_organization_ids() == (
+            REPLAY_PENDING_ORGANIZATION_ID,
+            organization.pk,
+        )
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+        # No completion metadata was written, so the failure leaves no success record.
+        persist.assert_not_called()
+        artifact.refresh_from_db()
+        assert artifact.restored_at is None
+        # The failed attempt released the lease, so the required retry can run.
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            pass
+
+
+def test_rolled_back_and_committed_restores_leave_the_same_durable_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A rolled-back write and a committed write leave the same marker state."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, _ = _seed_organizations_and_media(media_root)
+        # The capture records this name; the live target moves past it afterwards.
+        unrelated.name = "Captured name"
+        unrelated.save(update_fields=["name"])
+        _purge(organization)
+        artifact, _ = _capture(
+            backup_directory,
+            superuser,
+            now=timezone.now() + timedelta(seconds=1),
+        )
+        artifact_pk = artifact.pk
+        unrelated.name = "Current name"
+        unrelated.save(update_fields=["name"])
+        failure = "Command failed: pg_restore --single-transaction :: connection lost"
+
+        def rolled_back_restore(*_args: object, **kwargs: object) -> RestoreResult:
+            """Write the marker, then abort the replace's transaction."""
+            kwargs["before_restore"]()
+            try:
+                with transaction.atomic():
+                    updated = Organization.objects.filter(pk=unrelated.pk).update(
+                        name="Captured name"
+                    )
+                    # The write must take effect inside the transaction before it aborts.
+                    assert updated == 1
+                    raise BackupError(failure)
+            except BackupError:
+                raise
+
+        with _patched_restore_target() as persist:
+            with patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=rolled_back_restore,
+            ):
+                with pytest.raises(BackupError, match="Command failed: pg_restore"):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        allow_restore=True,
+                    )
+
+        artifact.refresh_from_db()
+        rolled_back = (
+            _pending_organization_ids(),
+            _restore_check_ids(),
+            persist.call_count,
+        )
+        # A fresh read proves the replace's write rolled back with its transaction.
+        assert Organization.objects.get(pk=unrelated.pk).name == "Current name"
+        assert artifact.restored_at is None
+        assert rolled_back == (
+            (REPLAY_PENDING_ORGANIZATION_ID, organization.pk),
+            ("quickscale_orgs.E005",),
+            0,
+        )
+
+        # Reset only the marker so the next attempt starts from the same
+        # pre-attempt state; the rolled-back attempt changed no target data.
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            clear_organization_purge_replay_pending()
+
+        def committed_restore(*_args: object, **kwargs: object) -> RestoreResult:
+            """Write the marker, commit the same replace, then lose the ack."""
+            kwargs["before_restore"]()
+            updated = Organization.objects.filter(pk=unrelated.pk).update(
+                name="Captured name"
+            )
+            assert updated == 1
+            # A real commit of this dump removes its own catalog row.
+            type(artifact).objects.filter(pk=artifact_pk).delete()
+            raise BackupError(failure)
+
+        with _patched_restore_target() as persist:
+            with patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=committed_restore,
+            ):
+                with pytest.raises(BackupError, match="Command failed: pg_restore"):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        allow_restore=True,
+                    )
+
+        committed = (
+            _pending_organization_ids(),
+            _restore_check_ids(),
+            persist.call_count,
+        )
+        # A fresh read proves the second attempt committed the capture's value,
+        # and the commit removed the catalog row a completion write would recreate.
+        assert Organization.objects.get(pk=unrelated.pk).name == "Captured name"
+        assert not type(artifact).objects.filter(pk=artifact_pk).exists()
+        # Same marker, same checks, no completion record: the durable evidence
+        # that matters is identical even though one target is unchanged, the
+        # other replaced, and its catalog row removed.
+        assert committed == rolled_back
+        assert "quickscale_orgs.E006" not in committed[1]
+
+
+def test_committed_but_unreplayed_restore_replays_before_reporting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A post-restore failure still replays the known purge before it raises."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        record = read_organization_purge_history()[0]
+
+        def committed_restore(*_args: object, **kwargs: object) -> RestoreResult:
+            """Replace the database, then return as a completed pg_restore does."""
+            kwargs["before_restore"]()
+            OrganizationTombstone.objects.filter(
+                organization_id=organization.pk
+            ).delete()
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored committed copy",
+                slug="restored-committed-copy",
+            )
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        with _patched_restore_target() as persist:
+            with (
+                patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    side_effect=committed_restore,
+                ),
+                patch(
+                    "quickscale_core.dr_engine._restore._purge_replay"
+                    ".prepare_recorded_purge_history",
+                    side_effect=BackupError("history reconciliation failed"),
+                ),
+            ):
+                with pytest.raises(BackupError, match="history reconciliation failed"):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        allow_restore=True,
+                    )
+
+        persist.assert_not_called()
+        # The fallback replay removed the restored organization and kept its history.
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        restored = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored.purge_id == record.purge_id
+        # The marker remains set after the fallback replay: only a complete retry clears it.
+        assert _pending_organization_ids() == (
+            REPLAY_PENDING_ORGANIZATION_ID,
+            organization.pk,
+        )
+        assert _restore_check_ids() == ("quickscale_orgs.E005",)
+
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            clear_organization_purge_replay_pending()
+        assert _restore_check_ids() == ()
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+
+
+def test_process_stop_after_commit_bypasses_fallback_replay_and_stays_blocked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A process stop after the commit leaves the restored purge live and marked."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        artifact_pk = artifact.pk
+        _purge(organization)
+
+        def committed_restore(*_args: object, **kwargs: object) -> RestoreResult:
+            """Replace the database, then return as a completed pg_restore does."""
+            kwargs["before_restore"]()
+            OrganizationTombstone.objects.filter(
+                organization_id=organization.pk
+            ).delete()
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored committed copy",
+                slug="restored-committed-copy",
+            )
+            # The dump predates its own catalog row, so a committed restore
+            # removes that row until a completed restore recreates it.
+            type(artifact).objects.filter(pk=artifact_pk).delete()
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        with _patched_restore_target() as persist:
+            with (
+                patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    side_effect=committed_restore,
+                ),
+                patch(
+                    "quickscale_core.dr_engine._restore._purge_replay"
+                    ".prepare_recorded_purge_history",
+                    side_effect=SystemExit("restore process stopped"),
+                ),
+            ):
+                with pytest.raises(SystemExit, match="restore process stopped"):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        allow_restore=True,
+                    )
+
+        persist.assert_not_called()
+        # The stopped restore neither recreated the catalog row nor wrote completion metadata.
+        assert not type(artifact).objects.filter(pk=artifact_pk).exists()
+        # The process stopped before the fallback replay, so the restored
+        # organization is live and both deploy checks block.
+        assert Organization.objects.filter(pk=organization.pk).exists()
+        assert _pending_organization_ids() == (
+            REPLAY_PENDING_ORGANIZATION_ID,
+            organization.pk,
+        )
+        assert _restore_check_ids() == (
+            "quickscale_orgs.E005",
+            "quickscale_orgs.E006",
+        )
+
+
+def test_committed_but_unacknowledged_restore_stays_blocked_until_replay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A restored live purge is cleared only by replaying it, not by the marker."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, unrelated_media = _seed_organizations_and_media(
+            media_root
+        )
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        record = read_organization_purge_history()[0]
+
+        def commit_then_stop(*_args: object, **kwargs: object) -> RestoreResult:
+            """Replace the database with a pre-purge capture, then stop before replay."""
+            kwargs["before_restore"]()
+            OrganizationTombstone.objects.filter(
+                organization_id=organization.pk
+            ).delete()
+            Organization.objects.create(
+                pk=organization.pk,
+                name="Restored committed copy",
+                slug="restored-committed-copy",
+            )
+            raise BackupError("The connection was lost after pg_restore committed")
+
+        with _patched_restore_target() as persist:
+            with patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=commit_then_stop,
+            ):
+                with pytest.raises(BackupError, match="after pg_restore committed"):
+                    restore_backup_artifact(
+                        artifact,
+                        confirmation=artifact.filename,
+                        allow_restore=True,
+                    )
+
+        persist.assert_not_called()
+        assert Organization.objects.filter(pk=organization.pk).exists()
+        assert _restore_check_ids() == (
+            "quickscale_orgs.E005",
+            "quickscale_orgs.E006",
+        )
+
+        # Clearing the marker alone removes E005 but not the substantive invariant.
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            clear_organization_purge_replay_pending()
+        assert _restore_check_ids() == ("quickscale_orgs.E006",)
+
+        # Re-applying the recorded purge reconciles the committed outcome.
+        with lifecycle_lease(
+            base_dir,
+            connections["default"].settings_dict,
+            resolved_connection=_suite_connection(),
+        ):
+            reapply_organization_purges((record,))
+            clear_organization_purge_replay_pending()
+        assert _restore_check_ids() == ()
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+        assert all(path.exists() for path in unrelated_media.values())
+
+
+def test_failed_cross_database_restore_raises_e006_from_source_history_rows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """A failed copy restore raises E006 for a live target organization."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        base_dir,
+        media_root,
+        backup_directory,
+    ):
+        live = Organization.objects.create(
+            name="Live Target Organization",
+            slug="live-target-organization",
+        )
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        source_record = PurgeHistoryRecord(
+            table_name=OrganizationPurgeHistory._meta.db_table,
+            organization_id=live.pk,
+            purge_id=uuid.uuid4(),
+            completed_at=timezone.now() + timedelta(seconds=1),
+        )
+
+        with _source_database() as (source_name, source_url):
+            _seed_source_purge_history(source_name, source_record)
+            artifact.metadata_json = {
+                **artifact.metadata_json,
+                "source_database_identity": _source_database_identity(source_name),
+                "source_purge_history": [],
+            }
+            artifact.save(update_fields=["metadata_json"])
+            monkeypatch.setenv("QS_BACKUPS_SOURCE_DB_URL", source_url)
+
+            def fail_inside_pg_restore(
+                *_args: object, **kwargs: object
+            ) -> RestoreResult:
+                kwargs["before_restore"]()
+                raise BackupError(
+                    "Command failed: pg_restore --single-transaction :: connection lost"
+                )
+
+            with _patched_restore_target():
+                with patch(
+                    "quickscale_core.dr_engine._restore"
+                    "._core_execute_restore_for_resolved_source",
+                    side_effect=fail_inside_pg_restore,
+                ):
+                    with pytest.raises(BackupError, match="Command failed: pg_restore"):
+                        restore_backup_artifact(
+                            artifact,
+                            confirmation=artifact.filename,
+                            allow_restore=True,
+                        )
+
+        # The target was never replaced, yet the marker writer imported the
+        # source's history row for an organization that was already live.
+        assert Organization.objects.get(pk=live.pk).name == "Live Target Organization"
+        restored = OrganizationPurgeHistory.objects.get(organization_id=live.pk)
+        assert restored.replay_pending is True
+        assert restored.purge_id == source_record.purge_id
+        assert _restore_check_ids() == (
+            "quickscale_orgs.E005",
+            "quickscale_orgs.E006",
+        )

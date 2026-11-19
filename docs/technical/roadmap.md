@@ -106,8 +106,7 @@ scope, sizing, write ownership and acceptance.
 | SA465 | Stabilize collection pagination | 2 | — | Required |
 | SA466 | Clarify form confirmation and notification status | 2 | SA465 | Required |
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
-| SA469 | Establish proof for interrupted restore outcomes | 3 | — | Required |
-| SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
+| SA470 | Add safe operator reconciliation of replay markers | 3 | — | Required |
 | SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA464, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
@@ -127,12 +126,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 |---|---|---|---|
 | 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
-| 3 | SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
+| 3 | SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA461, SA464 and SA469. SA465 can also proceed if SA464 is waiting on its own
+**Ready together** SA461, SA464 and SA470. SA465 can also proceed if SA464 is waiting on its own
 environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
-the confirmation through the redirect. SA469 builds on the restore acceptance fixtures. The
-independent Track 1 fixes can advance while restore evidence is gathered.
+the confirmation through the redirect. SA470 builds on the restore acceptance evidence.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -378,15 +376,7 @@ deletion is operator-gated.
 
 - [x] **SA468 — Document lost-source recovery and post-purge backups. Tier 2-full, Track 3.**
 
-- [ ] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
-  **Scope** Use isolated PostgreSQL fixtures to distinguish rolled back, committed-but-unacknowledged,
-  and committed-but-unreplayed restores. Include a cross-database case with live target orgs and
-  source-derived pending rows. Trace lease ownership and the ordering of migration, source
-  refresh, history replay and marker writes. **Files** Restore acceptance tests and DR guidance.
-  **Acceptance** Record the durable evidence that distinguishes each outcome, checks still
-  block unknown outcomes, and no failure test needs a live database. A non-zero runner exit
-  and absence of E006 are individually insufficient proof. **Dependencies** —.
-  **Gate** Core unit and isolated backups/orgs integration.
+- [x] **SA469 — Prove which interrupted restore outcomes can be reconciled. Tier 2-full, Track 3.**
 
 - [ ] **SA470 — Give operators a safe way to reconcile a replay marker. Tier 2-full, Track 3.**
   **Scope** Add a documented operator command that checks restore recovery state, explains
@@ -404,7 +394,7 @@ deletion is operator-gated.
   ambiguous commit, stale attempt, lease contention and unreconciled cross-database history
   refuse without losing purge records. If the verified proof requires changing restore or purge
   authority, keep refusal and rescope through the risk stop rule before authorizing mutation.
-  **Dependencies** SA469. **Gate** Core unit and orgs/backups PostgreSQL integration.
+  **Dependencies** —. **Gate** Core unit and orgs/backups PostgreSQL integration.
 
 ## Out of scope for this release
 
