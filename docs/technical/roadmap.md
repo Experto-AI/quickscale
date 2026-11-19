@@ -99,7 +99,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA460 | Correct manual examples and the adapter census | 1 | — | Required |
 | SA461 | Fix page landmarks and role selector names | 1 | — | Required |
 | SA462 | Remove shadowed admin template copies | 1 | — | Required |
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
@@ -109,7 +108,7 @@ scope, sizing, write ownership and acceptance.
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
 | SA469 | Establish proof for interrupted restore outcomes | 3 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA460, SA461, SA462, SA463, SA464, SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA464, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -126,11 +125,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA460 → SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA468 → SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA460, SA464 and SA468. SA465 can also proceed if SA464 is waiting on its own
+**Ready together** SA461, SA464 and SA468. SA465 can also proceed if SA464 is waiting on its own
 environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
 the confirmation through the redirect. SA469 builds on the restore acceptance fixtures SA468
 delivered. The independent Track 1 fixes can advance while restore evidence is gathered.
@@ -141,7 +140,6 @@ SA448.
 
 | Task | Audit finding or gap | Tier | Track | Sizing basis |
 |---|---|---|---|---|
-| SA460 | coherence `user-manual-plan-section`, gap 57 | 2-full | 1 | Discover documented commands and exceptions |
 | SA461 | coherence `module-page-main-landmark`, `kit-select-accessible-name`, gap 56 | 2-full | 1 | One page accessibility concern with render and detector coverage |
 | SA462 | coherence `generator-shadowed-admin-templates`, gap 55 | 2-full | 1 | Derive effective template precedence and prove emitted parity |
 | SA463 | coherence `contract-step-class-runtime-only`, gap 54 | 2-full | 1 | Trace core-pin and embedded-module adoption evidence |
@@ -164,7 +162,7 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 ### Ownership and merge coordination
 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
-- Keep SA460's architecture edits to the adapter table. SA468 owns the DR runbook. SA461 owns
+- SA468 owns the DR runbook. SA461 owns
   orgs templates and rendered accessibility tests. SA469 and SA470 own the orgs replay checks and
   restore fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
@@ -216,14 +214,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 #### Wave-D audit fixes — guidance, accessibility and contract checks
 
-- [ ] **SA460 — Align the manual with the shipped commands and generated project. Tier 2-full, Track 1.**
-  **Scope** Correct the plan overwrite workflow, orgs/module list, backup command names, required
-  runtime DB URL, managed islands files, subtree recovery guidance and adapter census. Use the
-  CLI, command discovery, generated settings, managed-path table and module catalog as authorities.
-  **Files** `user_manual.md`, the adapter table in `module_architecture.md`, and docs-parity tests.
-  **Acceptance** Focused checks reject the stale flag and command, accept real examples and allow
-  clearly illustrative placeholders. Review required settings and lists against their owners.
-  **Dependencies** —. **Gate** Core unit suite and documentation parity checks.
+- [x] **SA460 — Align the manual with the shipped commands and generated project. Tier 2-full, Track 1.**
 
 - [ ] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
   **Scope** Keep the shell as the main landmark on analytics pages and give each member-row role
@@ -265,7 +256,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA460, SA461, SA462, SA463, SA464, SA467, SA470.
+  **Dependencies** SA461, SA462, SA463, SA464, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**

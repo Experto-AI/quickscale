@@ -213,17 +213,18 @@ coverage:
 items:
   - id: user-manual-plan-section
     kind: drift
-    status: open
+    status: resolved
     verification: confirmed
     aspect: O
     cost: ["defect", "ambiguity"]
     population: docs-content
-    members_affected: ["docs/technical/user_manual.md"]
-    rule_ref: null # proposed: the CLI and the module catalog are the authorities for flags and module lists
-    check: {kind: docs-parity, state: proposed, model: contract-based}
+    members_affected: null
+    rule_ref: null # the CLI, command discovery, production settings, managed-path table and module catalog are the authorities
+    check: {kind: docs-parity, state: observed-in-source, model: contract-based}
     handoff: ["tech"]
     first_seen: "2026-11-18"
-    last_verified: "2026-11-18"
+    last_verified: "2026-11-19"
+    resolution: "SA460 corrects the manual's plan overwrite, module list, backups commands, production run, managed-file lists and recovery guidance, and the adapter census; quickscale_cli/tests/test_docs_command_parity.py walks the Click tree and the shipped module commands for every fenced example's quickscale and manage.py spans, with the pre-fix --overwrite and backups_create lines as rejecting controls."
   - id: paged-collection-stable-order
     kind: drift
     status: open
@@ -651,50 +652,49 @@ gaps:
   - {id: 54, state: open, evidence: observed-in-source, linked_item: contract-step-class-runtime-only, note: "the vintage gate derives classes from changed paths and accepts informational for a step whose prose declares a runtime change"}
   - {id: 55, state: open, evidence: proposed, linked_item: generator-shadowed-admin-templates, note: "nothing refuses a template source shadowed by a common/ copy"}
   - {id: 56, state: open, evidence: proposed, linked_item: kit-select-accessible-name, note: "qs_select/qs_input/qs_textarea accept a call with no id, label or aria-label; no module template check for a nested <main>"}
-  - {id: 57, state: open, evidence: proposed, linked_item: user-manual-plan-section, note: "rule 38 parity covers module command READMEs only; CLI flags, manage.py command names, required env vars and module/adapter lists in docs are unchecked"}
+  - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
   - {id: 58, state: open, evidence: proposed, linked_item: paged-collection-stable-order, note: "nothing requires a paged collection's ordering to end on a unique key; crm ordering_fields let a client drop it"}
   - {id: 59, state: open, evidence: proposed, linked_item: post-redirect-get, note: "no check that a successful HTML POST redirects"}
 counts:
-  unique_confirmed_open: 10 # 8 open + 2 decided
-  cost_defect: 5
+  unique_confirmed_open: 9 # 7 open + 2 decided
+  cost_defect: 4
   cost_collision: 0
   cost_tax: 3
-  cost_ambiguity: 5
-  current_resolved_confirmed: 12
+  cost_ambiguity: 4
+  current_resolved_confirmed: 13
   prior_accepted_confirmed: 1
   resolved_unverified: 50 # 49 historical plus manifest-declared-surface
   prior_superseded: 2
-  open_enforcement_gaps: 8
+  open_enforcement_gaps: 7
   collisions: 0
 ```
 
 ## 3. Summary table
 
-**Ten unique confirmed items need work (eight `open`, two `decided`); eight enforcement gaps are open.** Overlapping cost totals: **defect 5, collision 0, tax 3, ambiguity 5**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Twelve current items are resolved and confirmed at source.
+**Nine unique confirmed items need work (seven `open`, two `decided`); seven enforcement gaps are open.** Overlapping cost totals: **defect 4, collision 0, tax 3, ambiguity 4**. Nine items are new this run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
+- Thirteen current items are resolved and confirmed at source.
 - One prior item remains accepted.
 - Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
 - Two IDs are superseded.
-- Gaps 52–59 are open, one per new rule (56 covers two items); gap 51 stays closed.
+- Gaps 52–56 and 58–59 are open (56 covers two items); gaps 51 and 57 are closed.
 
-Ranking (§6): the five defects lead because a reader or user meets them on a supported path today. The user manual ranks first because its restore runbook and production `docker run` example fail as written. Paged ordering ranks second for exposure (8 API collections), despite medium confidence.
+Ranking (§6): the four defects lead because a reader or user meets them on a supported path today. Paged ordering leads for exposure (8 API collections), despite medium confidence.
 
 | Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
 |---|---|---|---|---|---|
-| 1 · `user-manual-plan-section` | drift | O / docs-content | defect, ambiguity | 7 claims across 2 docs | open / high (docker example: medium) |
-| 2 · `paged-collection-stable-order` | drift | H / json-collections | defect | 8 of 12 | open / medium |
-| 3 · `module-page-main-landmark` | drift | P / module-page-bases | defect | 1 of 8 | open / high |
-| 4 · `kit-select-accessible-name` | drift | P / module-page-bases (`qs_select` call sites) | defect | 1 of 3 | open / high |
-| 5 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
-| 6 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
-| 7 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
-| 8 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
-| 9 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
-| 10 · `settings-reader-coercion-defaults` | rule-violation | B / modules | tax, ambiguity | 2 of 12 | decided / high (unused hazard) |
+| 1 · `paged-collection-stable-order` | drift | H / json-collections | defect | 8 of 12 | open / medium |
+| 2 · `module-page-main-landmark` | drift | P / module-page-bases | defect | 1 of 8 | open / high |
+| 3 · `kit-select-accessible-name` | drift | P / module-page-bases (`qs_select` call sites) | defect | 1 of 3 | open / high |
+| 4 · `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 | open / high |
+| 5 · `contract-step-class-runtime-only` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 of 16 runtime-only steps | open / high |
+| 6 · `post-commit-send-failure-status` | rule-violation | F (S, D) / post-commit-senders | ambiguity | 1 of 2 | decided / medium |
+| 7 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | all 10 sites listed; nine have a scheduled retirement (SA445–SA447, SA457) and `runtime/urls.py` is permanent | open / high (cost: medium) |
+| 8 · `generator-shadowed-admin-templates` | drift | L / generator-templates | tax | 2 shadowed sources | open / high |
+| 9 · `settings-reader-coercion-defaults` | rule-violation | B / modules | tax, ambiguity | 2 of 12 | decided / high (unused hazard) |
 | prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
 | prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
 
-Item 1 is resolved by SA435; Item 2 stays open on its scheduled retirements. Items 3–11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
+Items 1 and 3 are resolved by SA435 and SA460; Item 2 stays open on its scheduled retirements. Items 4–11 are new; their numbers are section labels, and priority is the table order above. `decided` means a recorded rule already settles the convention and only compliance work remains.
 
 ## 4. Aspect sections
 
@@ -1039,7 +1039,7 @@ Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445
 
 ## 5. Coherence items
 
-Item 1 is resolved by SA435. Item 2 is the remaining open item: a governance and enforcement ambiguity with no runtime fault.
+Items 1 and 3 are resolved by SA435 and SA460. Item 2 remains open, and Items 4–11 remain current; §3 orders them by priority.
 
 ### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
 
@@ -1202,7 +1202,7 @@ Acceptance: the detector passes with every remaining site listed, and the two do
 
 ### Item 3: O — The user manual (and one architecture table) disagree with the CLI, the commands and the catalog
 
-**ID / kind / status:** `user-manual-plan-section` · drift · open (new, 2026-11-18).
+**ID / kind / status:** `user-manual-plan-section` · drift · resolved (new 2026-11-18; resolved by SA460, 2026-11-19).
 
 **Aspect / population / context:** O; `docs-content`. Every operator using the manual, and maintainers reading `module_architecture.md`. Coverage: every section of `user_manual.md` walked in pass 4; the ID is kept from pass 3, when only the planning section was known.
 
@@ -1221,11 +1221,27 @@ Acceptance: the detector passes with every remaining site listed, and the two do
 
 **Recommended rule (proposal):** documents state CLI flags, management-command names, required environment variables, managed paths and module lists from their authorities: the Click declarations, the shipped command files, the production settings, the managed-path table and the module catalog. Examples name only declared commands and options.
 
-**Enforcement:** proposed (gap 57). A docs-parity check extracts `quickscale <cmd> … --flag` and `manage.py <cmd>` spans from `docs/**/*.md` and refuses an undeclared flag or command. Rejecting controls: lines 387 and 431. Accepting control: `--output` at line 384. Required-env and list claims stay review-held unless the lists are generated.
+**Enforcement (delivered by SA460, 2026-11-19).** `quickscale_cli/tests/test_docs_command_parity.py`
+extracts `quickscale …` and `manage.py …` spans from fenced examples in current docs, resolves CLI
+command paths and option spellings through the Click tree in `quickscale_cli.main`, and resolves
+`manage.py` names through Django's installed management-command packages plus the shipped module
+commands; a bare `<placeholder>` is accepted. Rejecting controls: the pre-fix `--overwrite` and
+`backups_create`/`backups_restore` lines. Accepting controls: `--output`, the DR command examples
+and the angle-bracket placeholder forms. Planning, audit and release-note docs are outside the
+corpus; required-env and list claims stay review-held.
 
-**Migration / acceptance:** documentation edits only; no compatibility impact. Acceptance: the proposed check passes. Owner: `unassigned`.
+**Delivered (SA460, 2026-11-19).** The manual documents the interactive overwrite prompt instead
+of `--overwrite`, lists all twelve modules, names `quickscale_backups_create` and
+`quickscale_backups_restore` (runbook and DR plan text), adds `QS_RUNTIME_DB_URL` to the production
+`docker run` example, lists the managed `frontend/src/quickscaleIslands.ts` and
+`frontend/src/islands/quickscale/` shims in every managed-file list, and points interrupted-update
+recovery at `quickscale update`. `module_architecture.md`'s G4 row names all twelve adapters.
 
-**Confidence / hand-off:** high. Hand-off to the technical audit as a documentation defect.
+**Migration / acceptance:** documentation edits only; no compatibility impact. Acceptance met
+2026-11-19: the live docs and manual pass the check, whose rejecting controls fail on the pre-fix
+lines and whose accepting control passes `--output`. Owner: `unassigned`.
+
+**Confidence / hand-off:** high. Hand-off to the technical audit as a documentation defect; delivered by SA460.
 
 ### Item 4: P — Module page bases render inside the shell's `<main>`, but analytics adds its own
 
@@ -1369,12 +1385,12 @@ Compact form.
 
 ## 6. Proposed rules
 
-Both rules are proposals. Neither is a recorded decision.
+The rules below are proposals; Item 3's check is delivered, and the others remain unrecorded decisions.
 
 1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
 2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
 
-3. **CLI documentation authority (Item 3).** User-facing documents state CLI flags and module lists from the Click declarations and the module catalog; examples name only declared options.
+3. **CLI documentation authority (Item 3).** User-facing documents state CLI flags and module lists from the Click declarations and the module catalog; examples name only declared options. SA460 implements the command and option check.
 4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`.
 5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`.
 6. **One template source per emitted path (Item 8).** A constant or test that names a generator source names the one that wins.
@@ -1388,7 +1404,7 @@ Both rules are proposals. Neither is a recorded decision.
 
 ## 7. Enforcement gaps
 
-Eight gaps are open (52–59), one per new rule; gaps 44 and 47–51 are closed. Each is counted once per rule.
+Seven gaps are open (52–56 and 58–59); gaps 44, 47–51 and 57 are closed. Each is counted once per rule.
 
 | Gap ID | State | Evidence and proposed control | Linked item |
 |---|---|---|---|
@@ -1402,7 +1418,7 @@ Eight gaps are open (52–59), one per new rule; gaps 44 and 47–51 are closed.
 | 54 | open (source) | The vintage gate derives the class from changed paths and accepts `informational` for a runtime change made through module code | `contract-step-class-runtime-only` |
 | 55 | open (proposed) | Nothing refuses a root generator template shadowed by a `common/` copy | `generator-shadowed-admin-templates` |
 | 56 | open (proposed) | Kit form tags accept a call with no accessible name; no template scan refuses a module `<main>` | `module-page-main-landmark`, `kit-select-accessible-name` |
-| 57 | open (proposed) | Rule 38 parity covers module command READMEs only; CLI flags, `manage.py` command names, required env vars and module lists in docs are unchecked | `user-manual-plan-section` |
+| 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
 | 58 | open (proposed) | Nothing requires a paged ordering to end on a unique key | `paged-collection-stable-order` |
 | 59 | open (proposed) | No check that a successful HTML POST redirects | `post-redirect-get` |
 | 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
@@ -1533,6 +1549,8 @@ A continuation should close those two partial pairs; `packages/U` needs supplied
 **2026-11-18 — post-delivery SA444b.** The file journal, its location check and `register_purge_authority_check()` are retired. An existing journal imports once through `quickscale_orgs_import_journal_history --directory`, and the database purge history is the sole authority for restore and media sync. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447). Counts: one open item, no open enforcement gaps.
 
 **2026-11-18 — post-delivery SA456.** `dr_engine/_cross_database.py` → backups is listed with its reason, the SA446 trigger and the conforming policy fix; `_purge_barrier.py`'s orgs trigger now names SA457; and the backups README names both backups connection names. `poetry run python scripts/check_module_conventions.py` passes on the live tree, with the unlisted constant as the rejecting control and `_connection.py`'s listed site as the accepting control. Gap 51 is closed. `core-module-name-references` stays open for the storage, backup-connection and kit shell sites (SA445–SA447) and the tombstone probe (SA457). Counts: one open item, no open enforcement gaps.
+
+**2026-11-19 — post-delivery SA460.** `user-manual-plan-section` is resolved: the manual's overwrite workflow, twelve-module list, backups command names, production run environment, managed island files, interrupted-update recovery advice and `module_architecture.md`'s adapter census now match their authorities, and `quickscale_cli/tests/test_docs_command_parity.py` checks fenced `quickscale` flags and `manage.py` names against the Click tree and the shipped commands. Gap 57 is closed. Counts: nine items need work (seven open, two decided), thirteen current items resolved and confirmed, seven open enforcement gaps.
 
 | Date — prior ID | Current reconciliation / limitation |
 |---|---|
