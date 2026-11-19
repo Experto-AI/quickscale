@@ -442,6 +442,46 @@ def test_finish_does_not_overwrite_a_superseded_attempt() -> None:
     assert row.detail == "superseded by the completing attempt"
 
 
+class _FakeFinalizerCursor:
+    """Record finalizer statements without a database connection."""
+
+    def __init__(self, rows: list[tuple]) -> None:
+        self.rows = rows
+        self.executed: list[tuple[str, object]] = []
+
+    def execute(self, statement: object, params: object = None) -> None:
+        self.executed.append((str(statement), params))
+
+    def fetchall(self) -> list[tuple]:
+        return self.rows
+
+
+def test_finalizer_refuses_an_equal_start_resolved_row() -> None:
+    """The finalizer applies the shared start-order rule to resolved rows too."""
+    from psycopg2 import sql
+
+    from quickscale_modules_orgs._restore_lease import _retire_attempts
+
+    attempt_id = uuid.uuid4()
+    started = timezone.now()
+    cursor = _FakeFinalizerCursor(
+        [
+            (str(attempt_id), started, started, "started", "", False),
+            (str(uuid.uuid4()), started, started, "rolled_back", "", False),
+        ]
+    )
+
+    with pytest.raises(PurgeAuthorityError, match="did not start before"):
+        _retire_attempts(
+            cursor,
+            sql.Identifier("attempts"),
+            started,
+            attempt_id,
+        )
+
+    assert not any("DELETE" in statement for statement, _ in cursor.executed)
+
+
 @pytest.mark.django_db(transaction=True)
 def test_finish_keeps_a_supersede_committed_after_its_read() -> None:
     """The conditional write loses to a retry that supersedes after the read."""
