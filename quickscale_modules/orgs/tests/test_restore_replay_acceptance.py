@@ -2604,6 +2604,30 @@ def test_e006_defers_to_the_report_when_the_marker_is_pending(
         assert "retry the restore before" not in e006.msg.lower()
 
 
+def test_e006_without_a_marker_gives_a_safe_next_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A markerless E006 must not promise a report step that cannot apply."""
+    with _isolated_environment(tmp_path, monkeypatch):
+        organization = Organization.objects.create(
+            name="Live E006 only",
+            slug="live-e006-only",
+        )
+        OrganizationPurgeHistory.objects.create(
+            purge_id=uuid.uuid4(),
+            organization_id=organization.pk,
+            completed_at=timezone.now(),
+        )
+        messages = check_purge_history_reconciled(app_configs=None)
+        assert {message.id for message in messages} == {"quickscale_orgs.E006"}
+        e006 = next(
+            message for message in messages if message.id == "quickscale_orgs.E006"
+        )
+        assert "escalate the purge-history inconsistency" in e006.msg
+        assert "follow its next-step guidance" not in e006.msg
+
+
 def test_restore_probe_survives_a_rolled_back_archive() -> None:
     """A real archive proves the probe's commit/rollback behavior."""
     if not shutil.which("pg_dump") or not shutil.which("pg_restore"):

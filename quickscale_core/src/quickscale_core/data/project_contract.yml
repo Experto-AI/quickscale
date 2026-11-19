@@ -1824,3 +1824,14 @@ steps:
     title: "Adopt the orgs restore retry guidance"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: E005 and E006 now send the operator to `quickscale_orgs_reconcile_restore` and make a retry conditional on the report naming it as the next step, and the report withholds retry advice for an attempt dated after its own clock. The check reads the shipped check text, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-diagnostics
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "there is no replay marker to reconcile"
+    title: "Adopt the orgs restore diagnostics next step"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: E006 gives a markerless purge-history inconsistency an explicit escalate step, and the retry advice follows the report's own clock rather than the old marker. The check reads the shipped check text, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

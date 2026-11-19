@@ -408,9 +408,16 @@ def test_an_unresolved_cross_database_attempt_still_blocks() -> None:
 def test_a_future_dated_attempt_withholds_retry_advice() -> None:
     """A retry that starts before the recorded attempt cannot supersede it yet."""
     future = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
-    report = _report((future,))
+    report = _report((future,), now=MARKER_TIME)
     assert report.clearable is False
     assert report.retry_eligible is False
+
+
+def test_an_attempt_dated_after_the_old_marker_is_retry_eligible() -> None:
+    """Once the clock passes the attempt, the old marker no longer vetoes a retry."""
+    attempt = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
+    report = _report((attempt,), now=MARKER_TIME + timedelta(minutes=5))
+    assert report.retry_eligible is True
 
 
 def test_a_future_dated_attempt_and_marker_withhold_retry_advice() -> None:
