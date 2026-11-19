@@ -10,7 +10,7 @@
 ## Goal and finish line
 
 1. The env-var rename ships; naming slices N2+ stay out of scope.
-2. Wave E (SA473–SA475), its re-audit and follow-up schedule, SA448 and both site migrations pass
+2. Wave E (SA479 and SA473–SA475), its re-audit and follow-up schedule, SA448 and both site migrations pass
    in order.
    SA397 then ships v0.90.
 3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
@@ -103,7 +103,8 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA473 | Supersede unresolved restore attempts on a successful retry | 3 | — | Required |
+| SA479 | Verify restore lease ownership in the marker-clear transaction | 3 | — | Required |
+| SA473 | Supersede unresolved restore attempts on a successful retry | 3 | SA479 | Required |
 | SA474 | Rule 17 preview and rule 37 path-segment detection | 2 | — | Required |
 | SA475 | Backups contract step for the SA468 help text | 3 | SA473 | Required |
 | SA476 | Re-run the three audits after wave E | 1 | SA473, SA474, SA475 | Required |
@@ -122,8 +123,8 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
          Wave E                 Join            M5
 Track 1: ─────────────────────► SA476 → SA477 → SA448 → SA395 → SA396 → SA397 (release close)
 Track 2: SA474 ───────────────┘
-Track 3: SA473 → SA475 ───────┘
-Next ready work: SA473 (Track 3) and SA474 (Track 2), in parallel
+Track 3: SA479 → SA473 → SA475 ┘
+Next ready work: SA479 (Track 3)
 ```
 
 Arrows show queue order. Only the table's dependencies require a predecessor to merge.
@@ -136,28 +137,29 @@ Arrows show queue order. Only the table's dependencies require a predecessor to 
 |---|---|---|---|---|
 | 1 | SA476 → SA477 → SA448 → SA395 → SA396 → SA397 | SA473, SA474, SA475 | — | Owns CHANGELOG, roadmap, audits at closeout |
 | 2 | SA474 | — | SA476 | `scripts/module_conventions/`, `module_conventions.md` |
-| 3 | SA473 → SA475 | — | SA476 | `project_contract.yml` shared by SA473 and SA475 (same track, in order) |
+| 3 | SA479 → SA473 → SA475 | — | SA476 | SA479 and SA473 share the clear path and tests; SA473 and SA475 share `project_contract.yml` |
 
 **Track states.**
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA476 | no: waits for wave E | — | — | — | SA473, SA474, SA475 |
-| 2 | SA474 | yes: no dependencies, track idle | yes | — | — | — |
-| 3 | SA473 | yes: no dependencies, track idle | yes | — | — | — |
+| 2 | SA474 | no: implementation in progress; gate repair pending | no | no | no | SA470 orgs convention failures (reported by Track 2) |
+| 3 | SA479 | yes: no dependencies, track idle | yes | — | — | — |
 
 ### Audit integration — tiering, tracks and batches
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| SA473 | tech `restore-retry-cannot-clear-after-unresolved-attempt` (F17); arch `preserved-table-migration-state-hand-coded` option 2; arch hand-off on the outcome sets | 2-full | 3 | — | E |
+| SA479 | tech watch `dr-advisory-lock-loss-unfenced` (restore clear only) | 2-full | 3 | — | E |
+| SA473 | tech `restore-retry-cannot-clear-after-unresolved-attempt` (F17); arch `preserved-table-migration-state-hand-coded` option 2; arch hand-off on the outcome sets | 2-full | 3 | SA479 | E |
 | SA474 | coherence gaps 60 and 61; `core-module-name-references` path-segment widening | 2-full | 2 | — | E |
 | SA475 | coherence `module-runtime-step-help-text` | 2-full | 3 | SA473 | E |
 | SA476 | wave-E regressions; coherence unit `packages/U` | 2-full | 1 | SA473, SA474, SA475 | Join |
 | SA477 | SA476 findings | 2-full | 1 | SA476 | Join |
 
-SA471 and SA472 are complete. SA473 and SA474 share no file and run in parallel. SA475 follows SA473
-because both append to `project_contract.yml`. SA476 audits one merged commit containing all three;
+SA471 and SA472 are complete. SA479 must land before SA473; neither shares files with SA474's checker work.
+SA475 follows SA473 because both append to `project_contract.yml`. SA476 audits the merged wave-E result;
 SA477 schedules its findings; the M5 chain runs in order on that result. No finding needed Tier 3:
 F17 is bounded by the team answer (supersede only on a proven retry under the lease). A recovery action
 that could erase valid history or mark an incomplete restore safe re-enters the risk stop rule. These
@@ -226,14 +228,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA472 — Schedule the SA471 findings.**
 
 - [ ] **SA476 — Re-run the architecture, technical and coherence audits after wave E. Tier 2-full, Track 1.**
-  **Scope** Review the SA473–SA475 fix regressions and re-verify open findings and fired watches on
+  **Scope** Review the SA479 and SA473–SA475 fix regressions and re-verify open findings and fired watches on
   one merged product commit. Close `packages/U` with local 0.90 candidate artifacts built from that
   commit (the roster-driven installed-wheel lifecycle), or CI evidence for the same commit. Run the
   PostgreSQL restore-reconciliation suite that SA471 left as a paper trace.
   **Files** The three audit reports. **Acceptance** Each report names the same product basis and
   records the tested controls, coverage and any specific limits with their next check; observed
   results are distinguished from source-only claims. **Dependencies** SA473, SA474, SA475.
-  **Sizing** Bounded continuation of one named unit plus a three-task delta.
+  **Sizing** Bounded continuation of one named unit plus a four-task delta.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
   why → coherence coverage limit `packages/U`; wave-E fix regression
 
@@ -323,6 +325,13 @@ deletion is operator-gated.
 
 - [x] **SA470 — Give operators a safe way to reconcile a replay marker.**
 
+- [ ] **SA479 — Verify the restore lease when clearing the replay marker. Tier 2-full, Track 3.**
+  **Scope** Carry the lock-holding session to finalization without reconnecting. In the marker-clear transaction on that session, verify the granted advisory lock in `pg_locks` for its backend PID and exact key before writing. Keep the marker-generation check and commit completion only with the clear. Fail closed without retiring evidence; leave manual reconciliation unchanged. Superseding earlier attempts is SA473, not this slice.
+  **Files** `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_purge_replay.py`, `quickscale_core/src/quickscale_core/purge_authority.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py`, `quickscale_modules/orgs/tests/test_restore_replay_acceptance.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance** Isolated PostgreSQL: a valid lease allows the existing successful clear; terminate its backend before the clear and E005 and unresolved evidence remain; repeat with a competitor holding the lease and its marker and evidence remain untouched. Keep the complete-retry supersession checks in SA473.
+  **Dependencies** —. **Sizing** One restore-finalization seam across lock, core registry and orgs; no change to other lifecycle operations.
+  **Gate** Task tier: orgs PostgreSQL suites, core restore tests and `make check-project-contract-vintage`.
+
 - [ ] **SA473 — Let a successful retry supersede unresolved restore attempts, and gate every preserved table's migrations. Tier 2-full, Track 3.**
   **Scope** (1) Tech F17: in the successful-restore clear (lease held, replay complete), record
   earlier unresolved, unknown, committed or unfinished attempts as `superseded` by the completing
@@ -337,10 +346,13 @@ deletion is operator-gated.
   `tests/test_restore_replay_acceptance.py`, `tests/test_restore_reconciliation.py`; core
   `dr_engine/_purge_replay.py`; `project_contract.yml`. **Acceptance** PostgreSQL acceptance: a
   `committed` attempt, then (separately) an unfinished attempt, followed by a successful retry, clears
-  the marker, clears E005 and records the earlier attempt `superseded`; a late-skewed row keeps its
-  evidence; the existing reconcile refusal test is unchanged. A synthetic `0006` touching
-  `OrganizationRestoreAttempt` fails the widened scan. **Dependencies** —. **Sizing** One restore
-  clear path plus one test widening; medium risk bounded by the team answer. **Gate** Task tier with
+   the marker, clears E005 and records the earlier attempt `superseded`; a late-skewed row keeps its
+   evidence. Terminate the retry's lock backend before clear: E005 and all otherwise-supersedable
+   rows stay unchanged, including when a competing restore acquires the lease; its evidence and
+   marker stay untouched. Keep the existing reconcile refusal test unchanged. A synthetic `0006`
+   touching `OrganizationRestoreAttempt` fails the widened scan (keep this guard in SA473).
+   **Dependencies** SA479. **Sizing** One restore clear path plus one test widening; medium risk
+   bounded by the team answer. **Gate** Task tier with
   the orgs PostgreSQL suites and `make check-project-contract-vintage`.
   why → tech F17 (S3, SA470 regression of the SA452 retry); arch Finding 2
 
