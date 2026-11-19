@@ -282,8 +282,14 @@ def qs_select(
     disabled: Any = False,
     invalid: Any = False,
     attrs: str = "",
+    aria_label: str = "",
 ) -> SafeString:
-    """Render a native select; the block content supplies the options."""
+    """Render a native select; the block content supplies the options.
+
+    ``aria_label`` names the control when no visible label is bound to its
+    ``id``, as in a row-scoped control; it renders as the native
+    ``aria-label`` attribute.
+    """
     return _render(
         "qs_ui/select.html",
         content=content,
@@ -295,6 +301,7 @@ def qs_select(
         disabled=_truthy(disabled),
         invalid=_truthy(invalid),
         attributes=_attribute_markup(attrs),
+        aria_label=_optional_text(aria_label),
     )
 
 

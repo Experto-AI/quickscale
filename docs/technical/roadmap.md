@@ -99,7 +99,6 @@ scope, sizing, write ownership and acceptance.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA461 | Fix page landmarks and role selector names | 1 | — | Required |
 | SA462 | Remove shadowed admin template copies | 1 | — | Required |
 | SA463 | Prove scheduled-command contract adoption | 1 | — | Required |
 | SA464 | Remove blog/social reader coercion and copied defaults | 2 | — | Required |
@@ -108,7 +107,7 @@ scope, sizing, write ownership and acceptance.
 | SA467 | Redirect successful HTML form POSTs | 2 | SA466 | Required |
 | SA469 | Establish proof for interrupted restore outcomes | 3 | — | Required |
 | SA470 | Add safe operator reconciliation of replay markers | 3 | SA469 | Required |
-| SA471 | Re-run the three audits after wave D | 1 | SA461, SA462, SA463, SA464, SA467, SA470 | Required |
+| SA471 | Re-run the three audits after wave D | 1 | SA462, SA463, SA464, SA467, SA470 | Required |
 | SA472 | Schedule the SA471 findings | 1 | SA471 | Required |
 | SA448 | M5 general quality check and fix iteration | 1 | SA472 | Required |
 | SA441 | M5 third quality check and fresh base project | 1 | SA448 | Required |
@@ -125,11 +124,11 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 
 | Track | Preferred queue | Cross-track join | Production and test ownership |
 |---|---|---|---|
-| 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
+| 1 | SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
 | 3 | SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA461, SA464 and SA469. SA465 can also proceed if SA464 is waiting on its own
+**Ready together** SA462, SA464 and SA469. SA465 can also proceed if SA464 is waiting on its own
 environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
 the confirmation through the redirect. SA469 builds on the restore acceptance fixtures. The
 independent Track 1 fixes can advance while restore evidence is gathered.
@@ -161,7 +160,7 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 ### Ownership and merge coordination
 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
-- SA461 owns
+- SA461 (delivered) owns
   orgs templates and rendered accessibility tests. SA469 and SA470 own the orgs replay checks and
   restore fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
@@ -215,14 +214,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
 
 - [x] **SA460 — Align the manual with the shipped commands and generated project. Tier 2-full, Track 1.**
 
-- [ ] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
-  **Scope** Keep the shell as the main landmark on analytics pages and give each member-row role
-  selector a contextual accessible name. Check module templates without making kit tag arguments
-  mandatory for downstream callers. **Files** analytics `dashboard.html`, orgs `members.html`,
-  `test_module_page_style_contract.py` and rendered module tests.
-  **Acceptance** One visible main and each role selector named, with pre-fix templates as rejecting
-  controls and conforming templates as accepting controls. **Dependencies** —.
-  **Gate** Core unit suite and analytics/orgs integration.
+- [x] **SA461 — Fix module landmarks and name the orgs role selectors. Tier 2-full, Track 1.**
 
 - [ ] **SA462 — Keep one source for the generated admin templates. Tier 2-full, Track 1.**
   **Scope** Keep the emitted `common/templates/admin/` pair, remove the shadowed root pair and
@@ -255,7 +247,7 @@ censused all 24 formerly sampled pairs and recorded its remaining limits under D
   **Acceptance** Each report names the same product basis and records the tested controls,
   coverage and any specific limits with their next check. Check fresh-target DR evidence and
   distinguish observed results from source-only claims.
-  **Dependencies** SA461, SA462, SA463, SA464, SA467, SA470.
+  **Dependencies** SA462, SA463, SA464, SA467, SA470.
   **Gate** Roadmap consistency and the candidate installed-artifact checks for `packages/U`.
 
 - [ ] **SA472 — Schedule the SA471 findings. Tier 2-full, Track 1.**

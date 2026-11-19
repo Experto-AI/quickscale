@@ -17,8 +17,8 @@ Widgets express state through Radix's attributes (``data-state``,
 ``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
 components.
 
-This module stays the public library: ``{% load qs_ui %}`` and every tag,
-filter and signature are unchanged, while the tags themselves live in private
+This module stays the public library: ``{% load qs_ui %}`` and every existing
+tag, filter and signature keep working, while the tags themselves live in private
 sibling modules so no source file exceeds the quality gate's large-file limit.
 """
 
