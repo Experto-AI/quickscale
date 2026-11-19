@@ -127,12 +127,12 @@ Track N maps to worktree **wt-trackN**, checked out at `../quickscale-wt-trackN`
 |---|---|---|---|
 | 1 | SA461 → SA462 → SA463 → SA471 → SA472 → M5 | SA471 waits for SA464, SA467 and SA470 | Manual and architecture adapter table, analytics/orgs templates and accessibility checks, generator admin templates, vintage gate and adoption checks, audit and release closeouts |
 | 2 | SA464 → SA465 → SA466 → SA467 | SA464 and SA467 feed SA471 | Blog/social readers and rule 3, CRM/forms ordering, forms send and redirect paths |
-| 3 | SA468 → SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
+| 3 | SA469 → SA470 | SA470 feeds SA471 | DR engine, backups restore/reporting, DR runbook, orgs purge-history checks and restore drills |
 
-**Ready together** SA461, SA464 and SA468. SA465 can also proceed if SA464 is waiting on its own
+**Ready together** SA461, SA464 and SA469. SA465 can also proceed if SA464 is waiting on its own
 environment. SA466 follows SA465 because both own forms `views.py`. SA467 follows SA466 to carry
-the confirmation through the redirect. SA469 builds on the restore acceptance fixtures SA468
-delivered. The independent Track 1 fixes can advance while restore evidence is gathered.
+the confirmation through the redirect. SA469 builds on the restore acceptance fixtures. The
+independent Track 1 fixes can advance while restore evidence is gathered.
 SA471 joins every wave-D sink on one merged commit. SA472 then schedules any new work before
 SA448.
 
@@ -147,7 +147,6 @@ SA448.
 | SA465 | coherence `paged-collection-stable-order`, gap 58 | 2-full | 2 | Trace routed collections, client ordering and PostgreSQL verification |
 | SA466 | coherence `post-commit-send-failure-status`, gap 53 | 2-full | 2 | Trace public HTML, JSON and custom confirmation text against the forms exception |
 | SA467 | coherence `post-redirect-get`, gap 59 | 2-full | 2 | Trace success, validation and notification message transport |
-| SA468 | arch `purge-history-shares-database-fate`, immediate containment | 2-full | 3 | Trace report callers and test a replacement database |
 | SA469 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, evidence | 2-full | 3 | Isolated PostgreSQL outcome and failure-path investigation |
 | SA470 | tech `restore-marker-wedges-deploy-after-failed-pg-restore`, repair | 2-full | 3 | Bounded, lease-protected reconciliation of proved outcomes |
 | SA471 | Wave-D fix regression and named coverage limits | 2-full | 1 | Bounded audit continuation and artifact evidence |
@@ -162,7 +161,7 @@ that could erase valid history or mark an incomplete restore safe re-enters the 
 ### Ownership and merge coordination
 
 - One active delivery per track. Merge reviewed changes into `v90` one at a time.
-- SA468 owns the DR runbook. SA461 owns
+- SA461 owns
   orgs templates and rendered accessibility tests. SA469 and SA470 own the orgs replay checks and
   restore fixtures. SA463 owns vintage controls. Behavior owners assess their own adoption steps.
 - Serialize edits to this roadmap, CHANGELOG, the audit reports, `project_contract.yml`,
