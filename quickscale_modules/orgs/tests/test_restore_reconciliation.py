@@ -11,6 +11,10 @@ import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+from quickscale_modules_orgs.models import (
+    RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
+    RESTORE_ATTEMPT_OUTCOMES,
+)
 from quickscale_modules_orgs._restore_reconciliation import (
     RestoreAttemptEvidence,
     RestoreHistoryEntry,
@@ -74,6 +78,7 @@ def _report(attempts, **overrides):
         "live_purged_organization_ids": (),
         "current_history": (ENTRY,),
         "requested_attempt_id": None,
+        "now": MARKER_TIME + timedelta(minutes=5),
     }
     kwargs.update(overrides)
     return evaluate_restore_reconciliation(**kwargs)
@@ -101,18 +106,20 @@ def test_absent_probe_refuses_an_ambiguous_commit() -> None:
     assert report.clearable is False
     assert report.probe_status == "absent"
     assert any("may have committed" in blocker for blocker in report.blockers)
-    assert report.retry_eligible is False
+    # A fully successful retry supersedes the committed attempt.
+    assert report.retry_eligible is True
 
 
 def test_unsupported_probe_refuses() -> None:
     report = _report((_attempt(probe_supported=False),), probe_found=None)
     assert report.clearable is False
     assert report.probe_status == "unsupported"
-    assert report.retry_eligible is False
+    assert report.retry_eligible is True
 
 
 def test_unconfirmed_probe_refuses() -> None:
-    report = _report((_attempt(outcome="preparing"),), probe_found=None)
+    attempt = replace(_attempt(outcome="preparing"), finished_at=None)
+    report = _report((attempt,), probe_found=None)
     assert report.clearable is False
     assert report.probe_status == "unconfirmed"
     assert report.retry_eligible is False
@@ -221,7 +228,8 @@ def test_an_earlier_committed_attempt_blocks_a_later_rollback() -> None:
     report = _report((prior, current))
     assert report.clearable is False
     assert any("Earlier restore attempt" in blocker for blocker in report.blockers)
-    assert report.retry_eligible is False
+    # A retry that completes supersedes the earlier committed attempt.
+    assert report.retry_eligible is True
 
 
 def test_an_earlier_rolled_back_attempt_does_not_block_a_later_rollback() -> None:
@@ -295,7 +303,7 @@ def test_no_marker_is_not_clearable_and_has_no_blockers() -> None:
     assert report.blockers == ()
 
 
-def test_a_combined_blocker_never_offers_a_retry() -> None:
+def test_a_combined_blocker_does_not_offer_a_retry() -> None:
     prior = _attempt(
         started_at=MARKER_TIME - timedelta(minutes=10),
         finished_at=MARKER_TIME - timedelta(minutes=9),
@@ -303,6 +311,8 @@ def test_a_combined_blocker_never_offers_a_retry() -> None:
     )
     current = replace(_attempt(outcome="preparing"), finished_at=None)
     report = _report((prior, current), probe_found=None)
+    # The latest attempt is unfinished: the lease does not fence its runner,
+    # so a retry cannot clear this marker yet.
     assert report.retry_eligible is False
     assert all(
         "retry the restore" not in blocker.lower() for blocker in report.blockers
@@ -321,3 +331,144 @@ def test_history_payload_round_trips_and_rejects_malformed_values() -> None:
     payload = ENTRY.as_payload()
     payload["completed_at"] = "not-a-timestamp"
     assert RestoreHistoryEntry.from_payload(payload) is None
+
+
+def test_attempt_for_another_target_withholds_retry_advice() -> None:
+    """Evidence bound to another database is not this target's retry to discharge."""
+    report = _report((_attempt(target_database="another_database"),))
+    assert report.retry_eligible is False
+
+
+def test_a_superseded_prior_attempt_does_not_block_a_later_rollback() -> None:
+    """A successful retry records the earlier attempt superseded, not resolved-by-proof."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="superseded",
+    )
+    current = _attempt()
+    report = _report((prior, current))
+    assert report.clearable is True
+    assert report.blockers == ()
+
+
+def test_outcome_vocabulary_is_one_complete_set() -> None:
+    """Every stored outcome comes from the one vocabulary and has one resolved subset."""
+    assert RESTORE_ATTEMPT_OUTCOMES == {
+        "preparing",
+        "started",
+        "rolled_back",
+        "committed",
+        "unknown",
+        "not_started",
+        "completed",
+        "superseded",
+    }
+    assert RESOLVED_RESTORE_ATTEMPT_OUTCOMES == {
+        "rolled_back",
+        "completed",
+        "not_started",
+        "superseded",
+    }
+    assert RESOLVED_RESTORE_ATTEMPT_OUTCOMES < RESTORE_ATTEMPT_OUTCOMES
+
+
+def test_a_superseded_cross_database_attempt_does_not_block() -> None:
+    """A discharged copy attempt no longer blocks a later separate rollback."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="superseded",
+        cross_database=True,
+    )
+    report = _report((prior, _attempt()))
+    assert report.clearable is True
+    assert report.blockers == ()
+
+
+def test_a_superseded_legacy_marker_does_not_block() -> None:
+    """A discharged legacy-marker attempt no longer blocks a later rollback."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="superseded",
+        legacy_marker=True,
+    )
+    report = _report((prior, _attempt()))
+    assert report.clearable is True
+    assert report.blockers == ()
+
+
+def test_an_unresolved_cross_database_attempt_still_blocks() -> None:
+    """Only a superseded row is historical; an active copy still refuses."""
+    report = _report((_attempt(cross_database=True),))
+    assert report.clearable is False
+    assert any("cross-database" in blocker for blocker in report.blockers)
+
+
+def test_a_future_dated_attempt_withholds_retry_advice() -> None:
+    """A retry that starts before the recorded attempt cannot supersede it yet."""
+    future = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
+    report = _report((future,), now=MARKER_TIME)
+    assert report.clearable is False
+    assert report.retry_eligible is False
+
+
+def test_an_attempt_dated_after_the_old_marker_is_retry_eligible() -> None:
+    """Once the clock passes the attempt, the old marker no longer vetoes a retry."""
+    attempt = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
+    report = _report((attempt,), now=MARKER_TIME + timedelta(minutes=5))
+    assert report.retry_eligible is True
+
+
+def test_a_future_dated_attempt_and_marker_withhold_retry_advice() -> None:
+    """A retry now would sort behind a future-dated attempt and marker."""
+    future_marker = MARKER_TIME + timedelta(hours=2)
+    future = _attempt(
+        started_at=MARKER_TIME + timedelta(hours=1),
+        finished_at=future_marker,
+    )
+    report = _report((future,), marker_recorded_at=future_marker, now=MARKER_TIME)
+    assert report.retry_eligible is False
+
+
+def test_a_prior_unfinished_attempt_withholds_retry_advice() -> None:
+    """A finished current row cannot hide an earlier unfinished runner."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="committed",
+    )
+    prior = replace(prior, outcome="started", finished_at=None)
+    report = _report((prior, _attempt()))
+    assert report.retry_eligible is False
+
+
+def test_an_unresolved_prior_copy_withholds_retry_advice() -> None:
+    """A prior copy's source history keeps the retry advice off."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME - timedelta(minutes=9),
+        outcome="committed",
+        cross_database=True,
+    )
+    report = _report((prior, _attempt()))
+    assert report.retry_eligible is False
+
+
+def test_a_future_dated_resolved_attempt_withholds_retry_advice() -> None:
+    """A resolved row that starts after the prospective retry sorts ahead of it."""
+    future = _attempt(started_at=MARKER_TIME + timedelta(minutes=1))
+    report = _report((future,), now=MARKER_TIME)
+    assert report.retry_eligible is False
+
+
+def test_a_prior_late_finish_withholds_retry_advice() -> None:
+    """A prior row finishing after the prospective retry start blocks the advice."""
+    prior = _attempt(
+        started_at=MARKER_TIME - timedelta(minutes=10),
+        finished_at=MARKER_TIME + timedelta(minutes=1),
+        outcome="committed",
+    )
+    report = _report((prior, _attempt()), now=MARKER_TIME)
+    assert report.retry_eligible is False

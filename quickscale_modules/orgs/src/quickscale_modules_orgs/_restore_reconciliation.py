@@ -5,8 +5,8 @@ A restore writes the restore-level replay-pending row immediately before
 runner failure leaves that row set, so the orgs system check reports
 ``quickscale_orgs.E005`` and the pre-deploy ``migrate`` refuses to run.  A
 non-zero ``pg_restore`` exit does not prove a rollback: the transaction may have
-committed while its acknowledgement was lost, and SA469 proved a committed
-attempt can leave the identical marker state.
+committed while its acknowledgement was lost, and a completed attempt can
+leave the identical marker state.
 
 This module records additive evidence for each attempt and a target-database
 commit probe.  The probe is a row in Django's migration recorder table, which
@@ -19,18 +19,20 @@ the evidence says the probe is unsupported and an operator cannot clear the
 marker from it.
 
 Every attempt is a row in a dump-excluded table, so a retry never erases an
-earlier unresolved attempt.  The recorder and finisher hooks are called by the
-DR engine around ``pg_restore``.  They never clear the marker.  An operator
-command reads the chain, and its explicit clear action takes the target
-lifecycle lease, rechecks the current attempt, every earlier attempt's outcome,
-the full recorded history and the live-organization (E006) invariant, and
-clears the marker and probes atomically only when the whole chain is proved
-rolled back with a surviving current probe.
+earlier unresolved attempt.  A fully successful retry under the target lifecycle
+lease discharges those earlier attempts instead: it records each one that
+started before it as ``superseded`` by the completing attempt.  The recorder
+and finisher hooks are called by the DR engine around ``pg_restore``.  They
+never clear the marker.  An operator command reads the chain, and its explicit
+clear action takes the target lifecycle lease, rechecks the current attempt,
+every earlier attempt's outcome, the full recorded history and the
+live-organization (E006) invariant, and clears the marker and probes atomically
+only when the latest attempt is a proved rollback with a surviving current
+probe and every earlier attempt is resolved.
 """
 
 from __future__ import annotations
 
-import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -39,6 +41,7 @@ from typing import Any
 
 from django.db import DatabaseError, connection, connections
 from django.db.migrations.recorder import MigrationRecorder
+from django.utils import timezone as django_timezone
 
 from quickscale_core.runtime import PurgeAuthorityError, RestoreAttempt
 
@@ -55,19 +58,24 @@ from quickscale_modules_orgs.models import (
     Organization,
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
+    RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
+    RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+    RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+    RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_PREPARING,
+    RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+    RESTORE_ATTEMPT_OUTCOME_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+    TERMINAL_RESTORE_ATTEMPT_OUTCOMES,
 )
 
-logger = logging.getLogger(__name__)
 
 #: The migration recorder table every QuickScale dump carries and
 #: ``pg_restore --clean`` replaces inside its single transaction.
 RESTORE_PROBE_TABLE = "django_migrations"
 
-_ATTEMPT_OUTCOMES = frozenset(
-    {"preparing", "started", "rolled_back", "committed", "unknown", "not_started"}
-)
-_TERMINAL_ROLLBACK = "rolled_back"
-_RESOLVED_OUTCOMES = frozenset({"rolled_back", "completed", "not_started"})
+_TERMINAL_ROLLBACK = RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK
 _DETAIL_LIMIT = 2000
 
 
@@ -129,7 +137,10 @@ class RestoreAttemptEvidence:
     for the exact recorder relation; ``probe_name`` identifies the probe row.
     ``outcome`` is ``preparing`` before the probe is written, ``started`` once
     both the evidence and probe are durable, ``rolled_back``/``committed`` when
-    the finisher could read the probe, and ``unknown`` when it could not.
+    the finisher could read the probe, ``unknown`` when it could not,
+    ``completed`` after a successful restore, and ``superseded`` when a later
+    successful restore discharged it.  ``completed`` and ``superseded`` are
+    terminal for the evidence writers.
     ``legacy_marker`` says the first attempt of this chain began on a marker
     that predated the evidence table, so its earlier outcome is unproved.
     """
@@ -177,6 +188,51 @@ class RestoreAttemptEvidence:
             legacy_marker=row.legacy_marker,
             history=tuple(history),
         )
+
+
+def _supersede_problem(
+    *,
+    started_at: datetime,
+    finished_at: datetime | None,
+    outcome: str,
+    cross_database: bool,
+    retry_started_at: datetime,
+) -> str | None:
+    """Return why an existing attempt blocks a retry, or ``None``.
+
+    The preflight, the finalizer and the reconciliation report share this one
+    predicate so their advice cannot disagree.  A row that started at or after
+    the retry would sort ahead of it; a resolved row is otherwise harmless; an
+    unfinished row may still be writing because the lease does not fence the
+    runner; an unresolved copy has no verified source binding; and a row that
+    finished after the retry started could have written later.
+    """
+    if started_at >= retry_started_at:
+        return (
+            "An earlier restore attempt did not start before this restore; "
+            "its marker and evidence were kept."
+        )
+    if outcome in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+        return None
+    if finished_at is None or outcome not in {
+        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+    }:
+        return (
+            "An earlier restore attempt has not finished; its marker and "
+            "evidence were kept."
+        )
+    if cross_database:
+        return (
+            "An earlier cross-database restore attempt's source history is "
+            "not reconciled; its marker and evidence were kept."
+        )
+    if finished_at >= retry_started_at:
+        return (
+            "An earlier restore attempt finished after this restore started; "
+            "its marker and evidence were kept."
+        )
+    return None
 
 
 def _attempt_probe_supported(attempt: RestoreAttempt) -> bool:
@@ -246,13 +302,13 @@ def begin_restore_attempt(attempt: RestoreAttempt) -> None:
         forward=attempt.forward,
         probe_supported=probe_supported,
         probe_name=probe_name if probe_supported else "",
-        outcome="preparing",
+        outcome=RESTORE_ATTEMPT_OUTCOME_PREPARING,
         legacy_marker=legacy_marker,
         history=[entry.as_payload() for entry in history],
     )
     if probe_supported:
         _write_probe(probe_name)
-    row.outcome = "started"
+    row.outcome = RESTORE_ATTEMPT_OUTCOME_STARTED
     row.save(update_fields=["outcome"])
 
 
@@ -266,29 +322,40 @@ def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
     later clear fails.  The record never clears the marker, and a missing
     attempt row is a no-op.
     """
-    row = OrganizationRestoreAttempt.objects.filter(
-        attempt_id=attempt.attempt_id
-    ).first()
-    if row is None:
-        return
-    if row.outcome == "completed":
+    alias = OrganizationPurgeHistory.objects.db
+    row = (
+        OrganizationRestoreAttempt.objects.using(alias)
+        .filter(attempt_id=attempt.attempt_id)
+        .first()
+    )
+    if row is None or row.outcome in TERMINAL_RESTORE_ATTEMPT_OUTCOMES:
         return
     probe_found: bool | None = None
-    if row.outcome != "preparing" and row.probe_supported and row.probe_name:
+    if (
+        row.outcome != RESTORE_ATTEMPT_OUTCOME_PREPARING
+        and row.probe_supported
+        and row.probe_name
+    ):
         probe_found = _probe_exists(row.probe_name)
-    if row.outcome == "preparing":
-        outcome = "not_started"
+    if row.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING:
+        outcome = RESTORE_ATTEMPT_OUTCOME_NOT_STARTED
     elif probe_found is True:
         outcome = _TERMINAL_ROLLBACK
     elif probe_found is False:
-        outcome = "committed"
+        outcome = RESTORE_ATTEMPT_OUTCOME_COMMITTED
     else:
-        outcome = "unknown"
-    row.outcome = outcome
-    row.finished_at = datetime.now(timezone.utc)
-    row.detail = detail[:_DETAIL_LIMIT]
-    row.probe_found = probe_found
-    row.save(update_fields=["outcome", "finished_at", "detail", "probe_found"])
+        outcome = RESTORE_ATTEMPT_OUTCOME_UNKNOWN
+    # A retry on another connection may have completed or superseded this row
+    # while this process computed its own outcome.  The conditional update is
+    # the write boundary that keeps terminal evidence terminal.
+    OrganizationRestoreAttempt.objects.using(alias).filter(
+        attempt_id=attempt.attempt_id,
+    ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
+        outcome=outcome,
+        finished_at=django_timezone.now(),
+        detail=detail[:_DETAIL_LIMIT],
+        probe_found=probe_found,
+    )
 
 
 def complete_restore_attempt(attempt: RestoreAttempt) -> None:
@@ -304,17 +371,15 @@ def complete_restore_attempt(attempt: RestoreAttempt) -> None:
         not in connections[alias].introspection.table_names()
     ):
         return
-    row = (
-        OrganizationRestoreAttempt.objects.using(alias)
-        .filter(attempt_id=attempt.attempt_id)
-        .first()
+    # A missing or already terminal row is a no-op; a concurrent clear may
+    # have superseded this attempt while its restore finished.
+    OrganizationRestoreAttempt.objects.using(alias).filter(
+        attempt_id=attempt.attempt_id,
+    ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
+        outcome=RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        finished_at=django_timezone.now(),
+        detail="",
     )
-    if row is None:
-        return
-    row.outcome = "completed"
-    row.finished_at = datetime.now(timezone.utc)
-    row.detail = ""
-    row.save(update_fields=["outcome", "finished_at", "detail"])
 
 
 def read_attempts() -> tuple[RestoreAttemptEvidence, ...]:
@@ -345,7 +410,7 @@ def probe_found_for(
         evidence is None
         or not evidence.probe_supported
         or not evidence.probe_name
-        or evidence.outcome == "preparing"
+        or evidence.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING
     ):
         return None
     return _probe_exists(evidence.probe_name)
@@ -385,18 +450,22 @@ def evaluate_restore_reconciliation(
     requested_attempt_id: uuid.UUID | None = None,
     evidence_readable: bool = True,
     marker_present: bool | None = None,
+    now: datetime | None = None,
 ) -> RestoreReconciliationReport:
     """Return the diagnosis for one marker and its attempt chain.
 
     The decision is pure so every refusal path can be tested without a
     database.  A marker is clearable only when the evidence table is readable,
     the latest attempt belongs to this target, its timestamps bracket the
-    marker, every attempt in the chain proved a rollback, the current probe
-    survives, the recorded history is exactly the history the current attempt
-    marked (all authoritative fields), no purged organization is live, and the
-    current attempt is not a cross-database restore.  *requested_attempt_id*
-    must match the current attempt for a clear action; a ``None`` request is
-    the read-only diagnosis.
+    marker, the latest attempt is a proved rollback, every earlier attempt is
+    resolved (``rolled_back``, ``completed``, ``not_started`` or a retry's
+    ``superseded``), the current probe survives, the recorded history is
+    exactly the history the current attempt marked (all authoritative fields),
+    no purged organization is live, and the current attempt is not a
+    cross-database restore.  *requested_attempt_id* must match the current
+    attempt for a clear action; a ``None`` request is the read-only diagnosis.
+    ``retry_eligible`` says a fully successful retry can discharge the state;
+    only evidence recorded for another target withholds that advice.
     """
     resolved_marker_present = (
         marker_recorded_at is not None if marker_present is None else marker_present
@@ -445,16 +514,25 @@ def evaluate_restore_reconciliation(
 
     retry_eligible = True
     if current is not None:
-        prior_attempts = tuple(
-            attempt for attempt in attempts if attempt.attempt_id != current.attempt_id
-        )
-        if current.outcome not in {_TERMINAL_ROLLBACK, "completed", "not_started"}:
-            retry_eligible = False
-        if any(attempt.outcome not in _RESOLVED_OUTCOMES for attempt in prior_attempts):
-            retry_eligible = False
-        if probe_status in {"unsupported", "unconfirmed", "unreadable", "absent"}:
-            retry_eligible = False
+        # The retry advice follows the same chain predicate as the lease
+        # preflight: a future-started row, an unfinished attempt, an unresolved
+        # copy, or a row that finished after the prospective retry all withhold
+        # the advice.  The target check is separate because it is about this
+        # database, not the chain.
+        retry_at = now or django_timezone.now()
         if current.target_database and current.target_database != target_database:
+            retry_eligible = False
+        if any(
+            _supersede_problem(
+                started_at=attempt.started_at,
+                finished_at=attempt.finished_at,
+                outcome=attempt.outcome,
+                cross_database=attempt.cross_database,
+                retry_started_at=retry_at,
+            )
+            is not None
+            for attempt in attempts
+        ):
             retry_eligible = False
     clearable = (
         resolved_marker_present
@@ -567,7 +645,11 @@ def _outcome_blocker(attempt: RestoreAttemptEvidence) -> str | None:
     """Return the blocker unless the latest attempt is a terminal rollback."""
     if attempt.outcome == _TERMINAL_ROLLBACK:
         return None
-    if attempt.outcome in {"preparing", "not_started", ""}:
+    if attempt.outcome in {
+        RESTORE_ATTEMPT_OUTCOME_PREPARING,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        "",
+    }:
         detail = "did not reach the destructive step"
     else:
         detail = f"finished as {attempt.outcome or 'unknown'}"
@@ -584,7 +666,9 @@ def _chain_blockers(
         attempt for attempt in attempts if attempt.attempt_id != current.attempt_id
     )
     unresolved = tuple(
-        attempt for attempt in prior if attempt.outcome not in _RESOLVED_OUTCOMES
+        attempt
+        for attempt in prior
+        if attempt.outcome not in RESOLVED_RESTORE_ATTEMPT_OUTCOMES
     )
     if unresolved:
         blockers.append(
@@ -595,12 +679,20 @@ def _chain_blockers(
             )
             + "."
         )
-    if any(attempt.cross_database for attempt in attempts):
+    # A superseded row is historical evidence: a fully successful retry already
+    # discharged it, so its old copy or legacy-marker flag does not block a
+    # later, separate reconciliation.
+    active = tuple(
+        attempt
+        for attempt in attempts
+        if attempt.outcome != RESTORE_ATTEMPT_OUTCOME_SUPERSEDED
+    )
+    if any(attempt.cross_database for attempt in active):
         blockers.append(
             "A cross-database restore attempt's imported source history is not "
             "reconciled."
         )
-    if any(attempt.legacy_marker for attempt in attempts):
+    if any(attempt.legacy_marker for attempt in active):
         blockers.append(
             "The marker predates the restore-attempt evidence, so an earlier "
             "attempt's outcome is unproved."
@@ -762,7 +854,7 @@ def _probe_status(
     """Return the probe state the report and decision use."""
     if not attempt.probe_supported:
         return "unsupported"
-    if attempt.outcome == "preparing":
+    if attempt.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING:
         return "unconfirmed"
     if probe_found is None:
         return "unreadable"

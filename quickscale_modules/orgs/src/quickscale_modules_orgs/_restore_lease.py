@@ -18,10 +18,15 @@ from quickscale_modules_orgs._purge_history import (
 from quickscale_modules_orgs._restore_reconciliation import (
     RESTORE_PROBE_TABLE,
     _attempt_history,
+    _DETAIL_LIMIT,
+    _supersede_problem,
 )
 from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
+    RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
+    RESTORE_ATTEMPT_OUTCOME_STARTED,
+    RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
 )
 
 
@@ -81,6 +86,33 @@ def mark_organization_replay_on_lease(cursor: Any, attempt: RestoreAttempt) -> d
     return token
 
 
+def _require_supersedable_chain(
+    cursor: Any, table: sql.Identifier, attempt: RestoreAttempt
+) -> None:
+    """Refuse before the marker or runner when an earlier attempt blocks it.
+
+    The shared predicate refuses an earlier attempt that has not finished and
+    one that finished after this restore started; both keep E005.
+    """
+    cursor.execute(
+        sql.SQL(
+            "SELECT attempt_id::text, started_at, finished_at, outcome, detail, "
+            "cross_database FROM {} "
+            "ORDER BY started_at DESC, attempt_id DESC FOR UPDATE"
+        ).format(table)
+    )
+    for row in cursor.fetchall():
+        problem = _supersede_problem(
+            started_at=row[1],
+            finished_at=row[2],
+            outcome=row[3],
+            cross_database=row[5],
+            retry_started_at=attempt.started_at,
+        )
+        if problem is not None:
+            raise PurgeAuthorityError(problem)
+
+
 def _begin_on_lease(
     cursor: Any,
     history: sql.Identifier,
@@ -96,6 +128,7 @@ def _begin_on_lease(
         (marker_id,),
     )
     legacy_marker = cursor.fetchone()[0]
+    _require_supersedable_chain(cursor, table, attempt)
     recorder = _relation(RESTORE_PROBE_TABLE)
     supported = bool(
         recorder
@@ -107,7 +140,7 @@ def _begin_on_lease(
         sql.SQL(
             "INSERT INTO {} (attempt_id, started_at, source, target_database, cross_database, forward, "
             "probe_supported, probe_name, outcome, detail, legacy_marker, history) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'started', '', %s, %s)"
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '', %s, %s)"
         ).format(table),
         (
             str(attempt.attempt_id),
@@ -118,6 +151,7 @@ def _begin_on_lease(
             attempt.forward,
             supported,
             probe_name,
+            RESTORE_ATTEMPT_OUTCOME_STARTED,
             legacy_marker,
             Json([row.as_payload() for row in _attempt_history(attempt)]),
         ),
@@ -168,9 +202,26 @@ def clear_organization_replay_on_lease(
 def _retire_attempts(
     cursor: Any, table: sql.Identifier, token: datetime, attempt_id: UUID
 ) -> None:
+    """Resolve the recorded attempt chain for a completed restore.
+
+    The completing restore proved its own replay under the verified lease, so
+    it discharges every earlier attempt that *finished* as ``committed`` or
+    ``unknown`` and started before it: those rows are recorded ``superseded``
+    by the completing attempt and kept as history.  Resolved earlier rows and
+    the completing row are removed.  An unfinished earlier attempt keeps the
+    marker and its evidence: the lease does not fence its runner or replay on
+    another connection, so a paused process could still replace the database.
+    An unresolved cross-database attempt always keeps the marker and
+    deployment blocked: no retry can bind its source history yet.  A row ordered ahead of the completing attempt
+    (a late-skewed start) or one that did not start strictly earlier refuses
+    the clear and keeps every row.  Every write runs on the caller's lease
+    cursor, so a terminated backend or a competing restore rolls it back
+    atomically.
+    """
     cursor.execute(
         sql.SQL(
-            "SELECT attempt_id::text, started_at, finished_at, outcome FROM {} "
+            "SELECT attempt_id::text, started_at, finished_at, outcome, detail, "
+            "cross_database FROM {} "
             "ORDER BY started_at DESC, attempt_id DESC FOR UPDATE"
         ).format(table)
     )
@@ -182,15 +233,37 @@ def _retire_attempts(
         raise PurgeAuthorityError(
             "A newer restore attempt superseded this completion; its marker and evidence were kept."
         )
-    if any(row[2] is None for row in prior):
-        raise PurgeAuthorityError(
-            "An overlapping restore attempt has not completed; its marker and evidence were kept."
+    delete_ids = [current[0]]
+    superseded: list[tuple[str, str]] = []
+    # The shared predicate runs before the resolved-row deletion; equal starts refuse.
+    for row in prior:
+        problem = _supersede_problem(
+            started_at=row[1],
+            finished_at=row[2],
+            outcome=row[3],
+            cross_database=row[5],
+            retry_started_at=current[1],
         )
-    if any(row[3] not in {"rolled_back", "completed", "not_started"} for row in prior):
-        raise PurgeAuthorityError(
-            "An earlier restore attempt has an unresolved outcome; its marker and evidence were kept."
+        if problem is not None:
+            raise PurgeAuthorityError(problem)
+        if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+            delete_ids.append(row[0])
+            continue
+        detail = f"superseded by {attempt_id}"
+        if row[4]:
+            detail = f"{detail}; {row[4]}"
+        superseded.append((row[0], detail[:_DETAIL_LIMIT]))
+    for attempt_text, detail in superseded:
+        cursor.execute(
+            sql.SQL(
+                # The supersede writes outcome = 'superseded' (bound below).
+                "UPDATE {} SET outcome = %s, "
+                "finished_at = COALESCE(finished_at, %s), detail = %s "
+                "WHERE attempt_id = %s::uuid"
+            ).format(table),
+            (RESTORE_ATTEMPT_OUTCOME_SUPERSEDED, token, detail, attempt_text),
         )
     cursor.execute(
         sql.SQL("DELETE FROM {} WHERE attempt_id = ANY(%s::uuid[])").format(table),
-        ([row[0] for row in rows],),
+        (delete_ids,),
     )

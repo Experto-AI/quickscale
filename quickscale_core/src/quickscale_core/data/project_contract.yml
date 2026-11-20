@@ -1767,9 +1767,10 @@ steps:
     class: package
     package_minimum: "0.90.0"
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt the interrupted-restore replay-marker reconciliation"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: a database restore records each attempt and a target-database commit probe in the dump-excluded `OrganizationRestoreAttempt` table, and `manage.py quickscale_orgs_reconcile_restore` reports why `quickscale_orgs.E005` blocks deployment without writing state. `--clear --attempt-id <uuid>` clears the replay marker under the target lifecycle lease only when every recorded attempt proved a rollback and no purged organization is live; an ambiguous commit, stale or unproved attempt or unreconciled cross-database history keeps the marker and every purge record. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded orgs module update is the manual step `sa470-restore-reconciliation-orgs`."
+      - "Update the QuickScale dependency to this release: a database restore records each attempt and a target-database commit probe in the dump-excluded `OrganizationRestoreAttempt` table, and `manage.py quickscale_orgs_reconcile_restore` reports why `quickscale_orgs.E005` blocks deployment without writing state. `--clear --attempt-id <uuid>` clears the replay marker under the target lifecycle lease only when the latest attempt is a proved rollback and every earlier attempt is resolved, and no purged organization is live; an ambiguous commit, stale or unproved attempt or unreconciled cross-database history keeps the marker and every purge record. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded orgs module update is the manual step `sa470-restore-reconciliation-orgs`."
 
   - id: sa470-restore-reconciliation-orgs
     class: manual
@@ -1792,3 +1793,102 @@ steps:
     title: "Adopt the orgs lease-bound restore finalizer"
     adoption_steps:
       - "Upgrade the QuickScale core pin and update embedded orgs with `quickscale update` from a clean tree. Restore finalization uses the original direct PostgreSQL lock session; a lost session does not clear pending replay or retire evidence. No project-file or schema edit is needed."
+
+  - id: sa473-restore-retry-supersede
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the restore retry escalation guidance"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: when a database restore has re-applied its recorded purges but the replay-pending marker cannot be cleared, the DR engine's error now sends the operator to `quickscale_orgs_reconcile_restore` before repeating the restore and names the unfinished, late-skew, lost-lease and competing-restore cases that keep the earlier evidence, instead of saying no retry can clear the state. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The behavioral supersede ships with the embedded orgs module's manual step `sa473-orgs-restore-attempt-supersede`."
+
+  - id: sa473-orgs-restore-attempt-supersede
+    class: manual
+    minimum: "0.90.0"
+    prose_only: true
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "outcome = 'superseded'"
+    title: "Adopt the orgs restore-attempt supersede"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree, then run `migrate`: a fully successful restore retry on the verified lifecycle lease records every earlier attempt that finished as `committed` or `unknown` and started before it as `superseded` by the completing attempt before clearing the marker, so `quickscale_orgs.E005` clears after the retry; an unfinished attempt (the lease does not fence its runner), a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence and the marker, an unresolved copy keeps the marker and deployment blocked, and `quickscale_orgs_reconcile_restore --clear` still refuses every attempt it cannot prove rolled back. The check reads the shipped lease finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-retry-guidance
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "follow its next-step guidance"
+    title: "Adopt the orgs restore retry guidance"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: E005 and E006 now send the operator to `quickscale_orgs_reconcile_restore` and make a retry conditional on the report naming it as the next step, and the report withholds retry advice for an attempt dated after its own clock. The check reads the shipped check text, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-diagnostics
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "there is no replay marker to reconcile"
+    title: "Adopt the orgs restore diagnostics next step"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: E006 gives a markerless purge-history inconsistency an explicit escalate step, and the retry advice follows the report's own clock rather than the old marker. The check reads the shipped check text, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-terminal-supersede
+    class: manual
+    minimum: "0.90.0"
+    prose_only: true
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "has not finished"
+    title: "Adopt the terminal-only restore attempt supersede"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: a fully successful restore retry supersedes only an earlier attempt that finished as `committed` or `unknown`; an unfinished attempt keeps E005 until the runner is fenced (SA491), and an unresolved copy keeps the marker and deployment blocked. The check reads the shipped lease finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-chain-preflight
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "finished after this restore started"
+    title: "Adopt the orgs restore chain preflight"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the lease preflight refuses a retry when an earlier attempt is unfinished, is an unresolved copy, or finished after this retry started, before the marker or runner runs; only a predecessor that finished as `committed` or `unknown` before this retry started is superseded. The check reads the shipped preflight, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-chain-report
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py"
+      contains: "def _supersede_problem"
+    title: "Adopt the shared restore chain predicate"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the lease preflight, finalizer and read-only reconciliation report share one chain predicate. A future-started, unfinished, unresolved-copy or late-finishing predecessor keeps E005 and withholds retry advice; only a finished `committed` or `unknown` row that finished before the retry started is superseded. The check reads the shipped predicate, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-finalizer-order
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "for row in prior:"
+    title: "Adopt the finalizer chain order"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer applies the shared start-order predicate to every predecessor before it deletes a resolved row, so a row with an equal or later start keeps the marker even when its outcome is already resolved. The check reads the shipped finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa473-orgs-restore-finalizer-order-v2
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      contains: "before the resolved-row deletion"
+    title: "Adopt the finalizer chain order (blocking branch)"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer runs the shared chain predicate before it queues a resolved predecessor for deletion, so an equal or later start keeps the marker. The check reads the corrected branch order, so a checkout with the earlier deletion-first finalizer does not mark it adopted. No project-side file edit is needed."

@@ -594,7 +594,9 @@ class OrganizationRestoreAttempt(models.Model):
     operator's reconciliation action reads.  The table is excluded from every
     DR dump so ``pg_restore`` never replaces it, and the rows form the retry
     chain for the current marker: a later attempt never erases an earlier
-    unresolved one, and the marker clearer removes the whole chain.
+    unresolved one; a fully successful retry records a finished ``committed`` or
+    ``unknown`` attempt ``superseded``, and the marker clearer removes the
+    completing and resolved rows.
 
     Control-plane model: restore-attempt evidence is DR infrastructure, not
     tenant-owned data.
@@ -625,6 +627,58 @@ class OrganizationRestoreAttempt(models.Model):
 
     def __str__(self) -> str:
         return f"Restore attempt {self.attempt_id} ({self.outcome or 'unknown'})"
+
+
+#: One constant per value ``OrganizationRestoreAttempt.outcome`` can hold.  The
+#: column stays a plain ``CharField`` until the migration release, so these are
+#: the only owner of the vocabulary and every writer derives from them.
+RESTORE_ATTEMPT_OUTCOME_PREPARING = "preparing"
+RESTORE_ATTEMPT_OUTCOME_STARTED = "started"
+RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK = "rolled_back"
+RESTORE_ATTEMPT_OUTCOME_COMMITTED = "committed"
+RESTORE_ATTEMPT_OUTCOME_UNKNOWN = "unknown"
+RESTORE_ATTEMPT_OUTCOME_NOT_STARTED = "not_started"
+RESTORE_ATTEMPT_OUTCOME_COMPLETED = "completed"
+RESTORE_ATTEMPT_OUTCOME_SUPERSEDED = "superseded"
+
+#: Every value ``OrganizationRestoreAttempt.outcome`` can hold.
+RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_PREPARING,
+        RESTORE_ATTEMPT_OUTCOME_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
+
+#: Outcomes that discharge an earlier attempt's recovery obligation.
+#: ``superseded`` is historical evidence: the completing restore proved its own
+#: replay under the lease and the earlier attempt finished as ``committed`` or
+#: ``unknown`` before it.
+#: ``committed``, ``unknown``, ``preparing`` and ``started`` stay unresolved
+#: until a restore supersedes them or an operator proves the rollback.
+RESOLVED_RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
+
+#: Outcomes a later evidence writer must never overwrite.  A finisher that
+#: arrives after another restore completed or superseded this attempt loses
+#: the write at the database boundary instead of reviving the obligation.
+TERMINAL_RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
 
 
 class TenantModel(models.Model):

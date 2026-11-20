@@ -58,6 +58,7 @@ from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
     OrganizationTombstone,
+    RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
 )
 from quickscale_modules_orgs._removal_types import RemovalBoundary
 from quickscale_modules_orgs.removal import RemovalCoordinator
@@ -82,6 +83,25 @@ _PURGE_HISTORY_MIGRATION_COLUMNS: dict[str, str] = {
     "0004_organizationpurgehistory_replay_pending": "replay_pending",
 }
 
+#: The migration that creates the dump-excluded restore-attempt table.  The
+#: table is reconciled in both directions before a forward migration: a
+#: surviving table records its migration and an absent one unrecords it.  A
+#: future migration that alters the table must join this list deliberately and
+#: extend that reconciliation rule with a column predicate.  The migration scan
+#: test is a list-membership guard: it proves every migration that references
+#: the model is declared here, not that the two-way rule is column-aware.
+_RESTORE_ATTEMPT_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("quickscale_orgs", "0005_organizationrestoreattempt"),
+)
+
+#: Every dump-excluded table's owning migrations the restore reconciles.  The
+#: migration scan test iterates the registered tables, so a new registration or
+#: a migration that alters a preserved model fails until it appears here with
+#: its reconciliation rule.
+_PRESERVED_TABLE_MIGRATIONS: dict[str, tuple[tuple[str, str], ...]] = {
+    OrganizationPurgeHistory._meta.db_table: _PURGE_HISTORY_MIGRATIONS,
+    OrganizationRestoreAttempt._meta.db_table: _RESTORE_ATTEMPT_MIGRATIONS,
+}
 #: The reserved organization UUID of the restore-level replay-pending row.
 #:
 #: The row is not a purge: the nil organization UUID and the fixed purge ID
@@ -125,16 +145,13 @@ def prepare_organization_purge_history_restore() -> None:
     # records its migration; an absent table unrecords it so the forward
     # migration creates it.  Evidence rows are never dropped here.
     attempt_table = OrganizationRestoreAttempt._meta.db_table
-    attempt_app, attempt_migration = (
-        "quickscale_orgs",
-        "0005_organizationrestoreattempt",
-    )
     try:
         recorder = MigrationRecorder.Migration.objects.using(alias)
-        if attempt_table in present_tables:
-            recorder.get_or_create(app=attempt_app, name=attempt_migration)
-        else:
-            recorder.filter(app=attempt_app, name=attempt_migration).delete()
+        for attempt_app, attempt_migration in _RESTORE_ATTEMPT_MIGRATIONS:
+            if attempt_table in present_tables:
+                recorder.get_or_create(app=attempt_app, name=attempt_migration)
+            else:
+                recorder.filter(app=attempt_app, name=attempt_migration).delete()
     except Exception as exc:
         raise PurgeAuthorityError(
             "Could not reconcile the restore-attempt table "
@@ -266,12 +283,15 @@ def clear_organization_purge_replay_pending(
     The restore passes the marker completion time it wrote and its attempt id;
     the marker row is locked and both must still describe the current
     generation, so losing the lease session cannot let a completed restore
-    clear a newer attempt's marker.  A direct call with neither value (the
+    clear a newer attempt's marker.  This legacy callback cannot prove it runs
+    on the target lease session, so it never supersedes an unresolved attempt:
+    it refuses every earlier unresolved or unfinished row, and the verified
+    lease clearer records the supersede.  A direct call with neither value (the
     tests' reset path and pre-0005 compatibility) keeps the original
     unconditional behaviour.  Clearing every row is safe because the caller
     holds the lifecycle lease; a record the source re-read added after the
     marker was written is covered by the same clear.  The additive
-    restore-attempt chain is removed with the marker when its table exists.
+    restore-attempt chain is cleaned with the marker when its table exists.
     The table is optional so a target still at migration 0004 can run a retry
     restore: the marker write and this clear never require the evidence table,
     and the next ``migrate`` installs it after the marker is gone.
@@ -330,8 +350,7 @@ def clear_organization_purge_replay_pending(
                             "its marker and evidence were kept."
                         )
                     if any(
-                        row[3] not in ("rolled_back", "completed", "not_started")
-                        for row in prior
+                        row[3] not in RESOLVED_RESTORE_ATTEMPT_OUTCOMES for row in prior
                     ):
                         raise PurgeAuthorityError(
                             "An earlier restore attempt has an unresolved "
@@ -343,7 +362,7 @@ def clear_organization_purge_replay_pending(
                         if marker_completed_at is not None
                         and row[1] <= marker_completed_at
                         and row[2] is not None
-                        and row[3] in ("rolled_back", "completed", "not_started")
+                        and row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES
                     )
             if attempt_table_present:
                 if attempt_id is not None:

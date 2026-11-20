@@ -212,7 +212,8 @@ refused.
   target-database commit probe, the recorded purge history and the live-organization (E006)
   invariant. `--clear --attempt-id <uuid>` takes the shared lifecycle lease, rechecks the latest
   attempt and every earlier attempt in the chain, and clears the marker and probes only when the
-  whole chain is proved to have rolled back and the latest probe survives. An ambiguous or
+  latest attempt is a proved rollback, every earlier attempt is resolved (`rolled_back`,
+  `completed`, `not_started` or `superseded`) and the latest probe survives. An ambiguous or
   committed attempt, an unconfirmed or unreadable probe, a stale attempt, lease contention, a live
   purged organization or an unreconciled cross-database history refuses and preserves every purge
   record.
@@ -290,18 +291,21 @@ The restore also records additive per-attempt evidence and a target-database com
 migration-recorder row that the archive's `pg_restore --clean --single-transaction` replaces only
 when it commits. A surviving probe proves an attempt did not commit, provided the archive's table
 of contents carries the exact schema-qualified migration-recorder definition; otherwise the report
-marks the probe unsupported and the marker stays until the lease-loss/unsupported state is
-escalated; a retry clears only when every prior attempt is `rolled_back`, `completed` or
-`not_started`. The restore records the attempt as `rolled_back` only when the probe write completed
-and the runner failure was handled;
-each retry is a separate attempt, so a later rollback never erases an earlier unresolved one.
+marks the probe unsupported and the marker stays; an unsupported probe blocks `--clear`, not
+necessarily a full retry, so the report's next-step guidance decides whether to retry or escalate. The restore records the attempt as `rolled_back` only when the probe write completed
+and the runner failure was handled; each retry is a separate attempt. A fully successful retry
+under the lifecycle lease supersedes every earlier attempt that finished as `committed` or `unknown`
+and started before it: it records those rows `superseded` by the completing attempt before clearing
+the marker. An unfinished `started`/`preparing` attempt, a late-skewed attempt, a lost lease or a
+competing restore keeps the earlier evidence and the marker; an unresolved copy keeps the
+marker and deployment blocked until source identity is bound, so escalate it.
 `quickscale_orgs_reconcile_restore` reports the marker and the attempt chain without writing state.
 Its explicit `--clear --attempt-id` action takes the lifecycle lease and clears only when the latest
-attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain also
-proved a rollback, the recorded history is unchanged and no live organization still has a purge
-row; an ambiguous or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a live
-purged organization or an unreconciled cross-database history keeps the marker and every purge
-record. The
+attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain is
+resolved (`rolled_back`, `completed`, `not_started` or `superseded`), the recorded history is
+unchanged and no live organization still has a purge row; an ambiguous or committed attempt, an
+unconfirmed or unreadable probe, a stale attempt, a live purged organization or an unreconciled
+cross-database history keeps the marker and every purge record. The
 [Railway operations runbook](../../docs/deployment/railway-operations.md#interrupted-or-failed-restore)
 records the failed-restore outcomes and the operator action.
 
