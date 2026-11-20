@@ -34,13 +34,15 @@ from quickscale_devtools.website_migration import (
 )
 
 
-def _generate_project(root: Path, slug: str) -> Path:
+def _generate_project(root: Path, slug: str, modules: list[str] | None = None) -> Path:
     """Generate a real QuickScale project with applied-state records."""
     project = root / slug
     previous_skip_lock = os.environ.get("QS_SKIP_POETRY_LOCK")
     os.environ["QS_SKIP_POETRY_LOCK"] = "1"
     try:
-        ProjectGenerator(theme="showcase_react").generate(slug, project)
+        ProjectGenerator(theme="showcase_react", selected_modules=modules).generate(
+            slug, project
+        )
     finally:
         if previous_skip_lock is None:
             os.environ.pop("QS_SKIP_POETRY_LOCK", None)
@@ -146,6 +148,76 @@ def test_pristine_generated_donor_classifies_every_file(tmp_path, generated_pair
     check = _classification_check(report)
     assert check.status == "passed"
     assert "generated-untouched" in check.detail
+
+
+_ISLAND_SHIM = "frontend/src/islands/quickscale/qs-blog-reading-progress.ts"
+
+
+def test_generated_island_shim_classifies_as_generated_output(tmp_path):
+    """A generated donor shim is generated output, never project-owned (SA498)."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(
+        tmp_path / "recipient-root", "beta-site", modules=["blog"]
+    )
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_untouched
+    assert _ISLAND_SHIM not in classification.project_owned
+    assert classification.generated_customized == []
+    assert classification.unclassified == []
+
+
+def test_edited_island_shim_classifies_generated_customized(tmp_path):
+    """A donor edit to a managed shim is generated-customized, not project-owned."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(
+        tmp_path / "recipient-root", "beta-site", modules=["blog"]
+    )
+    shim = donor / _ISLAND_SHIM
+    shim.write_text(shim.read_text() + "\n// donor edit\n")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_customized
+    assert _ISLAND_SHIM not in classification.project_owned
+
+
+def test_island_shim_without_a_recipient_counterpart_is_generated_customized(
+    tmp_path,
+):
+    """A donor shim the recipient no longer generates still stays generated."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(tmp_path / "recipient-root", "beta-site")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_customized
+    assert _ISLAND_SHIM not in classification.project_owned
+
+
+def test_project_owned_island_stays_project_owned(tmp_path, generated_pair):
+    """A project's own island is not a managed dynamic output."""
+    donor, recipient = _copy_pair(tmp_path, generated_pair)
+    project_island = donor / "frontend" / "src" / "islands" / "property-map.tsx"
+    project_island.write_text("export const propertyMap = true\n")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert "frontend/src/islands/property-map.tsx" in classification.project_owned
+    assert (
+        "frontend/src/islands/property-map.tsx"
+        not in classification.generated_untouched
+    )
+    assert classification.unclassified == []
 
 
 def test_modified_generated_file_classifies_generated_customized(

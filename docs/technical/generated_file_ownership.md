@@ -61,7 +61,10 @@ and asserts every emitted file is classified.
    the gate surfaces the gap as a test failure listing every unclassified
    emitted path.  This is the systematic prevention for the class of defect
    where a new or renamed template file is silently missed by the migration
-   path (e.g. ``start.sh``/``production.py``).
+   path (e.g. ``start.sh``/``production.py``).  Data-driven outputs join the
+   same inventory through the generator's dynamic-output owner map, which the
+   migration classifier consumes, so the family of managed island shims is
+   covered without enumerating its file names.
 
 5. **Every ``INTENTIONALLY_UNMANAGED`` entry carries an explicit category and
    rationale.** No entry may be added without stating why that generated file is
@@ -176,6 +179,23 @@ recipient's copy and never writes donor content over it, and
 ``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
 from the embedded module set under the managed-file hash guard, so a module
 that joins or leaves the project changes only this managed file.
+
+### Managed island registry and Vite shims
+
+``frontend/src/quickscaleIslands.ts`` is the generated project's managed island
+registry and ``frontend/src/islands/quickscale/`` holds the managed Vite
+shims: one ``.ts`` entry per island declared in an installed module's manifest
+``islands:`` section.  ``quickscale apply``, ``quickscale update`` and
+``quickscale remove`` regenerate both from the embedded module set, and the
+shim directory is managed wholesale — a ``.ts`` file no current declaration
+names is stale output and is deleted.  The generator's dynamic-output owner
+map declares both paths, and the migration classifier consumes that map: a
+donor's generated shim is compared with the recipient's generated copy and
+classified ``generated-untouched`` or ``generated-customized``, never
+``project-owned``, and donor shim content is never written over the
+recipient's managed copy.  A project's own island under
+``frontend/src/islands/`` (for example ``PropertyMap.tsx``) names no owner
+entry and stays project-owned.
 
 ### Managed dev-proxy route list
 

@@ -28,6 +28,14 @@ from pathlib import Path
 import pytest
 
 from quickscale_core.generator import get_generator_emission_mapping
+from quickscale_core.generator.emission_mapping import DYNAMIC_EMISSION_OUTPUTS
+from quickscale_core.generator.island_entries import (
+    ISLAND_ENTRIES_RELATIVE_PATH,
+    ISLAND_SHIM_DIRECTORY,
+)
+from quickscale_devtools.website_migration.classification import (
+    _is_generated_emission_path,
+)
 from quickscale_devtools.website_migration import (
     FRESH_FIRST_COMPONENT_DIR_SKIP,
     FRESH_FIRST_COPY_MISSING_DIRS,
@@ -368,6 +376,35 @@ def test_classification_no_duplicate_conflicts() -> None:
     assert not conflicts, (
         "INTENTIONALLY_UNMANAGED emitted paths also participate in structural "
         "replacement/merge operations:\n  " + "\n  ".join(conflicts)
+    )
+
+
+def test_dynamic_emission_outputs_are_generated_migration_paths() -> None:
+    """The migration inventory consumes every emitter-owned dynamic output.
+
+    The template mapping cannot enumerate data-driven outputs, so the
+    emitter's dynamic-output owner map is their inventory.  Each entry must be
+    recognized by the migration classifier's generated-path check, while a
+    project's own island remains outside it.
+    """
+    emitted_paths = _template_emitted_paths()
+    for output in DYNAMIC_EMISSION_OUTPUTS:
+        if output.suffix:
+            samples = [f"{output.path}/qs-blog-reading-progress{output.suffix}"]
+        else:
+            samples = [output.path]
+            assert output.path in emitted_paths
+        for sample in samples:
+            assert _is_generated_emission_path(sample, frozenset()), (
+                f"{sample} is emitter-owned but the migration classifier does "
+                "not recognize it"
+            )
+    assert _is_generated_emission_path(ISLAND_ENTRIES_RELATIVE_PATH, frozenset())
+    assert _is_generated_emission_path(
+        f"{ISLAND_SHIM_DIRECTORY}/qs-blog-reading-progress.ts", frozenset()
+    )
+    assert not _is_generated_emission_path(
+        "frontend/src/islands/property-map.tsx", frozenset()
     )
 
 

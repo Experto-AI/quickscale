@@ -59,6 +59,7 @@ from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 from quickscale_core.generator import get_generator_emission_mapping
+from quickscale_core.generator.emission_mapping import is_dynamic_emission_output
 import os
 import quickscale_core
 
@@ -186,6 +187,22 @@ def _is_recognized_project_root(
     )
 
 
+def _is_generated_emission_path(
+    relative_path: str, emission_paths: frozenset[str]
+) -> bool:
+    """Return whether the current generator owns *relative_path*.
+
+    Template outputs come from the emission mapping; data-driven outputs (the
+    island registry and one Vite shim per declared island) come from the
+    emitter's dynamic-output owner map.  Both are one inventory, so a donor's
+    generated shim classifies as generated output instead of falling through
+    to the recognized-project-root fallback as project-owned (SA498).  A
+    project's own island under ``frontend/src/islands/`` names no owner entry
+    and stays project-owned.
+    """
+    return relative_path in emission_paths or is_dynamic_emission_output(relative_path)
+
+
 def _classify_donor_file(
     relative_path: str,
     donor: ProjectSnapshot,
@@ -209,7 +226,7 @@ def _classify_donor_file(
             return "generated-untouched"
         return "module-edited"
 
-    if relative_path in emission_paths:
+    if _is_generated_emission_path(relative_path, emission_paths):
         counterpart = _recipient_counterpart(relative_path, donor, recipient)
         if counterpart is not None and _contents_match(
             donor_bytes,
@@ -429,7 +446,7 @@ def _audit_donor_inventory(
             continue
         if relative_path.split("/", maxsplit=1)[0] == "modules":
             continue
-        if relative_path in emission_paths:
+        if _is_generated_emission_path(relative_path, emission_paths):
             continue
         if not _is_recognized_project_root(relative_path, package, app_names):
             classification.unclassified.append(relative_path)

@@ -678,6 +678,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     exclude both local configuration files the generated settings read (`settings.ini` and `.env`)
     from the project, package and settings directories python-decouple searches, while every
     deployment input, including Vite's `frontend/.env`, remains in the Docker build context.
+  - **Generated island shims are classified as generated output.** The migration audit recognizes a
+    donor's `frontend/src/islands/quickscale/*.ts` shim as generated output and compares it with the
+    recipient's managed copy instead of reporting it as project-owned, while a project's own
+    islands under `frontend/src/islands/` stay project-owned.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
