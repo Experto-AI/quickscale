@@ -16,6 +16,8 @@ from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import path, reverse
 
+from quickscale_core.runtime import maintenance_credentials_available
+
 import quickscale_modules_backups.services as _services
 
 from quickscale_modules_backups._admin_artifact import BackupArtifactAdminBase
@@ -197,6 +199,13 @@ class BackupPolicyAdmin(RestoreWorkflowAdminMixin):
         model_fields = [field.name for field in self.model._meta.fields]
         return [*model_fields, *self._notice_fields]
 
+    def get_actions(self, request: HttpRequest) -> dict[str, Any]:
+        """Keep the create action out of the serving web process."""
+        actions = super().get_actions(request)
+        if not maintenance_credentials_available():
+            actions.pop("create_backup_now", None)
+        return actions
+
     def _get_artifact_admin(self) -> BackupArtifactAdmin | None:
         """Return the registered BackupArtifact admin when available."""
         artifact_admin = self.admin_site._registry.get(BackupArtifact)
@@ -234,10 +243,21 @@ class BackupPolicyAdmin(RestoreWorkflowAdminMixin):
             self._require_change_permission(request)
 
         _services.ensure_default_policy()
+        # The serving web process refuses to resolve a maintenance credential,
+        # so it cannot run a capture or a restore even while the platform URL is
+        # still inherited.  Pruning needs no privileged credential and stays
+        # available.  A separate operator job can still drive the create and
+        # restore controls through the CLI.
+        maintenance_available = maintenance_credentials_available()
         merged_context = {
             **(extra_context or {}),
-            "show_create_prune_controls": self.has_change_permission(request),
-            "show_restore_control": self.has_view_or_change_permission(request),
+            "show_create_control": (
+                self.has_change_permission(request) and maintenance_available
+            ),
+            "show_prune_control": self.has_change_permission(request),
+            "show_restore_control": (
+                self.has_view_or_change_permission(request) and maintenance_available
+            ),
         }
         return super().changelist_view(request, merged_context)
 
@@ -410,7 +430,9 @@ class BackupPolicyAdmin(RestoreWorkflowAdminMixin):
             "Remote-only artifacts "
             "are never materialized through admin, and CLI restore keeps its current "
             "artifact-id, snapshot-id, and --file PATH entrypoints under the same "
-            "guardrails."
+            "guardrails. The serving web process refuses to dispatch a create or "
+            "restore because it cannot resolve a maintenance credential; run the "
+            "CLI from a separate operator job instead."
         )
 
     @admin.action(description="Create backup now", permissions=["change"])

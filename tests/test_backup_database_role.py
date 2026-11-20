@@ -478,6 +478,10 @@ def test_management_commands_run_under_production_settings(
         privileged_url=scratch_database["privileged_url"],
     )
     runtime_environment["PYTHONPATH"] = migrate_environment["PYTHONPATH"]
+    # This drill is the separate operator process: it must not inherit either
+    # scope from the caller's shell.
+    runtime_environment.pop("QS_SERVING_PROCESS", None)
+    runtime_environment.pop("QS_MAINTENANCE_JOB", None)
 
     probe = _run_django(
         [
@@ -510,6 +514,28 @@ def test_management_commands_run_under_production_settings(
     assert report["status"] == "ready"
     assert authoritative_dump["backup_format"] == "pg_dump_custom"
     assert Path(authoritative_dump["local_path"]).exists()
+
+    # The same command in a serving process is refused before it reads the
+    # inherited credential or creates any recovery point, even when it also
+    # carries an inherited maintenance-job label.
+    files_before = sorted(
+        path for path in backup_directory.rglob("*") if path.is_file()
+    )
+    serving_environment = {
+        **runtime_environment,
+        "QS_SERVING_PROCESS": "1",
+        "QS_MAINTENANCE_JOB": "inherited-job",
+    }
+    serving_attempt = _run_django(
+        ["quickscale_backups_create", "--json"],
+        environment=serving_environment,
+    )
+    serving_output = serving_attempt.stdout + serving_attempt.stderr
+    assert serving_attempt.returncode != 0, serving_output
+    assert "serving web service" in serving_output
+    assert sorted(path for path in backup_directory.rglob("*") if path.is_file()) == (
+        files_before
+    )
 
     _delete_rows(scratch_database["privileged_url"])
     assert _fetch_rows(scratch_database["privileged_url"]) == []

@@ -87,7 +87,12 @@ backup role is configured, otherwise the superuser `DATABASE_URL` the deployment
 migrations. That URL travels only to child processes — the `pg_dump`/`pg_restore` child, and after
 a DR snapshot restore the fresh privileged Django migration child bound to the same target. The
 serving process keeps its restricted connection; the URL is never written into the serving
-process's `DATABASES`.
+process's `DATABASES`. That process declares itself with `QS_SERVING_PROCESS=1` in the generated
+`start.sh`, so the DR resolver refuses capture, restore and lifecycle resolution before it reads
+`QS_BACKUPS_DB_URL`, `DATABASE_URL` or the project `.env`. A one-off operator job runs outside
+the serving process; `QS_MAINTENANCE_JOB` labels it, and the serving declaration always wins.
+`quickscale_backups_create`, `quickscale_backups_restore`,
+`quickscale_backups_sync_media` and the DR adapter bridge set that label automatically.
 
 A cross-database restore reads the source database's recorded purge history over the read-only
 `QS_BACKUPS_SOURCE_DB_URL` declaration. `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` accepts a documented
@@ -171,6 +176,9 @@ The admin registers two models:
 - Restore either a row-backed eligible artifact already present on disk or a staff-uploaded
   PostgreSQL custom dump from the `BackupPolicy` admin page, when the operator satisfies exact
   filename confirmation plus the environment gate.
+- Admin create and restore dispatch run only outside the serving web process: the generated
+  `start.sh` declares `QS_SERVING_PROCESS=1`, and both dispatches refuse before an artifact is
+  claimed or a child starts. Run the CLI from a separate one-off operator job instead.
 - Prune expired artifacts.
 - Delete artifacts while removing private files first.
 - No admin materialization path for remote-only artifacts: private remote offload only happens

@@ -4,7 +4,11 @@ import json
 
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import ADAPTER_FUNCTIONS, BackupError
+from quickscale_core.runtime import (
+    ADAPTER_FUNCTIONS,
+    BackupError,
+    mark_maintenance_job,
+)
 
 
 class Command(BaseCommand):
@@ -35,6 +39,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        # This management command is the explicitly scoped operator job: it may
+        # run inside a deployment whose web process declares itself serving.
+        mark_maintenance_job("backups-sync-media")
         try:
             target_runtime_settings = json.loads(options["target_runtime_json"])
         except json.JSONDecodeError as exc:

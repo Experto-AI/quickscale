@@ -23,7 +23,11 @@ from django.http import (
 from django.urls import path, reverse
 from django.utils.html import format_html
 
-from quickscale_core.runtime import BackupError, BackupRestoreBlocked
+from quickscale_core.runtime import (
+    BackupError,
+    BackupRestoreBlocked,
+    maintenance_credentials_available,
+)
 from quickscale_modules_backups.models import (
     BackupArtifact,
     BackupPolicy,
@@ -265,7 +269,10 @@ class BackupArtifactAdminBase(admin.ModelAdmin):
         """Expose a create-backup affordance only to policy mutation operators."""
         merged_context = {
             **(extra_context or {}),
-            "show_create_backup_control": self._has_policy_change_permission(request),
+            "show_create_backup_control": (
+                self._has_policy_change_permission(request)
+                and maintenance_credentials_available()
+            ),
         }
         return super().changelist_view(request, merged_context)
 
