@@ -149,10 +149,10 @@ operation or failed release proof that requires early delivery.
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
 | SA506 | Keep deploy on the settled project snapshot | 3 | SA505 | Required |
 | SA509 | Resolve effective Compose service and namespace once | 3 | — | Required |
-| SA499 | Make website-migration verification own its Compose project | 1 | SA509 | Required |
-| SA500 | Promote migration recipients without losing the prior one | 1 | SA499 | Required |
+| SA499 | Make website-migration verification own its Compose project | 4 | SA509 | Required |
+| SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 3 | — | Required |
-| SA515 | Reject incompatible forward-restore targets before replacement | 3 | — | Required |
+| SA515 | Reject incompatible forward-restore targets before replacement | 4 | — | Required |
 | SA516 | Use the shared schema authority in native development | 3 | — | Required |
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
@@ -165,10 +165,10 @@ operation or failed release proof that requires early delivery.
 | SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA517 | Prepare the exclusive maintenance restore path | 3 | SA515, SA572 | Required |
-| SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
-| SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
-| SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
+| SA517 | Prepare the exclusive maintenance restore path | 4 | SA515, SA572 | Required |
+| SA520 | Report a failed selected DR surface at the command boundary | 4 | SA517 | Required |
+| SA526 | Refuse restore when catalog identities collide | 4 | SA517 | Required |
+| SA575 | Document and verify the account and organization restore policy | 4 | SA517, SA526 | Required |
 | SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
@@ -185,7 +185,7 @@ operation or failed release proof that requires early delivery.
 | SA546 | Reconcile publication against exact indexed bytes | 2 | SA544 | Required |
 | SA580 | Record package and generated-install coverage for the verified candidate | 2 | SA544 | Required |
 | SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA545, SA546, SA580 | Required |
-| SA577 | Attest exact release bytes at closeout | 1 | SA547 | Required |
+| SA577 | Attest exact release bytes at closeout | 2 | SA547 | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475, SA397 | Optional |
@@ -260,18 +260,18 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA499 → SA500 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA505 → SA582 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | — | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 3 | SA505 → SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 4 | SA515 → SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA572 → SA485 … SA396 ────────► SA577 → SA397 ───────► SA490 … SA571
-Track 2: — ─────────────────────────────► SA502 … SA547 ───────► SA581 … SA536
-Track 3: SA505+SA582 → SA509 … SA575 ───► — ───────────────────► SA475 … SA578
-Track 4: — ─────────────────────────────► — ───────────────────► SA556 … SA576
-Next ready work: SA572 (Track 1), SA502 (Track 2); Track 3 is delivering SA505+SA582
+Track 1: SA572 → SA485 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
+Track 2: — ─────────────────────────────► SA502 … SA547 → SA577 ───────► SA581 … SA536
+Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
+Track 4: SA515 → SA517 … SA500 ─────────► — ───────────────────────────► SA556 … SA576
+Next ready work: SA572 (Track 1), SA502 (Track 2), SA515 (Track 4); Track 3 is delivering SA505+SA582
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -279,10 +279,13 @@ Next ready work: SA572 (Track 1), SA502 (Track 2); Track 3 is delivering SA505+S
 | 1 | SA572 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
-| 4 | SA556 | no: after release | yes | task tier | — | SA397 |
+| 4 | SA515 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
-with it, so SA509 stays queued behind it on Track 3 and Track 1's SA499 waits for SA509. SA564 and
+with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
+critical path to SA579 is about eight slots on each of Tracks 1, 3 and 4. Track 4 holds the restore
+path and migration-verification tooling before release. SA515 and SA572 both touch `dr_engine`
+and run concurrently: if either changes a file the other changes, add an edge before both start. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -324,10 +327,11 @@ remain verification scope with SA476 or SA580 as applicable.
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the SA572 credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
-  workflow and DR internals, including the SA575 restore policy. Track 4 owns Forms, CRM, Billing,
-  Blog, Social and Notifications module behavior after release.
+  apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the M5
+  restore path (SA515–SA575, SA520) and the SA499–SA500 migration-verification tooling. After
+  release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior.
 - Cross-track files follow explicit edges. SA572 precedes SA485 on the credential contract and SA517
-  on maintenance authority; its DR resolver and backups admin files are Track 3's, untouched by
+  on maintenance authority; its DR resolver and backups admin files border Track 4's SA515 and are untouched by
   the in-flight SA505+SA582. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
@@ -437,19 +441,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Migration-bound audit work
 
-- [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 1.**
-  Before migration. **Ownership** website_migration/verification_environment.py and
-  execution_verification.py. **Scope and acceptance** Use the effective identity contract with an
-  explicitly isolated verification project. Prove cleanup only affects resources created by the same
-  run and preserves a same-basename checkout. Refuse ambiguous cleanup.
-  **Audit** T34. **Dependencies** SA509.
-
-- [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 1.**
-  Before migration. **Ownership** website_migration/regeneration.py and execution.py. **Scope and
-  acceptance** Stage beside the destination, retain the old directory until promotion is committed
-  and preserve it on a failed final move. Exercise interruption and refusal on ambiguous ownership.
-  **Audit** T website-iterate-replace-gap. **Dependencies** SA499.
-
 - [ ] **SA493 — Put access output under the shared log policy. Tier 2-full, Track 1.**
   Before migration. **Ownership** Gunicorn configuration and start template. **Scope and
   acceptance** Use one formatter policy for access and app logging. Assert bounded route data
@@ -495,16 +486,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
   site-owned edits. The site ports run in those tickets. **Decision** D1.
   **Audit** D1 A2 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
-
-#### Publication proof
-
-- [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 1.**
-  Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
-  acceptance** Dry-run the closeout against fixture index responses. Record the release source
-  revision, candidate manifest, install result and each index’s observed filename, version and
-  digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
-  the actual tag and published files. Keep existing approval gates.
-  **Audit** A6. **Dependencies** SA547.
 
 #### Post-release audit work
 
@@ -725,6 +706,14 @@ deletion is operator-gated.
   verification and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
   **Audit** A6 C23. **Dependencies** SA545, SA546, SA580.
 
+- [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
+  Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
+  acceptance** Dry-run the closeout against fixture index responses. Record the release source
+  revision, candidate manifest, install result and each index’s observed filename, version and
+  digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
+  the actual tag and published files. Keep existing approval gates.
+  **Audit** A6. **Dependencies** SA547.
+
 #### Post-release audit work
 
 - [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
@@ -855,14 +844,6 @@ deletion is operator-gated.
   failure and reopen through the same parser.
   **Audit** T desired-config-truncate-on-write-failure. **Dependencies** —.
 
-- [ ] **SA515 — Reject incompatible forward-restore targets before replacement. Tier 2-full, Track 3.**
-  Before migration. **Ownership** DR target inventory and forward-restore preflight. **Scope and
-  acceptance** Compare target schema and archive migration evidence under the same target admission
-  as the restore runner, or reject in-place forward restore until compatibility can be proved.
-  Refuse target-only relations that would invalidate forward migration. Prove refusal before any
-  write and preserve known-good and empty-target restores. **Decision** D3.
-  **Audit** T21 D3. **Dependencies** —.
-
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI development_commands.py and native command examples. **Scope
   and acceptance** Route native migrate and cache bootstrap through the existing privileged-command
@@ -894,41 +875,6 @@ deletion is operator-gated.
   Exercise interrupted multi-module embeds and inspect the commit.
   **Audit** T apply-commits-transient-recovery-ledger,apply-drops-partial-embed-provenance A4.
   **Dependencies** SA512, SA510.
-
-- [ ] **SA517 — Prepare the exclusive maintenance restore path. Tier 2-full, Track 3.**
-  Before migration. **Ownership** restore admission, M5 runbook and scratch PostgreSQL drills.
-  **Scope and acceptance** Require confirmed exclusive maintenance and an accountable rollback point
-  for M5. The runbook must identify who verifies the target and rollback point, how existing
-  serving processes are drained, and how scheduled prune, pin changes and competing restores are
-  suspended across the participating runners. Run the existing preflight and finalizer. Refuse a
-  retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
-  finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
-  writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
-  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** SA515,
-  SA572.
-
-- [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 3.**
-  Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
-  both output modes persist the same aggregated outcome and return failure on any selected-surface
-  failure, including receipt failure. Successful and intentional skips retain their documented
-  status. Durable unattended resume remains a watch.
-  **Audit** T23 C2 G74. **Dependencies** SA517.
-
-- [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 3.**
-  Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**
-  Compare immutable capture identity before mutation and refuse ambiguous primary-key collisions.
-  Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
-  remap or overwrite production rows.
-  **Audit** T backup-restore-overwrites-catalog-pk-collision. **Dependencies** SA517.
-
-- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 3.**
-  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Scope and acceptance** Document that both sites restore account data from the selected backup
-  without reapplying later account erasure and accept the available recovery point. Keep replay of
-  verified organization purges. In scratch data, prove a post-backup account anonymization can
-  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
-  out of operator logs. **Decisions** D4, D10.
-  **Audit** A1. **Dependencies** SA517, SA526.
 
 - [ ] **SA582 — Lock-continuous publication for fresh and late apply targets. Tier 2-full, Track 3.**
   Before migration. **Ownership** apply generation and publication boundary. **Scope and
@@ -1094,7 +1040,65 @@ deletion is operator-gated.
   return to the risk stop rule. **Decision** D4.
   **Audit** A1 D4. **Dependencies** SA518, SA397.
 
-### Track 4 — Embedded module behavior after release
+### Track 4 — Restore path before migration, then embedded module behavior
+
+#### Migration-bound audit work
+
+- [ ] **SA515 — Reject incompatible forward-restore targets before replacement. Tier 2-full, Track 4.**
+  Before migration. **Ownership** DR target inventory and forward-restore preflight. **Scope and
+  acceptance** Compare target schema and archive migration evidence under the same target admission
+  as the restore runner, or reject in-place forward restore until compatibility can be proved.
+  Refuse target-only relations that would invalidate forward migration. Prove refusal before any
+  write and preserve known-good and empty-target restores. **Decision** D3.
+  **Audit** T21 D3. **Dependencies** —.
+
+- [ ] **SA517 — Prepare the exclusive maintenance restore path. Tier 2-full, Track 4.**
+  Before migration. **Ownership** restore admission, M5 runbook and scratch PostgreSQL drills.
+  **Scope and acceptance** Require confirmed exclusive maintenance and an accountable rollback point
+  for M5. The runbook must identify who verifies the target and rollback point, how existing
+  serving processes are drained, and how scheduled prune, pin changes and competing restores are
+  suspended across the participating runners. Run the existing preflight and finalizer. Refuse a
+  retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
+  finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
+  writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
+  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** SA515,
+  SA572.
+
+- [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 4.**
+  Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**
+  Compare immutable capture identity before mutation and refuse ambiguous primary-key collisions.
+  Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
+  remap or overwrite production rows.
+  **Audit** T backup-restore-overwrites-catalog-pk-collision. **Dependencies** SA517.
+
+- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
+  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
+  **Scope and acceptance** Document that both sites restore account data from the selected backup
+  without reapplying later account erasure and accept the available recovery point. Keep replay of
+  verified organization purges. In scratch data, prove a post-backup account anonymization can
+  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
+  out of operator logs. **Decisions** D4, D10.
+  **Audit** A1. **Dependencies** SA517, SA526.
+
+- [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
+  Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
+  both output modes persist the same aggregated outcome and return failure on any selected-surface
+  failure, including receipt failure. Successful and intentional skips retain their documented
+  status. Durable unattended resume remains a watch.
+  **Audit** T23 C2 G74. **Dependencies** SA517.
+
+- [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
+  Before migration. **Ownership** website_migration/verification_environment.py and
+  execution_verification.py. **Scope and acceptance** Use the effective identity contract with an
+  explicitly isolated verification project. Prove cleanup only affects resources created by the same
+  run and preserves a same-basename checkout. Refuse ambiguous cleanup.
+  **Audit** T34. **Dependencies** SA509.
+
+- [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
+  Before migration. **Ownership** website_migration/regeneration.py and execution.py. **Scope and
+  acceptance** Stage beside the destination, retain the old directory until promotion is committed
+  and preserve it on a failed final move. Exercise interruption and refusal on ambiguous ownership.
+  **Audit** T website-iterate-replace-gap. **Dependencies** SA499.
 
 #### Post-release audit work
 
