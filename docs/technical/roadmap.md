@@ -248,15 +248,15 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
-| QST1 | Compute roadmap readiness, claims and overlaps from the schedule | 5 | — | Optional |
-| QST2 | Check audit and roadmap finding links | 5 | QST1 | Optional |
-| QST3 | Keep only schedule inputs in the roadmap | 5 | QST1, QST2 | Optional |
-| QST4 | Remove ticket IDs from shipped surfaces | 5 | QST3 | Optional |
-| QST5 | Remove ticket IDs from package source | 5 | QST3 | Optional |
-| QST6 | Remove ticket IDs from tests | 5 | QST3 | Optional |
-| QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 5 | QST3 | Optional |
-| QST8 | Remove ticket IDs from technical docs | 5 | QST3 | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 5 | QST4, QST5, QST6, QST7, QST8, SA397 | Optional |
+| QST1 | Compute roadmap readiness, claims and overlaps from the schedule | 2 | — | Optional |
+| QST2 | Check audit and roadmap finding links | 2 | QST1 | Optional |
+| QST3 | Keep only schedule inputs in the roadmap | 2 | QST1, QST2 | Optional |
+| QST4 | Remove ticket IDs from shipped surfaces | 2 | QST3 | Optional |
+| QST5 | Remove ticket IDs from package source | 2 | QST3 | Optional |
+| QST6 | Remove ticket IDs from tests | 2 | QST3 | Optional |
+| QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | QST3 | Optional |
+| QST8 | Remove ticket IDs from technical docs | 2 | QST3 | Optional |
+| QST9 | Enforce ticket-ID placement across the tree | 2 | QST4, QST5, QST6, QST7, QST8, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each
@@ -270,28 +270,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | QST1 → QST2 → QST3 → SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505 → SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA515 → SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
-| 5 | — | — | QST1 → QST2 → QST3 → QST4 → QST5 → QST6 → QST7 → QST8 → QST9 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA572 → SA485 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
-Track 2: — ─────────────────────────────► SA502 … SA547 → SA577 ───────► SA581 … SA536
+Track 2: — ─────────────────────────────► QST1 … QST3 → SA502 … SA577 → QST4 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
 Track 4: SA515 → SA517 … SA500 ─────────► — ───────────────────────────► SA556 … SA576
-Track 5: QST1 → QST2 → QST3 → QST4 … QST8 (no release edge) ─────────────► QST9
-Next ready work: SA572 (Track 1), SA502 (Track 2), SA515 (Track 4), QST1 (Track 5); Track 3 is delivering SA505+SA582
+Next ready work: SA572 (Track 1), QST1 (Track 2), SA515 (Track 4); Track 3 is delivering SA505+SA582
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA572 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
+| 2 | QST1 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
 | 4 | SA515 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 5 | QST1 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -300,8 +297,9 @@ path and migration-verification tooling before release. SA515 and SA572 both tou
 and run concurrently: if either changes a file the other changes, add an edge before both start. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
-the integrated candidate. Site migrations stay serial. Track 5 is process tooling: its tickets are `Optional` and only QST9 waits
-for SA397. The QST4–QST8 sweep edits comments and names in files other tracks own, so each slice skips
+the integrated candidate. Site migrations stay serial. Track 2 runs the `Optional` QST tickets in its slack: QST1–QST3 are small
+and go first; QST4–QST8 follow SA577 because Track 2's publication work only has to land before SA397,
+which waits on the site migrations. Only QST9 waits for SA397. The QST4–QST8 sweep edits comments and names in files other tracks own, so each slice skips
 files changed in a track worktree or named by an in-progress task; QST9 sweeps what was skipped.
 
 ### Audit integration and sizing
@@ -343,7 +341,7 @@ remain verification scope with SA476 or SA580 as applicable.
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the M5
   restore path (SA515–SA575, SA520) and the SA499–SA500 migration-verification tooling. After
-  release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior. Track 5 owns
+  release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior. Track 2 also owns
   `scripts/roadmap_tool.py`, its test, the roadmap's structure (not its task content) and the
   ticket-ID sweep (comment and name edits only).
 - Cross-track files follow explicit edges. SA572 precedes SA485 on the credential contract and SA517
@@ -816,6 +814,95 @@ deletion is operator-gated.
   navigation. **Decision** D7.
   **Audit** C17 G72. **Dependencies** SA568, SA397.
 
+#### Roadmap tooling and ticket-ID sweep
+
+New tickets use the `QST` prefix; `SA` tickets keep theirs until they close. QST4–QST8 change
+comments, docstrings, prose and file names only, never behavior. Rewrite rule: drop the ID when the
+sentence already states the reason; otherwise state the behavior or a version/date
+(`git log --grep <ID>` recovers what a ticket did). Ticket IDs stay allowed only in this roadmap, the
+audits, `docs/planning/`, commit messages and branch names.
+
+- [ ] **QST1 — Compute roadmap readiness, claims and overlaps from the schedule. Tier 2-full, Track 2.**
+  **Scope** Move the parser and checks of `quickscale_core/tests/test_roadmap_consistency.py` into
+  `scripts/roadmap_tool.py` and its test into `scripts/test_roadmap_tool.py` (same controls, synthetic
+  IDs `QST9xx`). Add `ready [--json]`: per track the queue head (from the Track board queues),
+  can-start, blocked-by, RUNNING/IDLE evidence (fresh `<git-dir>/track-active` under 12 hours, dirty
+  tree, or commits not on the base branch in the `track-?N` worktree), and overlaps between tasks by
+  backticked paths on their **Files**/**Ownership** line that `git ls-files` knows. A task without exact
+  paths reports `files: unproven`. Add `claim <track> <id>` and `release <track>`. Base branch is the
+  branch of the first `git worktree list` entry. **Files** `scripts/roadmap_tool.py`,
+  `scripts/test_roadmap_tool.py`, `quickscale_core/tests/test_roadmap_consistency.py` (removed), this
+  roadmap's References line, and any Makefile or `scripts/gate_registry.json` entry naming the old test.
+  **Acceptance** Every former consistency control passes at the new path; `ready` on this file reports
+  the live track state; a synthetic shared path reports an overlap; a prose-only line reports
+  `unproven`; a fresh claim refuses a second claim. **Dependencies** —. **Gate** Task tier.
+
+- [ ] **QST2 — Check audit and roadmap finding links. Tier 2-fast, Track 2.**
+  **Scope** `roadmap_tool.py check-audits` loads the fenced index of each audit
+  (`docs/others/{arch,tech,coherence}-audit.md`; `yaml.safe_load` reads the coherence JSON too). Every
+  `open` item or gap slug appears in this roadmap (task body or Deferred table), and every backticked
+  slug the roadmap cites exists in an index. Run it from the QST1 test, not a new CI station. Replace
+  the rank and number aliases (A1–A7, T19–T36, C1–C40, G59–G79) with slugs and delete the alias
+  paragraph; 19 open slugs (arch 3, tech 16) are today cited only by alias. **Files**
+  `scripts/roadmap_tool.py`, `scripts/test_roadmap_tool.py`, this roadmap. **Acceptance** Green on the
+  live files; a removed or unknown slug fails. Roadmap net lines ≤ 0. **Dependencies** QST1.
+  **Gate** Task tier.
+
+- [ ] **QST3 — Keep only schedule inputs in the roadmap. Tier 2-fast, Track 2.**
+  **Scope** Delete the Track states table, the "Next ready work" line and the wave diagram; one
+  sentence points to `scripts/roadmap_tool.py ready`. Keep the schedule, track queues, task bodies,
+  dependency prose and ownership. Add the ticket-ID placement rule to Rules and the Pending leads
+  format `- <lead> (found in <ID>)` for non-blocking issues a task discovers. Outside this repo, update
+  `~/code/prompt-templates/roadmap-template.md` and `WIP.txt` the same way (claim and readiness through
+  the tool, leads instead of scope growth, no edits to derived state, several ID prefixes allowed).
+  **Files** this roadmap; the two prompt-template files (separate repository and commit).
+  **Acceptance** Roadmap net lines < 0; a Track 2 dispatch runs end to end with the tool.
+  **Dependencies** QST1, QST2. **Gate** Roadmap check.
+
+- [ ] **QST4 — Remove ticket IDs from shipped surfaces. Tier 2-full, Track 2.**
+  **Scope** Generator templates (for example `generator/templates/README.md.j2` and
+  `themes/showcase_react/{README.md,vite.config.ts,e2e/public-pages.spec.ts}`), comments and step
+  prose in `quickscale_core/src/quickscale_core/data/project_contract.yml` (prose edits carry the
+  reviewed marker under "Contract step identity"), and user-visible CLI strings. Skip files that
+  SA485/SA486 change until they merge. **Files** found by `git grep` under `generator/templates/` plus
+  `project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
+  prose; no behavior change. **Dependencies** QST3. **Gate** Task tier plus the generated-project lane
+  and the vintage gate.
+
+- [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
+  **Scope** Comments and docstrings under `quickscale_*/src` (about 210 references), outside QST4's
+  files. **Acceptance** No ticket ID in package source; no behavior change. **Dependencies** QST3.
+  **Gate** Task tier.
+
+- [ ] **QST6 — Remove ticket IDs from tests. Tier 2-fast, Track 2.**
+  **Scope** About 515 references in test code; rename `quickscale_cli/tests/test_sa94_theme_preflight.py`,
+  `quickscale_core/tests/test_sa94_generator_removal.py` and
+  `quickscale_core/tests/fixtures/sa90_emission_manifests.json` by purpose and update their loaders.
+  **Acceptance** No ticket ID in test code or names; the same tests are collected. **Dependencies**
+  QST3. **Gate** Task tier.
+
+- [ ] **QST7 — Remove ticket IDs from scripts, Make, CI and gate data. Tier 2-full, Track 2.**
+  **Scope** About 630 references under `scripts/`, the Makefile and `.github/workflows/`. Rename the
+  `scripts/*sa117*` files and `scripts/sa117_scope.json` by purpose; drop `(SAnnn)` from CI job names at
+  their source of truth (`scripts/gate_registry.json` and the CI generation check); rewrite
+  `decision_ref` and rationale text in `scripts/security_suppressions.json` and
+  `scripts/secret_scan_suppressions.json` after reading their validators. Update the SA490 and SA581
+  bodies that name renamed files. **Acceptance** No ticket ID in these files or names; gate parity and
+  CI generation checks agree. **Dependencies** QST3. **Gate** Release tier (shared CI and build
+  infrastructure).
+
+- [ ] **QST8 — Remove ticket IDs from technical docs. Tier 2-fast, Track 2.**
+  **Scope** `docs/technical/*.md` except this roadmap, `docs/index.md`, and comments in `.gitignore`
+  and `conftest.py`. **Acceptance** No ticket ID outside the allowed files. **Dependencies** QST3.
+  **Gate** Task tier (docs checks).
+
+- [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
+  **Scope** Sweep the files QST4–QST8 skipped. Add `roadmap_tool.py check-ids` and a test: tracked
+  files outside this roadmap, `docs/others/*-audit.md`, `docs/planning/` and the tool and its test
+  contain no `\b(SA|QST)\d+[a-z]?\b`. **Files** `scripts/roadmap_tool.py`,
+  `scripts/test_roadmap_tool.py`, the skipped files. **Acceptance** The check is green and rejects an
+  added ID. **Dependencies** QST4–QST8, SA397. **Gate** Task tier.
+
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 - [x] **SA450 — Add an explicit source-lost override to the cross-database restore.**
@@ -1238,95 +1325,6 @@ deletion is operator-gated.
   After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
   metadata contract and prove canonical and missing-context behavior on declared public routes.
   **Audit** T public-page-seo-head C17 G72. **Dependencies** SA397, SA501, SA573.
-
-### Track 5 — Process tooling
-
-New tickets use the `QST` prefix; `SA` tickets keep theirs until they close. QST4–QST8 change
-comments, docstrings, prose and file names only, never behavior. Rewrite rule: drop the ID when the
-sentence already states the reason; otherwise state the behavior or a version/date
-(`git log --grep <ID>` recovers what a ticket did). Ticket IDs stay allowed only in this roadmap, the
-audits, `docs/planning/`, commit messages and branch names.
-
-- [ ] **QST1 — Compute roadmap readiness, claims and overlaps from the schedule. Tier 2-full, Track 5.**
-  **Scope** Move the parser and checks of `quickscale_core/tests/test_roadmap_consistency.py` into
-  `scripts/roadmap_tool.py` and its test into `scripts/test_roadmap_tool.py` (same controls, synthetic
-  IDs `QST9xx`). Add `ready [--json]`: per track the queue head (from the Track board queues),
-  can-start, blocked-by, RUNNING/IDLE evidence (fresh `<git-dir>/track-active` under 12 hours, dirty
-  tree, or commits not on the base branch in the `track-?N` worktree), and overlaps between tasks by
-  backticked paths on their **Files**/**Ownership** line that `git ls-files` knows. A task without exact
-  paths reports `files: unproven`. Add `claim <track> <id>` and `release <track>`. Base branch is the
-  branch of the first `git worktree list` entry. **Files** `scripts/roadmap_tool.py`,
-  `scripts/test_roadmap_tool.py`, `quickscale_core/tests/test_roadmap_consistency.py` (removed), this
-  roadmap's References line, and any Makefile or `scripts/gate_registry.json` entry naming the old test.
-  **Acceptance** Every former consistency control passes at the new path; `ready` on this file reports
-  the live track state; a synthetic shared path reports an overlap; a prose-only line reports
-  `unproven`; a fresh claim refuses a second claim. **Dependencies** —. **Gate** Task tier.
-
-- [ ] **QST2 — Check audit and roadmap finding links. Tier 2-fast, Track 5.**
-  **Scope** `roadmap_tool.py check-audits` loads the fenced index of each audit
-  (`docs/others/{arch,tech,coherence}-audit.md`; `yaml.safe_load` reads the coherence JSON too). Every
-  `open` item or gap slug appears in this roadmap (task body or Deferred table), and every backticked
-  slug the roadmap cites exists in an index. Run it from the QST1 test, not a new CI station. Replace
-  the rank and number aliases (A1–A7, T19–T36, C1–C40, G59–G79) with slugs and delete the alias
-  paragraph; 19 open slugs (arch 3, tech 16) are today cited only by alias. **Files**
-  `scripts/roadmap_tool.py`, `scripts/test_roadmap_tool.py`, this roadmap. **Acceptance** Green on the
-  live files; a removed or unknown slug fails. Roadmap net lines ≤ 0. **Dependencies** QST1.
-  **Gate** Task tier.
-
-- [ ] **QST3 — Keep only schedule inputs in the roadmap. Tier 2-fast, Track 5.**
-  **Scope** Delete the Track states table, the "Next ready work" line and the wave diagram; one
-  sentence points to `scripts/roadmap_tool.py ready`. Keep the schedule, track queues, task bodies,
-  dependency prose and ownership. Add the ticket-ID placement rule to Rules and the Pending leads
-  format `- <lead> (found in <ID>)` for non-blocking issues a task discovers. Outside this repo, update
-  `~/code/prompt-templates/roadmap-template.md` and `WIP.txt` the same way (claim and readiness through
-  the tool, leads instead of scope growth, no edits to derived state, several ID prefixes allowed).
-  **Files** this roadmap; the two prompt-template files (separate repository and commit).
-  **Acceptance** Roadmap net lines < 0; a Track 5 dispatch runs end to end with the tool.
-  **Dependencies** QST1, QST2. **Gate** Roadmap check.
-
-- [ ] **QST4 — Remove ticket IDs from shipped surfaces. Tier 2-full, Track 5.**
-  **Scope** Generator templates (for example `generator/templates/README.md.j2` and
-  `themes/showcase_react/{README.md,vite.config.ts,e2e/public-pages.spec.ts}`), comments and step
-  prose in `quickscale_core/src/quickscale_core/data/project_contract.yml` (prose edits carry the
-  reviewed marker under "Contract step identity"), and user-visible CLI strings. Skip files that
-  SA485/SA486 change until they merge. **Files** found by `git grep` under `generator/templates/` plus
-  `project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
-  prose; no behavior change. **Dependencies** QST3. **Gate** Task tier plus the generated-project lane
-  and the vintage gate.
-
-- [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 5.**
-  **Scope** Comments and docstrings under `quickscale_*/src` (about 210 references), outside QST4's
-  files. **Acceptance** No ticket ID in package source; no behavior change. **Dependencies** QST3.
-  **Gate** Task tier.
-
-- [ ] **QST6 — Remove ticket IDs from tests. Tier 2-fast, Track 5.**
-  **Scope** About 515 references in test code; rename `quickscale_cli/tests/test_sa94_theme_preflight.py`,
-  `quickscale_core/tests/test_sa94_generator_removal.py` and
-  `quickscale_core/tests/fixtures/sa90_emission_manifests.json` by purpose and update their loaders.
-  **Acceptance** No ticket ID in test code or names; the same tests are collected. **Dependencies**
-  QST3. **Gate** Task tier.
-
-- [ ] **QST7 — Remove ticket IDs from scripts, Make, CI and gate data. Tier 2-full, Track 5.**
-  **Scope** About 630 references under `scripts/`, the Makefile and `.github/workflows/`. Rename the
-  `scripts/*sa117*` files and `scripts/sa117_scope.json` by purpose; drop `(SAnnn)` from CI job names at
-  their source of truth (`scripts/gate_registry.json` and the CI generation check); rewrite
-  `decision_ref` and rationale text in `scripts/security_suppressions.json` and
-  `scripts/secret_scan_suppressions.json` after reading their validators. Update the SA490 and SA581
-  bodies that name renamed files. **Acceptance** No ticket ID in these files or names; gate parity and
-  CI generation checks agree. **Dependencies** QST3. **Gate** Release tier (shared CI and build
-  infrastructure).
-
-- [ ] **QST8 — Remove ticket IDs from technical docs. Tier 2-fast, Track 5.**
-  **Scope** `docs/technical/*.md` except this roadmap, `docs/index.md`, and comments in `.gitignore`
-  and `conftest.py`. **Acceptance** No ticket ID outside the allowed files. **Dependencies** QST3.
-  **Gate** Task tier (docs checks).
-
-- [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 5.**
-  **Scope** Sweep the files QST4–QST8 skipped. Add `roadmap_tool.py check-ids` and a test: tracked
-  files outside this roadmap, `docs/others/*-audit.md`, `docs/planning/` and the tool and its test
-  contain no `\b(SA|QST)\d+[a-z]?\b`. **Files** `scripts/roadmap_tool.py`,
-  `scripts/test_roadmap_tool.py`, the skipped files. **Acceptance** The check is green and rejects an
-  added ID. **Dependencies** QST4–QST8, SA397. **Gate** Task tier.
 
 ## Out of scope for this release
 

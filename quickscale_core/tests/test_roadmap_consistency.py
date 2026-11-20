@@ -84,7 +84,7 @@ def _roadmap_tickets(text: str) -> set[str]:
         assert requirement in {"Required", "Optional", "Inventory only"}, (
             f"invalid release requirement: {ticket}"
         )
-        assert track in {"1", "2", "3", "4", "5"}, f"invalid track: {ticket}"
+        assert track in {"1", "2", "3", "4"}, f"invalid track: {ticket}"
         assert dependency_text == "—" or re.fullmatch(
             rf"{TICKET}(?:,\s*{TICKET})*", dependency_text
         ), f"invalid dependencies: {ticket}"
@@ -153,7 +153,7 @@ def test_synthetic_valid_roadmap(roadmap: str) -> None:
         ("[ ] **SA901", "[ ] **SA900", "duplicate roadmap"),
         ("| SA901 |", "| SA900 |", "duplicate scheduled"),
         ("| SA902 |", "| SA903 |", "schedule coverage"),
-        ("| 1 |", "| 6 |", "invalid track"),
+        ("| 1 |", "| 5 |", "invalid track"),
         ("| SA900 | Required", "| unknown | Required", "invalid dependencies"),
         ("| SA900 | Required", "| SA999 | Required", "unknown dependency"),
         ("| SA900 | Required", "| SA901 | Required", "self dependency"),
