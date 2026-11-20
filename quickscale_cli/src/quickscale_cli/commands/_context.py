@@ -275,6 +275,11 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     # Compute delta
     delta = _delta.compute_delta(qs_config, existing_state, manifests)
 
+    publishable_empty = (
+        not output_path.exists()
+        or _generation._target_is_publishable_empty(output_path)
+    )
+
     return _types.ApplyContext(
         config_path=config_path,
         qs_config=qs_config,
@@ -286,6 +291,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
         original_config_text=desired_source,
+        expected_publishable_empty=publishable_empty,
     )
 
 

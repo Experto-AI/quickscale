@@ -143,6 +143,100 @@ class TestAdvisoryLockAcquireRelease:
         assert lock._acquired_identity is None
         lock.lock_path.unlink()
 
+    def test_verify_ownership_tracks_the_acquired_inode(self, tmp_path: Path) -> None:
+        """A replaced or removed lock path no longer proves ownership."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+        lock.acquire()
+        try:
+            assert lock.verify_ownership() is True
+            lock.lock_path.unlink()
+            assert lock.verify_ownership() is False
+            replacement = tmp_path / "replacement-lock"
+            replacement.write_text("other owner")
+            replacement.rename(lock.lock_path)
+            assert lock.verify_ownership() is False
+        finally:
+            lock.release()
+        assert lock.verify_ownership() is False
+        lock.lock_path.unlink()
+
+    def test_interrupted_acquisition_removes_its_created_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation during the metadata write removes only its lock."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation that must unwind the lock file."""
+
+        def interrupted_write(_descriptor: int, _payload: bytes) -> None:
+            raise _Interrupted
+
+        monkeypatch.setattr(lock_module, "_write_all", interrupted_write)
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
+    def test_interrupted_identity_read_still_removes_the_created_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation at the identity read falls back to the open descriptor."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation before identity is recorded."""
+
+        def interrupted_identity(_descriptor: int) -> tuple[int, int]:
+            raise _Interrupted
+
+        monkeypatch.setattr(
+            lock_module, "_file_identity_from_descriptor", interrupted_identity
+        )
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
+    def test_cancellation_at_descriptor_close_releases_the_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation at close still removes the created pathname."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation at the close boundary."""
+
+        real_close = lock_module.os.close
+        raised: list[int] = []
+
+        def close_then_interrupt(descriptor: int) -> None:
+            real_close(descriptor)
+            if not raised:
+                raised.append(1)
+                raise _Interrupted
+
+        monkeypatch.setattr(lock_module.os, "close", close_then_interrupt)
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
     def test_inherited_pid_cannot_release_acquiring_process_lock(
         self, tmp_path: Path
     ) -> None:
