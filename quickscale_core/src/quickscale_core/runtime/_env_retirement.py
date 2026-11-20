@@ -42,6 +42,14 @@ _PLATFORM_ENV_NAMES = frozenset({"DATABASE_URL"})
 #: the last resort only for a project whose settings cannot be located.
 _DJANGO_SETTINGS_MODULE_ENV = "DJANGO_SETTINGS_MODULE"
 
+#: The local configuration files ``python-decouple`` reads, in its own
+#: precedence order: ``settings.ini`` wins over ``.env`` in each directory its
+#: search visits.  The generator derives the emitted ``.dockerignore`` and
+#: ``.gitignore`` exclusions from this declaration, so every local-settings
+#: input generated settings accept is kept out of an image build and source
+#: staging from one list; a test pins it to ``decouple.AutoConfig.SUPPORTED``.
+LOCAL_SETTINGS_FILENAMES: tuple[str, ...] = ("settings.ini", ".env")
+
 #: A module manifest names its retired setting's replacement in the message
 #: ("Use 'QS_ORGS_MODE' instead").  The one prose form is pinned by the
 #: manifests' conformance test, so the replacement is readable without a

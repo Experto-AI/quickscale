@@ -24,6 +24,7 @@ from quickscale_core.generator.runtime_pins import (
     QS_CORE_PIN,
     QS_UI_PIN,
 )
+from quickscale_core.runtime._env_retirement import LOCAL_SETTINGS_FILENAMES
 from quickscale_core.utils.file_utils import (
     ensure_directory,
     validate_package_name,
@@ -331,6 +332,9 @@ class ProjectGenerator:
             "project_name": project_slug,
             "package_name": package_name,
             "theme": self.theme,
+            # Local-settings inputs the generated settings read (SA494): the
+            # ignore templates derive their exclusions from this one list.
+            "local_settings_filenames": LOCAL_SETTINGS_FILENAMES,
             "host_uid": os.getuid() if hasattr(os, "getuid") else 1000,
             "host_gid": os.getgid() if hasattr(os, "getgid") else 1000,
             "selected_modules": list(self.selected_modules)

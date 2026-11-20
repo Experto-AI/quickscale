@@ -1929,6 +1929,23 @@ steps:
       - "Compare and adopt the current frontend/vite.config.ts: import `QS_DEV_PROXY_ROUTES` from `./src/quickscaleRoutes`, remove every hand-listed module proxy entry (`/accounts`, `/blog`, `/listings`, `/crm`, `/social`, `/markdownx` and any other module mount), and spread the managed list into `server.proxy`; keep the project-owned core entries (`/admin`, `/healthcheck`, `/_quickscale`, and the `/static` exception) beside it. A module mount added or removed by `quickscale apply` then needs no edit here."
       - "Run `quickscale apply` (or `quickscale update` when the modules are embedded) from a clean tree to write `frontend/src/quickscaleRoutes.ts`, then run `pnpm dev` and open an installed module's page to confirm the proxy forwards it; run `pnpm build` before serving built assets. The managed file is hash-tracked, so `quickscale status` reports a local edit as drift; `quickscale apply --confirm-contract-adoption` regenerates and records it when the configuration is otherwise unchanged."
 
+  - id: sa494-local-settings-build-exclusions
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: ".dockerignore"
+          contains: "\nsettings.ini\n{package}/settings.ini\n{package}/settings/settings.ini\n"
+        - path: ".dockerignore"
+          contains: "\n.env\n{package}/.env\n{package}/settings/.env\n"
+        - path: ".gitignore"
+          contains: "\nsettings.ini\n.env\n"
+    title: "Adopt the local-settings exclusions in the generated ignore files"
+    adoption_steps:
+      - "Compare and manually adopt the current .dockerignore: for each supported local setting — `settings.ini` and `.env` — it names the project root, the package root and the settings package (`<package>/settings/`), the three directories python-decouple searches upward from the generated settings. Keep the `.env.local`, `.env.*.local` and `*.env` lines beside them, and keep `frontend/.env` visible because Vite reads it as a build input, not Django. Keep the block intact and verify no later `!` exception re-includes one of these files: the content check proves the exclusion lines are present, not that a later exception is absent. The Dockerfile copies the whole project context, so an unlisted local file is baked into the runtime image."
+      - "Compare and manually adopt the current .gitignore: `settings.ini` and `.env` are ignored at every directory depth. Keep the block intact and verify no later `!` exception re-includes one of these files; the same content-check limit applies. Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once every target verifies. A project generated at this version already carries the lines; only an earlier project needs the edit."
+      - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image. A rebuilt image protects only future builds: restrict or retire a registry or otherwise distributed copy that still carries the old layers, and rotate a credential that local file carried."
+
   - id: sa484-runtime-privilege-owner
     class: package
     package_minimum: "0.90.0"

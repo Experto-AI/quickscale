@@ -149,7 +149,6 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA494 | Keep local configuration outside image builds | 2 | — | Required |
 | SA498 | Use one owner map for dynamic island outputs | 2 | — | Required |
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
 | SA506 | Keep deploy on the settled project snapshot | 3 | SA505 | Required |
@@ -174,7 +173,7 @@ operation or failed release proof that requires early delivery.
 | SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA494, SA498 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA498 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
@@ -265,14 +264,11 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA494 → SA572 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 2 | SA498 → SA572 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA499 on Track 1 once SA509 lands, SA502 on Track 2,
-and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (9, 3 and 13 tasks before SA579): Track 2 takes the
-generator emission slices SA494 and SA498 before its publication lane, which has slack until
-SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
+The first parallel batch can start with SA498 or SA502 on Track 2 and SA505 or SA509 on Track 3; Track 1's SA499 starts once SA509 lands. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
+The board balances the pre-migration load (9, 2 and 13 tasks before SA579): Track 2's ready pre-migration slice SA498 and its publication lane SA502 can run in either order, and the publication lane has slack until SA577; Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
 consume the same workflows or generated outputs on the merged revision. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial to carry the smaller site's
 findings into the larger site's rollout.
@@ -316,7 +312,7 @@ remain verification scope with SA476 or SA580 as applicable.
 
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions,
-  release/CI proof and, for v0.90, the generator emission slices SA494 and SA498. Track 3 owns
+  release/CI proof and, for v0.90, the generator emission slice SA498. Track 3 owns
   project operation admission, CLI workflow and DR internals, including the SA575 restore policy.
 - Cross-track files follow explicit edges. SA572 and SA485 follow the landed SA481 role-check selector and the SA484 privilege owner.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
@@ -478,7 +474,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
   site-owned edits. The site ports run in those tickets. **Decision** D1.
   **Audit** D1 A2 C16 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506,
-  SA494, SA498.
+  SA498.
 
 #### Publication proof
 
@@ -658,11 +654,7 @@ deletion is operator-gated.
 
 - [x] **SA492 — Reject generated package names that collide with imports or scaffold paths.**
 
-- [ ] **SA494 — Keep local configuration outside image builds. Tier 2-full, Track 2.**
-  Before migration. **Ownership** generated .dockerignore and build-context declarations. **Scope
-  and acceptance** Derive file exclusions from supported local settings inputs and prove the emitted
-  build context keeps deployment inputs while excluding local secrets.
-  **Audit** T35. **Dependencies** —.
+- [x] **SA494 — Keep local configuration outside image builds.**
 
 - [ ] **SA498 — Use one owner map for dynamic island outputs. Tier 2-full, Track 2.**
   Before migration. **Ownership** emission mapping, island generator and

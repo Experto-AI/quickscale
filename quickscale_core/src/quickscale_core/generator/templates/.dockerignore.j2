@@ -30,9 +30,18 @@ htmlcov/
 *.cover
 .hypothesis/
 
-# Development
-.env
-.env.local
+# Local configuration and environment variables
+# The generated settings read local values through python-decouple, which
+# prefers `settings.ini` over `.env` in the settings package directory and
+# every parent.  Exclude each supported input from the three directories that
+# search can read — the project root, the package root and the settings
+# package — because the Dockerfile's `COPY . .` would otherwise bake local
+# credentials into the runtime image and its layers.  `frontend/.env` stays
+# visible: it is a Vite build input, not a Django settings input.
+{% for filename in local_settings_filenames %}{{ filename }}
+{{ package_name }}/{{ filename }}
+{{ package_name }}/settings/{{ filename }}
+{% endfor %}.env.local
 .env.*.local
 *.env
 

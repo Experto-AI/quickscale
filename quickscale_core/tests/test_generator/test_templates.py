@@ -34,6 +34,7 @@ from quickscale_core.generator.runtime_pins import (
     QS_CORE_PIN,
     QS_UI_PIN,
 )
+from quickscale_core.runtime._env_retirement import LOCAL_SETTINGS_FILENAMES
 
 
 @pytest.fixture
@@ -84,6 +85,7 @@ def test_context() -> dict[str, object]:
         "postgres_docker_tag": POSTGRES_DOCKER_TAG,
         "quickscale_core_pin": QS_CORE_PIN,
         "quickscale_ui_pin": QS_UI_PIN,
+        "local_settings_filenames": LOCAL_SETTINGS_FILENAMES,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
         **_module_block_context(None),

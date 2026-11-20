@@ -24,9 +24,12 @@ db.sqlite3-journal
 # `quickscale apply` module embedding on a dirty working tree.
 /static/frontend/
 
-# Environment variables
-.env
-.env.local
+# Local configuration and environment variables
+# The generated settings read local values through python-decouple, which
+# prefers `settings.ini` over `.env`; gitignore matches these names at any
+# depth, so a local config file in the settings package is covered too.
+{% for filename in local_settings_filenames %}{{ filename }}
+{% endfor %}.env.local
 .env.*.local
 *.env
 

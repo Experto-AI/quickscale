@@ -674,6 +674,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     to a read-only preview when an explicit flag selects writes, and rule 37 reads module names in
     bare path-segment literals while recording the three legacy `.quickscale/backups/` sites until
     a compatible move.
+  - **Local settings stay out of image builds.** A fresh project's `.dockerignore` and `.gitignore`
+    exclude both local configuration files the generated settings read (`settings.ini` and `.env`)
+    from the project, package and settings directories python-decouple searches, while every
+    deployment input, including Vite's `frontend/.env`, remains in the Docker build context.
   - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
     set and the process-mode classification, and the settings facade, organizations boot guard,
     CLI, DR adapter and migration tooling read that one source instead of keeping command

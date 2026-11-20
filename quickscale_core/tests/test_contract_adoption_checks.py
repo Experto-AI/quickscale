@@ -994,6 +994,111 @@ def test_sa372b_adoption_requires_the_renamed_backups_wiring(
     )
 
 
+def _write_sa494_ignore_files(root: Path, *, dockerignore: str, gitignore: str) -> None:
+    """Write the two user-owned ignore files the sa494 witness inspects."""
+    (root / ".dockerignore").write_text(dockerignore, encoding="utf-8")
+    (root / ".gitignore").write_text(gitignore, encoding="utf-8")
+
+
+def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) -> None:
+    """Root-only Docker rules and comment-only Git names cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa494-local-settings-build-exclusions"
+    )
+
+    fresh_dockerignore = (
+        "# Local configuration and environment variables\n"
+        "settings.ini\n"
+        "example/settings.ini\n"
+        "example/settings/settings.ini\n"
+        ".env\n"
+        "example/.env\n"
+        "example/settings/.env\n"
+        ".env.local\n"
+        ".env.*.local\n"
+        "*.env\n"
+    )
+    fresh_gitignore = (
+        "# Local configuration and environment variables\n"
+        "settings.ini\n"
+        ".env\n"
+        ".env.local\n"
+        ".env.*.local\n"
+        "*.env\n"
+    )
+    _write_sa494_ignore_files(
+        tmp_path, dockerignore=fresh_dockerignore, gitignore=fresh_gitignore
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same rules and still verifies.
+    _write_sa494_ignore_files(
+        tmp_path,
+        dockerignore=fresh_dockerignore.replace("\n", "\r\n"),
+        gitignore=fresh_gitignore.replace("\n", "\r\n"),
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A bare-CR file is not a line-separated rules file for Docker or Git.
+    _write_sa494_ignore_files(
+        tmp_path,
+        dockerignore=fresh_dockerignore.replace("\n", "\r"),
+        gitignore=fresh_gitignore.replace("\n", "\r"),
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_FAILED, CHECK_FAILED]
+
+    # A root-only Docker .env rule leaves the nested input in the context even
+    # when the settings.ini group and the Git witness are correct.
+    _write_sa494_ignore_files(
+        tmp_path,
+        dockerignore=(
+            "# Local configuration and environment variables\n"
+            "settings.ini\n"
+            "example/settings.ini\n"
+            "example/settings/settings.ini\n"
+            ".env\n"
+        ),
+        gitignore=fresh_gitignore,
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED, CHECK_PASSED]
+
+    # An old root-only Docker rule or a commented-out Git line leaves the
+    # supported local inputs in the build context or the source tree.
+    _write_sa494_ignore_files(
+        tmp_path,
+        dockerignore=(
+            "# settings.ini\n"
+            "example/settings.ini\n"
+            "example/settings/settings.ini\n"
+            ".env\n"
+            "example/.env\n"
+            "example/settings/.env\n"
+        ),
+        gitignore="# settings.ini\n.env\n",
+    )
+    failed = {
+        result.path
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    }
+    assert failed == {".dockerignore", ".gitignore"}
+
+
 def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     """A project that adopts only one social template cannot record the step."""
     from quickscale_core.manifest.loader import load_project_contract_vintage
