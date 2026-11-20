@@ -68,6 +68,67 @@ import django.core.exceptions as _django_exceptions
 import django.utils.timezone as _django_timezone
 
 
+#: Schema objects on the restore target, excluding extension-owned objects.
+#: A forward restore compares this inventory with the archive's TOC before
+#: replacing the database.
+_TARGET_SCHEMA_OBJECT_SQL = """
+SELECT CASE relation.relkind
+         WHEN 'v' THEN 'view'
+         WHEN 'm' THEN 'materialized view'
+         WHEN 'S' THEN 'sequence'
+         WHEN 'f' THEN 'foreign table'
+         ELSE 'table'
+       END AS object_kind,
+       namespace.nspname,
+       relation.relname,
+       sequence_owner.owner_schema,
+       sequence_owner.owner_name
+FROM pg_catalog.pg_class AS relation
+JOIN pg_catalog.pg_namespace AS namespace
+  ON namespace.oid = relation.relnamespace
+LEFT JOIN LATERAL (
+    SELECT owner_namespace.nspname AS owner_schema,
+           owner.relname AS owner_name
+    FROM pg_catalog.pg_depend AS ownership
+    JOIN pg_catalog.pg_class AS owner
+      ON owner.oid = ownership.refobjid
+    JOIN pg_catalog.pg_namespace AS owner_namespace
+      ON owner_namespace.oid = owner.relnamespace
+    WHERE ownership.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+      AND ownership.objid = relation.oid
+      AND ownership.deptype IN ('a', 'i')
+    LIMIT 1
+) AS sequence_owner ON true
+WHERE relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+  AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_depend AS dependency
+      WHERE dependency.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+        AND dependency.objid = relation.oid
+        AND dependency.deptype = 'e'
+  )
+UNION ALL
+SELECT CASE user_type.typtype WHEN 'd' THEN 'domain' ELSE 'type' END AS object_kind,
+       namespace.nspname,
+       user_type.typname,
+       NULL AS owner_schema,
+       NULL AS owner_name
+FROM pg_catalog.pg_type AS user_type
+JOIN pg_catalog.pg_namespace AS namespace
+  ON namespace.oid = user_type.typnamespace
+WHERE user_type.typtype IN ('e', 'd')
+  AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_depend AS dependency
+      WHERE dependency.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
+        AND dependency.objid = user_type.oid
+        AND dependency.deptype = 'e'
+  )
+"""
+
+
 def _configured_base_dir() -> Path | None:
     """Return the project state root, or ``None`` for an unconfigured process."""
     try:
@@ -482,6 +543,99 @@ def _require_regular_artifact_file(restore_source: ResolvedRestoreSource) -> Non
             )
 
 
+@contextmanager
+def _target_cursor(connection_settings: Mapping[str, Any]) -> Iterator[Any]:
+    """Open a cursor on the database the restore command will write.
+
+    The inventory uses the same libpq parameters as the ``pg_restore`` child,
+    not Django's default connection, because a Django ``OPTIONS`` host can
+    differ from the command argv and would let the guard inspect another
+    server.  The connection is read-only in practice: it executes one catalog
+    query and is closed.
+    """
+    import psycopg2
+
+    database_connection = psycopg2.connect(
+        **_primitives._postgres_connection_kwargs(connection_settings)
+    )
+    try:
+        with database_connection.cursor() as cursor:
+            yield cursor
+    finally:
+        database_connection.close()
+
+
+def _target_schema_object_names(
+    connection: _connection.ResolvedBackupConnection,
+) -> tuple[
+    frozenset[tuple[str, str, str]],
+    dict[tuple[str, str, str], tuple[str, str]],
+]:
+    """Return the target's schema objects and each sequence's owning table."""
+    objects: set[tuple[str, str, str]] = set()
+    sequence_owners: dict[tuple[str, str, str], tuple[str, str]] = {}
+    with _target_cursor(connection.settings) as cursor:
+        cursor.execute(_TARGET_SCHEMA_OBJECT_SQL)
+        for kind, schema, name, owner_schema, owner_name in cursor.fetchall():
+            object_name = (str(kind), str(schema), str(name))
+            objects.add(object_name)
+            if kind == "sequence" and owner_schema and owner_name:
+                sequence_owners[object_name] = (
+                    str(owner_schema),
+                    str(owner_name),
+                )
+    return frozenset(objects), sequence_owners
+
+
+def _require_forward_restore_target_compatible(
+    *,
+    archive_path: Path,
+    backup_format: str,
+    connection: _connection.ResolvedBackupConnection,
+    current_engine: str,
+    allow_forward: bool,
+) -> None:
+    """Refuse an in-place forward restore whose target the archive cannot cover.
+
+    The check reads only catalogs on the restore's own target endpoint, so a
+    refusal precedes every destructive step.  A non-forward restore needs no
+    target inventory: it may only restore an exact migration identity, so it
+    cannot plan to recreate a target-only object.
+    """
+    if not allow_forward or backup_format != "pg_dump_custom":
+        return
+    if _primitives._database_engine_family(current_engine) != "postgresql":
+        return
+    database_name = str(connection.settings.get("NAME") or "").strip()
+    if "=" in database_name or "://" in database_name:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the target database name contains "
+            "characters the PostgreSQL restore command reinterprets as "
+            "connection information; use a literal database name."
+        )
+    archive_objects = _primitives._archive_schema_object_names(archive_path)
+    try:
+        target_objects, sequence_owners = _target_schema_object_names(connection)
+    except Exception as exc:  # noqa: BLE001 - any connection failure must refuse
+        raise BackupRestoreBlocked(
+            "Restore blocked because the forward-restore target's schema "
+            f"inventory could not be read ({type(exc).__name__}); check the "
+            "target connection, or use a replacement target whose objects the "
+            "archive defines instead of an in-place forward restore."
+        ) from exc
+    issues = _primitives._forward_restore_target_issues(
+        archive_objects,
+        target_objects,
+        excluded_tables=_primitives._dump_excluded_table_names(),
+        sequence_owners=sequence_owners,
+    )
+    if issues:
+        raise BackupRestoreBlocked(
+            "Restore blocked because the in-place forward-restore target is "
+            "not compatible with the archive: " + "; ".join(issues)
+        )
+
+
 def _validated_restore_source(
     restore_source: ResolvedRestoreSource,
     confirmation: str,
@@ -582,7 +736,11 @@ def _execute_restore_for_resolved_source(
     *post_restore* runs inside the lease after ``pg_restore`` and before the
     recorded purges are re-applied; a forward restore passes its schema
     advancement there so current-model purge logic never runs against the
-    recovery point's older schema.
+    recovery point's older schema.  A forward restore also proves, before any
+    destructive step, that the target's schema objects are all defined by the
+    archive or that the target is empty; a target-only object would survive
+    ``pg_restore --clean`` while the migration recorder rolled back, and the
+    migration that created it would then fail after the database was replaced.
     """
     _require_regular_artifact_file(restore_source)
     default_connection_settings = django.db.connections["default"].settings_dict
@@ -693,6 +851,13 @@ def _execute_restore_for_resolved_source(
 
     def _run() -> RestoreResult:
         nonlocal purge_history, finalizing_on_lease
+        _require_forward_restore_target_compatible(
+            archive_path=execution_source.local_path,
+            backup_format=execution_source.backup_format,
+            connection=backup_connection,
+            current_engine=current_engine,
+            allow_forward=allow_forward,
+        )
         result = _core_execute_restore_for_resolved_source(
             execution_source,
             confirmation=confirmation,
@@ -942,7 +1107,13 @@ def restore_backup_source(
     *source_lost_confirmation* skips the source read when the database is lost.  Pass
     *allow_forward* only when the caller completes the forward migration; pass
     that step as *post_restore* so it runs inside the lease before the recorded
-    purges are re-applied and the artifact metadata is persisted.  A caller
+    purges are re-applied and the artifact metadata is persisted.  A forward
+    restore is refused before any destructive step when the target has schema
+    objects the archive does not define and the target is not empty; after
+    review, remove those objects and their migration-recorder rows, then retry
+    so the forward migration recreates them.  The engine preflight accepts an
+    empty target, but a caller that reads its own catalog before this call must
+    prepare that catalog first.  A caller
     that runs post-restore work on the same target passes
     *guarded_connection_observer* to receive the guarded connection instead of
     resolving it again.  *allow_restore* is the owning module's

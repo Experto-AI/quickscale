@@ -404,13 +404,12 @@ def _normalize_before_generation(
     """
     if has_project_record:
         return desired_source
-    if _persist_normalized_desired_config(
+    written = _persist_normalized_desired_config(
         config_path,
         qs_config,
         expected_source=desired_source,
-    ):
-        return config_path.read_text()
-    return desired_source
+    )
+    return written if written is not None else desired_source
 
 
 def _normalize_confirmed_fresh_context(ctx: Any) -> None:
@@ -451,22 +450,24 @@ def _normalize_confirmed_fresh_context(ctx: Any) -> None:
 def _persist_normalized_config_if_present(ctx: Any) -> bool:
     """Persist a context's normalized desired YAML when a real pair exists.
 
-    On a write, the context's expected source text is advanced to the new
-    file content so a later under-lock check (for example the provenance
-    repair gate) does not mistake QuickScale's own normalization for an
-    operator edit.
+    On a write, the context's expected source text is advanced to the exact
+    text this write produced, never a reread: a later under-lock check (for
+    example the provenance repair gate) detects an operator edit made between
+    the write and that check, and does not mistake QuickScale's own
+    normalization for one.
     """
     config_path = getattr(ctx, "config_path", None)
     qs_config = getattr(ctx, "qs_config", None)
     if isinstance(config_path, Path) and isinstance(qs_config, QuickScaleConfig):
-        changed = _persist_normalized_desired_config(
+        written = _persist_normalized_desired_config(
             config_path,
             qs_config,
             expected_source=getattr(ctx, "original_config_text", None),
         )
-        if changed:
-            ctx.original_config_text = config_path.read_text()
-        return changed
+        if written is not None:
+            ctx.original_config_text = written
+            return True
+        return False
     return False
 
 
@@ -475,26 +476,27 @@ def _persist_normalized_desired_config(
     qs_config: QuickScaleConfig,
     *,
     expected_source: str | None = None,
-) -> bool:
+) -> str | None:
     """Write the normalized desired YAML for an admitted or fresh target.
 
     ``_load_and_validate_config`` is read-only before admission.  An
     existing-target write runs under the shared project lock, so a late
     sibling journal refuses the run before desired state is rewritten.  The
-    fresh-target caller (``_normalize_confirmed_fresh_context``) writes after
-    generation proves its prerequisites and before the initial commit, not
-    under that lock.  With *expected_source*, a file changed since the
-    pre-lock read refuses instead of being overwritten.
+    fresh-target caller (``_normalize_confirmed_fresh_context``) runs under
+    the destination's publication lock after generation proves its
+    prerequisites and before the initial commit.  With *expected_source*, a
+    file changed since the pre-lock read refuses instead of being overwritten.
 
     Returns:
-        True when the file was rewritten, False when it was already current or
-        absent.
+        The exact normalized text written, or ``None`` when the file was
+        already current or absent.  Callers keep this text as their expected
+        snapshot so a later edit is detected instead of being reread.
     """
     if expected_source is not None:
         current = _read_desired_config_after_lock(config_path, expected_source)
     else:
         if not config_path.is_file():
-            return False
+            return None
         try:
             current = config_path.read_text()
         except OSError as error:
@@ -519,7 +521,7 @@ def _persist_normalized_desired_config(
             f"Failed to normalize {config_path}: the desired YAML is not a mapping."
         )
     if (current_data.get("modules") or {}) == (normalized_data.get("modules") or {}):
-        return False
+        return None
     try:
         config_path.write_text(normalized)
     except OSError as error:
@@ -527,7 +529,7 @@ def _persist_normalized_desired_config(
             f"Failed to normalize {config_path}: {error}"
         ) from error
     click.secho("✅ Normalized quickscale.yml", fg="green")
-    return True
+    return normalized
 
 
 def _abort_for_disabled_required_modules(qs_config: QuickScaleConfig) -> None:

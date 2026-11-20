@@ -343,9 +343,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     migration apply the same identity guard as capture: a different database name refuses, and a
     different host or port refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy
     alias. The post-restore migration reuses the guarded connection instead of resolving it again.
-  - **Forward restore migrates under the privileged role.** A DR snapshot restore runs its forward
-    migration in a fresh privileged command bound to the restored target, so a backup behind the
-    installed modules applies its schema while the serving connection stays restricted.
+  - **Forward restore migrates under the privileged role and refuses a newer target.** A DR
+    snapshot restore runs its forward migration in a fresh privileged command bound to the
+    restored target, so a backup behind the installed modules applies its schema while the
+    serving connection stays restricted; an in-place target with schema objects the archive does
+    not define (control tables every capture preserves are exempt) is refused before `pg_restore`,
+    so after review remove those target-only objects and their migration-recorder rows and retry;
+    the forward migration recreates them.
   - **Removing a module removes its dependency entry.** `quickscale remove <module>` deletes the
     module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`, and restores the
     module tree and project files if the lock refresh fails; a same-named user replacement from
@@ -376,6 +380,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **Apply publication runs under the project lock.** `quickscale apply` stages a fresh project
+    beside its destination, admits the target under `.quickscale/state.lock`, and holds that one
+    lock through Git initialization and the step runner.
   - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the
