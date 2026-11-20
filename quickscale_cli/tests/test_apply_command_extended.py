@@ -6846,6 +6846,19 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
+        from quickscale_core.apply import (
+            ApplyIntentRecord,
+            LedgerManager,
+            RecoveryLedger,
+        )
+
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="a" * 40,
+                intent=ApplyIntentRecord(digest="a" * 64),
+            )
+        )
+
         # Pre-lock: existing_state is None so a stale pre-lock capture
         # would set existing_project=False.  The fix must use the
         # post-refresh ctx.existing_state instead.

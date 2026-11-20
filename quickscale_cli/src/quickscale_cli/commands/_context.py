@@ -11,24 +11,22 @@ import os
 import traceback
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 import click
 
 
-from quickscale_core.schema.delta import ConfigDelta
-from quickscale_core.schema.state_schema import (
-    QuickScaleState,
-)
 from quickscale_core.manifest import ModuleManifest
 
 # AF6 Phase 2 — core step bodies
 from quickscale_core.apply.steps.types import StepContext
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
-import quickscale_cli.commands.interaction as _interaction
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
@@ -59,6 +57,9 @@ import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
 from quickscale_cli.commands._context_contract import (
     _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
+)
+from quickscale_cli.commands._delta_gate import (
+    _handle_delta_and_existing_state as _handle_delta_and_existing_state,
 )
 
 
@@ -152,6 +153,10 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
             )
 
     if repaired_any:
+        # The desired YAML must still be the snapshot this invocation began
+        # with before the repair's state write; a lookup-time edit refuses
+        # without touching applied state.
+        _config._verify_desired_config_unchanged(ctx)
         # Write authoritative state once with repaired commit_sha
         # Do NOT create recovery file — this is a best-effort repair
         try:
@@ -178,69 +183,29 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
         )
 
 
-def _handle_delta_and_existing_state(
-    delta: ConfigDelta,
-    existing_state: QuickScaleState | None,
-    *,
-    has_pending_post_embed_recovery: bool = False,
-    has_pending_provenance_repair: bool = False,
-    non_interactive: bool = False,
-) -> None:
-    """Handle delta display and abort conditions for existing state."""
-    if existing_state is None:
-        return
-
-    click.echo("\n📊 Change Detection:")
-    click.echo(_delta.format_delta(delta))
-
-    if not delta.has_changes:
-        if has_pending_post_embed_recovery:
-            click.echo(
-                "\n♻️  Pending post-embed apply recovery detected. "
-                "Checking it against the current intent before running the "
-                "remaining steps."
-            )
-            return
-        if has_pending_provenance_repair:
-            click.echo(
-                "\n🔧 Provenance repair needed. "
-                "Continuing under advisory lock to repair state."
-            )
-            return
-        click.secho(
-            "\n✅ Nothing to do. Configuration matches applied state.", fg="green"
-        )
-        raise _interaction.NoChangesRequired()
-
-    _config._abort_for_config_driven_module_removals(delta)
-
-    if not _config._check_immutable_config_changes(delta):
-        raise click.Abort()
-
-    if delta.theme_changed:
-        click.secho(
-            "\n⚠️  WARNING: Theme changes are not supported after initial project generation!",
-            fg="red",
-            bold=True,
-        )
-        click.echo(
-            "   Theme changes require regenerating the entire project from scratch.",
-        )
-        _interaction.confirm_or_cancel(
-            "Continue anyway?",
-            default=False,
-            non_interactive=non_interactive,
-        )
-
-
 def _prepare_apply_context(config_path: Path) -> ApplyContext:
     """Prepare all context needed for apply execution.
 
     Returns:
         ApplyContext with all loaded and computed data
     """
-    # Load and validate configuration
-    qs_config = _config._load_and_validate_config(config_path)
+    # Read and validate configuration without writing.  Existing targets
+    # persist normalization only after admission; the pre-lock text is kept so
+    # the locked write can detect a concurrent user edit.
+    try:
+        desired_source = config_path.read_text()
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to read configuration: {error}",
+            fg="red",
+            err=True,
+        )
+        raise click.Abort() from error
+    qs_config = _config._load_and_validate_config(
+        config_path,
+        write_normalized=False,
+        source_text=desired_source,
+    )
 
     # Determine output path
     output_path = _generation._determine_output_path(
@@ -320,6 +285,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         delta=delta,
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
+        original_config_text=desired_source,
     )
 
 
@@ -415,6 +381,16 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     authoritative state, or when the refresh would produce an inconsistent
     context (e.g. Mock objects in tests).
     """
+    if (
+        isinstance(ctx, _types.ApplyContext)
+        and ctx.had_existing_state is True
+        and not ctx.output_path.exists()
+    ):
+        raise click.ClickException(
+            "The applied state .quickscale/state.yml disappeared while apply "
+            "waited for the lock (the project directory is no longer present). "
+            "Restore it and re-run 'quickscale apply'."
+        )
     if not ctx.output_path.exists():
         return
 
@@ -424,12 +400,28 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     project_state_manager = _project_state_manager.ProjectStateManager(ctx.output_path)
     try:
         authoritative_state = project_state_manager.load_state()
-    except _state_schema.StateError:
-        return  # Keep the pre-lock context; the locked path will surface errors.
+    except _state_schema.StateError as error:
+        # A state file that became unreadable while apply waited for the lock
+        # must refuse before any YAML write or intent binding; falling back to
+        # the pre-lock snapshot would mutate from stale planning data.
+        raise click.ClickException(
+            f"Failed to load .quickscale/state.yml: {error}. Fix or restore "
+            "it and re-run 'quickscale apply'."
+        ) from error
+    if (
+        authoritative_state is None
+        and isinstance(ctx, _types.ApplyContext)
+        and ctx.had_existing_state is True
+    ):
+        raise click.ClickException(
+            "The applied state .quickscale/state.yml disappeared while apply "
+            "waited for the lock. Restore it and re-run 'quickscale apply'."
+        )
 
     # F12.1d: malformed authoritative recovery ledger must fail hard rather
     # than being silently treated as absent.  LedgerError (subclass of
-    # StateError) propagates to the operator.
+    # StateError) propagates; the CLI entry points translate it to a
+    # path-specific refusal.
     recovery_ledger = _state._load_apply_recovery_ledger(ctx.output_path)
     legacy_state = (
         _state._load_legacy_ledger_state(ctx.output_path)
@@ -473,6 +465,22 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.delta = delta
     ctx.has_pending_post_embed_recovery = recovery_ledger is not None
     ctx.had_existing_state = True
+
+
+def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
+    """Refresh under the lock, translating a ledger failure to CLI refusal.
+
+    A ledger that becomes malformed, unreadable or non-regular while apply
+    waits for the lock refuses with its path instead of escaping as an
+    uncaught ``StateError``.
+    """
+    try:
+        _refresh_context_after_lock(ctx)
+    except _state_schema.StateError as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error} "
+            "Fix or clear the recovery ledger and re-run 'quickscale apply'."
+        ) from error
 
 
 def _build_step_context(
@@ -715,6 +723,10 @@ def _record_adoption(
     ctx: ApplyContext,
     *,
     automatic: bool = False,
+    no_modules: bool = False,
+    no_docker: bool = False,
+    split_ref_overrides: Mapping[str, str] | None = None,
+    split_refs_from_branches: bool = False,
 ) -> bool | None:
     """Record a contract adoption under the apply advisory lock.
 
@@ -735,9 +747,24 @@ def _record_adoption(
             f"adoption: {error}"
         ) from error
     try:
-        _refresh_context_after_lock(ctx)
+        # The pre-lock preflight cannot see a journal another command created
+        # while this apply waited for the lock.  Re-read it under the lock
+        # before the refresh can migrate a legacy snapshot or record adoption.
+        _operation_admission.enforce_project_admission(
+            ctx.output_path, operation="apply"
+        )
+        _config._verify_desired_config_unchanged(ctx)
+        _apply_intent.enforce_recorded_apply_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+        )
+        _refresh_context_after_lock_or_refuse(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
+        _config._persist_normalized_config_if_present(ctx)
         return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:
         lock.release()

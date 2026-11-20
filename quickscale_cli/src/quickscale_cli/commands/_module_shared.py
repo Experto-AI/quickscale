@@ -375,7 +375,7 @@ def _validate_update_environment() -> None:
     # paths (state, wiring, module trees).  The resume path validates them
     # under the lock before touching anything, so the ordinary clean-tree
     # gate must not refuse the recovery command first.
-    if _module_update_journal._update_journal_path(Path.cwd()).exists():
+    if _module_update_journal._update_journal_present(Path.cwd()):
         return
 
     if not _git_repo.is_working_directory_clean(
