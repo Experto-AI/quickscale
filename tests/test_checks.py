@@ -53,6 +53,12 @@ Covers the ``check_purge_history_reconciled()`` paths:
 * E005 — a durable replay-pending marker is present
 * E006 — a live organization has a completed purge-history row
 * Happy path — a clean database, and a marker cleared by a retry
+
+Covers the ``check_saas_staff_implies_superuser()`` paths:
+
+* E007 — a SaaS-mode non-superuser account carries ``is_staff``
+* W010 — the auth user table cannot be inspected
+* Happy path — a superuser staff account, a non-SaaS mode, and a missing table
 """
 
 from __future__ import annotations
@@ -1617,3 +1623,177 @@ class TestPurgeHistoryReconciled:
         clear_organization_purge_replay_pending()
 
         assert check_purge_history_reconciled(app_configs=None) == []
+
+
+# ---------------------------------------------------------------------------
+# SaaS owner-only staff check (E007)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestSaasStaffImpliesSuperuserE007:
+    """E007 — SaaS mode refuses a non-superuser account with ``is_staff``."""
+
+    def test_non_superuser_staff_fails_in_saas_mode(self, settings) -> None:
+        """A tenant or delegated staff account fails the owner-only policy."""
+        from django.contrib.auth import get_user_model
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        staff = get_user_model().objects.create_user(
+            username="saas-tenant-staff",
+            email="saas-tenant-staff@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+
+        messages = check_saas_staff_implies_superuser(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.E007"]
+        assert str(staff.pk) in messages[0].msg
+        assert "is_staff" in messages[0].hint
+        assert "is_superuser" in messages[0].hint
+
+    def test_superuser_staff_passes_in_saas_mode(self, settings) -> None:
+        """The platform owner carries both flags and passes."""
+        from django.contrib.auth import get_user_model
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        get_user_model().objects.create_superuser(
+            username="saas-platform-owner",
+            email="saas-platform-owner@example.com",
+            password="secret123",
+        )
+
+        assert check_saas_staff_implies_superuser(app_configs=None) == []
+
+    def test_non_superuser_staff_passes_outside_saas_mode(self, settings) -> None:
+        """Outside SaaS the owner-only staff rule does not apply."""
+        from django.contrib.auth import get_user_model
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "solo"
+        get_user_model().objects.create_user(
+            username="solo-staff",
+            email="solo-staff@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+
+        assert check_saas_staff_implies_superuser(app_configs=None) == []
+
+    def test_unreadable_table_warns(self, settings) -> None:
+        """A database that cannot be inspected warns instead of blocking."""
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        with patch("quickscale_modules_orgs.checks.connection") as mock_connection:
+            mock_connection.introspection.table_names.side_effect = RuntimeError(
+                "database unavailable"
+            )
+            messages = check_saas_staff_implies_superuser(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.W010"]
+        assert "database unavailable" in messages[0].msg
+
+    def test_missing_table_passes_before_migrations(self, settings) -> None:
+        """A database without the auth user table has no staff accounts."""
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        with patch("quickscale_modules_orgs.checks.connection") as mock_connection:
+            mock_connection.introspection.table_names.return_value = []
+
+            assert check_saas_staff_implies_superuser(app_configs=None) == []
+
+    def test_more_than_ten_staff_are_summarized(self, settings) -> None:
+        """The message bounds the listed accounts and states the remainder."""
+        from django.contrib.auth import get_user_model
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        for index in range(12):
+            get_user_model().objects.create_user(
+                username=f"saas-staff-{index}",
+                email=f"saas-staff-{index}@example.com",
+                password="secret123",
+                is_staff=True,
+            )
+
+        messages = check_saas_staff_implies_superuser(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.E007"]
+        assert "12 non-superuser staff" in messages[0].msg
+        assert "and 2 more" in messages[0].msg
+
+    def test_user_model_without_staff_fields_passes(self, settings) -> None:
+        """A user model without the two flags cannot violate the policy."""
+        from unittest.mock import MagicMock
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        user_model = MagicMock()
+        user_model._meta.fields = []
+        with patch("django.contrib.auth.get_user_model", return_value=user_model):
+            assert check_saas_staff_implies_superuser(app_configs=None) == []
+
+    def test_unreadable_rows_warn(self, settings) -> None:
+        """A migrated auth table that cannot be read warns instead of blocking."""
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        settings.QS_ORGS_MODE = "saas"
+        user_model = MagicMock()
+        user_model._meta.fields = [
+            SimpleNamespace(name="is_staff"),
+            SimpleNamespace(name="is_superuser"),
+        ]
+        user_model._meta.db_table = "auth_user"
+        user_model.objects.filter.return_value.count.side_effect = RuntimeError(
+            "database unavailable"
+        )
+        with (
+            patch("django.contrib.auth.get_user_model", return_value=user_model),
+            patch("quickscale_modules_orgs.checks.connection") as mock_connection,
+        ):
+            mock_connection.introspection.table_names.return_value = ["auth_user"]
+            messages = check_saas_staff_implies_superuser(app_configs=None)
+
+        assert [message.id for message in messages] == ["quickscale_orgs.W010"]
+        assert "database unavailable" in messages[0].msg
+
+    def test_e007_fails_manage_check(self, settings) -> None:
+        """The registered check fails ``manage.py check`` at error level."""
+        from django.contrib.auth import get_user_model
+        from django.core.management import call_command
+        from django.core.management.base import SystemCheckError
+
+        settings.QS_ORGS_MODE = "saas"
+        get_user_model().objects.create_user(
+            username="check-tenant-staff",
+            email="check-tenant-staff@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+
+        with pytest.raises(SystemCheckError, match="quickscale_orgs.E007"):
+            call_command("check")
+
+    def test_check_is_registered_for_manage_check(self) -> None:
+        """``manage.py check`` runs the same callable."""
+        from django.core.checks import registry as check_registry
+
+        from quickscale_modules_orgs.checks import check_saas_staff_implies_superuser
+
+        assert (
+            check_saas_staff_implies_superuser
+            in check_registry.registry.registered_checks
+        )
