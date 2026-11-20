@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import uuid
 from collections.abc import Iterator
 from typing import Any, cast
 
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
-from django.core.exceptions import ValidationError
-from django.http import HttpRequest, HttpResponse
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseForbidden,
+)
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -25,6 +31,167 @@ from .models import (
     OrganizationMembership,
 )
 from .permissions import is_platform_operator
+from ._audit import organization_audit_ref as organization_audit_ref
+from ._org_aware_admin import (
+    OrgAwareAdminMixin as OrgAwareAdminMixin,
+    make_same_org_validated_form as make_same_org_validated_form,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _is_saas_mode() -> bool:
+    """Return whether the orgs runtime is in SaaS mode."""
+    return settings.QS_ORGS_MODE == "saas"
+
+
+def _record_admin_org_scope(
+    request: Any,
+    org_id: uuid.UUID | None,
+    *,
+    allowed: bool,
+    reason: str = "",
+) -> None:
+    """Record an admin org-scope switch or a denied scope request.
+
+    Every record carries the actor, the organization and the request path both
+    as structured ``extra`` fields and in the message itself.  The message
+    keeps the fields visible through the shipped production JSON formatter,
+    which renders only a fixed record set and would otherwise drop the
+    extras.  A denial additionally carries why the selector refused it.
+    Successful VIEW-AS switches are recorded by ``_debug.set_debug_as_org``;
+    this helper records the explicit and retained-selection paths.
+    """
+    actor_id = getattr(getattr(request, "user", None), "pk", None)
+    organization = "-"
+    organization_slug: str | None = None
+    if org_id is not None:
+        target = Organization.objects.filter(pk=org_id).values("name", "slug").first()
+        if target is not None:
+            organization = target["name"]
+            organization_slug = target["slug"]
+    organization_ref = organization_audit_ref(org_id) if org_id is not None else "-"
+    path = getattr(request, "path", "") or ""
+    extra: dict[str, object] = {
+        "actor_id": actor_id,
+        "organization_id": str(org_id) if org_id is not None else None,
+        "organization_name": organization if organization != "-" else None,
+        "organization_slug": organization_slug,
+        "organization_ref": organization_ref if organization_ref != "-" else None,
+        "path": path,
+    }
+    if allowed:
+        logger.info(
+            "admin organization scope switched actor=%s organization=%s "
+            "organization_ref=%s path=%s",
+            actor_id,
+            organization,
+            organization_ref,
+            path,
+            extra=extra,
+        )
+        return
+    extra["reason"] = reason
+    logger.warning(
+        "admin organization scope denied actor=%s organization=%s "
+        "organization_ref=%s path=%s reason=%s",
+        actor_id,
+        organization,
+        organization_ref,
+        path,
+        reason,
+        extra=extra,
+    )
+
+
+def _malformed_changelist_org_filter(request: Any) -> bool:
+    """Return whether the changelist carries a malformed org filter value.
+
+    The changelist filter can repeat ``organization__id__exact``; every
+    present value must be a non-empty UUID.  This runs before the authorized
+    selector so a malformed value cannot be dropped by Django's related-field
+    filter or preceded by a VIEW-AS/session write.
+    """
+    for raw in request.GET.getlist("organization__id__exact"):
+        if raw is None or str(raw).strip() == "":
+            return True
+        try:
+            uuid.UUID(str(raw))
+        except ValueError, AttributeError, TypeError:
+            return True
+    return False
+
+
+def _admin_org_scope_denial_reason(
+    request: Any,
+    org_id: uuid.UUID,
+) -> str | None:
+    """Return why the request actor may not use *org_id*, or ``None``.
+
+    In SaaS mode the owner-only boundary applies: only the platform operator
+    (an authenticated superuser) may select or retain an organization scope.
+    Outside SaaS an existing permitted staff path must also hold a membership
+    in the selected organization.  A platform operator's selection must name
+    an existing organization.  Anything else fails closed.
+    """
+    user = getattr(request, "user", None)
+    if not Organization.objects.filter(pk=org_id).exists():
+        return "organization-not-found"
+    if is_platform_operator(user):
+        return None
+    if _is_saas_mode():
+        return "saas-owner-only"
+    if not bool(getattr(user, "is_authenticated", False)):
+        return "unauthenticated"
+    if getattr(user, "pk", None) is None:
+        return "actor-without-pk"
+    if OrganizationMembership.objects.filter(
+        user=user,
+        organization_id=org_id,
+    ).exists():
+        return None
+    return "membership-required"
+
+
+def _clear_admin_session_org(request: Any) -> None:
+    """Remove a retained admin selection that can no longer be used."""
+    try:
+        request.session.pop(ACTIVE_ORG_SESSION_KEY, None)
+    except AttributeError, TypeError, RuntimeError:
+        pass
+
+
+def _record_admin_view_as_denied(request: Any, org_slug: object) -> None:
+    """Record a denied VIEW-AS attempt from the admin surface.
+
+    VIEW-AS activation itself is audited by ``_debug.set_debug_as_org``.  The
+    admin entry point can be reached by a staff account before that helper
+    runs, so a refusal here also records the actor, the requested organization
+    and the request path.
+    """
+    actor_id = getattr(getattr(request, "user", None), "pk", None)
+    organization = "-"
+    organization_ref = "-"
+    if org_slug:
+        target = Organization.objects.filter(slug=org_slug).values("pk", "name").first()
+        if target is not None:
+            organization = target["name"]
+            organization_ref = organization_audit_ref(target["pk"])
+    path = getattr(request, "path", "") or ""
+    logger.warning(
+        "admin VIEW-AS denied actor=%s organization=%s organization_ref=%s path=%s",
+        actor_id,
+        organization,
+        organization_ref,
+        path,
+        extra={
+            "actor_id": actor_id,
+            "organization_slug": str(org_slug) if org_slug else None,
+            "organization_name": organization if organization != "-" else None,
+            "organization_ref": organization_ref if organization_ref != "-" else None,
+            "path": path,
+        },
+    )
 
 
 class OrganizationInvitationAdminForm(forms.ModelForm):
@@ -70,6 +237,7 @@ class OrganizationAdmin(admin.ModelAdmin):
         del args
         org_slug = kwargs.get("org_slug")
         if not org_slug or not is_platform_operator(request.user):
+            _record_admin_view_as_denied(request, org_slug)
             self.message_user(
                 request, "VIEW-AS is superuser-only.", level=messages.ERROR
             )
@@ -91,6 +259,7 @@ class OrganizationAdmin(admin.ModelAdmin):
     def _admin_exit_debug_view(self, request: HttpRequest) -> HttpResponse:
         """Admin exit point for VIEW-AS: directly clear the debug session."""
         if not is_platform_operator(request.user):
+            _record_admin_view_as_denied(request, None)
             self.message_user(
                 request, "VIEW-AS is superuser-only.", level=messages.ERROR
             )
@@ -165,10 +334,21 @@ class OrganizationInvitationAdmin(admin.ModelAdmin):
 # ---------------------------------------------------------------------------
 # The helpers below generalise the pattern social/admin.py already proves
 # works under RLS.  TenantModelAdmin subclasses get automatic org-scoped
-# querysets and view wrappers, resolving the active org from:
+# querysets and view wrappers, resolving the active org through one authorized
+# selector:
 #   1. VIEW-AS debug session (superuser override)
 #   2. Explicit request selection (POST form field or GET list filter)
 #   3. Session persistence (ACTIVE_ORG_SESSION_KEY)
+#
+# A SaaS-mode selection is owner-only: only the platform operator (an
+# authenticated superuser) may resolve an organization scope.  Outside SaaS,
+# an existing permitted staff path also requires membership in the selected
+# organization.  A denied explicit selection fails closed without replacing the
+# retained scope.  A nonexistent or malformed retained selection is cleared; a
+# valid SaaS workspace selection stays available to the tenant routes even
+# while the admin refuses its use.  Successful switches and denials are
+# recorded with the actor, organization, a redaction-safe reference and the
+# request path.
 #
 # When those sources resolve no org, a platform operator falls back to the
 # System organization, or to the sole non-personal organization, and sees an
@@ -177,27 +357,42 @@ class OrganizationInvitationAdmin(admin.ModelAdmin):
 # ---------------------------------------------------------------------------
 
 
-def _explicit_org_from_request(request: Any) -> uuid.UUID | None:
-    """Return a UUID from an explicit request selection, or ``None``.
+def _explicit_org_selection(request: Any) -> tuple[bool, uuid.UUID | None]:
+    """Return whether an explicit org selection is present, and its UUID.
 
     Consults:
     * ``request.POST['organization']`` — add/change form submission.
     * ``request.GET['organization__id__exact']`` — changelist list filter.
 
-    The first valid UUID wins.  Empty/invalid values are silently skipped.
+    The first non-empty value decides the request: a malformed value is a
+    present-but-invalid selection, not an absent one, so the caller can refuse
+    it instead of falling back to a retained or default scope.
     """
+    missing = object()
     candidates: tuple[Any, ...] = (
-        request.POST.get("organization"),
-        request.GET.get("organization__id__exact"),
+        request.POST.get("organization", missing),
+        request.GET.get("organization__id__exact", missing),
     )
     for raw in candidates:
-        if not raw:
+        if raw is missing:
             continue
+        if raw is None or str(raw).strip() == "":
+            return True, None
         try:
-            return uuid.UUID(str(raw))
+            return True, uuid.UUID(str(raw))
         except ValueError, AttributeError, TypeError:
-            continue
-    return None
+            return True, None
+    return False, None
+
+
+def _explicit_org_from_request(request: Any) -> uuid.UUID | None:
+    """Return the parsed explicit org selection, or ``None``.
+
+    The first non-empty value decides the request; empty sources are skipped.
+    """
+    present, parsed = _explicit_org_selection(request)
+    del present
+    return parsed
 
 
 def _persist_org_to_session(request: Any, org_id: uuid.UUID) -> None:
@@ -211,39 +406,111 @@ def _persist_org_to_session(request: Any, org_id: uuid.UUID) -> None:
 
 
 def _resolve_active_org_id(request: Any) -> uuid.UUID | None:
-    """Return the org UUID for the current request.
+    """Return the authorized org UUID for the current request.
 
     Priority:
     1. **VIEW-AS debug session** — superuser override (resolved via
-       :func:`~._debug.get_debug_as_org`).
+       :func:`~._debug.get_debug_as_org`, which enforces the superuser
+       boundary itself).
     2. **Explicit request selection** — GET filter or POST form field
-       (see :func:`_explicit_org_from_request`).  When found, the
-       selection is persisted to the session.
+       (see :func:`_explicit_org_from_request`).  The selection is
+       authorized before it is persisted to the session.
     3. **Session persistence** — ``ACTIVE_ORG_SESSION_KEY`` from a prior
-       explicit selection.
+       explicit selection, authorized again on every request.
 
-    Returns ``None`` (fail-closed) when none of the sources provide a
-    valid org.
+    SaaS mode is owner-only: only the platform operator may resolve a
+    scope.  Outside SaaS a non-operator must hold a membership in the
+    selected organization.  A denied selection returns ``None`` and fails
+    closed.  A nonexistent or malformed retained selection is cleared; a valid
+    SaaS workspace selection remains available to the tenant routes even while
+    the admin refuses its use.  Successful switches and denied requests are
+    recorded with the actor, organization, a redaction-safe reference and the
+    request path.
     """
-    # Priority 1: VIEW-AS debug session (superuser override).
+    request._admin_org_scope_denied = False  # type: ignore[attr-defined]
+    request._admin_org_scope_malformed = False  # type: ignore[attr-defined]
+
+    # Priority 1: VIEW-AS debug session (superuser override).  Its activation
+    # and non-superuser refusal are audited by the debug helpers.
     debug_org = get_debug_as_org(request)
     if debug_org is not None:
         return debug_org.pk
 
     # Priority 2: explicit request selection.
-    explicit = _explicit_org_from_request(request)
-    if explicit is not None:
-        _persist_org_to_session(request, explicit)
-        return explicit
+    present, explicit = _explicit_org_selection(request)
+    if present:
+        if explicit is None:
+            request._admin_org_scope_denied = True  # type: ignore[attr-defined]
+            request._admin_org_scope_malformed = True  # type: ignore[attr-defined]
+            _record_admin_org_scope(
+                request,
+                None,
+                allowed=False,
+                reason="malformed-selection",
+            )
+            return None
+        denial = _admin_org_scope_denial_reason(request, explicit)
+        if denial is None:
+            _persist_org_to_session(request, explicit)
+            _record_admin_org_scope(request, explicit, allowed=True)
+            return explicit
+        request._admin_org_scope_denied = True  # type: ignore[attr-defined]
+        _record_admin_org_scope(
+            request,
+            explicit,
+            allowed=False,
+            reason=denial,
+        )
+        return None
 
     # Priority 3: session persistence.
-    raw = request.session.get(ACTIVE_ORG_SESSION_KEY)
-    if not raw:
+    missing = object()
+    raw = request.session.get(ACTIVE_ORG_SESSION_KEY, missing)
+    if raw is missing:
+        return None
+    if raw is None or str(raw).strip() == "":
+        request._admin_org_scope_denied = True  # type: ignore[attr-defined]
+        request._admin_org_scope_malformed = True  # type: ignore[attr-defined]
+        _clear_admin_session_org(request)
+        _record_admin_org_scope(
+            request,
+            None,
+            allowed=False,
+            reason="malformed-selection",
+        )
         return None
     try:
-        return uuid.UUID(str(raw))
+        org_id = uuid.UUID(str(raw))
     except ValueError, AttributeError, TypeError:
+        request._admin_org_scope_denied = True  # type: ignore[attr-defined]
+        request._admin_org_scope_malformed = True  # type: ignore[attr-defined]
+        _clear_admin_session_org(request)
+        _record_admin_org_scope(
+            request,
+            None,
+            allowed=False,
+            reason="malformed-selection",
+        )
         return None
+    denial = _admin_org_scope_denial_reason(request, org_id)
+    if denial is None:
+        return org_id
+
+    # SaaS keeps the session key because it is the tenant-facing workspace
+    # selection, which the tenant middleware owns and a valid member still
+    # needs outside the admin.  Outside SaaS the key is admin-only, and a
+    # nonexistent organization is invalid in either mode, so those stale
+    # selections are cleared.
+    request._admin_org_scope_denied = True  # type: ignore[attr-defined]
+    if not _is_saas_mode() or denial == "organization-not-found":
+        _clear_admin_session_org(request)
+    _record_admin_org_scope(
+        request,
+        org_id,
+        allowed=False,
+        reason=denial,
+    )
+    return None
 
 
 DEFAULT_ADMIN_ORG_NOTICE = "Organization not selected"
@@ -312,8 +579,10 @@ def _org_db_context(request: Any) -> Iterator[None]:
     ``SET LOCAL app.current_org_id`` so that RLS-protected tables are visible.
 
     A platform operator with no resolved org sees an "organization not
-    selected" notice beside the default.  On the fail-closed path (no
-    resolvable org, or a non-operator) delegates to ``org_scope(None)``.
+    selected" notice beside the default.  A denied or stale selection is not
+    "no selection": it skips the operator default and stays unscoped for that
+    request.  On the fail-closed path (no resolvable org, or a non-operator)
+    it delegates to ``org_scope(None)``.
 
     Stores the validated org result (``uuid.UUID | None``) on
     *request._validated_org_id* so downstream consumers such as
@@ -322,6 +591,11 @@ def _org_db_context(request: Any) -> Iterator[None]:
     """
     org_id = _resolve_active_org_id(request)
     if org_id is None:
+        if getattr(request, "_admin_org_scope_denied", False):
+            request._validated_org_id = None  # type: ignore[attr-defined]
+            with org_scope(None):
+                yield
+            return
         default_org = _default_org_for_platform_operator(request)
         _queue_org_selection_notice(request, default_org)
         if default_org is not None:
@@ -363,16 +637,22 @@ class TenantModelAdmin(admin.ModelAdmin):
     1. VIEW-AS debug session (superuser override — see
        :func:`~._debug.get_debug_as_org`).
     2. Explicit request selection (POST form field ``organization`` or
-       GET list filter ``organization__id__exact``).
-    3. Session persistence (``ACTIVE_ORG_SESSION_KEY``).
+       GET list filter ``organization__id__exact``), authorized before it
+       is persisted.
+    3. Session persistence (``ACTIVE_ORG_SESSION_KEY``), authorized again
+       on every request.  A nonexistent or malformed retained selection is
+       cleared; a valid SaaS workspace selection remains available to the
+       tenant routes even while the admin refuses its use.
     4. Platform-operator default: the System organization when it exists,
        otherwise the only non-personal organization, with an
        "organization not selected" notice.
 
-    A non-operator with no resolved org keeps the fail-closed behavior
-    (empty queryset).  This is the generalization of the
-    ``PerOrgAdminMixin`` pattern that ``social/admin.py`` proves works
-    under RLS.
+    In SaaS mode only the platform operator may resolve an organization
+    scope; outside SaaS a non-operator must hold a membership in the
+    selected organization.  A denied or stale selection keeps the
+    fail-closed behavior (empty queryset).  This is the generalization of
+    the original per-org admin pattern that ``social/admin.py`` used before
+    it adopted this base.
     """
 
     # ------------------------------------------------------------------
@@ -437,7 +717,17 @@ class TenantModelAdmin(admin.ModelAdmin):
     # ------------------------------------------------------------------
 
     def changelist_view(self, request: Any, extra_context: Any = None) -> Any:  # type: ignore[override]
+        if _malformed_changelist_org_filter(request):
+            _record_admin_org_scope(
+                request,
+                None,
+                allowed=False,
+                reason="malformed-selection",
+            )
+            return HttpResponseBadRequest("The organization filter is not valid.")
         with _org_db_context(request):
+            if getattr(request, "_admin_org_scope_malformed", False):
+                return HttpResponseBadRequest("The organization filter is not valid.")
             return super().changelist_view(  # type: ignore[misc]
                 request, extra_context=extra_context
             )
@@ -449,6 +739,10 @@ class TenantModelAdmin(admin.ModelAdmin):
         extra_context: Any = None,
     ) -> Any:
         with _org_db_context(request):
+            if getattr(request, "_admin_org_scope_denied", False):
+                return HttpResponseForbidden(
+                    "You cannot add records for the selected organization."
+                )
             return super().add_view(  # type: ignore[misc]
                 request, form_url=form_url, extra_context=extra_context
             )
@@ -485,177 +779,3 @@ class TenantModelAdmin(admin.ModelAdmin):
     ) -> Any:
         with _org_db_context(request):
             return super().history_view(request, object_id, extra_context=extra_context)
-
-
-# ---------------------------------------------------------------------------
-# Shared org-aware admin surface for tenant modules.
-#
-# blog and crm admins both need the same operator safeguards on top of
-# TenantModelAdmin: organization required on add, read-only on change, and
-# related FK/M2M selections constrained to the row's own organization.  The
-# factory and mixin below are the one copy of that behavior; modules import
-# them from here instead of each carrying a private duplicate.
-# ---------------------------------------------------------------------------
-
-
-def make_same_org_validated_form(
-    base_form_class: type[forms.ModelForm],
-    org_related_fields: list[str],
-) -> type[forms.ModelForm]:
-    """Return a form subclass that validates same-org membership for related fields.
-
-    The returned form's ``clean()`` checks that all FK and M2M values in
-    ``org_related_fields`` belong to the same organization as the row's
-    ``organization`` field (add forms) or the instance's current
-    ``organization_id`` (change forms).  A related value without an
-    organization is refused: tenant-scoped relations are NOT NULL.
-    """
-
-    class SameOrgValidatedForm(base_form_class):  # type: ignore[misc, valid-type]
-        def clean(self) -> dict[str, Any]:
-            cleaned_data = super().clean()
-
-            # Determine org_id from cleaned_data (add) or instance (change).
-            org = cleaned_data.get("organization")
-            if org is not None:
-                org_id = org.pk if hasattr(org, "pk") else org
-            elif (
-                self.instance is not None
-                and self.instance.pk is not None
-                and hasattr(self.instance, "organization_id")
-            ):
-                org_id = self.instance.organization_id
-            else:
-                org_id = None
-
-            if org_id is not None:
-                for field_name in org_related_fields:
-                    values = cleaned_data.get(field_name)
-                    if not values:
-                        continue
-                    # FK fields return a single model instance; M2M fields
-                    # return a list/QuerySet of instances.
-                    if hasattr(values, "_meta"):
-                        # Single FK value.
-                        related_org_id = getattr(values, "organization_id", None)
-                        if related_org_id != org_id:
-                            raise ValidationError(
-                                {
-                                    field_name: (
-                                        f"{field_name} must belong to the "
-                                        "same organization."
-                                    )
-                                }
-                            )
-                    else:
-                        # M2M iterable of values.
-                        for val in values:
-                            related_org_id = getattr(val, "organization_id", None)
-                            if related_org_id != org_id:
-                                raise ValidationError(
-                                    {
-                                        field_name: (
-                                            f"All {field_name} must belong "
-                                            "to the same organization."
-                                        )
-                                    }
-                                )
-
-            return cleaned_data  # type: ignore[no-any-return]
-
-    SameOrgValidatedForm.__name__ = f"{base_form_class.__name__}SameOrgValidated"
-    return SameOrgValidatedForm
-
-
-class OrgAwareAdminMixin:
-    """Mixin adding same-org validation and organization field handling.
-
-    Used together with :class:`TenantModelAdmin`, which provides org-scoped
-    querysets and view wrappers.  Subclasses list the FK/M2M field names that
-    carry an ``organization_id`` in ``_org_related_fields``; the mixin then:
-
-    - **Add forms**: makes ``organization`` required so the operator must
-      choose one when creating a new row.
-    - **Change forms**: shows ``organization`` read-only so the operator can
-      see which org owns the row but cannot reassign it.
-    - **Same-org related validation**: rejects related selections whose
-      organization differs from the row's organization — at form level for
-      FKs and M2M values, and again in ``save_model`` for FK values.
-    """
-
-    # Subclasses list FK/M2M field names that carry an ``organization_id``
-    # and must be validated for same-org membership.
-    _org_related_fields: list[str] = []
-
-    def get_form(
-        self,
-        request: Any,
-        obj: Any | None = None,
-        change: bool | None = None,
-        **kwargs: Any,
-    ) -> type[forms.ModelForm]:
-        is_change = change if change is not None else obj is not None
-        form_class = super().get_form(request, obj, change=change, **kwargs)  # type: ignore[misc]
-
-        # Wrap in a same-org validated form when there are related fields.
-        if self._org_related_fields:
-            form_class = make_same_org_validated_form(
-                form_class, list(self._org_related_fields)
-            )
-
-        if not is_change:
-            # Add form: ensure organization is present and required.
-            if "organization" in form_class.base_fields:
-                form_class.base_fields["organization"].required = True
-
-        return form_class  # type: ignore[no-any-return]
-
-    def get_readonly_fields(self, request: Any, obj: Any | None = None) -> list[str]:
-        """Show organization read-only on change forms."""
-        readonly = list(super().get_readonly_fields(request, obj))  # type: ignore[misc]
-        if obj is not None and "organization" not in readonly:
-            readonly.append("organization")
-        return readonly
-
-    def get_exclude(self, request: Any, obj: Any | None = None) -> list[str] | None:
-        """Include organization in the form on both add and change."""
-        excludes = list(super().get_exclude(request, obj) or [])  # type: ignore[misc]
-        excludes = [f for f in excludes if f != "organization"]
-        return excludes or None
-
-    def get_fieldsets(self, request: Any, obj: Any | None = None) -> list[Any]:
-        """Ensure organization appears in the fieldsets."""
-        fieldsets = super().get_fieldsets(request, obj)  # type: ignore[misc]
-        all_fields: list[str] = []
-        for _, options in fieldsets:
-            all_fields.extend(options.get("fields", ()))
-        if "organization" not in all_fields:
-            first_name, first_opts = fieldsets[0]
-            first_opts = dict(first_opts)
-            first_opts["fields"] = ("organization",) + tuple(
-                first_opts.get("fields", ())
-            )
-            fieldsets = [(first_name, first_opts)] + list(fieldsets[1:])
-        return fieldsets  # type: ignore[no-any-return]
-
-    def save_model(self, request: Any, obj: Any, form: Any, change: bool) -> None:
-        """Validate cross-org FK selections before saving.
-
-        M2M fields require a PK and are handled in the form's ``clean()`` hook.
-        """
-        org_id = getattr(obj, "organization_id", None)
-        if org_id is not None:
-            opts = obj._meta
-            m2m_field_names = {f.name for f in opts.many_to_many}
-            for field_name in self._org_related_fields:
-                if field_name in m2m_field_names:
-                    continue
-                value = getattr(obj, field_name, None)
-                if value is None:
-                    continue
-                related_org_id = getattr(value, "organization_id", None)
-                if related_org_id != org_id:
-                    raise ValidationError(
-                        f"{field_name} must belong to the same organization."
-                    )
-        super().save_model(request, obj, form, change)  # type: ignore[misc]
