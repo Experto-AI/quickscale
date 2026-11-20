@@ -314,6 +314,9 @@ class Rule37Site(NamedTuple):
 #: states why it exists, the trigger that retires it, and the conforming fix
 #: that trigger schedules; a constant finding is allowed here by its module
 #: name as well.  Keys are (tree, relative path, module name or constant name).
+#: A path-segment exception is file-scoped by module name because the legacy
+#: literal is a bare segment; until its trigger, it covers any occurrence of
+#: that module name in the listed file.
 RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
     **{
         ("core", path, "backups"): Rule37Site(

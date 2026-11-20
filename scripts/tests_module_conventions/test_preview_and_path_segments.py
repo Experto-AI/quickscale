@@ -44,6 +44,13 @@ from scripts.tests_module_conventions._support import REPO_ROOT, _corpus, _golde
             False,
             True,
         ),
+        (
+            'first = options["delete"]\nsecond = first\n'
+            "if second:\n    delete_rows()\n"
+            'else:\n    self.stdout.write("Would delete expired rows.")',
+            False,
+            False,
+        ),
     ],
 )
 def test_flag_selected_write_requires_preview(handler: str, default: bool, rejected: bool) -> None:
@@ -57,6 +64,51 @@ def test_flag_selected_write_requires_preview(handler: str, default: bool, rejec
     findings = _command_findings("demo", "quickscale_demo_process", ast.parse(source))
     assert bool(findings) is rejected
     assert all("takes no --dry-run" in finding for finding in findings)
+
+
+def test_report_helper_must_write_on_the_default_path() -> None:
+    """A helper that only prints under a verbose flag is not a preview."""
+    source = (
+        "from django.core.management.base import BaseCommand\n"
+        "class Command(BaseCommand):\n"
+        "    def add_arguments(self, parser):\n"
+        "        parser.add_argument('--delete', action='store_true', default=False)\n"
+        "    def _report(self, verbose):\n"
+        "        if verbose:\n"
+        "            self.stdout.write('Would delete expired rows.')\n"
+        "    def handle(self, **options):\n"
+        "        if options['delete']:\n"
+        "            delete_rows()\n"
+        "        else:\n"
+        "            self._report(False)\n"
+    )
+
+    findings = _command_findings("demo", "quickscale_demo_process", ast.parse(source))
+
+    assert any("takes no --dry-run" in finding for finding in findings)
+
+
+def test_report_helper_with_possible_early_exit_is_not_definite() -> None:
+    """A helper that can return before printing is not a default report."""
+    source = (
+        "from django.core.management.base import BaseCommand\n"
+        "class Command(BaseCommand):\n"
+        "    def add_arguments(self, parser):\n"
+        "        parser.add_argument('--delete', action='store_true', default=False)\n"
+        "    def _report(self, quiet):\n"
+        "        if quiet:\n"
+        "            return\n"
+        "        self.stdout.write('Would delete expired rows.')\n"
+        "    def handle(self, **options):\n"
+        "        if options['delete']:\n"
+        "            delete_rows()\n"
+        "        else:\n"
+        "            self._report(True)\n"
+    )
+
+    findings = _command_findings("demo", "quickscale_demo_process", ast.parse(source))
+
+    assert any("takes no --dry-run" in finding for finding in findings)
 
 
 def test_shipped_restore_reconciliation_passes_rule_17() -> None:

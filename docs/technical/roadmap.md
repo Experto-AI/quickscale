@@ -192,7 +192,6 @@ operation or failed release proof that requires early delivery.
 | SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA545, SA546, SA580 | Required |
 | SA577 | Attest exact release bytes at closeout | 1 | SA547 | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
-| SA474 | Rule 17 preview and rule 37 path-segment detection | 2 | SA397 | Optional |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475, SA397 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
@@ -241,7 +240,7 @@ operation or failed release proof that requires early delivery.
 | SA553 | Bound discarded browser report work | 1 | SA552, SA397 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | SA539, SA551, SA397 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 2 | SA531, SA474, SA397 | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 2 | SA531, SA397 | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 2 | SA501, SA397, SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573, SA397 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568, SA397 | Optional |
@@ -253,7 +252,7 @@ operation or failed release proof that requires early delivery.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 2 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
-| SA581 | Retire the closed SA267 split-parity controls | 2 | SA474, SA490, SA397 | Optional |
+| SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each track;
@@ -267,7 +266,7 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA494 → SA572 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 2 | SA494 → SA572 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
 The first parallel batch can start with SA484 on Track 1, SA502 on Track 2,
@@ -294,8 +293,8 @@ findings into the larger site's rollout.
 Task references use stable architecture IDs or the November 20 ranks A1–A7, technical IDs or
 numbers T19–T36, coherence items C1–C40 and coherence gaps G59–G79. A named adjacent finding
 can share the same task when it has the same owner and proof. G77 observed two conforming
-consumers and stays a coverage watch. C25/G60–61 keep SA474, SA478 and the existing rule 37
-exception retirement path. SA475 carries the historical module help witness. The current audit
+consumers and stays a coverage watch. C25 and G60–61 close with SA474; SA478 keeps the three rule 37
+exception retirements. SA475 carries the historical module help witness. The current audit
 updates coverage only when owning verification runs.
 
 Tier 2-full covers bounded caller discovery, integration or state planning. Tier 2-fast
@@ -750,30 +749,7 @@ deletion is operator-gated.
 
 #### Post-release audit work
 
-- [ ] **SA474 — Accept a read-only preview under rule 17 and detect module names in core path segments. Tier 2-full, Track 2.**
-  After release. **Scope** (1) Gap 60: reword rule 17 so a command whose default run is read-only
-  and reports what
-  its write flag would remove satisfies it; change the destructive-command check to classify by a
-  flag-selected write mode instead of the called operation's name, and flag a write mode with
-  neither a read-only default nor `--dry-run`. (2) Gap 61: rule 37's vocabulary scan reads bare
-  module names in path-segment literals; list the three `.quickscale/backups/` sites
-  (core `dr_engine/_lock.py`, `_purge_authority_journal.py`, `purge_records.py`) as exceptions pointing at
-  SA478. No product runtime change. **Files** `scripts/module_conventions/_package_commands.py`, the
-  rule 37 detector module and its allowlist, their tests in `scripts/tests_module_conventions/`,
-  `docs/technical/module_conventions.md` rows 17 and 37. **Acceptance** Rejecting controls: a
-  synthetic flag-selected delete with no preview fails rule 17; `_DR_STATE_DIRECTORY_NAME =
-  "backups"` in core fails rule 37. Accepting controls: `quickscale_orgs_reconcile_restore` passes
-  rule 17 unchanged; a core-owned directory name passes rule 37; every shipped module still passes
-  (discover and settle any new hit before merging). Coherence gaps 60 and 61 closed in the audit.
-  **Dependencies** —. **Sizing** Two checker changes in one package with discovery of the hit set.
-  **Gate** Task tier: `make check-module-conventions` and its script tests.
-  **Progress** The checker changes and their controls are parked on branch `sa474-wip`
-  (checkpoint `f82fe077`), synced with `v90`; the focused controls and script suite pass, and the
-  checker reports no new rule 17/37 hit. **Gate dependency** SA473 landed the four SA470 convention
-  repairs on `v90`: the clock, logger and ticket ID in `_restore_reconciliation.py`, and the ticket
-  ID in `quickscale_orgs_reconcile_restore.py`. Resume the parked checker work, rerun the task gate
-  and close gaps 60 and 61 in the audit.
-  why → coherence gaps 60, 61; `core-module-name-references` widening
+- [x] **SA474 — Accept a read-only preview under rule 17 and detect module names in core path segments.**
 
 - [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
   After release. **Ownership** `scripts/tests_module_conventions/*_parity.py` and the top-level
@@ -786,8 +762,8 @@ deletion is operator-gated.
   branch coverage does not drop; `git grep SA267 -- scripts` returns only kept, justified files;
   the removed line count is recorded in the task. **Sizing** Test-only deletions across about 21
   files (~8.4k lines), no production change; dispatch in two slices (module conventions, then
-  top-level gates) if review load needs it. **Dependencies** SA474 (rule 37 detector tests),
-  SA490 (SA117 scope-guard tooling deletion). **Gate** Task tier with the module-conventions suite
+  top-level gates) if review load needs it. **Dependencies** SA490 (SA117 scope-guard tooling
+  deletion). **Gate** Task tier with the module-conventions suite
   and the gate-registry checks.
   why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
 
@@ -928,7 +904,7 @@ deletion is operator-gated.
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
-  **Audit** G59. **Dependencies** SA531, SA474, SA397.
+  **Audit** G59. **Dependencies** SA531, SA397.
 
 - [ ] **SA566 — Validate supplied content on bodyless JSON actions. Tier 2-full, Track 2.**
   After release. **Ownership** orgs member removal and invitation revoke, and the shared JSON action

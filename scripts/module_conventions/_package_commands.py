@@ -466,6 +466,63 @@ def _reports_successfully(statements: Iterator[ast.stmt], reports: set[str]) -> 
     return reported
 
 
+def _command_methods(tree: ast.Module) -> dict[str, ast.FunctionDef]:
+    """Return the management command's methods by name."""
+    return {
+        stmt.name: stmt
+        for cls in tree.body
+        if isinstance(cls, ast.ClassDef) and cls.name == "Command"
+        for stmt in cls.body
+        if isinstance(stmt, ast.FunctionDef)
+    }
+
+
+def _preview_aliases(
+    handle: ast.FunctionDef,
+    aliases: set[str],
+    is_off: Callable[[ast.AST], bool],
+) -> None:
+    """Collect simple boolean aliases of a false-by-default write switch."""
+    for stmt in handle.body:
+        if not isinstance(stmt, ast.Assign) or not is_off(stmt.value):
+            continue
+        aliases.update(
+            target.id
+            for target in stmt.targets
+            if isinstance(target, ast.Name)
+            and sum(
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Store)
+                and node.id == target.id
+                for node in ast.walk(handle)
+            )
+            == 1
+        )
+
+
+def _definite_stdout(method: ast.FunctionDef) -> bool:
+    """Return whether a report helper writes before any known terminal exit."""
+    for stmt in method.body:
+        if isinstance(stmt, ast.Expr) and _stdout_write(stmt.value):
+            return True
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            return False
+        if isinstance(stmt, ast.If) and any(
+            isinstance(node, (ast.Return, ast.Raise)) for node in ast.walk(stmt)
+        ):
+            return False
+    return False
+
+
+def _report_endpoints(methods: Mapping[str, ast.FunctionDef]) -> set[str]:
+    """Return named report helpers that definitely write output."""
+    return {
+        f"self.{name}"
+        for name, method in methods.items()
+        if name != "handle" and _definite_stdout(method)
+    }
+
+
 def _has_default_preview(tree: ast.Module, destinations: set[str], writes: set[ast.AST]) -> bool:
     """
     Recognize a default report and no visible default write in a command handler.
@@ -474,13 +531,7 @@ def _has_default_preview(tree: ast.Module, destinations: set[str], writes: set[a
     equally named service keyword. Service semantics and report content are
     review requirements; the scanner does not execute either path.
     """
-    methods = {
-        stmt.name: stmt
-        for cls in tree.body
-        if isinstance(cls, ast.ClassDef) and cls.name == "Command"
-        for stmt in cls.body
-        if isinstance(stmt, ast.FunctionDef)
-    }
+    methods = _command_methods(tree)
     handle = methods.get("handle")
     if not destinations or handle is None or handle.args.kwarg is None:
         return False
@@ -490,25 +541,8 @@ def _has_default_preview(tree: ast.Module, destinations: set[str], writes: set[a
     def is_off(node: ast.AST) -> bool:
         return _off_switch(node, options, destinations, aliases)
 
-    for stmt in handle.body:
-        if isinstance(stmt, ast.Assign) and is_off(stmt.value):
-            aliases.update(
-                target.id
-                for target in stmt.targets
-                if isinstance(target, ast.Name)
-                and sum(
-                    isinstance(node, ast.Name)
-                    and isinstance(node.ctx, ast.Store)
-                    and node.id == target.id
-                    for node in ast.walk(handle)
-                )
-                == 1
-            )
-    reports = {
-        f"self.{name}"
-        for name, method in methods.items()
-        if name != "handle" and any(_stdout_write(node) for node in ast.walk(method))
-    }
+    _preview_aliases(handle, aliases, is_off)
+    reports = _report_endpoints(methods)
     guarded = writes & set(ast.walk(handle))
     default = list(_default_nodes(handle, is_off))
     if writes - guarded or writes.intersection(default):

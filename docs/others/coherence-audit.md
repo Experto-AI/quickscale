@@ -305,8 +305,8 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 57, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "user-manual-plan-section", "note": "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"},
     {"id": 58, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "paged-collection-stable-order", "note": "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"},
     {"id": 59, "state": "open", "evidence": "observed-in-source", "title": "Cross-module post-redirect-get discovery", "linked_item": "post-redirect-get"},
-    {"id": 60, "state": "open", "evidence": "observed-in-source", "title": "Flag-selected write preview", "linked_item": null},
-    {"id": 61, "state": "open", "evidence": "observed-in-source", "title": "Rule 37 path-segment names", "linked_item": "core-module-name-references"},
+    {"id": 60, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": null, "note": "SA474 rule 17 classifies flag-selected write modes and accepts a default read-only preview; test_preview_and_path_segments.py covers the rejecting no-preview writes and the accepting shipped reconciliation report"},
+    {"id": 61, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "core-module-name-references", "note": "SA474 rule 37 reads module-named path segments and lists the three core `.quickscale/backups/` exceptions for SA478; the focused controls and the full module-conventions suite pass on v90"},
     {"id": 62, "state": "open", "evidence": "observed-in-source", "title": "Coverage thresholds across CI", "linked_item": "coverage-policy-context-parity"},
     {"id": 63, "state": "open", "evidence": "observed-in-source", "title": "Rendered lint in tag validation", "linked_item": "rendered-frontend-lint-publish-parity"},
     {"id": 64, "state": "open", "evidence": "observed-in-source", "title": "Workspace static scope", "linked_item": "workspace-static-roster-scope"},
@@ -326,13 +326,13 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "open", "evidence": "observed-in-source", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache"}
   ],
-  "counts": {"unique_confirmed_needing_work": 39, "cost_classes": {"defect": 21, "ambiguity": 23, "tax": 17, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 21, "coverage_states": {"complete": 6, "partial": 40, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 38, "decided": 1, "resolved": 71, "superseded": 3, "accepted": 1}}
+  "counts": {"unique_confirmed_needing_work": 39, "cost_classes": {"defect": 21, "ambiguity": 23, "tax": 17, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 19, "coverage_states": {"complete": 6, "partial": 40, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 38, "decided": 1, "resolved": 71, "superseded": 3, "accepted": 1}}
 }
 ```
 
 ## 3. Summary table
 
-**39 confirmed current items need work.** Cost classes overlap: 21 defect, 1 collision, 17 contributor tax and 23 ambiguity. 21 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
+**39 confirmed current items need work.** Cost classes overlap: 21 defect, 1 collision, 17 contributor tax and 23 ambiguity. 19 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
 Pending-update journal enforcement ranks first because apply or deployment can proceed while the project needs recovery. The remaining collision concerns duplicate authentication route ownership.
 
@@ -361,7 +361,7 @@ Pending-update journal enforcement ranks first because apply or deployment can p
 | 22 · [`auth-single-allauth-mount`](#auth-single-allauth-mount) | rule-violation | A / ui | collision, tax | 2 branches claim the same paths | open / high core, unknown downstream use |
 | 23 · [`release-testpypi-promotion`](#release-testpypi-promotion) | rule-violation | U / release | ambiguity, tax | 1/2 staged publish paths | open / high |
 | 24 · [`workspace-static-roster-scope`](#workspace-static-roster-scope) | rule-violation | N / validation | ambiguity, tax | 3/4 contexts omit one eligible package, all inherit fixed dispatch | open / high |
-| 25 · [`core-module-name-references`](#core-module-name-references) | rule-violation | C / modules | ambiguity, tax | 3 unlisted / 13 prior scoped sites | decided / high |
+| 25 · [`core-module-name-references`](#core-module-name-references) | rule-violation | C / modules | ambiguity, tax | 0 unlisted / 13 prior scoped sites | decided / high |
 | 26 · [`module-enabled-switch`](#module-enabled-switch) | rule-violation | B / modules | ambiguity | 1/12 adapter families, configured profile | open / medium |
 | 27 · [`cli-compose-target-identity`](#cli-compose-target-identity) | drift | A / cli | defect, ambiguity | 1/2 startup routes in that context | open / medium |
 | 28 · [`module-json-action-input-policy`](#module-json-action-input-policy) | rule-violation | H / http | ambiguity | 2 actions compared with body-consuming peers | open / high |
@@ -1404,17 +1404,17 @@ All five workspace entries enable lint/typecheck. Hosted main uses defaults (ci.
 
 ### Item 25 — Apply the settled naming rule to state-directory segments
 
-`core-module-name-references` · rule-violation · decided · [modules / C](#modules-c) · 3 unlisted / 13 prior scoped sites · high confidence.
+`core-module-name-references` · rule-violation · decided · [modules / C](#modules-c) · 0 unlisted / 13 prior scoped sites · high confidence.
 
 **Authority.** Module Conventions rule 37 and roadmap decision. **Cost.** ambiguity, tax.
 
-Three core state-directory references remain in the prior scoped 13-site census. They cover a legacy lease fallback, a legacy-record reader and a retained journal default. The supported journal import supplies its directory explicitly. The journal helper is at the core package root, which corrects the older report's location. The prior move of restore gate and purge predicate ownership remains in effect.
+Three core state-directory references remain in the prior scoped 13-site census; SA474 lists them as temporary rule 37 exceptions. They cover a legacy lease fallback, a legacy-record reader and a retained journal default. The supported journal import supplies its directory explicitly. The journal helper is at the core package root, which corrects the older report's location. The prior move of restore gate and purge predicate ownership remains in effect.
 
 See `docs/technical/roadmap.md:91,418–440,547`, `docs/technical/module_conventions.md:738–775`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py:162`, `quickscale_core/src/quickscale_core/_purge_authority_journal.py:61–65` and `quickscale_core/src/quickscale_core/purge_records.py:68–69`.
 
-Apply the recorded SA474 decision: recognize path-segment references and list the retained cases as temporary exceptions. Reject an unlisted module-named path and accept core-owned and listed legacy paths. The parked checkpoint reports focused gate evidence on another branch and is outside audited HEAD. SA478 owns the later migration to core-owned storage with compatibility for existing records. Core and tooling maintainers own the recorded steps.
+SA474 landed the recorded decision: the detector reads path-segment references, and the three retained sites are listed with reason, trigger and fix. Rejecting controls cover an unlisted module-named path; accepting controls cover a core-owned directory and the listed legacy paths. The focused controls and the full module-conventions suite pass on v90. SA478 owns the later migration to core-owned storage with compatibility for existing records. Core and tooling maintainers own the recorded steps.
 
-**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+**Evidence state.** The path-segment and read-only-preview controls were run on v90; detector limitations remain review-held. **Responsibility.** Maintainers of the cited surface.
 
 **Hand-off.** architectural.
 
@@ -1660,13 +1660,11 @@ The item wording applies existing authority where it is settled. The following r
 
 ## 7. Enforcement gaps
 
-Each gap counts once. Underlying controls are source-observed. The proposed positive and negative cases have no current run result. Roadmap reports parked controls for gaps 60–61 outside audited HEAD.
+Each gap counts once. Underlying controls are source-observed. Gaps 60–61 close with SA474's landed controls; their positive and negative cases run in the module-conventions suite.
 
 | Gap | Check | Observed gap and acceptance | Related ID |
 | --- | --- | --- | --- |
 | 59 | Cross-module post-redirect-get discovery | Forms has focused controls. General discovery of successful HTML POST paths remains missing. | post-redirect-get |
-| 60 | Flag-selected write preview | Rule 17 detects called names instead of effects. SA474 would recognize a read-only default that previews the clear operation and reject unsupported write modes. | — |
-| 61 | Rule 37 path-segment names | Current detection misses bare path segments. Preserve the recorded compatibility exceptions under SA474. | [`core-module-name-references`](#core-module-name-references) |
 | 62 | Coverage thresholds across CI | Hosted and tag validation omit the combined per-file control. Exercise an aggregate pass containing a file below its floor. | [`coverage-policy-context-parity`](#coverage-policy-context-parity) |
 | 63 | Rendered lint in tag validation | Build/typecheck does not reject a rendered ESLint-only issue. Require the hosted check or an equivalent. | [`rendered-frontend-lint-publish-parity`](#rendered-frontend-lint-publish-parity) |
 | 64 | Workspace static scope | Registry validation checks eligible names but actual dispatch is fixed. Add a workspace member and a valid explicit exclusion. | [`workspace-static-roster-scope`](#workspace-static-roster-scope) |
@@ -1792,7 +1790,7 @@ Earlier dated entries are retained in the pre-write Git snapshot at `90fb85ef:do
 | 2026-11-20 · `settings-reader-coercion-defaults` | resolved in original scope | The two historic ordinary-reader sites remain fixed. Snapshot casts are a distinct Rule 42 factory concern. |
 | 2026-11-20 · `dr-backup-connection-guard-pairing` | resolved in original scope | All six discovered current calls remain guarded in source. The subsequent retry/finalization delta retains the shared boundary. |
 | 2026-11-20 · `module-runtime-step-help-text` | superseded by scope evidence | SA468 (5253f791) is an ancestor of the exact SA463 activation commit (0fe8823a) and predates it by committer time. scripts/_vintage_adoption.py:102–119 deliberately exempts it. SA464 is similarly exempt. Governed SA467 and SA470 have scoped manual witnesses. The apparent runtime-adoption violation and possible gate bypass are withdrawn. SA475 may still align old help where useful. |
-| 2026-11-20 · `core-module-name-references` | decided, changes remain | Roadmap lines 91,418–440,547 settle interim detection and exceptions in SA474 and later migration in SA478. The three current references survive. The parked guard is outside audited HEAD. |
+| 2026-11-20 · `core-module-name-references` | decided, changes remain | SA474 landed the path-segment detector and the three temporary `.quickscale/backups/` exceptions; gaps 60–61 close. The three current references survive until SA478's core-owned state directory. Roadmap lines 91, 418–440 and 547 record the interim detection and later migration. |
 | 2026-11-20 · `view-as-banner-coverage` | resolved in original scope | Keep resolved for scoped behavior. Theme base.html.j2:37 renders qs_shell_banner once; quickscale_ui/templatetags/_shell.py:71-93 returns inert when orgs absent, with shared predicate in orgs/_debug_banner.html:1-3. No module page-base include remains; only admin/change_list.html:17 opts into same partial separately and has no standard shell. orgs/tests/test_debug.py:817-906 checks exactly once and resolver discovers its OrgRoleMixin route corpus; conditional, harness-limited. Prior report :414, :1707 attests Nov 17 focused orgs/kit suites. Keep distinct current VIEW-AS kit markup/styling card; its conditions can remain intact while style changes. |
 | 2026-11-20 · `orgs-ui-kit-dependency` | resolved in original scope | **Still resolved.** Seven templates-loading consumers in census: auth, billing, blog, crm, forms, listings, orgs. All seven declare quickscale-ui in manifests and package metadata; orgs module.yml:68 and pyproject.toml:21. scripts/module_conventions/_dependencies_manifests.py:111–159 scans actual templates for qs_ui, then checks declaration and usable spec; scripts/tests_module_conventions/test_dependencies.py:107–136 reject missing and cover multiple libraries. Prior focused-suite/live-tree run 2026-11-17. The presence of quickscale-ui in social dependency metadata does not make social a qs_ui module-template loader. |
 | 2026-11-20 · `manifest-declared-surface` | unverified, last-known lifecycle retained | Loader source and its unexecuted negative control still reject the retired declaration. Bound acceptance evidence remains unavailable. |
