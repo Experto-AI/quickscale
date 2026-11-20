@@ -33,9 +33,22 @@ _LEADING_MAJOR_VERSION_PATTERN = re.compile(r"^\s*(\d+)")
 _ANY_MAJOR_VERSION_PATTERN = re.compile(r"(\d+)")
 _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC = b"PGDMP"
 _PG_RESTORE_BINARY = "pg_restore"
-_ARCHIVE_TABLE_TOC_LINE = re.compile(
-    r"^\d+;\s+\d+\s+\d+\s+TABLE\s+(?!DATA\s)(\S+)\s+(\S+)"
+_ARCHIVE_SCHEMA_OBJECT_TOC_LINE = re.compile(
+    r"^\d+;\s+\d+\s+\d+\s+"
+    r"(?P<kind>"
+    r"MATERIALIZED VIEW(?! DATA)|FOREIGN TABLE|VIEW|"
+    r"TABLE(?! (?:DATA|ATTACH))|SEQUENCE(?! (?:SET|OWNED BY))|TYPE|DOMAIN"
+    r")(?P<rest>.*)$"
 )
+_ARCHIVE_SCHEMA_OBJECT_KINDS: dict[str, str] = {
+    "TABLE": "table",
+    "VIEW": "view",
+    "MATERIALIZED VIEW": "materialized view",
+    "SEQUENCE": "sequence",
+    "FOREIGN TABLE": "foreign table",
+    "TYPE": "type",
+    "DOMAIN": "domain",
+}
 
 _SNAPSHOTS_DIRECTORY_NAME = "snapshots"
 _SNAPSHOT_DB_DIRECTORY_NAME = "database"
@@ -303,6 +316,14 @@ _LIBPQ_OPTION_ENVIRONMENT_VARIABLES: dict[str, str] = {
     "sslkey": "PGSSLKEY",
     "connect_timeout": "PGCONNECT_TIMEOUT",
 }
+_LIBPQ_ENVIRONMENT_KEYWORDS: dict[str, str] = {
+    "PGPASSWORD": "password",
+    "PGSSLMODE": "sslmode",
+    "PGSSLROOTCERT": "sslrootcert",
+    "PGSSLCERT": "sslcert",
+    "PGSSLKEY": "sslkey",
+    "PGCONNECT_TIMEOUT": "connect_timeout",
+}
 
 
 @dataclass(frozen=True)
@@ -363,9 +384,47 @@ def _resolve_postgres_connection_parameters(
     )
 
 
+def _postgres_connection_kwargs(
+    connection_settings: Mapping[str, Any],
+) -> dict[str, str]:
+    """Return psycopg2 kwargs naming the same target as ``pg_dump``/``pg_restore``.
+
+    The restore's inventory query must read the database the child command will
+    write.  A Django default connection can carry an ``OPTIONS`` host the
+    command argv does not, so this resolves the command's own libpq parameters
+    instead of opening Django's default connection.  Secrets stay in the
+    keyword arguments, never in argv.
+    """
+    parameters = _resolve_postgres_connection_parameters(connection_settings)
+    kwargs: dict[str, str] = {"dbname": parameters.database_name}
+    for keyword, value in (
+        ("host", parameters.host),
+        ("port", parameters.port),
+        ("user", parameters.user),
+    ):
+        if value:
+            kwargs[keyword] = value
+    for environment_name, value in (parameters.environment or {}).items():
+        keyword_name = _LIBPQ_ENVIRONMENT_KEYWORDS.get(environment_name)
+        if keyword_name and value:
+            kwargs[keyword_name] = value
+    return kwargs
+
+
 # ---------------------------------------------------------------------------
 # PostgreSQL dump/restore command building
 # ---------------------------------------------------------------------------
+
+
+def _dump_excluded_table_names() -> frozenset[str]:
+    """Return every table a DR dump excludes and leaves on the target.
+
+    Purge-history tables and control-plane evidence tables are preserved by
+    design across a restore, so they are never target-only relations.
+    """
+    return frozenset(registered_purge_history_tables()) | frozenset(
+        registered_dump_excluded_tables()
+    )
 
 
 def _build_pg_dump_command(
@@ -376,8 +435,7 @@ def _build_pg_dump_command(
 ) -> tuple[list[str], dict[str, str] | None]:
     parameters = _resolve_postgres_connection_parameters(connection_settings)
     command = ["pg_dump", "--format=c", "--file", str(local_path)]
-    tables = set(registered_purge_history_tables())
-    tables.update(registered_dump_excluded_tables())
+    tables = set(_dump_excluded_table_names())
     if excluded_tables is not None:
         tables.update(excluded_tables)
     for table in sorted(tables):
@@ -425,9 +483,51 @@ def _archive_table_names(local_path: Path) -> frozenset[str] | None:
     proof is valid only when the archive carries a **table definition** for the
     exact relation that holds the probe, so the result keeps the schema and
     ignores ``TABLE DATA`` entries (which carry rows for an object the archive
-    does not recreate).  A missing client, an unreadable archive, or a TOC with
-    no table definition returns ``None``; the owner then records that the probe
-    is unsupported instead of treating a surviving row as proof.
+    does not recreate).  It reuses the exact-identity TOC parser, so a row whose
+    fields are not unambiguously delimited, or a schema or table name containing
+    a dot that the joined probe key cannot distinguish, makes the probe
+    unsupported rather than matching a prefix.  A missing client, an unreadable
+    archive, or a TOC with no table definition returns ``None``; the owner then
+    records that the probe is unsupported instead of treating a surviving row as
+    proof.
+    """
+    objects = _archive_schema_object_names(local_path)
+    if objects is None:
+        return None
+    table_identities = [
+        (schema_name, object_name)
+        for kind, schema_name, object_name in objects
+        if kind == "table"
+    ]
+    if any(
+        "." in schema_name or "." in object_name
+        for schema_name, object_name in table_identities
+    ):
+        # A dot inside either field cannot be represented unambiguously in
+        # the joined probe key, so the probe is unsupported.
+        return None
+    table_names = {
+        f"{schema_name}.{object_name}" for schema_name, object_name in table_identities
+    }
+    return frozenset(table_names) if table_names else None
+
+
+def _archive_schema_object_names(
+    local_path: Path,
+) -> frozenset[tuple[str, str, str]] | None:
+    """Return the archive's ``(kind, schema, name)`` objects, or ``None``.
+
+    A forward restore rolls the migration recorder back to the archive and then
+    reapplies newer migrations.  ``pg_restore --clean`` removes only the objects
+    the archive defines, so a target-only table, view, sequence or enum/domain
+    type survives and the migration that created it fails when reapplied.  The
+    TOC is the archive's schema evidence; ``TABLE DATA``, partition-attachment
+    and sequence-state entries are not definitions.  The TOC separates fields
+    with exactly one space and does not escape a space inside an identifier, so
+    any other boundary, a tab, a quoted identifier, or a row split on a Unicode
+    line separator returns ``None`` rather than a possibly colliding prefix.
+    A missing client, an unreadable archive or an empty TOC also returns
+    ``None``.
     """
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
@@ -440,12 +540,97 @@ def _archive_table_names(local_path: Path) -> frozenset[str] | None:
         return None
     if result.returncode != 0:
         return None
-    table_names = {
-        f"{match.group(1)}.{match.group(2)}"
-        for line in result.stdout.splitlines()
-        if (match := _ARCHIVE_TABLE_TOC_LINE.match(line))
-    }
-    return frozenset(table_names) if table_names else None
+    objects: set[tuple[str, str, str]] = set()
+    for line in result.stdout.split("\n"):
+        line = line.rstrip("\r")
+        match = _ARCHIVE_SCHEMA_OBJECT_TOC_LINE.match(line)
+        if match is None:
+            continue
+        remainder = match.group("rest")
+        if (
+            not remainder.startswith(" ")
+            or remainder.startswith("  ")
+            or "\t" in remainder
+        ):
+            return None
+        payload = remainder[1:]
+        if payload.startswith(" ") or payload.endswith(" ") or "\t" in payload:
+            return None
+        tokens = payload.split(" ")
+        if len(tokens) != 3 or not all(tokens):
+            return None
+        schema_name, object_name, _owner = tokens
+        if '"' in schema_name or '"' in object_name:
+            return None
+        objects.add(
+            (
+                _ARCHIVE_SCHEMA_OBJECT_KINDS[match.group("kind")],
+                schema_name,
+                object_name,
+            )
+        )
+    return frozenset(objects) if objects else None
+
+
+def _forward_restore_target_issues(
+    archive_objects: frozenset[tuple[str, str, str]] | None,
+    target_objects: frozenset[tuple[str, str, str]],
+    *,
+    excluded_tables: frozenset[str] = frozenset(),
+    sequence_owners: Mapping[tuple[str, str, str], tuple[str, str]] | None = None,
+) -> list[str]:
+    """Return refusal issues for an in-place forward-restore target.
+
+    A forward restore replaces the target with the archive and then applies the
+    installed migrations.  ``pg_restore --clean`` removes only objects the
+    archive defines, so a schema object that exists only on the target survives
+    while the migration recorder is rolled back to the recovery point; the
+    migration that created that object then runs again and fails after the
+    database was replaced.  The archive's TOC is the schema evidence the restore
+    itself uses, so comparing it with the target proves compatibility.  Tables
+    every capture deliberately excludes, and identity sequences those tables
+    own, are preserved by design and do not count.  An empty target, or a
+    target whose objects all appear in the archive, is compatible.  When the
+    archive inventory cannot be read, only an empty target can be proved
+    compatible; a populated target refuses.
+    """
+    excluded_names = {table.rsplit(".", 1)[-1] for table in excluded_tables}
+    owners = sequence_owners or {}
+    target_relations: set[tuple[str, str, str]] = set()
+    for obj in target_objects:
+        kind, _schema_name, object_name = obj
+        if kind == "table" and object_name in excluded_names:
+            continue
+        owner = owners.get(obj)
+        if owner is not None and owner[1] in excluded_names:
+            continue
+        target_relations.add(obj)
+    if not target_relations:
+        return []
+    if archive_objects is None:
+        return [
+            "the target has schema objects and the archive's schema inventory "
+            "could not be read, so an in-place forward restore cannot prove the "
+            "target is compatible; use a replacement target whose objects the "
+            "archive defines, or verify the archive and the PostgreSQL client "
+            "tooling"
+        ]
+    target_only = sorted(target_relations - archive_objects)
+    if not target_only:
+        return []
+    return [
+        "the target has schema object(s) the archive does not define: "
+        + ", ".join(
+            f"{kind} {schema_name}.{object_name}"
+            for kind, schema_name, object_name in target_only
+        )
+        + ". A forward restore keeps them while it rolls the migration recorder "
+        "back to the archive, so the migration that created them would fail "
+        "after the database was replaced; after review, remove these target-only "
+        "objects and their migration-recorder rows, then retry — the forward "
+        "migration recreates them. A replacement target is compatible only "
+        "while its objects are all defined by the archive"
+    ]
 
 
 def _dump_postgresql_database(
