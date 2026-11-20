@@ -153,9 +153,9 @@ operation or failed release proof that requires early delivery.
 | SA481 | Gate admin org selection under the existing owner-only policy | 2 | — | Required |
 | SA484 | Give privilege mode one runtime owner | 1 | SA481 | Required |
 | SA487 | Derive dev-proxy routes from module manifests | 1 | — | Required |
-| SA492 | Reject generated package names that collide with imports or scaffold paths | 1 | SA480 | Required |
-| SA494 | Keep local configuration outside image builds | 1 | — | Required |
-| SA498 | Use one owner map for dynamic island outputs | 1 | — | Required |
+| SA492 | Reject generated package names that collide with imports or scaffold paths | 2 | SA480 | Required |
+| SA494 | Keep local configuration outside image builds | 2 | SA480 | Required |
+| SA498 | Use one owner map for dynamic island outputs | 2 | SA487 | Required |
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
 | SA506 | Keep deploy on the settled project snapshot | 3 | SA505 | Required |
 | SA509 | Resolve effective Compose service and namespace once | 3 | — | Required |
@@ -178,7 +178,7 @@ operation or failed release proof that requires early delivery.
 | SA517 | Prepare the exclusive maintenance restore path | 3 | SA515, SA572 | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
-| SA575 | Document and verify the account and organization restore policy | 1 | SA517, SA526 | Required |
+| SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA487, SA494, SA492, SA498 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -269,12 +269,15 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA480 → SA484 → SA487 → SA492 → SA494 → SA498 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA575 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA481 → SA572 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
-| 3 | SA505 → SA506 → SA509 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 1 | SA480 → SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | SA481 → SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
 The first parallel batch can start with SA480 or SA487 on Track 1, SA481 or SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
+The board balances the pre-migration load (12, 5 and 13 tasks before SA579): Track 2 takes the
+generator emission slices SA492, SA494 and SA498 before its publication lane, which has slack until
+SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
 consume the same workflows or generated outputs on the merged revision. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial to carry the smaller site's
 findings into the larger site's rollout.
@@ -317,13 +320,15 @@ remain verification scope with SA476 or SA580 as applicable.
 ### Ownership and merge coordination
 
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
-  tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions and
-  release/CI proof. Track 3 owns project operation admission, CLI workflow and DR internals.
+  tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions,
+  release/CI proof and, for v0.90, the generator emission slices SA492, SA494 and SA498. Track 3 owns
+  project operation admission, CLI workflow and DR internals, including the SA575 restore policy.
 - Cross-track files follow explicit edges. SA481 precedes SA484 and SA572 on role checks.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
   migration verification and promotion work from SA499–SA500.
-  SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
+  SA480 precedes SA492 on the generator and SA494 on `Dockerfile.j2`; SA487 precedes SA498 on emission
+  mapping. SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
   adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
@@ -447,28 +452,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Migration-bound audit work
 
-- [ ] **SA492 — Reject generated package names that collide with imports or scaffold paths. Tier 2-full, Track 1.**
-  Before migration. **Ownership** config schema, generator namespace validation and emission mapping.
-  **Scope and acceptance** Apply one package-name rule to inferred and explicit names in plan, YAML
-  apply and direct generation. Reuse the existing reserved-name policy where it applies to Python
-  imports, and derive scaffold-owned destinations from the emission map. Reject names such as
-  `django` and `tests` before writing project files. A valid default and a valid explicit name
-  distinct from the project slug both generate and pass `manage.py check`.
-  **Audit** T25 C7. **Dependencies** SA480.
-
-- [ ] **SA494 — Keep local configuration outside image builds. Tier 2-full, Track 1.**
-  Before migration. **Ownership** generated .dockerignore and build-context declarations. **Scope
-  and acceptance** Derive file exclusions from supported local settings inputs and prove the emitted
-  build context keeps deployment inputs while excluding local secrets.
-  **Audit** T35. **Dependencies** —.
-
-- [ ] **SA498 — Use one owner map for dynamic island outputs. Tier 2-full, Track 1.**
-  Before migration. **Ownership** emission mapping, island generator and
-  website_migration/classification.py. **Scope and acceptance** Represent managed shim families at
-  the emitter and consume the classification in migration. Accept independent project islands and
-  reject donor shims assigned to the project. Check the actual emitted file set independently.
-  **Audit** C16 G76. **Dependencies** —.
-
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 1.**
   Before migration. **Ownership** website_migration/verification_environment.py and
   execution_verification.py. **Scope and acceptance** Use the effective identity contract with an
@@ -515,15 +498,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Prove missing context fails on required routes and project-owned pages have an explicit
   classification path. Embedded page adoption follows after release.
   **Audit** T public-page-seo-head C17 G72. **Dependencies** SA496, SA497.
-
-- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 1.**
-  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Scope and acceptance** Document that both sites restore account data from the selected backup
-  without reapplying later account erasure and accept the available recovery point. Keep replay of
-  verified organization purges. In scratch data, prove a post-backup account anonymization can
-  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
-  out of operator logs. **Decisions** D4, D10.
-  **Audit** A1. **Dependencies** SA517, SA526.
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -724,6 +698,28 @@ deletion is operator-gated.
   settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
   owner-only access. **Decision** D4, D10.
   **Audit** A3 D4 D10. **Dependencies** SA481, SA484.
+
+- [ ] **SA492 — Reject generated package names that collide with imports or scaffold paths. Tier 2-full, Track 2.**
+  Before migration. **Ownership** config schema, generator namespace validation and emission mapping.
+  **Scope and acceptance** Apply one package-name rule to inferred and explicit names in plan, YAML
+  apply and direct generation. Reuse the existing reserved-name policy where it applies to Python
+  imports, and derive scaffold-owned destinations from the emission map. Reject names such as
+  `django` and `tests` before writing project files. A valid default and a valid explicit name
+  distinct from the project slug both generate and pass `manage.py check`.
+  **Audit** T25 C7. **Dependencies** SA480.
+
+- [ ] **SA494 — Keep local configuration outside image builds. Tier 2-full, Track 2.**
+  Before migration. **Ownership** generated .dockerignore and build-context declarations. **Scope
+  and acceptance** Derive file exclusions from supported local settings inputs and prove the emitted
+  build context keeps deployment inputs while excluding local secrets.
+  **Audit** T35. **Dependencies** SA480 (`Dockerfile.j2`).
+
+- [ ] **SA498 — Use one owner map for dynamic island outputs. Tier 2-full, Track 2.**
+  Before migration. **Ownership** emission mapping, island generator and
+  website_migration/classification.py. **Scope and acceptance** Represent managed shim families at
+  the emitter and consume the classification in migration. Accept independent project islands and
+  reject donor shims assigned to the project. Check the actual emitted file set independently.
+  **Audit** C16 G76. **Dependencies** SA487 (emission mapping).
 
 #### Publication proof
 
@@ -1113,6 +1109,15 @@ deletion is operator-gated.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
   **Audit** T backup-restore-overwrites-catalog-pk-collision. **Dependencies** SA517.
+
+- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 3.**
+  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
+  **Scope and acceptance** Document that both sites restore account data from the selected backup
+  without reapplying later account erasure and accept the available recovery point. Keep replay of
+  verified organization purges. In scratch data, prove a post-backup account anonymization can
+  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
+  out of operator logs. **Decisions** D4, D10.
+  **Audit** A1. **Dependencies** SA517, SA526.
 
 #### Post-release audit work
 
