@@ -345,7 +345,12 @@ def apply(
         and not has_pending_provenance_repair
     ):
         adopted = _context._record_adoption(
-            ctx, automatic=not confirm_contract_adoption
+            ctx,
+            automatic=not confirm_contract_adoption,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
         )
         if adopted is None:
             # A concurrent apply landed between the pre-lock read and the

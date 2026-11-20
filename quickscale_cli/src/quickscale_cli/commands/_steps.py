@@ -21,6 +21,7 @@ from quickscale_core.apply import (
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
 import quickscale_cli.commands._apply_intent as _apply_intent
+import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
@@ -85,8 +86,7 @@ def _execute_apply_steps(
 
     try:
         # The pre-lock preflight cannot see a journal another command created
-        # while this apply waited for the lock.  Re-read it under the lock
-        # before any state write.
+        # while this apply waited for the lock; re-read it under the lock.
         _operation_admission.enforce_project_admission(
             ctx.output_path, operation="apply"
         )
@@ -95,10 +95,6 @@ def _execute_apply_steps(
         # authorize the refresh's snapshot migration.  Refuse it here before
         # any state write; an explicit discard keeps the compatibility path.
         _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
-
-        # The desired YAML was read read-only before the lock.  Persist its
-        # normalized form only now; a file changed during admission refuses.
-        _context._persist_normalized_desired_config(ctx)
 
         # Re-read authoritative state and recompute delta after acquiring
         # the lock so that planning uses fresh state, not a stale snapshot
@@ -125,6 +121,14 @@ def _execute_apply_steps(
             split_refs_from_branches=split_refs_from_branches,
         )
 
+        # The desired YAML was read and normalized in memory before the lock.
+        # Only a verified intent may now rewrite it, and a source removed or
+        # changed since the pre-lock read refuses before any project mutation.
+        normalized = _config._persist_normalized_config_if_present(ctx)
+        if project_generated is True and normalized is True:
+            _git_ops._amend_normalized_config_into_head(
+                ctx.output_path, ctx.config_path
+            )
         # Phase 3: Attempt bounded provenance repair before no-op detection
         _context._attempt_provenance_repair_if_needed(ctx)
 

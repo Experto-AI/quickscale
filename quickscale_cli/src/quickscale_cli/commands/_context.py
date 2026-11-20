@@ -11,6 +11,7 @@ import os
 import traceback
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 import click
@@ -26,12 +27,12 @@ from quickscale_core.manifest import ModuleManifest
 from quickscale_core.apply.steps.types import StepContext
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.project_state_manager as _project_state_manager
-import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
 import quickscale_core.schema.delta as _delta
@@ -730,32 +731,14 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
     )
 
 
-def _persist_normalized_desired_config(ctx: ApplyContext) -> bool:
-    """Persist the desired YAML's normalized form after admission.
-
-    The pre-lock config load is read-only.  Test doubles that do not carry the
-    production config pair are left untouched.
-
-    Returns:
-        True when the desired file was rewritten, False otherwise.
-    """
-    config_path = getattr(ctx, "config_path", None)
-    qs_config = getattr(ctx, "qs_config", None)
-    if isinstance(config_path, Path) and isinstance(
-        qs_config, _config_schema.QuickScaleConfig
-    ):
-        return _config._persist_normalized_desired_config(
-            config_path,
-            qs_config,
-            expected_source=getattr(ctx, "original_config_text", None),
-        )
-    return False
-
-
 def _record_adoption(
     ctx: ApplyContext,
     *,
     automatic: bool = False,
+    no_modules: bool = False,
+    no_docker: bool = False,
+    split_ref_overrides: Mapping[str, str] | None = None,
+    split_refs_from_branches: bool = False,
 ) -> bool | None:
     """Record a contract adoption under the apply advisory lock.
 
@@ -782,10 +765,17 @@ def _record_adoption(
         _operation_admission.enforce_project_admission(
             ctx.output_path, operation="apply"
         )
+        _apply_intent.enforce_recorded_apply_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+        )
         _refresh_context_after_lock(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
-        _persist_normalized_desired_config(ctx)
+        _config._persist_normalized_config_if_present(ctx)
         return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:
         lock.release()

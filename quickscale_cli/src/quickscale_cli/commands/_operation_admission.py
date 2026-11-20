@@ -18,6 +18,7 @@ than being treated as absent, so a changed or unreadable intent never passes.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import click
@@ -29,6 +30,17 @@ import quickscale_core.apply as _apply
 
 class AdmissionError(RuntimeError):
     """A recovery record cannot be read or does not match its schema."""
+
+
+def _record_state(path: Path) -> str:
+    """Return ``"absent"`` only when lstat confirms the path is missing."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return "absent"
+    except OSError as error:
+        raise AdmissionError(f"Failed to inspect {path}: {error}") from error
+    return "present"
 
 
 def pending_update_journal(
@@ -43,13 +55,27 @@ def pending_update_journal(
         AdmissionError: When the journal exists but cannot be read or does not
             match the supported schema.
     """
+    path = _module_update_journal._update_journal_path(project_path)
+    if _record_state(path) == "absent":
+        return None
     try:
-        return _module_update_journal._load_update_journal(project_path)
-    except _module_update_journal._UpdateJournalError as error:
+        journal = _module_update_journal._load_update_journal(project_path)
+    except (
+        _module_update_journal._UpdateJournalError,
+        OSError,
+        UnicodeError,
+    ) as error:
         raise AdmissionError(
             f"Failed to load .quickscale/update-journal.yml: {error} "
             "Fix or remove the journal before another project operation."
         ) from error
+    if journal is None:
+        raise AdmissionError(
+            "Failed to load .quickscale/update-journal.yml: the path exists "
+            "but is not a readable journal. Fix or remove it before another "
+            "project operation."
+        )
+    return journal
 
 
 def pending_apply_recovery(project_path: Path) -> _apply.RecoveryLedger | None:
@@ -58,13 +84,23 @@ def pending_apply_recovery(project_path: Path) -> _apply.RecoveryLedger | None:
     Raises:
         AdmissionError: When the ledger exists but cannot be read.
     """
+    path = Path(project_path) / ".quickscale" / "apply-recovery.yml"
+    if _record_state(path) == "absent":
+        return None
     try:
-        return _state._load_apply_recovery_ledger(project_path)
+        ledger = _state._load_apply_recovery_ledger(project_path)
     except (_apply.LedgerError, OSError, UnicodeError) as error:
         raise AdmissionError(
             f"Failed to load .quickscale/apply-recovery.yml: {error} "
             "Fix or clear the recovery ledger before another project operation."
         ) from error
+    if ledger is None:
+        raise AdmissionError(
+            "Failed to load .quickscale/apply-recovery.yml: the path exists "
+            "but is not a readable ledger. Fix or clear it before another "
+            "project operation."
+        )
+    return ledger
 
 
 def enforce_project_admission(project_path: Path, *, operation: str) -> None:

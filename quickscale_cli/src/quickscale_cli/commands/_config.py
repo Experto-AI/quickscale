@@ -324,6 +324,19 @@ def _load_and_validate_config(
         raise click.Abort()
 
 
+def _persist_normalized_config_if_present(ctx: Any) -> bool:
+    """Persist a context's normalized desired YAML when a real pair exists."""
+    config_path = getattr(ctx, "config_path", None)
+    qs_config = getattr(ctx, "qs_config", None)
+    if isinstance(config_path, Path) and isinstance(qs_config, QuickScaleConfig):
+        return _persist_normalized_desired_config(
+            config_path,
+            qs_config,
+            expected_source=getattr(ctx, "original_config_text", None),
+        )
+    return False
+
+
 def _persist_normalized_desired_config(
     config_path: Path,
     qs_config: QuickScaleConfig,
@@ -341,20 +354,35 @@ def _persist_normalized_desired_config(
         True when the file was rewritten, False when it was already current or
         absent.
     """
-    if not config_path.is_file():
-        return False
+    if expected_source is not None:
+        try:
+            current = config_path.read_text()
+        except OSError as error:
+            raise click.ClickException(
+                "The desired configuration could not be reread while apply "
+                f"waited for the project lock: {config_path}. Re-run "
+                "'quickscale apply'."
+            ) from error
+        if current != expected_source:
+            raise click.ClickException(
+                "The desired configuration changed while apply waited for the "
+                f"project lock: {config_path}. Re-run 'quickscale apply'."
+            )
+    else:
+        if not config_path.is_file():
+            return False
+        try:
+            current = config_path.read_text()
+        except OSError as error:
+            raise click.ClickException(
+                f"Failed to normalize {config_path}: {error}"
+            ) from error
     try:
-        current = config_path.read_text()
         normalized = _config_schema.generate_yaml(qs_config)
     except OSError as error:
         raise click.ClickException(
             f"Failed to normalize {config_path}: {error}"
         ) from error
-    if expected_source is not None and current != expected_source:
-        raise click.ClickException(
-            "The desired configuration changed while apply waited for the "
-            f"project lock: {config_path}. Re-run 'quickscale apply'."
-        )
     try:
         current_data = yaml.safe_load(current) or {}
         normalized_data = yaml.safe_load(normalized) or {}

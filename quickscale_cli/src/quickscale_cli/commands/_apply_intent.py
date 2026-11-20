@@ -114,6 +114,40 @@ def enforce_apply_intent(
     _refuse(match)
 
 
+def enforce_recorded_apply_intent(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool = False,
+) -> None:
+    """Refuse a mismatched recorded intent without binding a new ledger.
+
+    The adoption-only apply path does not resume a pending operation.  It
+    still must not rewrite desired state while an interrupted apply recorded
+    a different configuration or invocation intent.
+    """
+    intent = _build_invocation_intent(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_refs=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+    )
+    if intent is None:
+        return
+    ledger = _load_ledger(ctx)
+    if ledger is None:
+        return
+    match = _apply.classify_intent(ledger.intent, intent)
+    if match is _apply.IntentMatch.SAME:
+        return
+    if _discards_recovery(ctx):
+        return
+    _refuse(match)
+
+
 def enforce_pending_recovery_before_regeneration(ctx: ApplyContext) -> None:
     """Refuse regeneration while a recovery record has no authoritative state.
 
@@ -334,6 +368,7 @@ def _abort(title: str, detail: str) -> NoReturn:
 
 __all__ = [
     "enforce_apply_intent",
+    "enforce_recorded_apply_intent",
     "enforce_legacy_recovery_before_refresh",
     "enforce_pending_recovery_before_regeneration",
 ]

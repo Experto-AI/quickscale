@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -29,7 +30,11 @@ from quickscale_cli.commands._module_update_journal import (
 )
 from quickscale_cli.commands.apply_command import apply
 from quickscale_cli.commands._module_update import update as update_command
-from quickscale_core.apply import LedgerManager, RecoveryLedger
+from quickscale_core.apply import (
+    LedgerManager,
+    RecoveryLedger,
+    build_apply_intent,
+)
 
 
 def _seed_update_journal(project: Path) -> None:
@@ -51,6 +56,10 @@ def _seed_update_journal(project: Path) -> None:
 def _seed_apply_recovery(project: Path) -> None:
     """Write a valid pending apply recovery ledger."""
     LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="a" * 40))
+
+
+class _StopAfterEmbedGuard(Exception):
+    """Sentinel raised after the real embed dirty-tree guard."""
 
 
 class _JournalWritingLock:
@@ -285,6 +294,8 @@ def test_apply_refuses_when_desired_config_changed_after_preflight(
         qs_config=qs_config,
         existing_state=object(),
         original_config_text=original,
+        manifests={},
+        delta=SimpleNamespace(has_changes=True),
     )
 
     with pytest.raises(click.ClickException, match="desired configuration changed"):
@@ -714,3 +725,293 @@ def test_public_apply_generates_into_a_precreated_empty_target(
     assert result.exit_code == 0, result.output
     assert (project / "manage.py").exists()
     assert "Directory already exists" not in result.output
+
+
+def test_public_apply_refuses_a_removed_desired_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A desired YAML removed while apply waits for the lock refuses."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        yaml.safe_dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "project_contract": CORE_VERSION,
+                    "created_at": "2025-01-01T00:00:00",
+                    "last_applied": "2025-01-01T00:00:00",
+                },
+                "modules": {},
+                "managed_files": {},
+            },
+            sort_keys=False,
+        )
+    )
+    config_path = project / "quickscale.yml"
+    config_path.write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    provider: PostHog\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_before = state_path.read_text()
+    real_acquire = _AdvisoryLock.acquire
+
+    def acquire_after_remove(lock: _AdvisoryLock) -> object:
+        metadata = real_acquire(lock)
+        config_path.unlink()
+        return metadata
+
+    monkeypatch.setattr(_AdvisoryLock, "acquire", acquire_after_remove)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "myapp/quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "could not be reread" in result.output
+    assert not config_path.exists()
+    assert state_path.read_text() == state_before
+
+
+def test_public_apply_refuses_a_mismatched_recorded_intent_before_rewrite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ledger for another invocation refuses before the YAML is rewritten."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        yaml.safe_dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "project_contract": CORE_VERSION,
+                    "created_at": "2025-01-01T00:00:00",
+                    "last_applied": "2025-01-01T00:00:00",
+                },
+                "modules": {},
+                "managed_files": {},
+            },
+            sort_keys=False,
+        )
+    )
+    config_path = project / "quickscale.yml"
+    original = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    provider: PostHog\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    config_path.write_text(original)
+    recorded_config = _config._load_and_validate_config(
+        config_path, write_normalized=False, source_text=original
+    )
+    intent = build_apply_intent(
+        recorded_config,
+        manifests={},
+        modules_enabled=False,
+        docker_enabled=False,
+        split_refs={},
+        deploy_requested=False,
+    )
+    ledger_path = project / ".quickscale" / "apply-recovery.yml"
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint="a" * 40,
+            intent=intent.to_record(),
+        )
+    )
+    ledger_before = ledger_path.read_bytes()
+    edited = original.replace("start: false", "start: true")
+    config_path.write_text(edited)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "myapp/quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "Cannot resume this apply" in result.output
+    assert config_path.read_text() == edited
+    assert ledger_path.read_bytes() == ledger_before
+
+
+def test_public_first_apply_commits_normalized_config_through_git_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A first apply normalizes and commits YAML before the real embed guard."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    config_path = project / "quickscale.yml"
+    config_path.write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    provider: PostHog\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+
+    def _after_guard(*_args: object, **_kwargs: object) -> bool:
+        raise _StopAfterEmbedGuard()
+
+    monkeypatch.setattr(
+        _module_shared,
+        "_validate_module_not_exists",
+        _after_guard,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "myapp/quickscale.yml",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "Working directory has uncommitted changes" not in result.output
+    committed = subprocess.run(
+        ["git", "show", "HEAD:quickscale.yml"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "provider: posthog" in committed
+
+
+def test_apply_refuses_a_broken_update_journal_symlink(tmp_path: Path) -> None:
+    """A broken journal symlink is not treated as absence."""
+    state_dir = tmp_path / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "update-journal.yml").symlink_to(tmp_path / "missing-journal")
+
+    with pytest.raises(click.ClickException, match="interrupted module update"):
+        _operation_admission.enforce_project_admission(tmp_path, operation="apply")
+
+
+def test_update_refuses_a_broken_apply_recovery_symlink(tmp_path: Path) -> None:
+    """A broken sibling ledger symlink is not treated as absence."""
+    state_dir = tmp_path / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "apply-recovery.yml").symlink_to(tmp_path / "missing-ledger")
+
+    with pytest.raises(click.ClickException, match="interrupted apply"):
+        _operation_admission.enforce_project_admission(tmp_path, operation="update")
+
+
+def test_public_apply_reports_a_broken_update_journal_symlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public apply diagnostic names an unreadable journal path."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "update-journal.yml").symlink_to(
+        tmp_path / "missing-journal"
+    )
+    (tmp_path / "quickscale.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        ["quickscale.yml", "--no-docker", "--no-modules", "--yes"],
+    )
+
+    assert result.exit_code != 0
+    assert ".quickscale/update-journal.yml" in result.output
+    assert "quickscale update" in result.output
+
+
+def test_public_update_reports_a_broken_apply_recovery_symlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public update diagnostic names an unreadable sibling ledger path."""
+    project = tmp_path / "project"
+    (project / ".quickscale").mkdir(parents=True)
+    ledger_path = project / ".quickscale" / "apply-recovery.yml"
+    ledger_path.symlink_to(tmp_path / "missing-ledger")
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(
+        _module_shared,
+        "_validate_update_environment",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        _module_update,
+        "_load_update_state",
+        lambda _project: SimpleNamespace(
+            modules={"auth": SimpleNamespace(version="0.90.0", options={})}
+        ),
+    )
+    monkeypatch.setattr(
+        _module_update,
+        "_validate_update_preconditions",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr("click.confirm", lambda *_args, **_kwargs: True)
+
+    result = CliRunner().invoke(
+        update_command,
+        ["--no-preview", "--yes"],
+    )
+
+    assert result.exit_code != 0
+    assert ".quickscale/apply-recovery.yml" in result.output
+    assert "quickscale apply" in result.output
+    assert ledger_path.is_symlink()
