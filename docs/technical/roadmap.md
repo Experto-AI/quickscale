@@ -257,6 +257,7 @@ operation or failed release proof that requires early delivery.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 2 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
+| SA581 | Retire the closed SA267 split-parity controls | 2 | SA474, SA490, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each track;
@@ -270,7 +271,7 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA480 → SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA481 → SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 2 | SA481 → SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
 The first parallel batch can start with SA480 or SA487 on Track 1, SA481 or SA502 on Track 2,
@@ -810,6 +811,22 @@ deletion is operator-gated.
   ID in `quickscale_orgs_reconcile_restore.py`. Resume the parked checker work, rerun the task gate
   and close gaps 60 and 61 in the audit.
   why → coherence gaps 60, 61; `core-module-name-references` widening
+
+- [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
+  After release. **Ownership** `scripts/tests_module_conventions/*_parity.py` and the top-level
+  `scripts/test_*_split_parity.py` / `*_parity.py` controls that name SA267. **Scope and
+  acceptance** For each control, confirm whether it pins a closed split (frozen pre-split
+  diagnostics, private-helper import rules) or a live parity contract. Delete split
+  controls once every diagnostic they pin is asserted by the rule's own behavior tests; move any
+  uncovered case into those tests first. Keep live parity checks and give each kept file a
+  one-line reason. The rules' own tests and the module-conventions suite pass unchanged; per-rule
+  branch coverage does not drop; `git grep SA267 -- scripts` returns only kept, justified files;
+  the removed line count is recorded in the task. **Sizing** Test-only deletions across about 21
+  files (~8.4k lines), no production change; dispatch in two slices (module conventions, then
+  top-level gates) if review load needs it. **Dependencies** SA474 (rule 37 detector tests),
+  SA490 (SA117 scope-guard tooling deletion). **Gate** Task tier with the module-conventions suite
+  and the gate-registry checks.
+  why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
 
 - [ ] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
   After release. **Ownership** workspace roster and static-check dispatch. **Scope and acceptance**
