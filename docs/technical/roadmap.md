@@ -1020,6 +1020,27 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
+  **Handoff (2026-11-20, open, not mergeable)** Saved work is branch `wt-track3` at `eb98d219`
+  (narrowed admission WIP, merged with v90 `1debf8a7`). The full earlier rewrite is parked on
+  `wt-track3-generation` at `bd22f4ac` for SA582. The narrowed delta adds `_operation_admission.py`
+  (confirmed-absence check via `lstat`, refuses malformed records, owner resume), with wiring in
+  `_config.py`, `_context.py`, `_steps.py`, `_apply_intent.py`, `_git_ops.py`, `apply_command.py`
+  and `_module_update*.py`. It also adds `test_operation_admission.py`. Existing targets follow
+  read-only load, lock, admission, source reread, intent check, persist. Last review left five
+  blockers. F-001: the recovery ledger can be bound before the source reread, so a refusal leaves a
+  stray `apply-recovery.yml`. F-002: first apply writes the scaffold and commits Git before locked
+  admission. F-003: `lstat` mode is discarded, so a FIFO or other unsupported type reaches a
+  blocking reader, and permission errors are untested. F-004: the first-apply `git commit --amend`
+  is unscoped. F-005: a normalization-only change exits through the unlocked no-op branch. Proposed
+  resolution, to be confirmed against this entry's scope first: a fresh target has no project, so
+  no update journal can be pending there. Fresh-target ordering (F-002) is therefore SA582 scope.
+  Restore the BASE first-apply path (normalize before the initial commit), drop the amend (F-004),
+  keep the locked sequence for existing targets only, bind the ledger after the reread (F-001),
+  refuse any non-regular or unreadable record (F-003), and route normalization-only changes
+  through the lock (F-005). Then run one public test per finding, lint, `make test-unit -- --cli`,
+  roadmap consistency and one fresh review. Known pre-existing reds: core `_lock.py:212` mypy and
+  16 quality findings that match BASE. If that review is not clean, resume `wt-track3-generation`
+  as one combined SA505 + SA582 change instead of another patch cycle.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
