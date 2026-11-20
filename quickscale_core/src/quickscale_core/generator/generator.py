@@ -26,6 +26,7 @@ from quickscale_core.generator.runtime_pins import (
 )
 from quickscale_core.utils.file_utils import (
     ensure_directory,
+    validate_package_name,
     validate_project_name,
     write_file,
 )
@@ -206,6 +207,17 @@ class ProjectGenerator:
 
         if package_name is None:
             package_name = project_slug.replace("-", "_")
+
+        # The resolved package is the scaffold's Python output namespace: an
+        # explicit name must pass the same reserved-import and scaffold-path
+        # rule plan and YAML validation use, before any file is written.
+        is_valid_package, package_error = validate_package_name(
+            package_name,
+            template_root=self.template_dir,
+            theme=self.theme,
+        )
+        if not is_valid_package:
+            raise ValueError(f"Invalid package name: {package_error}")
 
         # Check if output path already exists
         if output_path.exists():

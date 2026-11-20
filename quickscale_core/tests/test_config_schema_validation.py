@@ -121,6 +121,55 @@ class TestValidateProject:
                 'version: "1"\nproject:\n  slug: myapp\n  package: "MyApp"\n'
             )
 
+    @pytest.mark.parametrize(
+        "package",
+        [
+            "django",
+            "tests",
+            "json",
+            "asgiref",
+            "sqlparse",
+            "yaml",
+            "pytest_django",
+            "quickscale_core",
+            "quickscale_ui",
+            "quickscale_modules_orgs",
+        ],
+    )
+    def test_reserved_import_package_name(self, package: str) -> None:
+        with pytest.raises(ConfigValidationError, match="reserved package name"):
+            validate_config(
+                f'version: "1"\nproject:\n  slug: myapp\n  package: {package}\n'
+            )
+
+    @pytest.mark.parametrize(
+        "package",
+        ["frontend", "staticfiles", "media", "logs", "modules", "htmlcov", "makefile"],
+    )
+    def test_scaffold_owned_package_name(self, package: str) -> None:
+        with pytest.raises(
+            ConfigValidationError, match="collides with a generated project path"
+        ):
+            validate_config(
+                f'version: "1"\nproject:\n  slug: myapp\n  package: {package}\n'
+            )
+
+    def test_explicit_package_distinct_from_slug_is_accepted(self) -> None:
+        config = validate_config(
+            'version: "1"\nproject:\n  slug: my-app\n  package: backend_app\n'
+        )
+
+        assert config.project.slug == "my-app"
+        assert config.project.package == "backend_app"
+
+    def test_scaffold_slug_with_distinct_package_is_accepted(self) -> None:
+        config = validate_config(
+            'version: "1"\nproject:\n  slug: frontend\n  package: backend_app\n'
+        )
+
+        assert config.project.slug == "frontend"
+        assert config.project.package == "backend_app"
+
     def test_unknown_project_key(self) -> None:
         with pytest.raises(ConfigValidationError, match="Unknown key"):
             validate_config(

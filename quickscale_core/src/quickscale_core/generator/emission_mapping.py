@@ -12,7 +12,9 @@ so the vintage gate can execute it against any revision's archived tree.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 
 from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
@@ -316,3 +318,103 @@ def get_generator_emission_mapping(
     )
 
     return mapping
+
+
+#: Sentinel package name used to separate the package's own output tree from
+#: the scaffold-owned destinations when deriving the package-name rule.
+_PACKAGE_NAME_PLACEHOLDER = "__quickscale_package__"
+
+
+def _installed_template_root() -> Path:
+    """Return the template directory shipped with the installed core package."""
+    import quickscale_core
+
+    return Path(quickscale_core.__file__).parent / "generator" / "templates"
+
+
+#: Django settings create these project-root directories at runtime; a
+#: package with the same name would share (or be deleted through) that path.
+_RUNTIME_ROOT_PATTERN = re.compile(r'BASE_DIR\s*/\s*"([a-z][a-z0-9_]*)"')
+
+#: Generated ignore files exclude these root directories, so a package there
+#: would be omitted from Git and the Docker build context.
+_IGNORE_ROOT_PATTERN = re.compile(r"^/?(?![.*!])([a-z][a-z0-9_]*)/?\s*$", re.MULTILINE)
+
+#: Roots owned by the CLI rather than the generator template tree.
+_CLI_OWNED_ROOT_NAMES = frozenset({"modules"})
+
+
+def _scaffold_runtime_root_names(template_root: Path) -> frozenset[str]:
+    names: set[str] = set()
+    for template_path in template_root.rglob("*.j2"):
+        names.update(
+            _RUNTIME_ROOT_PATTERN.findall(
+                template_path.read_text(encoding="utf-8", errors="ignore")
+            )
+        )
+    return frozenset(names)
+
+
+def _scaffold_ignored_root_names(template_root: Path) -> frozenset[str]:
+    names: set[str] = set()
+    for ignore_name in (".gitignore.j2", ".dockerignore.j2"):
+        ignore_path = template_root / ignore_name
+        if not ignore_path.is_file():
+            continue
+        names.update(
+            _IGNORE_ROOT_PATTERN.findall(
+                ignore_path.read_text(encoding="utf-8", errors="ignore")
+            )
+        )
+    return frozenset(names)
+
+
+def _derive_scaffold_owned_top_level_names(
+    template_root: Path,
+    theme: str,
+) -> frozenset[str]:
+    mapping = get_generator_emission_mapping(
+        template_root,
+        theme=theme,
+        package_name=_PACKAGE_NAME_PLACEHOLDER,
+    )
+    emitted_names = {
+        Path(emitted).parts[0]
+        for emitted in mapping
+        if Path(emitted).parts[0] != _PACKAGE_NAME_PLACEHOLDER
+    }
+    return frozenset(
+        emitted_names
+        | set(_scaffold_runtime_root_names(template_root))
+        | set(_scaffold_ignored_root_names(template_root))
+        | _CLI_OWNED_ROOT_NAMES
+    )
+
+
+@lru_cache(maxsize=1)
+def _installed_scaffold_owned_top_level_names(
+    theme: str = "showcase_react",
+) -> frozenset[str]:
+    """Cache only the installed scaffold, whose template tree is immutable."""
+    return _derive_scaffold_owned_top_level_names(_installed_template_root(), theme)
+
+
+def scaffold_owned_top_level_names(
+    template_root: Path | None = None,
+    theme: str = "showcase_react",
+) -> frozenset[str]:
+    """Return top-level generated paths a project package must not claim.
+
+    A package named after one of these destinations shares the scaffold's
+    output namespace; ``tests`` even collides on ``tests/__init__.py``.  The
+    set is derived from the authoritative emission map with a sentinel package
+    name, so adding, renaming or removing a scaffold root updates it without a
+    second literal list.
+
+    The installed template tree is immutable and cached.  An explicit
+    ``template_root`` is re-derived on every call, so a mutable custom tree
+    cannot be served from a stale reservation set.
+    """
+    if template_root is None:
+        return _installed_scaffold_owned_top_level_names(theme)
+    return _derive_scaffold_owned_top_level_names(template_root, theme)

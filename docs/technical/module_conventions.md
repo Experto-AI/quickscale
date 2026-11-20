@@ -469,8 +469,8 @@ public surface is `services.py` (rule 4).
   beside it, and an invocation passes either the selector or the slug, never both.
 - ❌ `--organization`, `--org`, a slug spelling of the organization selector, or a `--slug`
   lookup without `--organization-id`; the module-conventions gate refuses these spellings.
-- ✅ A command that deletes, anonymizes, or overwrites data takes `--dry-run`, which reports what would change and writes nothing; database-only work runs in `transaction.atomic()` in the
-  service or command-support module the command calls, never in the command module itself.
+- ✅ A command that deletes, anonymizes, or overwrites data previews what would change, writes nothing, and exits successfully with `--dry-run` or by default when an explicit flag selects writes.
+  Database-only work runs in `transaction.atomic()` in the service or command-support module, never in the command module itself.
 - ✅ An operation selected from a computed name — `ADAPTER_FUNCTIONS[operation]` or
   `func = ADAPTER_FUNCTIONS.get(name)` followed by `func(...)` — is destructive by construction and requires `--dry-run`; the gate cannot name the operation, so it fails closed.
 - ✅ Modules ship no scheduler. A command meant to run periodically is listed under the README's Operations heading with a suggested interval; the operator's cron or platform scheduler
@@ -768,7 +768,7 @@ obligation remains.
   `storage` key carries the resolved storage handle and not the module.
 - ✅ Core and the kit are scanned for a module's identity in string form: a non-docstring string
   constant spelling the module's package (`quickscale_modules_<m>`, `qs_<m>`), app label
-  (`quickscale_<m>`, `qs_<m>`), stem path (`quickscale_<m>/`, `qs_<m>/`) or setting/environment
+  (`quickscale_<m>`, `qs_<m>`), stem path (`quickscale_<m>/`, `qs_<m>/`), bare filesystem path segment, or setting/environment
   prefix (`QS_<MODULE>_`); the literal arguments of `getattr`, `os.getenv`/`os.environ.get`,
   `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
   new module joins the scan without an edit. The remaining sites are recorded with their reason,
@@ -777,7 +777,7 @@ obligation remains.
   rename-map replacement (`runtime/_env_retirement.py`) and its restore-gate classifier (SA446);
   the orgs tombstone probe (`dr_engine/_purge_barrier.py`, SA457); social's generated views
   (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
-  orgs banner (`quickscale_ui`, SA447). The harness fails an entry missing any of the three.
+  orgs banner (`quickscale_ui`, SA447); and three core `.quickscale/backups/` sites (`dr_engine/_lock.py`, `_purge_authority_journal.py`, `purge_records.py`) that preserve the existing layout until SA478 moves it with a compatible adoption step. The harness fails an entry missing its reason, trigger, or fix.
 - ✅ The CLI reaches module-specific behaviour through a manifest field or a generic adapter
   hook: option values are judged by each module's manifest-declared checks, and a module's
   adapter may implement the generic `option_validation_guidance` hook to carry its own
@@ -828,7 +828,7 @@ in core or the CLI, duplicated setting names or defaults in a manifest,
 tenant-model base,
 `Meta` inheritance, and admin, primary keys, `related_name`, `__str__` and ordering, `gettext`,
 `__init__.py` content, receivers outside `receivers.py`, command output, `CommandError`,
-`--dry-run` (including a computed destructive dispatch), `pyproject.toml` sections, a module directory without `module.yml`, `is_staff`,
+`--dry-run` or read-only default previews (`--dry-run` remains mandatory for computed destructive dispatch), `pyproject.toml` sections, a module directory without `module.yml`, `is_staff`,
 hand-written login checks, and unguarded or `AllowAny`+hand-checked views, email sent outside notifications, per-event analytics helpers,
 event names, and `session_key` reads, `services.py` `__all__` and keyword-only signatures, `py.typed`, `datetime.now`, and
 cache-key prefixes, constraint and index names and `unique_together`, webhook view bases, empty

@@ -1,12 +1,194 @@
 """Tests for file utilities"""
 
+import importlib.metadata
 import os
+import re
+import tomllib
+from pathlib import Path
 
 from quickscale_core.utils.file_utils import (
     ensure_directory,
+    validate_package_name,
     validate_project_name,
     write_file,
 )
+
+
+def _generated_dependency_import_roots() -> set[str]:
+    """Derive the generated project's declared dependency import roots."""
+    template = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "quickscale_core"
+        / "generator"
+        / "templates"
+        / "pyproject.toml.j2"
+    )
+    data = tomllib.loads(template.read_text(encoding="utf-8"))
+    declared = set(data["tool"]["poetry"]["dependencies"]) | set(
+        data["tool"]["poetry"]["group"]["dev"]["dependencies"]
+    )
+    declared.discard("python")
+
+    distributions = importlib.metadata.packages_distributions()
+    roots_by_distribution: dict[str, set[str]] = {}
+    for root, names in distributions.items():
+        for name in names:
+            normalized = re.sub(r"[-_.]+", "-", name).lower()
+            roots_by_distribution.setdefault(normalized, set()).add(root)
+
+    fallback_roots = {
+        "quickscale-core": {"quickscale_core"},
+        "quickscale-ui": {"quickscale_ui"},
+        "redis": {"redis"},
+    }
+    unavailable_declared = {
+        name
+        for name in declared
+        if re.sub(r"[-_.]+", "-", name).lower() not in roots_by_distribution
+        and re.sub(r"[-_.]+", "-", name).lower() not in fallback_roots
+    }
+    assert not unavailable_declared, (
+        "declared dependencies without an installed distribution or fallback "
+        f"import root: {sorted(unavailable_declared)}"
+    )
+
+    seen: set[str] = set()
+    queue = list(declared)
+    roots: set[str] = set()
+    while queue:
+        name = queue.pop()
+        normalized = re.sub(r"[-_.]+", "-", name).lower()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        roots |= roots_by_distribution.get(normalized, set())
+        roots |= fallback_roots.get(normalized, set())
+        try:
+            requirements = importlib.metadata.requires(name) or []
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        for requirement in requirements:
+            if "extra ==" in requirement:
+                continue
+            queue.append(re.split(r"[ <>=!~;\[]", requirement, maxsplit=1)[0])
+
+    return {root for root in roots if root.isidentifier() and not root.startswith("_")}
+
+
+def _missing_reserved_import_roots() -> list[str]:
+    return [
+        name
+        for name in sorted(_generated_dependency_import_roots())
+        if validate_package_name(name)[0]
+    ]
+
+
+class TestValidatePackageName:
+    """Tests for the shared generated-package-name rule"""
+
+    def test_valid_names(self):
+        valid_names = ["myapp", "my_app", "project123", "backend_app"]
+
+        for name in valid_names:
+            is_valid, error = validate_package_name(name)
+            assert is_valid, f"{name} should be valid but got error: {error}"
+            assert error == ""
+
+    def test_empty_name(self):
+        is_valid, error = validate_package_name("")
+        assert not is_valid
+        assert "empty" in error.lower()
+
+    def test_invalid_identifiers(self):
+        for name in ["1bad", "my app", "my.package"]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "identifier" in error.lower()
+
+    def test_python_keywords(self):
+        is_valid, error = validate_package_name("class")
+        assert not is_valid
+        assert "keyword" in error.lower()
+
+    def test_uppercase_letters(self):
+        is_valid, error = validate_package_name("MyPackage")
+        assert not is_valid
+        assert "lowercase" in error.lower()
+
+    def test_reserved_import_names(self):
+        for name in ["django", "site", "test", "utils", "json", "typing"]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "reserved" in error.lower()
+
+    def test_generated_project_import_roots_are_reserved(self):
+        missing = _missing_reserved_import_roots()
+        assert not missing, (
+            f"generated-project dependency import roots are not reserved: {missing}"
+        )
+
+    def test_dependency_guard_reports_a_missing_reservation(self, monkeypatch):
+        import quickscale_core.utils.file_utils as file_utils
+
+        monkeypatch.setattr(
+            file_utils,
+            "RESERVED_IMPORT_NAMES",
+            frozenset(set(file_utils.RESERVED_IMPORT_NAMES) - {"redis"}),
+        )
+
+        assert "redis" in _missing_reserved_import_roots()
+
+    def test_django_and_shipped_tooling_roots_are_reserved(self):
+        for name in [
+            "asgiref",
+            "sqlparse",
+            "yaml",
+            "pytest_django",
+            "quickscale_core",
+            "quickscale_ui",
+        ]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "reserved" in error.lower()
+
+    def test_quickscale_module_namespace_is_reserved(self):
+        for name in [
+            "quickscale_modules",
+            "quickscale_modules_orgs",
+            "quickscale_modules_x",
+        ]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "reserved" in error.lower()
+
+    def test_scaffold_owned_names(self):
+        for name in ["frontend", "scripts", "templates", "db", "modules", "htmlcov"]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "collides with a generated project path" in error
+
+    def test_case_equivalent_scaffold_name_is_rejected(self):
+        for name in ["makefile", "dockerfile"]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "collides with a generated project path" in error
+
+    def test_tests_scaffold_name_is_rejected(self):
+        is_valid, _ = validate_package_name("tests")
+        assert not is_valid
+
+    def test_slug_keeps_its_existing_constraints(self):
+        """A scaffold name is a valid slug when an explicit package is used."""
+        for name in ["frontend", "templates", "scripts", "db"]:
+            is_valid, error = validate_project_name(name)
+            assert is_valid, f"{name} should remain a valid slug: {error}"
+
+    def test_inferred_package_still_uses_the_package_rule(self):
+        for name in ["frontend", "templates", "scripts", "db"]:
+            is_valid, error = validate_package_name(name)
+            assert not is_valid
+            assert "collides with a generated project path" in error
 
 
 class TestValidateProjectName:
