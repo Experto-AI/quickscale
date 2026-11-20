@@ -201,7 +201,7 @@ theme opens workspaces through it with a document anchor.
 - Add a release note for the second-creation refusal and the removed ordinary controls when the
   behaviors land.
 - Keep the roadmap consistency suite green:
-  `poetry run pytest quickscale_core/tests/test_roadmap_consistency.py -q -o addopts= --no-cov`.
+  `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
 
 ## Open decisions and risks
 
