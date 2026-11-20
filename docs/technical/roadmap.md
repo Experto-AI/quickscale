@@ -286,7 +286,7 @@ Next ready work: SA572 (Track 1), SA502 (Track 2); Track 3 is delivering SA505+S
 |---|---|---|---|---|---|---|
 | 1 | SA572 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
-| 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
+| 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA517 | no: SA572 is in progress | — | — | — | SA572 |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
@@ -938,9 +938,9 @@ audits, `docs/planning/`, commit messages and branch names.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Status** The SA505 delta is merged into `v90`; its round-5 fixes (F-025, F-028–F-030) are
-  unreviewed. The SA582 port is in progress in `wt-track3`. Acceptance adds F-002, F-025 and
-  F-028–F-030. Close SA505 and SA582 together after one clean review of the combined delta.
+  **Status** In progress. The narrowed SA505 delta and the partial SA582 delivery are merged into
+  `v90` at `4723c2df`; the round-5 fixes (F-025, F-028–F-030) remain unreviewed. Keep SA505 and
+  SA582 open until one clean combined review; see SA582's handoff.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -1002,8 +1002,18 @@ audits, `docs/planning/`, commit messages and branch names.
   recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
-  port from it, never base on it). **Dependencies** SA505; delivered and closed with it (see
-  SA505 **Status**). **Gate** Task tier.
+  port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
+  clean combined review. **Gate** Task tier.
+  **Handoff** In progress; partial delivery merged into `v90` at `4723c2df`. Open findings:
+  F-017 directory/symlink rollback records a replacement's identity.
+  F-020 cancellation after a successful directory install can leave it untracked.
+  F-021 force rollback deletes late files inside a moved tree.
+  F-022 lock verification can accept a detached lock descriptor.
+  F-023 the fresh lock can be unreachable between context clearing and local adoption.
+  F-024 restoring a populated 0555 directory fails or loses mode.
+  F-025 a completed move interrupted before recording leaves a staged tree and a restore collision.
+  The next review base is `4723c2df..HEAD`; the next cycle writes one reproduction test per finding
+  and fixes only the ones that fail.
 
 #### Post-release audit work
 
