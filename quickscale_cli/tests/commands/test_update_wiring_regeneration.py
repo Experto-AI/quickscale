@@ -26,6 +26,7 @@ from unittest.mock import Mock, patch
 import pytest
 import yaml
 from click.testing import CliRunner
+from jinja2 import Environment, FileSystemLoader
 
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.contracts.module_options import STRIPE_API_VERSION
@@ -33,6 +34,7 @@ from quickscale_core.project_state import (
     ProjectStateManager,
     hash_managed_file,
 )
+from quickscale_core.runtime._env_retirement import LOCAL_SETTINGS_FILENAMES
 from quickscale_core.schema.state_schema import StateError, StateManager
 from quickscale_core.utils.git_utils import GitError
 from quickscale_cli.commands._module_update_io import (
@@ -62,8 +64,9 @@ def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-#: The emitted generated-project ``.gitignore`` template, verbatim (it holds
-#: no Jinja constructs), so the update fixture carries the real ignore rules.
+#: The emitted generated-project ``.gitignore`` template, rendered with the
+#: generator's local-settings list, so the update fixture carries the real
+#: ignore rules.
 _GITIGNORE_TEMPLATE = (
     REPO_ROOT
     / "quickscale_core"
@@ -73,6 +76,17 @@ _GITIGNORE_TEMPLATE = (
     / "templates"
     / ".gitignore.j2"
 )
+
+
+def _rendered_gitignore() -> str:
+    """Render the emitted ``.gitignore`` with the generator's context."""
+    environment = Environment(
+        loader=FileSystemLoader(str(_GITIGNORE_TEMPLATE.parent)),
+    )
+    return environment.get_template(_GITIGNORE_TEMPLATE.name).render(
+        local_settings_filenames=LOCAL_SETTINGS_FILENAMES
+    )
+
 
 STALE_MODULES_PY = (
     '"""QuickScale managed module settings."""\n'
@@ -129,10 +143,11 @@ def _write_project(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
     )
     # The generated project's actual ignore rules (the emitted .gitignore is
-    # this template verbatim) exclude local secret files.  The managed CI
-    # environment file must not match them, or the update flow's explicit
-    # staging of the managed paths is refused (SA286).
-    (tmp_path / ".gitignore").write_text(_GITIGNORE_TEMPLATE.read_text())
+    # this template rendered with the generator's local-settings list) exclude
+    # local secret files.  The managed CI environment file must not match
+    # them, or the update flow's explicit staging of the managed paths is
+    # refused (SA286).
+    (tmp_path / ".gitignore").write_text(_rendered_gitignore())
     quickscale_dir = tmp_path / ".quickscale"
     quickscale_dir.mkdir()
     (quickscale_dir / "state.yml").write_text(

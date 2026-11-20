@@ -75,7 +75,6 @@ items:
   - {"id": "manual-publish-stale-dist", "status": "open", "severity": "S2", "category": "VII", "title": "Manual production publishing can upload stale build artifacts", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "depends_on": [], "chain": ["publish-artifact-index-divergence"], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "stale-volume-uses-directory-not-compose-project", "status": "open", "severity": "S2", "category": "IV", "title": "Stale-volume cleanup checks a different Docker project from startup", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/utils/docker_utils.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "website-migration-compose-project-collision", "status": "open", "severity": "S2", "category": "IV", "title": "Website-migration verification can delete another checkout’s Compose volumes", "effort": "Medium", "confidence": "High", "reality": "maintainer", "anchors": ["quickscale_devtools/src/quickscale_devtools/website_migration/services.py", "quickscale_devtools/src/quickscale_devtools/website_migration/constants.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
-  - {"id": "generated-build-includes-decouple-settings", "status": "open", "severity": "S2", "category": "III", "title": "Generated container builds can include local credential configuration", "effort": "Small", "confidence": "Medium", "reality": "generated-container", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2", "quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "fix_files": ["quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2", "quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2"]}
   - {"id": "publish-artifact-index-divergence", "status": "open", "severity": "S2", "category": "VII", "title": "A release retry can report success for different package-index bytes", "effort": "Small", "confidence": "Medium", "reality": "hosted-release", "anchors": [".github/workflows/publish.yml", "scripts/check_release_published.py", "scripts/publish.sh"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "analytics-request-policy-conformance", "status": "open", "severity": "S3", "category": "III", "title": "A Forms adapter can bypass configured analytics exclusions", "effort": "Small", "confidence": "High", "reality": "embedded-forms-API", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/views.py", "quickscale_modules/forms/src/quickscale_modules_forms/services.py", "quickscale_modules/analytics/src/quickscale_modules_analytics/services.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "api-nested-note-object-validation", "status": "open", "severity": "S3", "category": "I", "title": "CRM nested note actions return server errors for non-object input", "effort": "Small", "confidence": "High", "reality": "embedded-CRM", "anchors": ["quickscale_modules/crm/src/quickscale_modules_crm/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
@@ -173,7 +172,7 @@ items:
 
 ## Summary table
 
-Open **S1 0 · S2 17 · S3 37 · S4 10**. Watchlist **44**. Accepted **1**.
+Open **S1 0 · S2 16 · S3 37 · S4 10**. Watchlist **44**. Accepted **1**.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -192,7 +191,6 @@ Open **S1 0 · S2 17 · S3 37 · S4 10**. Watchlist **44**. Accepted **1**.
 | `manual-publish-stale-dist` | S2 | VII | Manual production publishing can upload stale build artifacts | Small | High | new |
 | `stale-volume-uses-directory-not-compose-project` | S2 | IV | Stale-volume cleanup checks a different Docker project from startup | Small | High | new |
 | `website-migration-compose-project-collision` | S2 | IV | Website-migration verification can delete another checkout’s Compose volumes | Medium | High | new |
-| `generated-build-includes-decouple-settings` | S2 | III | Generated container builds can include local credential configuration | Small | Medium | new |
 | `publish-artifact-index-divergence` | S2 | VII | A release retry can report success for different package-index bytes | Small | Medium | new |
 | `analytics-request-policy-conformance` | S3 | III | A Forms adapter can bypass configured analytics exclusions | Small | High | new |
 | `api-nested-note-object-validation` | S3 | I | CRM nested note actions return server errors for non-object input | Small | High | new |
@@ -498,18 +496,6 @@ No open findings.
 - **Deliberate behavior and age** Namespace handling predates the implementation split.
 - **Depends on** None.
 
-#### Finding 35 · Generated container builds can include local credential configuration
-
-- **ID** `generated-build-includes-decouple-settings`.
-- **Severity** S2. Critical × Rare. The documented alternate config is present and a built artifact crosses the local trust boundary. The latter is unverified. Deployment reality is generated-container.
-- **Category** III.
-- **Confidence** Medium. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
-- **Location** [quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2:33-37](../../quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2#L33), [quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2:46,82,168](../../quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2#L46).
-- **Fix** Exclude recognized local secret configuration from generated build and source staging. Test artifact membership using dummy files. **Effort** Small.
-- Failure scenario, evidence, refutation and chain details are held in the private companion.
-- **Fix files** `quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2`, `quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2`.
-- **Depends on** None.
-
 #### Finding 36 · A release retry can report success for different package-index bytes
 
 - **ID** `publish-artifact-index-divergence`.
@@ -639,7 +625,7 @@ No open findings.
 ## Questions that would change severity
 
 1. Do operators run the manual PyPI fallback or upload builds before rerunning the tag workflow? Usage and retained workspaces affect the two release artifact findings.
-2. Can images built with supported local settings files cross the developer host boundary, and what log retention or access governs production access output? These affect generated secret configuration and access log severity.
+2. Can images built before the local-settings exclusion was adopted cross the developer host boundary, and what log retention or access governs production access output? The historical-image half governs the residual exposure of the resolved generated-secret question; the access-log half still affects access log severity.
 3. Is the standard target for forward restore a previously migrated database, and are existing data/media volumes disposable in the migration workspace? These affect forward restore and Compose collision severity.
 4. What production report rate limits, ordinary worker capacity and Redis coverage are deployed? These affect fallback counter and malformed-report impact.
 
@@ -702,6 +688,7 @@ No open findings.
 
 ## Reconciliation log
 
+- 2026-11-20 — `generated-build-includes-decouple-settings` · **Resolved** (SA494), verified in code: `quickscale_core.runtime._env_retirement.LOCAL_SETTINGS_FILENAMES` mirrors `python-decouple`'s `AutoConfig.SUPPORTED`, and both emitted ignore templates derive their entries from it — `.dockerignore` names each supported file in the project, package and settings directories decouple searches upward from the generated settings (and keeps `frontend/.env` for the Vite build), and `.gitignore` ignores the same names at every depth — while a build-context membership test keeps the emitted deployment inputs. Rejecting controls: a supported local file at the project root, the package root or the settings package is excluded from the Docker context; accepting controls: `manage.py`, `start.sh`, `predeploy.sh`, `Dockerfile`, `docker-compose.yml`, `pyproject.toml`, `poetry.lock`, `.env.example`, `db/init.sql`, `scripts/lint.sh`, `templates/base.html`, `frontend/package.json` and the generated settings modules stay in context. Total open **S2 16** (S1 0 · S3 37 · S4 10); the watchlist stays **44**.
 - 2026-11-20 — `generated-project-package-import-collision` · **Resolved** (SA492), verified in code: `quickscale_core.utils.file_utils.validate_package_name` is the one rule used by plan, YAML validation and direct generation, combining the existing reserved-import policy with top-level scaffold destinations derived from the emission map, the generated settings' `BASE_DIR` roots, the generated ignore roots and the CLI-owned `modules/` root. Rejecting controls: `django`, `tests`, `frontend`, `modules`, `htmlcov`, case-equivalent `makefile`, standard-library names, the generated project's declared dependency import roots (including `asgiref`, `sqlparse`, `yaml` and `pytest_django`) and the `quickscale_modules_*` namespace fail in plan, YAML validation and generation before any project file is written; accepting controls: a default package and a distinct explicit package generate and pass `manage.py check`. Total open **S2 17** (S1 0 · S3 37 · S4 10); the watchlist stays **44**.
 - 2026-11-20 — `restore-retry-cannot-clear-after-unresolved-attempt` · **Still open, narrowed.** SA473 closes earlier finished in-place attempts under the verified lease. Unfinished and unresolved cross-database predecessors still block before the runner. No unfenced clear is proposed. See the current finding.
 - 2026-11-20 — `public-list-pagination-non-unique-order` · **Accepted.** Recorded 2026-11-19 user decision at `docs/technical/roadmap.md:89`. No seed or bulk import with tied timestamps surfaced; removed from the open table and retained with its trigger.

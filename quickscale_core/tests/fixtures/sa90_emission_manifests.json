@@ -87,7 +87,8 @@
       "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative.",
       "sa413-log-redaction": "Regenerated 2026-11-15 \u2014 generated settings wire the shared log redaction filter in base/local/production and production's mail_admins handler uses the redacting error-mail handler (SA413). testproject/settings/{base,local,production}.py hashes updated in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
       "sa480": "Regenerated 2026-11-20 \u2014 the generated Dockerfile copies poetry.lock as a required build input instead of an optional glob, matching generation's new fail-closed lock requirement (SA480). 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa487": "Regenerated 2026-11-20 \u2014 the generated theme emits the managed frontend/src/quickscaleRoutes.ts dev-proxy route list from each installed module's declared URL mount, and frontend/vite.config.ts imports QS_DEV_PROXY_ROUTES instead of hand-listing module mounts (SA487). New generated path in all three variants: frontend/src/quickscaleRoutes.ts; re-hashed per variant: frontend/vite.config.ts. All unrelated paths, hashes, and modes remain authoritative."
+      "sa487": "Regenerated 2026-11-20 \u2014 the generated theme emits the managed frontend/src/quickscaleRoutes.ts dev-proxy route list from each installed module's declared URL mount, and frontend/vite.config.ts imports QS_DEV_PROXY_ROUTES instead of hand-listing module mounts (SA487). New generated path in all three variants: frontend/src/quickscaleRoutes.ts; re-hashed per variant: frontend/vite.config.ts. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa494": "Regenerated 2026-11-20 \u2014 the generated .dockerignore and .gitignore derive their local-settings exclusions from the runtime's `LOCAL_SETTINGS_FILENAMES` (`settings.ini` and `.env`), excluding each from the three directories python-decouple searches while keeping `frontend/.env` for the Vite build (SA494). 2 fixture hashes updated per variant: .dockerignore and .gitignore. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -152,7 +153,7 @@
   "react_default": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "09310d3f1e185ad648c1d24f7b010a4bc7613bae4fc4d0a11fb2fe647bdabc08"
+      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
     },
     ".editorconfig": {
       "mode": "644",
@@ -176,7 +177,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "50bfa0b1a6a57111d31ae813fe91f0bbf3c9941fb42fef85b9fa5f8002a2862b"
+      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
@@ -510,7 +511,7 @@
   "react_empty": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "09310d3f1e185ad648c1d24f7b010a4bc7613bae4fc4d0a11fb2fe647bdabc08"
+      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
     },
     ".editorconfig": {
       "mode": "644",
@@ -534,7 +535,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "50bfa0b1a6a57111d31ae813fe91f0bbf3c9941fb42fef85b9fa5f8002a2862b"
+      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
@@ -868,7 +869,7 @@
   "react_selected": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "09310d3f1e185ad648c1d24f7b010a4bc7613bae4fc4d0a11fb2fe647bdabc08"
+      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
     },
     ".editorconfig": {
       "mode": "644",
@@ -892,7 +893,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "50bfa0b1a6a57111d31ae813fe91f0bbf3c9941fb42fef85b9fa5f8002a2862b"
+      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",

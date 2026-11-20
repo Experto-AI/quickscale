@@ -419,6 +419,10 @@ def _check_target(
                 reason="declared text cannot be resolved for this project",
             )
         text = data.decode("utf-8", errors="replace")
+        # A user-owned file may be checked out with CRLF endings; normalize the
+        # pair.  A bare CR is not a line separator to Docker or Git, so it must
+        # not manufacture a rule boundary the file's readers do not see.
+        text = text.replace("\r\n", "\n")
         if contains not in text:
             return ContentCheckResult(
                 step_id=step.id,

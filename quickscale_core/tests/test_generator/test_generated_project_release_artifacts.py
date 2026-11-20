@@ -23,14 +23,17 @@ from quickscale_core.generator.runtime_database import runtime_db_template_conte
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
     DJANGO_CONSTRAINT,
+    POSTGRES_DOCKER_TAG,
     POSTGRES_PATCH_VERSION,
     POSTGRES_VERSION,
     PYTHON_CONSTRAINT,
+    PYTHON_DOCKER_TAG,
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
     QS_CORE_PIN,
     QS_UI_PIN,
 )
+from quickscale_core.runtime._env_retirement import LOCAL_SETTINGS_FILENAMES
 
 _TEMPLATE_DIR = (
     Path(quickscale_core.__file__).resolve().parent / "generator" / "templates"
@@ -56,12 +59,15 @@ def _render(template_name: str, **overrides: object) -> str:
         "python_version": PYTHON_VERSION,
         "python_patch_version": PYTHON_PATCH_VERSION,
         "python_constraint": PYTHON_CONSTRAINT,
+        "python_docker_tag": PYTHON_DOCKER_TAG,
         "django_constraint": DJANGO_CONSTRAINT,
         "django_ci_version": DJANGO_CI_MATRIX_VERSION,
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
+        "postgres_docker_tag": POSTGRES_DOCKER_TAG,
         "quickscale_core_pin": QS_CORE_PIN,
         "quickscale_ui_pin": QS_UI_PIN,
+        "local_settings_filenames": LOCAL_SETTINGS_FILENAMES,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }
@@ -108,6 +114,69 @@ def _write_destinations(command_block: str) -> set[str]:
 def _normalize(path: str) -> str:
     """Normalize a project-relative path for comparison with emitted paths."""
     return path.strip("'\"").removeprefix("./").rstrip("/")
+
+
+def _ignore_entries(template_name: str) -> list[str]:
+    """Return the non-comment entries of a rendered generated ignore file."""
+    return [
+        line.strip()
+        for line in _render(template_name).splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def _dockerignore_regex(pattern: str) -> str:
+    """Translate one emitted ``.dockerignore`` pattern to a full-path regex.
+
+    Covers the forms the generated file emits — literal text, ``*`` and ``?``
+    within one path segment, ``[...]`` character classes, and ``**/``
+    matching zero or more leading directories — and nothing else.  The
+    generated file emits no ``!`` exception, so the membership helper fails
+    loudly on one instead of claiming Docker semantics it does not implement.
+    """
+    parts: list[str] = []
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            parts.append(r"(?:[^/]+/)*")
+            index += 3
+        elif pattern.startswith("**", index):
+            parts.append(r".*")
+            index += 2
+        elif pattern[index] == "*":
+            parts.append(r"[^/]*")
+            index += 1
+        elif pattern[index] == "?":
+            parts.append(r"[^/]")
+            index += 1
+        elif pattern[index] == "[":
+            end = pattern.find("]", index + 1)
+            assert end != -1, f"unterminated character class in {pattern!r}"
+            parts.append(pattern[index : end + 1])
+            index = end + 1
+        else:
+            parts.append(re.escape(pattern[index]))
+            index += 1
+    return "".join(parts)
+
+
+def _excluded_from_build_context(relative_path: str, patterns: list[str]) -> bool:
+    """Whether Docker would omit *relative_path* from the build context.
+
+    Patterns are anchored at the context root, as Docker's own matcher is, so
+    the template writes ``**/`` where a nested match is wanted.  A pattern
+    that matches a file or any parent directory excludes the path.
+    """
+    parts = relative_path.split("/")
+    candidates = ["/".join(parts[:depth]) for depth in range(1, len(parts) + 1)]
+    for pattern in patterns:
+        assert not pattern.startswith("!"), (
+            "the build-context helper does not implement .dockerignore exception lines"
+        )
+        regex = _dockerignore_regex(pattern.removeprefix("/").removesuffix("/"))
+        if any(re.fullmatch(regex, candidate) for candidate in candidates):
+            return True
+    return False
 
 
 def test_write_destination_scanner_detects_a_clobbering_example() -> None:
@@ -184,6 +253,97 @@ def test_rendered_gitignore_ignores_the_vite_build_output() -> None:
     }
 
     assert "/static/frontend/" in entries
+
+
+def test_rendered_ignore_files_cover_every_supported_local_settings_input() -> None:
+    """Both ignore files derive their local-config entries from one runtime list."""
+    from decouple import AutoConfig
+
+    # python-decouple is the authority on which local settings files the
+    # generated settings read; the runtime list mirrors its own order.
+    assert LOCAL_SETTINGS_FILENAMES == tuple(AutoConfig.SUPPORTED)
+
+    dockerignore = _ignore_entries(".dockerignore.j2")
+    gitignore = _ignore_entries(".gitignore.j2")
+    for filename in LOCAL_SETTINGS_FILENAMES:
+        for directory in ("", "testproject/", "testproject/settings/"):
+            assert f"{directory}{filename}" in dockerignore
+        assert filename in gitignore
+
+
+def test_emitted_build_context_excludes_local_settings_and_keeps_deployment_inputs() -> (
+    None
+):
+    """A Docker build of the emitted project keeps every deployment input.
+
+    The dummy local files stand in for a developer's `settings.ini` and `.env`
+    at the project root and beside the settings package, the two places
+    python-decouple can find them.
+    """
+    emitted = set(
+        get_generator_emission_mapping(_TEMPLATE_DIR, package_name="testproject")
+    )
+    patterns = _ignore_entries(".dockerignore.j2")
+
+    deployment_inputs = (
+        "manage.py",
+        "start.sh",
+        "predeploy.sh",
+        "Dockerfile",
+        "docker-compose.yml",
+        "pyproject.toml",
+        "poetry.lock",
+        ".env.example",
+        "db/init.sql",
+        "scripts/lint.sh",
+        "templates/base.html",
+        "frontend/package.json",
+        "testproject/settings/base.py",
+    )
+    for path in deployment_inputs:
+        assert path in emitted, f"not an emitted path: {path}"
+        assert not _excluded_from_build_context(path, patterns), path
+
+    for filename in LOCAL_SETTINGS_FILENAMES:
+        for directory in ("", "testproject/", "testproject/settings/"):
+            secret = f"{directory}{filename}"
+            assert _excluded_from_build_context(secret, patterns), secret
+
+    assert not _excluded_from_build_context("testproject/settings/local.py", patterns)
+    # Vite reads its own env file while the frontend-builder stage runs; it is
+    # a build input, not a Django local-settings file, so it stays visible.
+    assert not _excluded_from_build_context("frontend/.env", patterns)
+    assert not _excluded_from_build_context("frontend/.env.local", patterns)
+
+
+def test_rendered_compose_builds_from_the_root_dockerignore() -> None:
+    """The backend build context is the project root the .dockerignore covers."""
+    compose = yaml.safe_load(_render("docker-compose.yml.j2"))
+    build = compose["services"]["backend"]["build"]
+
+    assert build["context"] == "."
+    assert build["dockerfile"] == "Dockerfile"
+
+
+def test_sa494_adoption_witness_accepts_the_emitted_ignore_files(
+    tmp_path: Path,
+) -> None:
+    """The packaged manual step verifies against the fresh emitted files."""
+    from quickscale_core.contracts.adoption_checks import check_contract_content
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa494-local-settings-build-exclusions"
+    )
+    (tmp_path / ".dockerignore").write_text(_render(".dockerignore.j2"))
+    (tmp_path / ".gitignore").write_text(_render(".gitignore.j2"))
+
+    results = check_contract_content(step, tmp_path, package="testproject")
+
+    assert results
+    assert all(result.passed for result in results), results
 
 
 def test_rendered_pyproject_declares_the_redis_cache_client() -> None:
