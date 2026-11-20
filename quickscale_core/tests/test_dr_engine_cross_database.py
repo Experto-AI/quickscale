@@ -1100,6 +1100,18 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
             "resolve_guarded_backup_connection",
             return_value=SimpleNamespace(settings=dict(TARGET_SETTINGS)),
         ),
+        # The forward preflight sees an empty target; this test owns the
+        # lost-source window, not target compatibility.
+        patch.object(
+            _restore,
+            "_target_schema_object_names",
+            return_value=(frozenset(), {}),
+        ),
+        patch.object(
+            _restore._primitives,
+            "_archive_schema_object_names",
+            return_value=None,
+        ),
         patch.object(
             _restore,
             "_core_execute_restore_for_resolved_source",

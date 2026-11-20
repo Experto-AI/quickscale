@@ -764,3 +764,50 @@ class TestArchiveTableNames:
             return_value=completed,
         ):
             assert _archive_table_names(Path("dump")) is None
+
+    def test_unicode_line_separator_stays_in_the_table_name(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout=("215; 1259 16385 TABLE public \u2028django_migrations postgres\n"),
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            names = _archive_table_names(Path("dump"))
+
+        assert names == frozenset({"public.\u2028django_migrations"})
+
+    def test_an_ambiguous_row_leaves_the_probe_unsupported(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout=(
+                "215; 1259 16385 TABLE public django_migrations postgres\n"
+                "216; 1259 16385 TABLE  audit entry postgres\n"
+            ),
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            assert _archive_table_names(Path("dump")) is None
+
+    def test_a_dotted_identifier_leaves_the_probe_unsupported(self) -> None:
+        completed = primitives_module.subprocess.CompletedProcess(
+            args=["pg_restore", "--list", "dump"],
+            returncode=0,
+            stdout="215; 1259 16385 TABLE public a.django_migrations postgres\n",
+            stderr="",
+        )
+        with patch.object(
+            primitives_module.subprocess,
+            "run",
+            return_value=completed,
+        ):
+            assert _archive_table_names(Path("dump")) is None

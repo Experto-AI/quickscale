@@ -152,7 +152,6 @@ operation or failed release proof that requires early delivery.
 | SA499 | Make website-migration verification own its Compose project | 4 | SA509 | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 3 | — | Required |
-| SA515 | Reject incompatible forward-restore targets before replacement | 4 | — | Required |
 | SA516 | Use the shared schema authority in native development | 3 | — | Required |
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
@@ -164,7 +163,7 @@ operation or failed release proof that requires early delivery.
 | SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA517 | Prepare the exclusive maintenance restore path | 4 | SA515 | Required |
+| SA517 | Prepare the exclusive maintenance restore path | 4 | — | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 4 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 4 | SA517, SA526 | Required |
@@ -271,15 +270,15 @@ a join and reads the merged files.
 | 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505 → SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA515 → SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA485 → SA486 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
 Track 2: — ─────────────────────────────► SA502 … SA547 → SA577 ───────► SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
-Track 4: SA515 → SA517 … SA500 ─────────► — ───────────────────────────► SA556 … SA576
-Next ready work: SA485 (Track 1), SA502 (Track 2), SA515 (Track 4); Track 3 is delivering SA505+SA582
+Track 4: SA517 … SA500 ─────────────────► — ───────────────────────────► SA556 … SA576
+Next ready work: SA485 (Track 1), SA517 (Track 4); Track 2 is delivering QST1; Track 3 is delivering SA505+SA582
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -287,13 +286,13 @@ Next ready work: SA485 (Track 1), SA502 (Track 2), SA515 (Track 4); Track 3 is d
 | 1 | SA485 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
-| 4 | SA515 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 4 | SA517 | no: SA572 is in progress | — | — | — | SA572 |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
 critical path to SA579 is about eight slots on each of Tracks 1, 3 and 4. Track 4 holds the restore
-path and migration-verification tooling before release. SA572 landed the serving credential
-boundary; SA485 consumes it, and SA515's remaining `dr_engine` change follows the landed files. SA564 and
+path and migration-verification tooling before release. SA515's target inventory and SA572's
+serving credential boundary are delivered; SA485 consumes the credential contract. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -1156,13 +1155,7 @@ audits, `docs/planning/`, commit messages and branch names.
 
 #### Migration-bound audit work
 
-- [ ] **SA515 — Reject incompatible forward-restore targets before replacement. Tier 2-full, Track 4.**
-  Before migration. **Ownership** DR target inventory and forward-restore preflight. **Scope and
-  acceptance** Compare target schema and archive migration evidence under the same target admission
-  as the restore runner, or reject in-place forward restore until compatibility can be proved.
-  Refuse target-only relations that would invalidate forward migration. Prove refusal before any
-  write and preserve known-good and empty-target restores. **Decision** D3.
-  **Audit** T21 D3. **Dependencies** —.
+- [x] **SA515 — Reject incompatible forward-restore targets before replacement.**
 
 - [ ] **SA517 — Prepare the exclusive maintenance restore path. Tier 2-full, Track 4.**
   Before migration. **Ownership** restore admission, M5 runbook and scratch PostgreSQL drills.
@@ -1173,7 +1166,7 @@ audits, `docs/planning/`, commit messages and branch names.
   retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
   finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
   writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
-  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** SA515.
+  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** —.
 
 - [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 4.**
   Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**

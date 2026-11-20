@@ -4103,7 +4103,8 @@ class TestExecuteApplySteps:
                     verbose_docker=False,
                 )
 
-        mock_generate_new_project.assert_called_once_with(
+        mock_generate_new_project.assert_called_once()
+        assert mock_generate_new_project.call_args.args == (
             ctx.qs_config,
             ctx.output_path,
             False,
@@ -5110,9 +5111,12 @@ class TestExecuteApplySteps:
     # F12.3a: Pre-embed recovery coverage                                 #
     # ------------------------------------------------------------------ #
 
-    def test_generation_failure_aborts_apply_before_git_init(self):
-        """Pre-embed generation failure must abort apply before git init
-        and before advisory lock acquisition."""
+    def test_generation_failure_aborts_apply_before_git_init(self, tmp_path: Path):
+        """A new target's generation failure aborts before git init and lock.
+
+        An existing target takes the lock before regeneration; this test
+        exercises the new-target path, where no journal can exist yet.
+        """
         with patch(
             "quickscale_cli.commands._generation._generate_new_project",
             side_effect=click.Abort(),
@@ -5125,7 +5129,7 @@ class TestExecuteApplySteps:
                 ) as mock_lock_cls:
                     ctx = Mock()
                     ctx.existing_state = None
-                    ctx.output_path = Path("/tmp/proj")
+                    ctx.output_path = tmp_path / "proj"
 
                     with pytest.raises(click.Abort):
                         _execute_apply_steps(
@@ -5194,8 +5198,10 @@ class TestExecuteApplySteps:
             no_modules=False,
         )
 
-        # Pre-embed generation was called
-        mock_generate_new_project.assert_called_once_with(
+        # Pre-embed generation was called; publication passes its admission
+        # callbacks as keywords.
+        mock_generate_new_project.assert_called_once()
+        assert mock_generate_new_project.call_args.args == (
             ctx.qs_config,
             ctx.output_path,
             False,
@@ -6799,10 +6805,10 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
     ):
         """Recovery rerun: migration gate re-evaluates with refreshed context.
 
-        Pre-lock ``ctx.existing_state`` is None (no authoritative state.yml,
-        only a recovery ledger).  After ``_refresh_context_after_lock``
-        populates state from the ledger, the migration gate must see an
-        existing project and schedule local migrations.
+        The pre-lock context carries the recovered project state;
+        ``_refresh_context_after_lock`` replaces it with the resumed delta.
+        The migration gate must see the refreshed existing project and defer
+        local migrations to the destructive phase.
         """
 
         def _simulate_recovery_rerun(ctx):
@@ -6859,11 +6865,22 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
             )
         )
 
-        # Pre-lock: existing_state is None so a stale pre-lock capture
-        # would set existing_project=False.  The fix must use the
-        # post-refresh ctx.existing_state instead.
+        # A recovery rerun that reached the post-embed snapshot has
+        # authoritative state; the refresh below updates it with the resumed
+        # delta.  The migration gate must use the post-refresh context, not
+        # the pre-lock capture.
         ctx = Mock()
-        ctx.existing_state = None
+        ctx.existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-06-21T00:00:00",
+            ),
+            modules={},
+        )
         ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()

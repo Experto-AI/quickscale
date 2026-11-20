@@ -21,24 +21,17 @@ from quickscale_core.apply import (
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
 import quickscale_cli.commands._apply_intent as _apply_intent
+import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
-import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._steps_lock as _steps_lock
 import quickscale_cli.commands._embedding as _embedding
-from quickscale_cli.commands._contract_vintage_support import (
-    applied_mechanical_step_classes,
-)
-from quickscale_cli.commands.contract_vintage import (
-    record_automatic_contract_adoption,
-    record_contract_adoption,
-)
 import quickscale_cli.commands._runtime as _runtime
-import quickscale_core.project_state_manager as _project_state_manager
 from quickscale_cli.commands._steps_helpers import (
     _dependency_setup_flags as _dependency_setup_flags,
     _run_mutable_config_step as _run_mutable_config_step,
@@ -69,65 +62,95 @@ def _execute_apply_steps(
     # Drift is non-fatal: apply reconciles the two at finalize time.
     _state._warn_version_drift_for_apply(ctx.output_path, ctx.qs_config)
 
-    # Generate (and normalize before its initial commit) the project before
-    # any state mutation.  Existing targets were already normalized under the
-    # locked path or wait there.
-    _generation._prepare_apply_project(ctx, force)
-
-    # Acquire advisory lock after project directory exists but before any
-    # state mutation. For new projects, the directory was just created by
-    # project generation. For existing projects, it already exists.
-    lock = _advisory_lock.AdvisoryLock(ctx.output_path, operation="apply")
-    try:
-        lock.acquire()
-    except _advisory_lock.AdvisoryLockContentionError as error:
-        click.secho(f"❌ {error}", fg="red", err=True)
-        raise click.Abort() from error
-
-    try:
-        proceed, split_ref_overrides = _steps_lock._run_locked_apply_gates(
-            ctx,
-            no_modules=no_modules,
-            no_docker=no_docker,
-            split_ref_overrides=split_ref_overrides,
-            split_refs_from_branches=split_refs_from_branches,
-            non_interactive=non_interactive,
+    lock: Any = None
+    target_has_content = _steps_lock._apply_target_has_content(ctx.output_path)
+    prelock_publishable_empty = getattr(ctx, "expected_publishable_empty", None)
+    if not isinstance(prelock_publishable_empty, bool):
+        prelock_publishable_empty = not target_has_content or (
+            _generation._target_is_publishable_empty(ctx.output_path)
         )
-        if not proceed:
-            return
+    if target_has_content:
+        # An existing target can carry a sibling journal or a recovery record
+        # that a forced regeneration would replace before the locked admission
+        # check.  Take the one apply lock first, then admit and refresh under
+        # it, and keep that acquisition through generation, Git initialization
+        # and the step runner.
+        lock = _apply_lock._acquire_apply_lock(ctx.output_path)
+        try:
+            _operation_admission.enforce_project_admission(
+                ctx.output_path, operation="apply"
+            )
+            _state._refresh_regeneration_snapshot(ctx)
+            _apply_intent.enforce_pending_recovery_before_regeneration(ctx)
+            _generation._verify_publication_lock(lock, ctx.output_path)
+            _generation._prepare_apply_project(
+                ctx,
+                force,
+                apply_lock=lock,
+                require_empty=prelock_publishable_empty,
+            )
+            _steps_lock._run_locked_apply_sequence(
+                ctx,
+                force,
+                no_docker,
+                no_modules,
+                verbose_docker,
+                split_ref_overrides=split_ref_overrides,
+                split_refs_from_branches=split_refs_from_branches,
+                non_interactive=non_interactive,
+                locked_runner=_execute_apply_steps_locked,
+                verify_lock=lambda: _generation._verify_publication_lock(
+                    lock, ctx.output_path
+                ),
+            )
+        finally:
+            lock.release()
+        return
 
-        _execute_apply_steps_locked(
+    # An empty or never-created target cannot carry a sibling journal, so it
+    # may generate first.  Publication acquires the destination lock before
+    # its staged move and returns that held lock; this run adopts it so the
+    # same ownership covers Git initialization and the step runner.
+    lock = None
+    try:
+        _generation._prepare_apply_project(
+            ctx, force, require_empty=prelock_publishable_empty
+        )
+        late_lock = (
+            getattr(ctx, "late_apply_lock", None)
+            if isinstance(ctx, ApplyContext)
+            else None
+        )
+        if late_lock is not None:
+            ctx.late_apply_lock = None
+        lock = (
+            late_lock
+            if late_lock is not None
+            else _apply_lock._acquire_apply_lock(ctx.output_path)
+        )
+        _generation._verify_publication_lock(lock, ctx.output_path)
+        _steps_lock._run_locked_apply_sequence(
             ctx,
             force,
             no_docker,
             no_modules,
             verbose_docker,
-            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
             non_interactive=non_interactive,
+            locked_runner=_execute_apply_steps_locked,
+            verify_lock=lambda: _generation._verify_publication_lock(
+                lock, ctx.output_path
+            ),
         )
-
-        # Record the adoption after apply's own final state write, still under
-        # the lock, so the outer command never re-acquires it (SA207).  A
-        # confirmation records the verified steps and reports any failing
-        # target; without it, record every step the project proves with no
-        # flag (SA336b, SA336c2, SA336c4).
-        if _context._context_needs_adoption_refresh(ctx):
-            current_state = _project_state_manager.ProjectStateManager(
-                ctx.output_path
-            ).load_state()
-            if _context._context_confirms_contract_adoption(ctx):
-                record_contract_adoption(
-                    current_state,
-                    ctx.output_path,
-                    mechanical_classes=(
-                        applied_mechanical_step_classes(ctx.output_path)
-                    ),
-                )
-            else:
-                record_automatic_contract_adoption(current_state, ctx.output_path)
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
+        elif isinstance(ctx, ApplyContext):
+            pending = getattr(ctx, "late_apply_lock", None)
+            if pending is not None:
+                pending.release()
+                ctx.late_apply_lock = None
 
 
 def _resume_first_unsatisfied_step(

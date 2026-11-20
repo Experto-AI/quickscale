@@ -23,6 +23,8 @@ from psycopg2 import sql
 
 from django.db import connections
 
+from quickscale_core.dr_engine import _restore
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.primitives import _build_pg_restore_command
 from quickscale_core.generator.runtime_database import (
     render_runtime_db_grant_statements,
@@ -206,6 +208,22 @@ _FORWARD_PROJECT_MIGRATION_0002 = (
     '            model_name="projectnote",\n'
     '            name="body",\n'
     "            field=models.CharField(blank=True, max_length=200, null=True),\n"
+    "        ),\n"
+    "    ]\n"
+)
+
+_FORWARD_PROJECT_TARGET_ONLY_MIGRATION = (
+    "from django.db import migrations, models\n\n\n"
+    "class Migration(migrations.Migration):\n"
+    '    dependencies = [("projectapp", "0001_initial")]\n\n'
+    "    operations = [\n"
+    "        migrations.CreateModel(\n"
+    '            name="ProjectTag",\n'
+    "            fields=[\n"
+    '                ("id", models.BigAutoField(auto_created=True, '
+    'primary_key=True, serialize=False, verbose_name="ID")),\n'
+    '                ("label", models.CharField(max_length=100)),\n'
+    "            ],\n"
     "        ),\n"
     "    ]\n"
 )
@@ -1273,6 +1291,122 @@ def test_forward_restore_migrates_under_privileged_role_then_checks_serving_role
     )
     assert serving_check.returncode == 0, serving_check.stdout + serving_check.stderr
     assert f"QS_RUNTIME_ROLE={runtime_role}|False|False" in serving_check.stdout
+
+
+def test_forward_restore_allows_an_empty_database_and_restores(
+    two_scratch_databases: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    """The forward preflight allows a zero-object target and pg_restore fills it."""
+    source_url = two_scratch_databases["source_url"]
+    target_url = two_scratch_databases["target_url"]
+    target_name = two_scratch_databases["target"]
+
+    source = psycopg2.connect(source_url)
+    source.autocommit = True
+    try:
+        with source.cursor() as cursor:
+            cursor.execute(
+                "CREATE TABLE restore_probe (id integer PRIMARY KEY, payload text)"
+            )
+            cursor.execute("INSERT INTO restore_probe VALUES (1, 'captured')")
+    finally:
+        source.close()
+
+    dump_path = tmp_path / "empty-target-drill.dump"
+    dumped = subprocess.run(  # noqa: S603 - fixed argv list in a test
+        ["pg_dump", "--format=c", "--file", str(dump_path), source_url],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dumped.returncode == 0, dumped.stderr
+
+    settings = _restore_connection_settings(target_name)
+    _restore._require_forward_restore_target_compatible(
+        archive_path=dump_path,
+        backup_format="pg_dump_custom",
+        connection=ResolvedBackupConnection(
+            settings=settings,
+            url=None,
+            source="test",
+        ),
+        current_engine=str(settings["ENGINE"]),
+        allow_forward=True,
+    )
+    command, command_environment = _build_pg_restore_command(dump_path, settings)
+    restored = subprocess.run(  # noqa: S603 - fixed argv list in a test
+        command,
+        env={**os.environ, **(command_environment or {})},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert restored.returncode == 0, restored.stderr
+    assert _table_exists(target_url, "restore_probe") is True
+
+
+def test_forward_restore_refuses_a_target_only_migrated_table(
+    forward_restore_environment: dict[str, Any],
+) -> None:
+    """A newer applied migration on the target refuses before pg_restore."""
+    environment = forward_restore_environment["environment"]
+    database_url = forward_restore_environment["database_url"]
+
+    report = _forward_restore_report(environment)
+    forward_restore_environment["migration_0002_path"].write_text(
+        _FORWARD_PROJECT_TARGET_ONLY_MIGRATION,
+        encoding="utf-8",
+    )
+    applied = _run_django(
+        ["migrate", "--noinput"],
+        environment=_privileged_environment(environment),
+    )
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    assert _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
+    assert _table_exists(database_url, "projectapp_projecttag") is True
+
+    connection = psycopg2.connect(database_url)
+    connection.autocommit = True
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO projectapp_projectnote (title) VALUES (%s)",
+                ("target-only sentinel",),
+            )
+    finally:
+        connection.close()
+
+    refused = _execute_database_restore_via_adapter(report, environment=environment)
+
+    assert refused.returncode != 0
+    output = refused.stdout + refused.stderr
+    assert "in-place forward-restore target is not compatible" in output
+    assert "projectapp_projecttag" in output
+    assert _table_exists(database_url, "projectapp_projecttag") is True
+    assert _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
+    assert _project_note_titles(database_url) == ["target-only sentinel"]
+
+    connection = psycopg2.connect(database_url)
+    connection.autocommit = True
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("DROP TABLE projectapp_projecttag")
+            cursor.execute(
+                "DELETE FROM django_migrations "
+                "WHERE app = 'projectapp' AND name = '0002_projectnote_body'"
+            )
+    finally:
+        connection.close()
+
+    retried = _execute_database_restore_via_adapter(report, environment=environment)
+
+    assert retried.returncode == 0, retried.stdout + retried.stderr
+    payload = json.loads(retried.stdout)
+    assert payload["status"] == "completed"
+    assert "projectapp.0002_projectnote_body" in payload["migrate_message"]
+    assert _table_exists(database_url, "projectapp_projecttag") is True
+    assert _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
 
 
 def test_forward_restore_migration_failure_preserves_target_and_output(

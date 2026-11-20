@@ -29,6 +29,7 @@ import fcntl
 import os
 import secrets
 import socket
+import stat
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -137,6 +138,41 @@ class AdvisoryLock:
         """Return True if this instance currently holds the lock."""
         return self._acquired
 
+    def verify_ownership(self) -> bool:
+        """Return whether the lock pathname still names this acquisition.
+
+        A caller that publishes by pathname verifies this immediately before
+        a staged move: a renamed project directory, a removed lock, a different
+        inode, or a same-inode replacement with another owner's token means the
+        caller no longer owns the destination it admitted.  An unreadable path
+        is reported as False.
+        """
+        ownership = self._releasable_ownership()
+        if ownership is None:
+            return False
+        acquired_identity, acquired_pid, acquisition_token = ownership
+        try:
+            descriptor = os.open(
+                self.lock_path,
+                os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+            )
+        except OSError:
+            return False
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return False
+            if _file_identity_from_descriptor(descriptor) != acquired_identity:
+                return False
+            return _descriptor_matches_owner(
+                descriptor,
+                acquired_pid=acquired_pid,
+                acquisition_token=acquisition_token,
+            )
+        except OSError, UnicodeError, yaml.YAMLError:
+            return False
+        finally:
+            os.close(descriptor)
+
     def acquire(self) -> AdvisoryLockMetadata:
         """Acquire the advisory lock.
 
@@ -190,17 +226,32 @@ class AdvisoryLock:
             )
             _write_all(fd, payload.encode("utf-8"))
         except OSError as error:
-            try:
-                current_identity = _file_identity_from_path(self.lock_path)
-            except FileNotFoundError:
-                current_identity = None
-            if current_identity == acquired_identity:
-                self.lock_path.unlink(missing_ok=True)
+            self._remove_created_lock(acquired_identity)
             raise AdvisoryLockError(
                 f"Failed to acquire advisory lock {self.lock_path}: {error}"
             ) from error
+        except BaseException:
+            # A cancellation after the exclusive create must not strand the
+            # lock file.  The interrupted call may have been the identity read
+            # itself, so recover it from the still-open descriptor before
+            # removing only the inode this acquisition created.
+            identity = acquired_identity
+            if identity is None:
+                try:
+                    info = os.fstat(fd)
+                    identity = (info.st_dev, info.st_ino)
+                except OSError:
+                    identity = None
+            self._remove_created_lock(identity)
+            raise
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except BaseException:
+                # A cancellation at the close boundary must still release
+                # the created pathname before registration.
+                self._remove_created_lock(acquired_identity)
+                raise
 
         self._acquired = True
         self._metadata = metadata
@@ -243,6 +294,21 @@ class AdvisoryLock:
         ):
             return None
         return acquired_identity, acquired_pid, acquisition_token
+
+    def _remove_created_lock(self, identity: tuple[int, int] | None) -> None:
+        """Remove the lock pathname only while it is this created inode."""
+        if identity is None:
+            return
+        try:
+            current_identity = _file_identity_from_path(self.lock_path)
+        except OSError:
+            current_identity = None
+        if current_identity != identity:
+            return
+        try:
+            self.lock_path.unlink(missing_ok=True)
+        except OSError:
+            return
 
     def _remove_owned_lock(
         self,

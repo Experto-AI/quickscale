@@ -452,6 +452,7 @@ def _generate_minimal_project(
     qs_config: Any,
     output_path: Path,
     force: bool,
+    **_kwargs: Any,
 ) -> None:
     """Create the smallest generated-project layout needed for apply tests."""
     del force

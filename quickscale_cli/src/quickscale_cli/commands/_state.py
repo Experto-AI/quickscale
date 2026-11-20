@@ -12,6 +12,7 @@ import os
 import stat
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
@@ -307,6 +308,57 @@ def _load_apply_recovery_ledger(project_path: Path) -> _apply.RecoveryLedger | N
     ``StateError`` to existing callers.
     """
     return _get_apply_recovery_manager(project_path).load()
+
+
+def _refresh_regeneration_snapshot(ctx: Any) -> None:
+    """Re-read state and recovery presence under the apply lock.
+
+    The pre-lock guard cannot see a state file or recovery record another
+    process created while apply waited for the lock.  Refresh both before
+    deciding whether regeneration may replace the target, and refuse a record
+    that exists but cannot be read rather than treating it as absent.
+
+    Raises:
+        click.ClickException: When state or the recovery ledger exists but
+            cannot be read.
+    """
+    try:
+        loaded_state = _project_state_manager.ProjectStateManager(
+            ctx.output_path
+        ).load_state()
+    except _state_schema.StateError as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/state.yml: {error}. Fix or restore "
+            "it and re-run 'quickscale apply'."
+        ) from error
+    try:
+        recovery_ledger = _load_apply_recovery_ledger(ctx.output_path)
+    except (_apply.LedgerError, OSError, UnicodeError) as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error}. "
+            "Fix or clear the recovery ledger and re-run 'quickscale apply'."
+        ) from error
+    had_pending = getattr(ctx, "has_pending_post_embed_recovery", False) is True
+    if (
+        had_pending
+        and recovery_ledger is None
+        and loaded_state is None
+        and getattr(ctx, "discard_recovery", False) is not True
+    ):
+        # The pre-lock context saw a recovery record.  If that record vanished
+        # before the lock and no authoritative state.yml is available under
+        # the lock, the preflight state came only from the ledger; continuing
+        # would resume from a snapshot that no longer exists.  A concurrent
+        # completion that wrote state.yml before clearing the ledger is valid.
+        raise click.ClickException(
+            "The apply recovery ledger .quickscale/"
+            f"{_APPLY_RECOVERY_FILENAME} disappeared while apply waited for "
+            "the lock, and no authoritative .quickscale/state.yml exists. "
+            "Restore the ledger and re-run 'quickscale apply'."
+        )
+    if loaded_state is not None:
+        ctx.existing_state = loaded_state
+    ctx.has_pending_post_embed_recovery = recovery_ledger is not None
 
 
 def _load_legacy_ledger_state(project_path: Path) -> QuickScaleState | None:
