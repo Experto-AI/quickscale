@@ -682,6 +682,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     donor's `frontend/src/islands/quickscale/*.ts` shim as generated output and compares it with the
     recipient's managed copy instead of reporting it as project-owned, while a project's own
     islands under `frontend/src/islands/` stay project-owned.
+  - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
+    set and the process-mode classification, and the settings facade, organizations boot guard,
+    CLI, DR adapter and migration tooling read that one source instead of keeping command
+    allowlist copies.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

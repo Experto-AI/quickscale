@@ -15,6 +15,7 @@ from quickscale_cli.cli_help import (
     list_django_commands,
     validate_compose_service,
 )
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
@@ -56,7 +57,6 @@ from quickscale_cli.commands._development_up_errors import (
 
 VERIFY_COMPOSE_PROJECT_ENV_VAR = "QS_VERIFY_COMPOSE_PROJECT"
 _VERIFY_COMPOSE_PROJECT_PATTERN = re.compile(r"qs-sa117b-[0-9a-f]{32}\Z")
-_PRIVILEGED_DJANGO_COMMANDS = frozenset({"migrate", "createcachetable"})
 
 
 def _validated_verifier_compose_project() -> str | None:
@@ -517,8 +517,8 @@ def _run_docker_exec_command(
         container_name: Name of the target container.
         cmd_args: Command and arguments to execute inside the container.
         capture: When True, capture and echo output instead of streaming.
-        privileged_command: A sanctioned privileged Django command (one of
-            ``_PRIVILEGED_DJANGO_COMMANDS``).  Only then is
+        privileged_command: A sanctioned privileged Django command from the
+            runtime-owned ``PRIVILEGED_COMMANDS`` set.  Only then is
             ``QS_RUNTIME_DB_URL`` cleared, so the command runs under the
             superuser ``DATABASE_URL`` with the matching
             ``QS_PRIVILEGED_COMMAND`` exemption.  Every other command
@@ -527,7 +527,7 @@ def _run_docker_exec_command(
     """
     docker_cmd = ["docker", "exec"]
     if privileged_command is not None:
-        if privileged_command not in _PRIVILEGED_DJANGO_COMMANDS:
+        if privileged_command not in PRIVILEGED_COMMANDS:
             raise ValueError(f"Not a privileged Django command: {privileged_command!r}")
         docker_cmd.extend(
             [
@@ -625,9 +625,7 @@ def manage(args: tuple) -> None:
             container_name,
             cmd_args,
             capture=True,
-            privileged_command=args[0]
-            if args[0] in _PRIVILEGED_DJANGO_COMMANDS
-            else None,
+            privileged_command=args[0] if args[0] in PRIVILEGED_COMMANDS else None,
         )
 
     except subprocess.CalledProcessError as e:

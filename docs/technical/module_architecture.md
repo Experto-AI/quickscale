@@ -66,8 +66,8 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ✅ Include timestamps plus canonical installed module version/commit metadata for auditing
 - ✅ Never repair state from manual edits — reject an invalid format outright
 - ✅ Hold an advisory lock (`.quickscale/<name>.lock`, exclusive-create, fail-fast)
-  around every `state.yml` read/modify/write so concurrent `apply` fails closed
-  instead of racing
+  around every `state.yml` read/modify/write so concurrent apply, update and
+  remove operations fail closed instead of racing
 - ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds only the
   saga-model resume checkpoint, diagnostic progress, and the optional apply-intent
   identity (a nonsecret digest of the desired inputs and execution choices), and
@@ -75,7 +75,10 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   commit, module targets and the digests of the tracking files and module trees
   it writes; the next update resumes that set, refusing a commit or unrecorded
   change it would restore over, and applied state stays in `.quickscale/state.yml`.
-  `quickscale remove` refuses while the journal is pending.
+  `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
+  while the journal is pending; apply rechecks it under the operation lock
+  before any state write, and `quickscale update` refuses under that lock while
+  a pending apply recovery ledger exists.
 - ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
   desired/execution digest before step 1, refuses a changed, legacy, or
   newer-format recovery before any effect, and offers `--discard-recovery` as

@@ -23,6 +23,7 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 
 from quickscale_core.runtime import settings as facade
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 
 
 class TestFacadePublicSurface:
@@ -37,6 +38,7 @@ class TestFacadePublicSurface:
             "KNOWN_NON_DB_COMMANDS",
             "KNOWN_PRIVILEGED_COMMANDS",
             "NON_DB_FALLBACK_DB_URL",
+            "PRIVILEGED_COMMANDS",
             "RedactingAdminEmailHandler",
             "RedactionFilter",
             "compose_rest_framework",
@@ -57,9 +59,8 @@ class TestFacadePublicSurface:
             assert getattr(facade, symbol) is not None
 
     def test_privileged_and_non_db_allowlists(self) -> None:
-        assert facade.KNOWN_PRIVILEGED_COMMANDS == frozenset(
-            {"migrate", "createcachetable"}
-        )
+        assert facade.PRIVILEGED_COMMANDS is PRIVILEGED_COMMANDS
+        assert facade.KNOWN_PRIVILEGED_COMMANDS is PRIVILEGED_COMMANDS
         assert facade.KNOWN_NON_DB_COMMANDS == frozenset(
             {"collectstatic", "compilemessages"}
         )

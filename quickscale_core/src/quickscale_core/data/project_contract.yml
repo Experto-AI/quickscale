@@ -1945,3 +1945,22 @@ steps:
       - "Compare and manually adopt the current .dockerignore: for each supported local setting — `settings.ini` and `.env` — it names the project root, the package root and the settings package (`<package>/settings/`), the three directories python-decouple searches upward from the generated settings. Keep the `.env.local`, `.env.*.local` and `*.env` lines beside them, and keep `frontend/.env` visible because Vite reads it as a build input, not Django. Keep the block intact and verify no later `!` exception re-includes one of these files: the content check proves the exclusion lines are present, not that a later exception is absent. The Dockerfile copies the whole project context, so an unlisted local file is baked into the runtime image."
       - "Compare and manually adopt the current .gitignore: `settings.ini` and `.env` are ignored at every directory depth. Keep the block intact and verify no later `!` exception re-includes one of these files; the same content-check limit applies. Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once every target verifies. A project generated at this version already carries the lines; only an earlier project needs the edit."
       - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image. A rebuilt image protects only future builds: restrict or retire a registry or otherwise distributed copy that still carries the old layers, and rotate a credential that local file carried."
+
+  - id: sa484-runtime-privilege-owner
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the single runtime privilege-mode owner"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `privilege_mode()` and the one sanctioned `PRIVILEGED_COMMANDS` set, and the runtime settings facade, the orgs boot guard, the CLI and the migration tooling import that owner instead of keeping their own command allowlists. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded orgs module update is the manual step `sa484-orgs-privilege-owner`."
+
+  - id: sa484-orgs-privilege-owner
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "mode = privilege_mode()"
+    minimum: "0.90.0"
+    title: "Adopt the orgs boot guard's shared privilege classification"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the RLS boot guard classifies the process through `quickscale_core.runtime.privilege.privilege_mode()` and keeps only its two existing exemptions (a sanctioned privileged command or `QS_ALLOW_BYPASSRLS=1`); it no longer reads the selectors from the environment. The check reads the shipped guard, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

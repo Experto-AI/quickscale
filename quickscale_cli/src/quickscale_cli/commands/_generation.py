@@ -23,6 +23,7 @@ from quickscale_core.schema.state_schema import (
 
 # AF6 Phase 2 — core step bodies
 
+import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
@@ -197,6 +198,11 @@ def _prepare_apply_project(ctx: Any, force: bool) -> bool:
         click.echo("⏭️  Skipping project generation (project already exists)")
         return False
     _generate_new_project(ctx.qs_config, ctx.output_path, force)
+    # Generation proved its prerequisites, so the confirmed fresh target now
+    # normalizes before its initial commit.  A pre-generation refusal and a
+    # declined prompt leave the source bytes untouched, and no amend is needed
+    # to keep the pre-embed Git guard's tree clean.
+    _config._normalize_confirmed_fresh_context(ctx)
     _git_ops._init_git_with_config(ctx.output_path)
     return True
 

@@ -62,7 +62,7 @@ After SA372(a) the core, CLI and deploy reads in the next section use `QS_*`; `Q
 
 ### Direct `QS_` env reads in shipped source
 
-`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QS_BACKUPS_ALLOW_RESTORE` (`quickscale_modules_backups`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
+`QS_ALLOW_BYPASSRLS`, `QS_NON_DB_COMMAND`, `QS_PRIVILEGED_COMMAND` (generated production settings and `quickscale_core.runtime.privilege`), `QS_DEBUG` (CLI), `QS_ENVIRONMENT`, `QS_RUNTIME_DB_URL` and `QS_BACKUPS_ALLOW_RESTORE` (`quickscale_modules_backups`), and `QS_SIMULATE_MISSING_DEPS` (generated `manage.py`).
 
 `dr_engine/_connection.py` also reads `QS_BACKUPS_DB_URL` through a constant and refuses the retired `QUICKSCALE_BACKUP_DATABASE_URL` name.
 

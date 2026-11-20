@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.runtime.privilege import privileged_command_environment
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -372,7 +373,8 @@ def _run_post_restore_migration(
 
     The child is bound to the same restore target.  When the backup
     connection resolved a privileged URL, the launcher command mode
-    (``QS_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
+    (:func:`quickscale_core.runtime.privilege.privileged_command_environment`
+    selects ``QS_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
     ``QS_RUNTIME_DB_URL``) selects it.  A project that configures its
     already-privileged default connection directly inherits the same settings
     and connection configuration in the child instead.  Django's long-lived
@@ -382,13 +384,8 @@ def _run_post_restore_migration(
     environment.pop("QS_NON_DB_COMMAND", None)
     database_url = str(connection.url or "").strip()
     if database_url:
-        environment.update(
-            {
-                "QS_PRIVILEGED_COMMAND": "migrate",
-                "QS_RUNTIME_DB_URL": "",
-                "DATABASE_URL": database_url,
-            }
-        )
+        environment.update(privileged_command_environment("migrate"))
+        environment["DATABASE_URL"] = database_url
     else:
         # The project's own settings already define this privileged default
         # target; inherit them unchanged rather than inventing a URL.

@@ -467,7 +467,7 @@ def update(
         _module_shared._validate_update_environment()
 
         project_path = Path.cwd()
-        pending = _module_update_journal._update_journal_path(project_path).exists()
+        pending = _module_update_journal._update_journal_present(project_path)
         state = None
         if pending:
             # Recovery must not depend on the current state: an interrupted
@@ -517,6 +517,7 @@ def update(
             no_preview=no_preview,
             confirm_contract_adoption=confirm_contract_adoption,
             allow_local_changes=allow_local_changes,
+            resume_requested=pending,
         )
         _report_update_outcome(outcome)
 

@@ -41,6 +41,10 @@ adapters.  It re-exports all symbols from its sub-modules:
   shared purge error (registered history tables, dump exclusion, and restore
   re-application), loaded only when one of its symbols is requested.  The file
   journal that earlier releases wrote is retired.
+* ``runtime.privilege`` — the one database-privilege classification: the
+  sanctioned privileged-command set, the process mode, the bypass selector and
+  the command-mode environment for a privileged child.  Django-free, so the
+  facade imports it eagerly.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -70,6 +74,16 @@ import typing
 # generated project's Django dependency has been installed.  DR symbols remain
 # eager inside dr.py and are loaded on first access through _load_dr().
 from quickscale_core.runtime import manifest as _manifest  # noqa: F401
+from quickscale_core.runtime.privilege import (
+    PRIVILEGED_COMMANDS as PRIVILEGED_COMMANDS,
+    PRIVILEGE_MODE_BYPASS as PRIVILEGE_MODE_BYPASS,
+    PRIVILEGE_MODE_NON_DB as PRIVILEGE_MODE_NON_DB,
+    PRIVILEGE_MODE_PRIVILEGED as PRIVILEGE_MODE_PRIVILEGED,
+    PRIVILEGE_MODE_SERVING as PRIVILEGE_MODE_SERVING,
+    bypass_rls_enabled as bypass_rls_enabled,
+    privilege_mode as privilege_mode,
+    privileged_command_environment as privileged_command_environment,
+)
 
 #: Symbols served lazily by ``runtime.conventions`` (SA218).  The facade
 #: resolves them without importing the DR sub-module, so a Django process that
@@ -327,6 +341,15 @@ __all__ = [
     "read_purge_records",
     "remove_canonical_purge_record",
     "write_canonical_purge_record",
+    # One database-privilege classification (from privilege)
+    "PRIVILEGED_COMMANDS",
+    "PRIVILEGE_MODE_BYPASS",
+    "PRIVILEGE_MODE_NON_DB",
+    "PRIVILEGE_MODE_PRIVILEGED",
+    "PRIVILEGE_MODE_SERVING",
+    "bypass_rls_enabled",
+    "privilege_mode",
+    "privileged_command_environment",
     # Durable purge-history surface (from purge_authority)
     "LegacyPurgeJournalState",
     "PurgeAuthorityError",

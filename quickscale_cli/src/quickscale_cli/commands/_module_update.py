@@ -63,6 +63,7 @@ import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands._contract_vintage_support import (
@@ -658,16 +659,33 @@ def _run_update_under_lock(
     no_preview: bool,
     confirm_contract_adoption: bool,
     allow_local_changes: bool,
+    resume_requested: bool = False,
 ) -> _UpdateOutcome:
-    """Run the locked journaled update sequence."""
+    """Run the locked journaled update sequence.
+
+    *resume_requested* records that the preflight saw a pending journal and
+    skipped the fresh-update checks.  If that journal disappears while the
+    lock is acquired, the run refuses instead of starting a fresh transaction
+    without those checks.
+    """
     lock = _acquire_update_lock(project_path)
     try:
+        # A competing apply recovery ledger may have appeared after the
+        # preflight.  Re-read it under the shared lock before resuming a
+        # journaled set or starting any pull.
+        _operation_admission.enforce_project_admission(project_path, operation="update")
         journal = _module_update_journal._load_update_journal(project_path)
         if journal is not None:
             return _resume_journaled_update(
                 project_path,
                 journal,
                 confirm_contract_adoption=confirm_contract_adoption,
+            )
+        if resume_requested:
+            raise click.ClickException(
+                "The interrupted update journal .quickscale/update-journal.yml "
+                "disappeared while update waited for the project lock. "
+                "Re-run 'quickscale update'."
             )
 
         # Phase 2.3b: materialize authoritative state before any mutation.

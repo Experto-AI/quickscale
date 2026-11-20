@@ -3349,8 +3349,8 @@ class TestGeneratedProjectRuntimeSmoke:
             }
         )
         subprocess_env.pop("REDIS_URL", None)
-        # No QS_ALLOW_BYPASSRLS — the guard must pass via
-        # _is_privileged_command() recognising createcachetable.
+        # No QS_ALLOW_BYPASSRLS — the guard must pass because the shared
+        # privilege_mode() recognises createcachetable.
 
         result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "createcachetable"],

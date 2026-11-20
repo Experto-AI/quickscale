@@ -9,14 +9,18 @@ Design invariants
 -----------------
 * **One gate.**  :func:`enforce_apply_intent` runs once per apply, under the
   advisory lock, after the post-lock context refresh and split-ref expansion,
-  and before module embedding, provenance repair, step skipping, or
-  finalization.  Two narrow preflights run earlier: one keeps regeneration from
-  destroying a recovery record that has no authoritative state, and one keeps a
-  legacy snapshot migration from writing before the intent decision.
+  after the desired-source reread and the refreshed-delta gate, and before
+  module embedding, step skipping, or finalization.  A read-only
+  :func:`enforce_recorded_apply_intent` check runs before provenance repair so
+  a mismatched recorded ledger refuses before that state write.  Two narrow
+  preflights run earlier: one keeps regeneration from destroying a recovery
+  record that has no authoritative state, and one keeps a legacy snapshot
+  migration from writing before the intent decision.
 * **Bind before effect.**  A fresh invocation with work to do writes its
   canonical intent to ``.quickscale/apply-recovery.yml`` before step 1, so a
   crash at any later boundary keeps the completed prefix bound to those
-  inputs.
+  inputs.  Desired-state normalization and its source reread happen before
+  that bind, so a source-change refusal cannot leave a new pointer.
 * **Stable execution choices.**  Bulk ``--split-refs-from-branches`` intent is
   derived from the full desired module set, not the remaining embed delta, so
   the identical command keeps its identity after embedding completes.  Explicit
@@ -111,6 +115,42 @@ def enforce_apply_intent(
         _discard_and_rebind(ctx, intent)
         return
 
+    _refuse(match)
+
+
+def enforce_recorded_apply_intent(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool = False,
+) -> None:
+    """Refuse a mismatched recorded intent without binding a new ledger.
+
+    Callers run this before they rewrite desired state or bind a fresh
+    ledger: the adoption-only apply path, and the main apply path after its
+    first source reread and before the refreshed-delta gate and the YAML
+    write.  A pending operation recorded for a different configuration or
+    invocation must still refuse those writes.
+    """
+    intent = _build_invocation_intent(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_refs=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+    )
+    if intent is None:
+        return
+    ledger = _load_ledger(ctx)
+    if ledger is None:
+        return
+    match = _apply.classify_intent(ledger.intent, intent)
+    if match is _apply.IntentMatch.SAME:
+        return
+    if _discards_recovery(ctx):
+        return
     _refuse(match)
 
 
@@ -334,6 +374,7 @@ def _abort(title: str, detail: str) -> NoReturn:
 
 __all__ = [
     "enforce_apply_intent",
+    "enforce_recorded_apply_intent",
     "enforce_legacy_recovery_before_refresh",
     "enforce_pending_recovery_before_regeneration",
 ]

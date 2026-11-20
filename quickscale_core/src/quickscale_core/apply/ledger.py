@@ -42,6 +42,8 @@ No imports from ``quickscale_cli`` are permitted here; this module is pure
 
 from __future__ import annotations
 
+import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -360,7 +362,8 @@ class LedgerManager:
             or ``None`` if the file does not exist.
 
         Raises:
-            LedgerError: If the file exists but is malformed or inconsistent.
+            LedgerError: If the file exists but is unreadable, not a regular
+                file, malformed, or inconsistent.
                 "Inconsistent" includes: not a YAML mapping, missing the
                 required ``git_index_checkpoint`` field, ``step_progress``
                 containing a step id that is not in the
@@ -368,14 +371,54 @@ class LedgerManager:
                 ``intent`` section this reader cannot interpret (including a
                 format written by a newer QuickScale).
         """
-        if not self.ledger_file.exists():
-            return None
-
         try:
-            with open(self.ledger_file) as fh:
+            mode = self.ledger_file.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise LedgerError(
+                f"Failed to inspect recovery ledger {self.ledger_file}: {exc}"
+            ) from exc
+        if not stat.S_ISREG(mode):
+            raise LedgerError(
+                f"The recovery ledger {self.ledger_file} is not a regular file. "
+                "Fix or clear it before running 'quickscale apply'."
+            )
+
+        # Open non-blocking so a path swapped after the lstat cannot hang the
+        # reader, then validate the opened descriptor.
+        try:
+            descriptor = os.open(
+                self.ledger_file,
+                os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+            )
+        except OSError as exc:
+            # The lstat already observed a present record, so a failed open
+            # (including a swapped symlink or a vanished path) is a refusal.
+            raise LedgerError(
+                f"Failed to read recovery ledger {self.ledger_file}: {exc}"
+            ) from exc
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise LedgerError(
+                    f"The recovery ledger {self.ledger_file} changed to a "
+                    "non-regular file. Fix or clear it before running "
+                    "'quickscale apply'."
+                )
+            with os.fdopen(descriptor, "r", encoding="utf-8") as fh:
+                descriptor = -1
                 raw = yaml.safe_load(fh)
+        except LedgerError:
+            raise
+        except (OSError, UnicodeError) as exc:
+            raise LedgerError(
+                f"Failed to read recovery ledger {self.ledger_file}: {exc}"
+            ) from exc
         except yaml.YAMLError as exc:
             raise LedgerError(f"Failed to parse recovery ledger YAML: {exc}") from exc
+        finally:
+            if descriptor != -1:
+                os.close(descriptor)
 
         return _parse_ledger(raw)
 

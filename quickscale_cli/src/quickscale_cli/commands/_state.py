@@ -8,6 +8,8 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import copy
+import os
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -313,20 +315,71 @@ def _load_legacy_ledger_state(project_path: Path) -> QuickScaleState | None:
     New ledgers carry no state.  This compatibility read exists once to
     migrate an apply that was interrupted by a previous release into
     ``state.yml``; the snapshot is never written back to the ledger.
+
+    Raises:
+        LedgerError: When the ledger path is unreadable or not a regular file
+            (the compatibility reader must not block on a special file).
     """
     mgr = _get_apply_recovery_manager(project_path)
-    if not mgr.ledger_file.exists():
-        return None
     try:
-        raw = yaml.safe_load(mgr.ledger_file.read_text())
+        mode = mgr.ledger_file.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise _apply.LedgerError(
+            f"Failed to inspect legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
+    if not stat.S_ISREG(mode):
+        raise _apply.LedgerError(
+            f"The apply recovery ledger {mgr.ledger_file} is not a regular "
+            "file. Fix or clear it before running 'quickscale apply'."
+        )
+    # Open non-blocking so a path swapped after the lstat cannot hang the
+    # reader, then validate the opened file and parse that one read.  Handing
+    # the path back to StateManager.load would reopen it.
+    try:
+        descriptor = os.open(
+            mgr.ledger_file,
+            os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+        )
+    except OSError as error:
+        # The lstat already observed a present record, so a failed open
+        # (including a swapped symlink or a vanished path) is a refusal.
+        raise _apply.LedgerError(
+            f"Failed to read legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise _apply.LedgerError(
+                f"The apply recovery ledger {mgr.ledger_file} changed to a "
+                "non-regular file. Fix or clear it before running "
+                "'quickscale apply'."
+            )
+        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+            descriptor = -1
+            raw = yaml.safe_load(handle)
+    except _apply.LedgerError:
+        raise
+    except (OSError, UnicodeError) as error:
+        raise _apply.LedgerError(
+            f"Failed to read legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
     except yaml.YAMLError:
         return None
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+
     if not isinstance(raw, dict) or "project" not in raw:
         return None
-
-    manager = _state_schema.StateManager(project_path)
-    manager.state_file = mgr.ledger_file
-    return manager.load()
+    try:
+        return _state_schema.parse_state_document(raw)
+    except Exception as error:
+        # The direct parser bypasses StateManager.load's translation; keep
+        # the same typed boundary and name the record for the operator.
+        raise _apply.LedgerError(
+            f"Failed to load legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
 
 
 def _merge_legacy_recovery_state(

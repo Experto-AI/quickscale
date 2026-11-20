@@ -16,11 +16,9 @@ The guard is always active (regardless of ``QS_ORGS_MODE`` or
 2. ``QS_ALLOW_BYPASSRLS=1`` non-serving env-var escape hatch — for
    intentional single-tenant/development use.
 
-The module guard declares its sanctioned command set in
-``_PRIVILEGED_COMMANDS`` and checks it via ``_is_privileged_command()``
-(formerly ``_is_migrate_command()``, widened by a later fix). The generated
-production-settings validator, CLI producer, and launcher independently
-declare the same fail-closed contract.
+The boot guard asks the shared runtime privilege classifier
+(``quickscale_core.runtime.privilege.privilege_mode``) which exemptions apply,
+so the sanctioned command set and its interpretation have one owner.
 
 ``manage.py runserver``, gunicorn, and WSGI startup must all still
 fail closed under BYPASSRLS or SUPERUSER.  The old ``sys.argv``-based
@@ -56,8 +54,6 @@ from quickscale_modules_orgs.apps import (
     _install_priming_on_connection,
 )
 from quickscale_modules_orgs.checks import (
-    _PRIVILEGED_COMMANDS,
-    _is_privileged_command,
     check_rls_role,
 )
 from quickscale_modules_orgs.models import OrganizationMembership
@@ -289,71 +285,10 @@ def test_rls_guard_reports_when_mode_unset(settings: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _is_privileged_command: sanctioned QS_PRIVILEGED_COMMAND values
-# are exempt; unrecognised, empty, and non-DB vars are not
+# The exemption modes themselves are pinned in
+# quickscale_core.tests.test_runtime_privilege; the ready() tests below cover
+# how this guard consumes them.
 # ---------------------------------------------------------------------------
-
-
-def test_privileged_command_set_names_every_sanctioned_member() -> None:
-    """The module guard permits exactly the two stable Django built-ins."""
-    assert _PRIVILEGED_COMMANDS == frozenset({"migrate", "createcachetable"})
-
-
-def test_is_privileged_command_true_for_migrate() -> None:
-    """``QS_PRIVILEGED_COMMAND=migrate`` is a sanctioned value."""
-    with patch.dict(
-        os.environ,
-        {"QS_PRIVILEGED_COMMAND": "migrate"},
-        clear=True,
-    ):
-        assert _is_privileged_command() is True
-
-
-def test_is_privileged_command_true_for_createcachetable() -> None:
-    """``QS_PRIVILEGED_COMMAND=createcachetable`` is now sanctioned."""
-    with patch.dict(
-        os.environ,
-        {"QS_PRIVILEGED_COMMAND": "createcachetable"},
-        clear=True,
-    ):
-        assert _is_privileged_command() is True
-
-
-def test_is_privileged_command_false_when_privileged_command_unset() -> None:
-    """No env var set must NOT be detected — still catastrophic."""
-    with patch.dict(os.environ, {}, clear=True):
-        assert _is_privileged_command() is False
-
-
-def test_is_privileged_command_false_for_non_db_command() -> None:
-    """Non-DB command env vars must NOT be exempt."""
-    with patch.dict(
-        os.environ,
-        {"QS_NON_DB_COMMAND": "collectstatic"},
-        clear=True,
-    ):
-        assert _is_privileged_command() is False
-
-
-def test_is_privileged_command_false_for_empty_privileged_command() -> None:
-    """Empty string value must NOT be exempt."""
-    with patch.dict(
-        os.environ,
-        {"QS_PRIVILEGED_COMMAND": ""},
-        clear=True,
-    ):
-        assert _is_privileged_command() is False
-
-
-def test_is_privileged_command_false_for_unrecognised_value() -> None:
-    """Unrecognised ``QS_PRIVILEGED_COMMAND`` values must NOT be
-    exempt — the set is not a catch-all escape hatch."""
-    with patch.dict(
-        os.environ,
-        {"QS_PRIVILEGED_COMMAND": "unknown_value"},
-        clear=True,
-    ):
-        assert _is_privileged_command() is False
 
 
 # ---------------------------------------------------------------------------
@@ -502,19 +437,24 @@ def test_ready_raises_for_runserver_command(settings: Any) -> None:
 
 
 def test_ready_raises_for_collectstatic_command(settings: Any) -> None:
-    """``ready()`` MUST raise for non-DB management commands with BYPASSRLS."""
+    """A non-DB bootstrap command does not exempt a BYPASSRLS connection."""
     settings.QS_ORGS_MODE = "saas"
     settings.DEBUG = False
     mock_conn = _mock_postgres_connection(rolbypassrls=True)
 
     with patch("quickscale_modules_orgs.checks.connection", mock_conn):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(
+            os.environ,
+            {"QS_NON_DB_COMMAND": "collectstatic"},
+            clear=True,
+        ):
             config = QuickscaleOrgsConfig(
                 "quickscale_modules_orgs", quickscale_modules_orgs
             )
             with pytest.raises(ImproperlyConfigured) as exc_info:
                 config.ready()
 
+    assert "quickscale_orgs.E004" in str(exc_info.value)
     assert "BYPASSRLS" in str(exc_info.value)
     assert "NOBYPASSRLS" in str(exc_info.value)
 

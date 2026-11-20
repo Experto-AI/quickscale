@@ -287,6 +287,14 @@ class TestRuntimeAllExport:
             "validate_backup_artifact",
             "validate_module_options",
             "write_canonical_purge_record",
+            "PRIVILEGED_COMMANDS",
+            "PRIVILEGE_MODE_BYPASS",
+            "PRIVILEGE_MODE_NON_DB",
+            "PRIVILEGE_MODE_PRIVILEGED",
+            "PRIVILEGE_MODE_SERVING",
+            "bypass_rls_enabled",
+            "privilege_mode",
+            "privileged_command_environment",
         }
         actual = set(runtime.__all__)
         assert actual == expected, (

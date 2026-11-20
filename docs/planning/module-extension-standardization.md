@@ -25,9 +25,10 @@ What is already standardized:
 - **Module-to-module hooks**: go through `collect_capabilities` on `AppConfig`
   (`account_deletion_handlers`, `removal_obligations`, ...).
 - **Settings**: flat `QS_<MODULE>_*` naming, in every module. The unprefixed
-  `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND` that orgs' RLS boot guard reads are core's
-  runtime-role environment variables, a listed exception in Module Conventions rules 33 and 35,
-  not orgs settings. Orgs' app-label prefix constant, formerly `QS_APP_PREFIX`, is now
+  `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND` are core's runtime-role environment
+  variables, not orgs settings; orgs' RLS boot guard classifies them through
+  `quickscale_core.runtime.privilege` and no module reads them directly (Module Conventions
+  rule 35). Orgs' app-label prefix constant, formerly `QS_APP_PREFIX`, is now
   `MODULE_APP_LABEL_PREFIX` so it no longer looks like a setting.
 
 What is not standardized — the runtime "how do I change behavior" answer differs per module:

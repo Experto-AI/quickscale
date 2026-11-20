@@ -43,6 +43,7 @@ class ApplyContext:
     confirm_contract_adoption: bool = False
     acknowledge_contract_vintage: bool = False
     discard_recovery: bool = False
+    original_config_text: str | None = None
 
 
 @dataclass

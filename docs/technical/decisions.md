@@ -99,7 +99,9 @@ one-time scaffolding.
   change to a path it would restore, so it never restores over later operator
   work.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
-  while the journal is pending.
+  while the journal is pending. Apply repeats that check under the shared
+  operation lock before any state write, and `quickscale update` symmetrically
+  refuses under the same lock while a pending apply recovery ledger exists.
 - ✅ **A split tag becomes permanent at PyPI publication, not at push.** Before the
   core release for that version is published, `splits/<module>-module/<version>`
   has no external consumer, so a wrong tag is corrected by deleting it and
@@ -552,9 +554,11 @@ set as inline command prefixes — never as persistent environment configuration
 | ``QS_PRIVILEGED_COMMAND`` | ``migrate``, ``createcachetable`` | ``predeploy.sh`` / ``quickscale manage`` (inline prefix) | ``DATABASE_URL`` (superuser) |
 | ``QS_NON_DB_COMMAND`` | ``collectstatic``, ``compilemessages`` | ``Dockerfile`` build step (inline prefix) | Dummy ``postgresql://`` URL |
 
-The sanctioned privileged set is exactly the two Django built-ins above. Each of
-the four enforcing stations keeps an independent fail-closed refusal, and a
-cross-station regression test requires their declarations to agree.
+The sanctioned privileged set is exactly the two Django built-ins above. The
+runtime privilege module owns the set and the process-mode classification; the
+settings facade, the organizations boot guard, the CLI and the migration tooling
+import that owner, and the launcher names the commands it selects. The refusal
+stays fail-closed at each enforcement point.
 
 **Related:** [Fail-Hard Principle](#fail-hard-principle) (the mutual-exclusion
 check and missing-arg validation follow fail-hard); [Multi-tenant SaaS
@@ -582,9 +586,9 @@ and the structured-logging helpers.
 - ✅ Every generated project declares the bounded `quickscale-core` lockstep
   pin (`>=X.Y.0,<X.(Y+1).0`) in its `pyproject.toml`, including zero-module
   projects.
-- ✅ The privileged-command contract test holds the facade's
-  `KNOWN_PRIVILEGED_COMMANDS` declaration in place of the retired template
-  copy.
+- ✅ The runtime privilege module holds the one privileged-command set; the
+  settings facade re-exports it as `KNOWN_PRIVILEGED_COMMANDS` in place of the
+  retired template copy.
 - ✅ The website-migration tool checks that effective settings select their
   database through `resolve_runtime_database_url`: it rewrites a recognized
   pre-facade block onto the facade and refuses an unrecognized inline copy of
@@ -721,7 +725,7 @@ disappears or a privacy-first/EU-only default becomes policy: Plausible, then Ma
 - RLS enforces only when the app connects as the restricted `NOSUPERUSER/NOBYPASSRLS` runtime role selected by `QS_RUNTIME_DB_URL`
 - Generated runtime serving now fails closed when `QS_RUNTIME_DB_URL` is unset; only the named privileged command paths intentionally use the superuser `DATABASE_URL`
 - **Always-on boot guard:** `orgs.QuickscaleOrgsConfig.ready()` asserts `rolbypassrls=false AND rolsuper=false` on every boot where `QS_PRIVILEGED_COMMAND` is unset or set to an unrecognised value — regardless of `QS_ORGS_MODE` or `DEBUG`. Raises `ImproperlyConfigured` if the connected role has BYPASSRLS and/or SUPERUSER unless one of the two explicit exemptions applies. Its `pg_roles` read is the one deliberate database access from `ready()`: no later hook is guaranteed before a gunicorn/WSGI process serves, so the eager guard stays and Django's generic app-initialization `RuntimeWarning` is suppressed around that single read:
-  1. `QS_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `QS_RUNTIME_DB_URL` so these operations run under the superuser role (correct and deliberate). The two-command contract is independently declared by the `orgs` module guard (`_PRIVILEGED_COMMANDS` in `checks.py`), the `quickscale_core.runtime.settings` facade, the CLI producer, and the generated `predeploy.sh` launcher; none is a single source of truth, and all four must remain fail-closed and aligned.
+  1. `QS_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `QS_RUNTIME_DB_URL` so these operations run under the superuser role (correct and deliberate). The sanctioned set and the process-mode classification are owned once by `quickscale_core.runtime.privilege`; the settings facade, the orgs boot guard, the CLI and the migration tooling import that owner, and the generated `predeploy.sh` launcher names the two commands it selects. The contract stays fail-closed and aligned.
   2. `QS_ALLOW_BYPASSRLS=1` — non-serving environment-variable escape hatch for intentional single-tenant/development use. Generated production settings refuse it while serving; it remains a development and test allowance only.
 - `predeploy.sh` deliberately unsets `QS_RUNTIME_DB_URL` for `migrate` and `createcachetable` and runs no serving process; supplied argv exits 2 without a privileged path. `start.sh` provisions the runtime role, runs no schema work, and `runserver`/`gunicorn` must still use the restricted runtime role
 - `quickscale manage` clears `QS_RUNTIME_DB_URL` only for those two sanctioned commands; every other management command (for example `createsuperuser`) runs under the restricted runtime role, which the boot guard requires

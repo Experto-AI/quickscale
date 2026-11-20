@@ -1180,17 +1180,20 @@ def test_locked_apply_path_records_confirmation_on_no_delta(
     handle_delta = Mock()
     execute_locked = Mock()
     regenerate = Mock(return_value=True)
+    repair = Mock()
 
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
-    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", Mock())
+    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", repair)
     monkeypatch.setattr(_context, "_handle_delta_and_existing_state", handle_delta)
     monkeypatch.setattr(_steps, "_execute_apply_steps_locked", execute_locked)
     monkeypatch.setattr(_context, "_regenerate_managed_wiring_for_apply", regenerate)
 
     _steps._execute_apply_steps(ctx, False, True, True)
 
-    assert handle_delta.call_count == 0
+    assert handle_delta.call_count == 1
+    assert handle_delta.call_args.kwargs["has_pending_adoption"] is True
+    repair.assert_called_once_with(ctx)
     assert execute_locked.call_count == 0
     regenerate.assert_called_once_with(ctx, ["orgs"])
     reloaded = ProjectStateManager(tmp_path).load_state()

@@ -16,16 +16,10 @@ from scripts.module_conventions.core import (
     _string_assignments,
 )
 
-# Rule 35's listed exceptions.  The env-var rename (SA372) is complete, so only
-# the ``QS_`` spellings stay listed: orgs' RLS boot guard reads core's two
-# runtime-role variables before settings load, and backups' restore gate reads
-# the one-shot destructive-restore flag the DR engine must not read itself and
-# ``apply`` does not project as a setting.
-CORE_RUNTIME_ROLE_ENV_VARS = (
-    "QS_ALLOW_BYPASSRLS",
-    "QS_PRIVILEGED_COMMAND",
-)
-
+# Rule 35's listed exception.  The env-var rename (SA372) is complete, so only
+# the ``QS_`` spelling stays listed: backups' restore gate reads the one-shot
+# destructive-restore flag the DR engine must not read itself and ``apply`` does
+# not project as a setting.
 BACKUPS_RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"
 
 

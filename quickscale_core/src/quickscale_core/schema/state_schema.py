@@ -435,6 +435,27 @@ def build_state_payload(
     return data
 
 
+def parse_state_document(data: Any) -> QuickScaleState:
+    """Build a state object from an already-read YAML mapping.
+
+    Callers that must read a recovery file once (so a path cannot be swapped
+    between a validation open and a second open) use this shared parser
+    instead of handing the path back to :meth:`StateManager.load`.
+
+    Raises:
+        StateError: When *data* is not a mapping or a section is malformed.
+    """
+    if not isinstance(data, dict):
+        raise StateError("State file must be a YAML mapping")
+    return QuickScaleState(
+        version=data.get("version", "1"),
+        project=_parse_state_project(data.get("project", {})),
+        modules=_parse_state_modules(data),
+        managed_files=_parse_state_managed_files(data),
+        managed_regions=_parse_state_managed_regions(data),
+    )
+
+
 class StateManager:
     """Manages state file operations for QuickScale projects"""
 
@@ -466,21 +487,7 @@ class StateManager:
             with open(self.state_file) as f:
                 data = yaml.safe_load(f)
 
-            if not isinstance(data, dict):
-                raise StateError("State file must be a YAML mapping")
-
-            project = _parse_state_project(data.get("project", {}))
-            modules = _parse_state_modules(data)
-            managed_files = _parse_state_managed_files(data)
-            managed_regions = _parse_state_managed_regions(data)
-
-            return QuickScaleState(
-                version=data.get("version", "1"),
-                project=project,
-                modules=modules,
-                managed_files=managed_files,
-                managed_regions=managed_regions,
-            )
+            return parse_state_document(data)
         except yaml.YAMLError as e:
             raise StateError(f"Failed to parse state file: {e}") from e
         except Exception as e:

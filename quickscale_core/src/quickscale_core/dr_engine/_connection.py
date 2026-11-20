@@ -19,6 +19,11 @@ never exported to serving workers: it reaches only child processes — the
 ``pg_dump``/``pg_restore`` command and, after a DR snapshot restore, the fresh
 privileged migration child bound to the same target.
 
+The process's privilege mode belongs to
+``quickscale_core.runtime.privilege``; this module only resolves the maintenance
+connection an operation explicitly requests and never classifies the serving
+process on its own.
+
 The retired ``QUICKSCALE_BACKUP_DATABASE_URL`` and ``QS_BACKUP_DATABASE_URL``
 names are refused, not read: they differ from the backups family by one letter,
 so a deployment left on an old name would otherwise fall through to
