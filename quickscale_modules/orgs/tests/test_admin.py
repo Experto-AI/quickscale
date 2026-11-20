@@ -3,13 +3,14 @@
 import uuid
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django.contrib import admin
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import Client, RequestFactory
+from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -362,6 +363,41 @@ def _request_with_session(
     return request
 
 
+def _actor(*, superuser: bool, user_id: int = 1) -> Any:
+    """Build a minimal request actor for the authorization branches."""
+    return type(
+        "FakeUser",
+        (),
+        {
+            "is_superuser": superuser,
+            "is_authenticated": True,
+            "pk": user_id,
+        },
+    )()
+
+
+def _create_non_operator(username: str) -> Any:
+    """Create a real non-superuser account for membership checks."""
+    return get_user_model().objects.create_user(
+        username=username,
+        email=f"{username}@example.com",
+        password="secret123",
+    )
+
+
+def _add_membership(
+    user: Any,
+    organization: Organization,
+    role: OrgRole = OrgRole.MEMBER,
+) -> OrganizationMembership:
+    """Give *user* a membership in *organization*."""
+    return OrganizationMembership.objects.create(
+        user=user,
+        organization=organization,
+        role=role,
+    )
+
+
 # ---------------------------------------------------------------------------
 # _explicit_org_from_request
 # ---------------------------------------------------------------------------
@@ -444,6 +480,7 @@ class TestResolveActiveOrgId:
             {"organization": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _actor(superuser=True)
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
@@ -456,12 +493,14 @@ class TestResolveActiveOrgId:
             {"organization__id__exact": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _actor(superuser=True)
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
     def test_falls_back_to_session(self, rf: RequestFactory, org: Organization) -> None:
         """Session value is used when no explicit selection is present."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = _actor(superuser=True)
         result = _resolve_active_org_id(request)
         assert result == org.pk
 
@@ -475,6 +514,7 @@ class TestResolveActiveOrgId:
     ) -> None:
         """Invalid UUID in session produces ``None``."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: "bad-uuid"})
+        request.user = _actor(superuser=True)
         assert _resolve_active_org_id(request) is None
 
     def test_explicit_selection_persists_to_session(
@@ -486,6 +526,7 @@ class TestResolveActiveOrgId:
             {"organization": str(org.pk)},
         )
         request.session = {}  # type: ignore[assignment]
+        request.user = _actor(superuser=True)
         _resolve_active_org_id(request)
         assert request.session.get(ACTIVE_ORG_SESSION_KEY) == str(org.pk)
 
@@ -516,9 +557,11 @@ class TestResolveActiveOrgId:
             ACTIVE_ORG_SESSION_KEY: str(org_b.pk),
             DEBUG_AS_ORG_SESSION_KEY: str(org_a.pk),
         }  # type: ignore[assignment]
-        request.user = type("FakeUser", (), {"is_superuser": False})()
+        user = _create_non_operator("view-as-fallthrough")
+        _add_membership(user, org_b)
+        request.user = user
         result = _resolve_active_org_id(request)
-        # Should fall through to session persistence.
+        # Should fall through to the authorized session persistence.
         assert result == org_b.pk
 
     def test_view_as_ignored_when_not_set(
@@ -526,8 +569,372 @@ class TestResolveActiveOrgId:
     ) -> None:
         """When VIEW-AS is not active, falls through to other sources."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = _actor(superuser=True)
         result = _resolve_active_org_id(request)
         assert result == org.pk
+
+
+# ---------------------------------------------------------------------------
+# Authorized admin org selector
+# ---------------------------------------------------------------------------
+
+
+class TestAuthorizedAdminOrgScope:
+    """Explicit and retained admin scope pass one authorized selector."""
+
+    def test_member_explicit_selection_is_allowed_outside_saas(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A non-operator member may select their own organization outside SaaS."""
+        user = _create_non_operator("member-explicit")
+        _add_membership(user, org)
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        assert _resolve_active_org_id(request) == org.pk
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    def test_non_member_explicit_selection_is_denied_outside_saas(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A non-operator without membership is refused outside SaaS."""
+        user = _create_non_operator("non-member-explicit")
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        assert _resolve_active_org_id(request) is None
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+
+    def test_member_session_scope_is_allowed_outside_saas(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A retained selection is re-authorized for a member outside SaaS."""
+        user = _create_non_operator("member-session")
+        _add_membership(user, org)
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = user
+
+        assert _resolve_active_org_id(request) == org.pk
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    def test_non_member_session_scope_is_cleared_outside_saas(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A stale retained selection is cleared for a non-member."""
+        user = _create_non_operator("non-member-session")
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = user
+
+        assert _resolve_active_org_id(request) is None
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_non_operator_member_selection_is_denied(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """SaaS is owner-only even when the non-operator is a member."""
+        user = _create_non_operator("saas-member-explicit")
+        _add_membership(user, org)
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        assert _resolve_active_org_id(request) is None
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_non_operator_session_scope_is_preserved_for_the_tenant(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A SaaS denial leaves the tenant-facing workspace selection intact."""
+        user = _create_non_operator("saas-member-session")
+        _add_membership(user, org)
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = user
+
+        assert _resolve_active_org_id(request) is None
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    def test_refused_foreign_selection_preserves_a_valid_prior_scope(
+        self, rf: RequestFactory, org_a: Organization, org_b: Organization
+    ) -> None:
+        """A denied explicit selection does not replace the retained scope."""
+        user = _create_non_operator("prior-scope")
+        _add_membership(user, org_a)
+        request = rf.post("/admin/", {"organization": str(org_b.pk)})
+        request.session = {ACTIVE_ORG_SESSION_KEY: str(org_a.pk)}  # type: ignore[assignment]
+        request.user = user
+
+        assert _resolve_active_org_id(request) is None
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org_a.pk)
+        # A later request with no explicit selection still resolves org A.
+        follow_up = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org_a.pk)})
+        follow_up.user = user
+        assert _resolve_active_org_id(follow_up) == org_a.pk
+
+    def test_malformed_explicit_selection_is_denied_not_fallen_back(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A present malformed selection is refused instead of using a fallback."""
+        user = _create_non_operator("malformed-explicit")
+        _add_membership(user, org)
+        request = rf.post("/admin/", {"organization": "not-a-uuid"})
+        request.session = {ACTIVE_ORG_SESSION_KEY: str(org.pk)}  # type: ignore[assignment]
+        request.user = user
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"]["reason"] == "malformed-selection"
+        assert "not-a-uuid" not in str(mock_logger.warning.call_args)
+
+    def test_blank_explicit_selection_is_denied_not_fallen_back(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A present blank selection is refused instead of using a fallback."""
+        user = _create_non_operator("blank-explicit")
+        _add_membership(user, org)
+        request = rf.post("/admin/", {"organization": ""})
+        request.session = {ACTIVE_ORG_SESSION_KEY: str(org.pk)}  # type: ignore[assignment]
+        request.user = user
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"]["reason"] == "malformed-selection"
+
+    def test_blank_retained_selection_is_denied_and_logged(
+        self, rf: RequestFactory
+    ) -> None:
+        """A present blank retained value is cleared and denied with a record."""
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: ""})
+        request.user = _actor(superuser=True)
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"]["reason"] == "malformed-selection"
+
+    def test_malformed_retained_selection_is_denied_and_logged(
+        self, rf: RequestFactory
+    ) -> None:
+        """A malformed retained selection is cleared and denied with a record."""
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: "bad-uuid"})
+        request.user = _actor(superuser=True)
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"]["reason"] == "malformed-selection"
+
+    def test_nonexistent_explicit_selection_is_denied_without_replacing_the_session(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A deleted organization's UUID is not persisted or logged as a switch."""
+        missing = uuid.uuid4()
+        request = rf.post("/admin/", {"organization": str(missing)})
+        request.session = {ACTIVE_ORG_SESSION_KEY: str(org.pk)}  # type: ignore[assignment]
+        request.user = _actor(superuser=True)
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"] == {
+            "actor_id": 1,
+            "organization_id": str(missing),
+            "organization_name": None,
+            "organization_slug": None,
+            "organization_ref": str(missing)[:18],
+            "path": "/admin/",
+            "reason": "organization-not-found",
+        }
+        mock_logger.info.assert_not_called()
+
+    def test_successful_switch_is_logged_with_actor_org_and_path(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A successful explicit switch records actor, organization and path."""
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = _actor(superuser=True, user_id=41)
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) == org.pk
+
+        mock_logger.info.assert_called_once()
+        _, kwargs = mock_logger.info.call_args
+        assert kwargs["extra"] == {
+            "actor_id": 41,
+            "organization_id": str(org.pk),
+            "organization_name": org.name,
+            "organization_slug": org.slug,
+            "organization_ref": str(org.pk)[:18],
+            "path": "/admin/",
+        }
+
+    def test_unauthenticated_actor_is_denied(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """An unauthenticated actor cannot select a scope."""
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = type(
+            "Anonymous",
+            (),
+            {"is_superuser": False, "is_authenticated": False, "pk": None},
+        )()
+
+        assert _resolve_active_org_id(request) is None
+
+    def test_authenticated_actor_without_a_pk_is_denied(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """An actor without a primary key fails closed before the membership read."""
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = type(
+            "NoPk",
+            (),
+            {"is_superuser": False, "is_authenticated": True, "pk": None},
+        )()
+
+        assert _resolve_active_org_id(request) is None
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_denied_scope_is_logged_with_actor_org_path_and_reason(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A denied scope request records actor, organization, path and reason."""
+        user = _create_non_operator("denied-log")
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            assert _resolve_active_org_id(request) is None
+
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"] == {
+            "actor_id": user.pk,
+            "organization_id": str(org.pk),
+            "organization_name": org.name,
+            "organization_slug": org.slug,
+            "organization_ref": str(org.pk)[:18],
+            "path": "/admin/",
+            "reason": "saas-owner-only",
+        }
+
+    @pytest.mark.django_db
+    def test_admin_view_as_denial_is_logged_with_actor_org_and_path(
+        self, rf: RequestFactory, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A non-operator VIEW-AS attempt records who asked for which org and where."""
+        import logging
+
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        organization = Organization.objects.create(
+            name="North-Atlantic-Labs-2026",
+            slug="north-atlantic-labs-2026",
+        )
+        admin_instance = OrganizationAdmin(Organization, AdminSite())
+        request = rf.get(
+            f"/admin/quickscale_orgs/organization/{organization.slug}/debug/view-as/"
+        )
+        request.user = _actor(superuser=False, user_id=77)
+
+        with (
+            patch.object(admin_instance, "message_user"),
+            caplog.at_level(logging.WARNING, logger="quickscale_modules_orgs.admin"),
+        ):
+            response = admin_instance._admin_view_as_view(
+                request, org_slug=organization.slug
+            )
+
+        assert response.status_code == 302
+        record = caplog.records[-1]
+        assert getattr(record, "actor_id") == 77
+        assert getattr(record, "organization_slug") == organization.slug
+        assert getattr(record, "organization_name") == organization.name
+        assert getattr(record, "organization_ref") == str(organization.pk)[:18]
+        assert getattr(record, "path") == (
+            f"/admin/quickscale_orgs/organization/{organization.slug}/debug/view-as/"
+        )
+        output = JsonFormatter().format(record)
+        assert f"organization_ref={str(organization.pk)[:18]}" in output
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_audit_record_survives_the_shipped_json_formatter(
+        self,
+        rf: RequestFactory,
+        org: Organization,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The shipped formatter retains the actor, organization, path and reason."""
+        import logging
+
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        user = _create_non_operator("formatter-proof")
+        request = rf.post("/admin/", {"organization": str(org.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_orgs.admin"):
+            assert _resolve_active_org_id(request) is None
+
+        record = caplog.records[-1]
+        output = JsonFormatter().format(record)
+
+        assert f"organization={org.name}" in output
+        assert "/admin/" in output
+        assert "reason=saas-owner-only" in output
+        assert str(user.pk) in output
+
+    @pytest.mark.django_db
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_audit_ref_survives_a_redacted_name_and_slug(
+        self, rf: RequestFactory, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A stable, redaction-safe identifier survives a token-shaped name/slug."""
+        import logging
+
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        organization = Organization.objects.create(
+            name="North-Atlantic-Labs-2026",
+            slug="north-atlantic-labs-2026",
+        )
+        user = _create_non_operator("redacted-name-proof")
+        request = rf.post("/admin/", {"organization": str(organization.pk)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = user
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_orgs.admin"):
+            assert _resolve_active_org_id(request) is None
+
+        output = JsonFormatter().format(caplog.records[-1])
+
+        assert f"organization_ref={str(organization.pk)[:18]}" in output
+        assert "reason=saas-owner-only" in output
 
 
 # ---------------------------------------------------------------------------
@@ -542,6 +949,7 @@ class TestOrgDbContext:
     def test_sets_contextvar(self, rf: RequestFactory, org: Organization) -> None:
         """Inside the context manager, the ContextVar should be set."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
         with _org_db_context(request):
             assert get_current_org_id() == org.id
 
@@ -552,6 +960,7 @@ class TestOrgDbContext:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
         with _org_db_context(request):
             assert get_current_org_id() == org.id
         assert get_current_org_id() == prior
@@ -561,6 +970,7 @@ class TestOrgDbContext:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf)
+        request.user = _actor(superuser=False)
         with _org_db_context(request):
             assert get_current_org_id() is None
         assert get_current_org_id() == prior
@@ -579,6 +989,7 @@ class TestOrgDbContext:
         finally:
             reset_current_org_id()
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
         with _org_db_context(request):
             titles = list(SocialLink.objects.all().values_list("title", flat=True))
             assert titles == ["Test Link"]
@@ -590,6 +1001,7 @@ class TestOrgDbContext:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
         with pytest.raises(RuntimeError):
             with _org_db_context(request):
                 raise RuntimeError("simulated error")
@@ -600,6 +1012,7 @@ class TestOrgDbContext:
     ) -> None:
         """The validated org ID should be stored on the request."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
         with _org_db_context(request):
             assert request._validated_org_id == org.id
 
@@ -610,6 +1023,22 @@ class TestOrgDbContext:
         # Use a non-existent UUID
         bogus = uuid.uuid4()
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(bogus)})
+        request.user = _actor(superuser=True)
+        with _org_db_context(request):
+            assert get_current_org_id() is None
+            assert request._validated_org_id is None
+        assert ACTIVE_ORG_SESSION_KEY not in request.session
+
+    def test_denied_scope_skips_the_operator_default(
+        self, rf: RequestFactory, org: Organization
+    ) -> None:
+        """A denied selection stays unscoped instead of opening the default org."""
+        Organization.objects.get_system_org()
+        missing = uuid.uuid4()
+        request = rf.post("/admin/", {"organization": str(missing)})
+        request.session = {}  # type: ignore[assignment]
+        request.user = _actor(superuser=True)
+
         with _org_db_context(request):
             assert get_current_org_id() is None
             assert request._validated_org_id is None
@@ -619,6 +1048,7 @@ class TestOrgDbContext:
     ) -> None:
         """When no org context exists, validated_org_id is None."""
         request = _request_with_session(rf)
+        request.user = _actor(superuser=False)
         with _org_db_context(request):
             assert request._validated_org_id is None
 
@@ -846,6 +1276,289 @@ class TestTenantModelAdminEndToEnd:
         assert response.status_code == 200
         assert "Test Link" in response.content.decode("utf-8")
 
+    def _staff_member_client(
+        self,
+        username: str,
+        organization: Organization,
+        *,
+        codename: str = "view_sociallink",
+    ) -> Client:
+        """Return a signed-in non-superuser staff client that is a member."""
+        from django.contrib.auth.models import Permission
+
+        user = get_user_model().objects.create_user(
+            username=username,
+            email=f"{username}@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="quickscale_social",
+                codename=codename,
+            )
+        )
+        OrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+        client = Client()
+        client.force_login(user)
+        return client
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_staff_filter_cannot_scope_to_a_member_org(
+        self, org: Organization
+    ) -> None:
+        """SaaS is owner-only, so a non-operator member's filter is refused."""
+        from quickscale_modules_social.models import SocialLink
+
+        set_current_org_id(org.pk)
+        try:
+            SocialLink.objects.create(
+                title="SaaS Scoped Link",
+                url="https://www.linkedin.com/company/saas-scoped/",
+                organization=org,
+            )
+        finally:
+            reset_current_org_id()
+
+        client = self._staff_member_client("saas-scope-staff", org)
+        response = client.get(
+            reverse("admin:quickscale_social_sociallink_changelist"),
+            {"organization__id__exact": str(org.pk)},
+        )
+        content = response.content.decode("utf-8")
+
+        assert response.status_code == 200
+        assert "SaaS Scoped Link" not in content
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_staff_retained_session_scope_is_preserved(
+        self, org: Organization
+    ) -> None:
+        """A valid retained SaaS workspace selection is preserved on admin denial."""
+        from quickscale_modules_social.models import SocialLink
+
+        set_current_org_id(org.pk)
+        try:
+            SocialLink.objects.create(
+                title="SaaS Session Link",
+                url="https://www.linkedin.com/company/saas-session/",
+                organization=org,
+            )
+        finally:
+            reset_current_org_id()
+
+        client = self._staff_member_client("saas-session-staff", org)
+        self._set_session_org(client, org.id)
+        response = client.get(reverse("admin:quickscale_social_sociallink_changelist"))
+
+        assert response.status_code == 200
+        assert "SaaS Session Link" not in response.content.decode("utf-8")
+        assert client.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    @pytest.mark.parametrize("raw_filter", ["", "not-a-uuid"])
+    def test_malformed_social_filter_is_refused_without_redirect(
+        self, admin_client: Client, org: Organization, raw_filter: str
+    ) -> None:
+        """A stock related-field changelist returns 400, not a scope redirect."""
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(org.pk)
+        session.save()
+        response = admin_client.get(
+            reverse("admin:quickscale_social_sociallink_changelist"),
+            {"organization__id__exact": raw_filter},
+        )
+
+        assert response.status_code == 400
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    def test_repeated_malformed_social_filter_is_refused(
+        self,
+        admin_client: Client,
+        org_a: Organization,
+        org_b: Organization,
+    ) -> None:
+        """A repeated filter is refused without changing either session value."""
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(org_a.pk)
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(org_b.pk)
+        session.save()
+        url = reverse("admin:quickscale_social_sociallink_changelist")
+
+        response = admin_client.get(
+            f"{url}?organization__id__exact=not-a-uuid"
+            f"&organization__id__exact={org_b.pk}"
+        )
+
+        assert response.status_code == 400
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(org_a.pk)
+        assert admin_client.session[DEBUG_AS_ORG_SESSION_KEY] == str(org_b.pk)
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_malformed_filter_is_refused_under_a_live_view_as(
+        self,
+        admin_client: Client,
+        org_a: Organization,
+        org_b: Organization,
+    ) -> None:
+        """A malformed filter is refused before a live VIEW-AS can take over."""
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(org_a.pk)
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(org_b.pk)
+        session.save()
+        response = admin_client.get(
+            reverse("admin:quickscale_social_sociallink_changelist"),
+            {"organization__id__exact": "not-a-uuid"},
+        )
+
+        assert response.status_code == 400
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(org_a.pk)
+        assert admin_client.session[DEBUG_AS_ORG_SESSION_KEY] == str(org_b.pk)
+
+    def test_malformed_social_filter_records_an_audit_denial(
+        self, admin_client: Client
+    ) -> None:
+        """The early filter rejection still records the denial without raw input."""
+        with patch("quickscale_modules_orgs.admin.logger") as mock_logger:
+            response = admin_client.get(
+                reverse("admin:quickscale_social_sociallink_changelist"),
+                {"organization__id__exact": "not-a-uuid"},
+            )
+
+        assert response.status_code == 400
+        mock_logger.warning.assert_called_once()
+        _, kwargs = mock_logger.warning.call_args
+        assert kwargs["extra"]["reason"] == "malformed-selection"
+        assert "not-a-uuid" not in str(mock_logger.warning.call_args)
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_owner_can_select_a_tenant(
+        self, admin_client: Client, org: Organization
+    ) -> None:
+        """The platform owner keeps the explicit tenant selection in SaaS mode."""
+        from quickscale_modules_social.models import SocialLink
+
+        set_current_org_id(org.pk)
+        try:
+            SocialLink.objects.create(
+                title="SaaS Owner Link",
+                url="https://www.linkedin.com/company/saas-owner/",
+                organization=org,
+            )
+        finally:
+            reset_current_org_id()
+
+        response = admin_client.get(
+            reverse("admin:quickscale_social_sociallink_changelist"),
+            {"organization__id__exact": str(org.pk)},
+        )
+
+        assert response.status_code == 200
+        assert "SaaS Owner Link" in response.content.decode("utf-8")
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(org.pk)
+
+    def test_denied_add_is_refused_before_save(
+        self, org_a: Organization, org_b: Organization
+    ) -> None:
+        """A non-member cannot write a row for an organization they do not belong to."""
+        from quickscale_modules_social.models import SocialLink
+
+        client = self._staff_member_client(
+            "denied-add-staff",
+            org_a,
+            codename="add_sociallink",
+        )
+        response = client.post(
+            reverse("admin:quickscale_social_sociallink_add"),
+            {
+                "title": "Denied Add",
+                "description": "",
+                "organization": str(org_b.pk),
+                "provider_name": "",
+                "url": "https://www.linkedin.com/company/denied-add/",
+                "display_order": "0",
+                "is_published": "on",
+            },
+        )
+
+        assert response.status_code == 403
+        for organization in (org_a, org_b):
+            with org_scope(organization):
+                assert not SocialLink.objects.filter(title="Denied Add").exists()
+
+    @override_settings(QS_ORGS_MODE="saas")
+    def test_saas_staff_add_denial_terminates_and_preserves_the_workspace(
+        self, org_a: Organization
+    ) -> None:
+        """A SaaS non-operator's add denial is terminal and keeps the tenant session."""
+        from quickscale_modules_social.models import SocialLink
+
+        client = self._staff_member_client(
+            "saas-denied-add-staff",
+            org_a,
+            codename="add_sociallink",
+        )
+        self._set_session_org(client, org_a.id)
+
+        response = client.get(reverse("admin:quickscale_social_sociallink_add"))
+
+        assert response.status_code == 403
+        assert client.session[ACTIVE_ORG_SESSION_KEY] == str(org_a.pk)
+        with org_scope(org_a):
+            assert SocialLink.objects.filter(organization=org_a).count() == 0
+
+    def test_member_add_for_own_org_succeeds(self, org_a: Organization) -> None:
+        """A member's add for their own organization keeps working."""
+        from quickscale_modules_social.models import SocialLink
+
+        client = self._staff_member_client(
+            "allowed-add-staff",
+            org_a,
+            codename="add_sociallink",
+        )
+        response = client.post(
+            reverse("admin:quickscale_social_sociallink_add"),
+            {
+                "title": "Allowed Add",
+                "description": "",
+                "organization": str(org_a.pk),
+                "provider_name": "",
+                "url": "https://www.linkedin.com/company/allowed-add/",
+                "display_order": "0",
+                "is_published": "on",
+            },
+        )
+
+        assert response.status_code == 302
+        with org_scope(org_a):
+            assert SocialLink.objects.filter(title="Allowed Add").exists()
+
+    def test_non_saas_member_staff_filter_can_scope(self, org: Organization) -> None:
+        """Outside SaaS an existing permitted member path keeps its access."""
+        from quickscale_modules_social.models import SocialLink
+
+        set_current_org_id(org.pk)
+        try:
+            SocialLink.objects.create(
+                title="Solo Scoped Link",
+                url="https://www.linkedin.com/company/solo-scoped/",
+                organization=org,
+            )
+        finally:
+            reset_current_org_id()
+
+        client = self._staff_member_client("solo-scope-staff", org)
+        response = client.get(
+            reverse("admin:quickscale_social_sociallink_changelist"),
+            {"organization__id__exact": str(org.pk)},
+        )
+
+        assert response.status_code == 200
+        assert "Solo Scoped Link" in response.content.decode("utf-8")
+
 
 # ---------------------------------------------------------------------------
 # TenantModelAdmin — platform-operator default organization
@@ -962,6 +1675,50 @@ class TestTenantModelAdminDefaultOrg:
         assert response.status_code == 200
         assert system_form.title in content
         assert org_form.title not in content
+
+    @pytest.mark.parametrize("raw_filter", ["", "not-a-uuid"])
+    def test_malformed_explicit_filter_does_not_fall_back_to_system(
+        self, admin_client: Client, raw_filter: str
+    ) -> None:
+        """A malformed filter refuses the request instead of showing System rows."""
+        from quickscale_modules_orgs.models import Organization
+
+        form, _submission = _create_system_form_and_submission()
+        system_org = Organization.objects.get_system_org()
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(system_org.pk)
+        session.save()
+
+        response = admin_client.get(
+            reverse("admin:quickscale_forms_form_changelist"),
+            {"organization__id__exact": raw_filter},
+        )
+
+        assert response.status_code == 400
+        assert form.title not in response.content.decode("utf-8")
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(system_org.pk)
+
+    def test_forms_repeated_filter_under_view_as_is_refused(
+        self,
+        admin_client: Client,
+        org_a: Organization,
+        org_b: Organization,
+    ) -> None:
+        """Forms refuses repeated malformed filters without changing either key."""
+        session = admin_client.session
+        session[ACTIVE_ORG_SESSION_KEY] = str(org_a.pk)
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(org_b.pk)
+        session.save()
+        url = reverse("admin:quickscale_forms_form_changelist")
+
+        response = admin_client.get(
+            f"{url}?organization__id__exact=not-a-uuid"
+            f"&organization__id__exact={org_b.pk}"
+        )
+
+        assert response.status_code == 400
+        assert admin_client.session[ACTIVE_ORG_SESSION_KEY] == str(org_a.pk)
+        assert admin_client.session[DEBUG_AS_ORG_SESSION_KEY] == str(org_b.pk)
 
     def test_operator_fails_closed_when_no_default_is_available(
         self,

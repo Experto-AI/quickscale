@@ -46,9 +46,14 @@ The checks:
    marker when no purge row was known), or while a live organization has a
    completed purge-history row; warns (W009) when that state cannot be
    inspected.  It is registered as a system check only: it reads live database
-    state, the table may not exist before its migrations, and the restore and
-    reconciliation commands that clear the marker must run while the check is
-    red.
+   state, the table may not exist before its migrations, and the restore and
+   reconciliation commands that clear the marker must run while the check is
+   red.
+11. ``check_saas_staff_implies_superuser`` — errors when a SaaS-mode database
+   holds a non-superuser account carrying ``is_staff``; warns (W010) when the
+   auth user table cannot be inspected.  It is registered as a system check
+   only: it reads live database state and the auth table may not exist before
+   its migrations.
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
@@ -67,7 +72,8 @@ PostgreSQL catalog state, so they cannot run from ``ready()`` in processes that
 must start without a database (and none of them may block a startup, being
 warning-only).
 
-``check_purge_history_reconciled`` is the one error-level check that stays off
+``check_purge_history_reconciled`` and
+``check_saas_staff_implies_superuser`` are the error-level checks that stay off
 the eager runner.  It reads the preserved purge-history table and the live
 organization table, both of which may not exist before migrations, and the
 restore command that clears its marker must be able to run while it is red.  It
@@ -914,3 +920,96 @@ def check_purge_history_reconciled(
             )
         )
     return messages
+
+
+# ---------------------------------------------------------------------------
+# SaaS owner-only staff check
+# ---------------------------------------------------------------------------
+
+
+@register("quickscale_orgs")
+def check_saas_staff_implies_superuser(
+    _app_configs: object = None, **kwargs: object
+) -> list:
+    """Error when a non-superuser account carries ``is_staff`` in SaaS mode.
+
+    Django admin is the platform-owner surface.  In SaaS mode only an
+    authenticated superuser may use it, so every staff account must also be a
+    superuser; a tenant or delegated account with ``is_staff`` contradicts the
+    owner-only policy and could otherwise reach the tenant-admin surface.
+
+    The check stays registered through ``@register`` rather than the eager
+    runner because it reads the auth user table, which may not exist before
+    migrations.  It still fails ``manage.py check`` and the pre-deploy
+    ``migrate`` at ERROR level.  A database that cannot be inspected emits
+    W010 rather than blocking startup.  It reads the default database, which
+    is the shipped single-database contract; a project that routes the auth
+    user model to another database alias must extend the check.
+
+    Returns:
+        A list of ``Error`` instances, one naming every non-superuser staff
+        account, and a ``Warning`` when the state cannot be inspected.
+    """
+    from django.conf import settings
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import ImproperlyConfigured
+
+    if settings.QS_ORGS_MODE != "saas":
+        return []
+
+    try:
+        user_model = get_user_model()
+    except ImproperlyConfigured, LookupError:
+        return []
+
+    field_names = {field.name for field in user_model._meta.fields}
+    if "is_staff" not in field_names or "is_superuser" not in field_names:
+        return []
+
+    table_name = user_model._meta.db_table
+    try:
+        present_tables = connection.introspection.table_names()
+    except Exception as exc:
+        return [
+            Warning(
+                f"Failed to inspect the auth user table for non-superuser staff: {exc}",
+                hint="Ensure the database is reachable before this check runs.",
+                id="quickscale_orgs.W010",
+            )
+        ]
+    if table_name not in present_tables:
+        return []
+
+    staff = user_model.objects.filter(is_staff=True, is_superuser=False)
+    try:
+        staff_count = staff.count()
+        staff_ids = tuple(staff.order_by("pk").values_list("pk", flat=True)[:10])
+    except Exception as exc:
+        return [
+            Warning(
+                f"Failed to read {table_name} for non-superuser staff accounts: {exc}",
+                hint="Ensure the auth user table is migrated and reachable.",
+                id="quickscale_orgs.W010",
+            )
+        ]
+    if not staff_count:
+        return []
+
+    shown = ", ".join(str(pk) for pk in staff_ids)
+    remaining = staff_count - len(staff_ids)
+    if remaining > 0:
+        shown += f" and {remaining} more"
+    return [
+        Error(
+            f"SaaS mode has {staff_count} non-superuser staff account(s) "
+            f"(pk: {shown}). Only the platform owner (an authenticated "
+            "superuser) may use Django admin in SaaS mode.",
+            hint=(
+                "Grant is_superuser to the platform owner account, or clear "
+                "is_staff from every account that is not the platform owner. "
+                "Organization-scoped administration uses /orgs/<slug>/settings/, "
+                "not Django admin."
+            ),
+            id="quickscale_orgs.E007",
+        )
+    ]

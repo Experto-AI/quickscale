@@ -9,14 +9,20 @@ Organization resolution follows a three-priority source order:
      ``quickscale_modules_orgs._debug.get_debug_as_org``).
   2. **Explicit request selection** — the ``organization`` POST field
      (add/change form submission) or the ``organization__id__exact`` GET
-     parameter (changelist list filter).  When found, it is persisted to
-     ``ACTIVE_ORG_SESSION_KEY`` so subsequent requests remember the choice.
+     parameter (changelist list filter).  The selection is authorized before
+     it is persisted to ``ACTIVE_ORG_SESSION_KEY`` so subsequent requests
+     remember the choice.
   3. **Session persistence** — ``ACTIVE_ORG_SESSION_KEY`` from a prior
-     explicit selection.
+     explicit selection, authorized again on every request; a nonexistent or
+     malformed retained selection is cleared, while a valid SaaS workspace
+     selection stays available to the tenant routes even when admin use is
+     refused.
 
-When those sources resolve no org, a platform operator falls back to the
-System organization, or to the sole non-personal organization, and sees an
-"organization not selected" notice.  A non-operator with no valid org keeps
+In SaaS mode only the platform operator may resolve an organization scope;
+outside SaaS a non-operator must hold a membership in the selected
+organization.  When those sources resolve no org, a platform operator falls
+back to the System organization, or to the sole non-personal organization, and
+sees an "organization not selected" notice.  A denied or stale selection keeps
 the fail-closed behavior (empty result set).
 
 ``_org_db_context`` (shared from ``quickscale_modules_orgs.admin``) wraps

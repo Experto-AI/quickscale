@@ -1892,3 +1892,14 @@ steps:
     title: "Adopt the finalizer chain order (blocking branch)"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer runs the shared chain predicate before it queues a resolved predecessor for deletion, so an equal or later start keeps the marker. The check reads the corrected branch order, so a checkout with the earlier deletion-first finalizer does not mark it adopted. No project-side file edit is needed."
+
+  - id: sa481-orgs-admin-scope-v1
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/admin.py"
+      contains: "admin organization scope denied"
+    title: "Adopt the authorized admin organization selector"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the tenant-admin selector authorizes explicit and retained organization scope (SaaS: platform owner only; outside SaaS: membership), records each switch and denial with actor, organization and path, and refuses a denied add before the database write. A non-superuser account carrying `is_staff` in SaaS mode fails `manage.py check` and the pre-deploy `migrate` with `quickscale_orgs.E007`; clear `is_staff` from every tenant account before the next deploy. The check reads the shipped admin selector, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

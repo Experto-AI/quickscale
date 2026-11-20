@@ -62,10 +62,11 @@ def user(db):
 
 @pytest.fixture
 def staff_user(db):
-    """Create a staff test user with a personal org.
+    """Create an org-member test user with a personal org.
 
     T1.5: sets the org contextvar to the personal org so that TenantManager
-    auto-scoping works for model-level tests and serializer queries.
+    auto-scoping works for model-level tests and serializer queries. Django
+    admin is owner-only, so this fixture is not a staff account.
     """
     user_model = get_user_model()
     staff_user = user_model.objects.create_user(
@@ -73,8 +74,6 @@ def staff_user(db):
         email="staffuser@example.com",
         password="TestPass123!",
     )
-    staff_user.is_staff = True
-    staff_user.save(update_fields=["is_staff"])
     Organization.objects.create_personal_for(staff_user)
     # Set contextvar to personal org for TenantManager auto-scoping.
     personal_org = Organization.objects.get(
@@ -86,7 +85,7 @@ def staff_user(db):
 
 @pytest.fixture
 def staff_personal_org(staff_user):
-    """Return the personal org for the staff user."""
+    """Return the personal org for the fixture user."""
     return Organization.objects.get(
         is_personal=True, quickscale_orgs_memberships__user=staff_user
     )
@@ -392,13 +391,12 @@ def org_b(db):
 
 @pytest.fixture
 def org_a_admin(db, org_a):
-    """Staff user who is an admin of Organization A."""
+    """User who is an admin of Organization A (not a Django staff account)."""
     user_model = get_user_model()
     user = user_model.objects.create_user(
         username="org-a-admin",
         email="org-a-admin@example.com",
         password="TestPass123!",
-        is_staff=True,
     )
     OrganizationMembership.objects.create(
         user=user,
@@ -410,13 +408,12 @@ def org_a_admin(db, org_a):
 
 @pytest.fixture
 def org_b_admin(db, org_b):
-    """Staff user who is an admin of Organization B."""
+    """User who is an admin of Organization B (not a Django staff account)."""
     user_model = get_user_model()
     user = user_model.objects.create_user(
         username="org-b-admin",
         email="org-b-admin@example.com",
         password="TestPass123!",
-        is_staff=True,
     )
     OrganizationMembership.objects.create(
         user=user,

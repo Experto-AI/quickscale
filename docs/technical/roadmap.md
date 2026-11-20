@@ -701,18 +701,7 @@ deletion is operator-gated.
 
 - [x] **SA467 — Redirect after successful public form submissions.**
 
-- [ ] **SA481 — Gate admin org selection and make "staff implies superuser" executable. Tier 2-full, Track 2.**
-  Before migration. **Scope** Put explicit requests and retained session scope through one authorized admin selector
-  in orgs `admin.py`. Apply the established SaaS owner-only boundary before resolving organization
-  scope, and require membership for an existing permitted non-owner staff path outside SaaS.
-  Record actor, organization and path for successful switches and denied scope requests. Add an orgs
-  system check that errors when a non-superuser has `is_staff` in SaaS mode. Fix the CRM staff
-  fixture that contradicts the policy; record the policy in `organizations.md` and `decisions.md`.
-  **Files** orgs `admin.py`, `checks.py`, their tests, `crm/tests/conftest.py`, the two docs; a
-  contract step if the vintage gate requires one. **Acceptance** Reject non-owner SaaS staff enrollment and stale unauthorized scope; exercise
-  explicit and session scope. An owner can select a tenant, and any already permitted non-SaaS
-  member path keeps its existing permissions. **Dependencies** —. **Decision** D10. **Sizing** One selector plus one check. **Gate** Task tier with the
-  orgs PostgreSQL suite. why → arch `operator-authority-multi-path`
+- [x] **SA481 — Gate admin org selection and make "staff implies superuser" executable.**
 
 #### Migration-bound audit work
 
