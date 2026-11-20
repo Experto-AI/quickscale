@@ -63,6 +63,7 @@ import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands._contract_vintage_support import (
@@ -662,6 +663,10 @@ def _run_update_under_lock(
     """Run the locked journaled update sequence."""
     lock = _acquire_update_lock(project_path)
     try:
+        # A competing apply recovery ledger may have appeared after the
+        # preflight.  Re-read it under the shared lock before resuming a
+        # journaled set or starting any pull.
+        _operation_admission.enforce_project_admission(project_path, operation="update")
         journal = _module_update_journal._load_update_journal(project_path)
         if journal is not None:
             return _resume_journaled_update(

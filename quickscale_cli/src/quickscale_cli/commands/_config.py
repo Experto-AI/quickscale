@@ -258,8 +258,23 @@ def _echo_refused_module_option_hint(yaml_content: str, module_name: str) -> Non
     )
 
 
-def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
-    """Load and validate configuration from file."""
+def _load_and_validate_config(
+    config_path: Path,
+    *,
+    write_normalized: bool = True,
+    source_text: str | None = None,
+) -> QuickScaleConfig:
+    """Load and validate configuration from file.
+
+    Args:
+        config_path: Desired-state YAML path.
+        write_normalized: Write the normalized module section immediately.
+            Apply reads the file before it holds the project admission lock,
+            so it passes ``False`` and persists the normalized form later.
+        source_text: Exact file text the caller already read.  Apply passes
+            the pre-lock snapshot so the later write can detect a concurrent
+            user edit.
+    """
     if not config_path.exists():
         click.secho(
             f"❌ Configuration file not found: {config_path}", fg="red", err=True
@@ -272,28 +287,31 @@ def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
 
     click.echo(f"\n📋 Reading configuration: {config_path}")
     try:
-        yaml_content = config_path.read_text()
+        yaml_content = (
+            source_text if source_text is not None else config_path.read_text()
+        )
         qs_config = _config_schema.validate_config(yaml_content)
-        original_data = yaml.safe_load(yaml_content) or {}
-        original_modules = original_data.get("modules") or {}
         sanitized_modules = _sanitize_loaded_module_configs(qs_config)
         required_modules = _materialize_required_module_configs(qs_config)
-        normalized_yaml = _config_schema.generate_yaml(qs_config)
-        normalized_data = yaml.safe_load(normalized_yaml) or {}
-        normalized_modules = normalized_data.get("modules") or {}
-        if normalized_modules != original_modules:
-            config_path.write_text(normalized_yaml)
-            if sanitized_modules:
-                click.secho(
-                    "✅ Sanitized legacy module config keys in quickscale.yml",
-                    fg="green",
-                )
-            if required_modules:
-                click.secho(
-                    "✅ Added required module config to quickscale.yml: "
-                    + ", ".join(required_modules),
-                    fg="green",
-                )
+        if write_normalized:
+            original_data = yaml.safe_load(yaml_content) or {}
+            original_modules = original_data.get("modules") or {}
+            normalized_yaml = _config_schema.generate_yaml(qs_config)
+            normalized_data = yaml.safe_load(normalized_yaml) or {}
+            normalized_modules = normalized_data.get("modules") or {}
+            if normalized_modules != original_modules:
+                config_path.write_text(normalized_yaml)
+                if sanitized_modules:
+                    click.secho(
+                        "✅ Sanitized legacy module config keys in quickscale.yml",
+                        fg="green",
+                    )
+                if required_modules:
+                    click.secho(
+                        "✅ Added required module config to quickscale.yml: "
+                        + ", ".join(required_modules),
+                        fg="green",
+                    )
         _validate_module_prerequisites(qs_config)
         return qs_config
     except _config_schema.ConfigValidationError as e:
@@ -304,6 +322,60 @@ def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
     except Exception as e:
         click.secho(f"\n❌ Failed to read configuration: {e}", fg="red", err=True)
         raise click.Abort()
+
+
+def _persist_normalized_desired_config(
+    config_path: Path,
+    qs_config: QuickScaleConfig,
+    *,
+    expected_source: str | None = None,
+) -> bool:
+    """Write the normalized desired YAML after the caller admits the project.
+
+    ``_load_and_validate_config`` is read-only before admission.  This write
+    runs under the shared project lock, so a late sibling journal refuses the
+    run before desired state is rewritten.  With *expected_source*, a file
+    changed since the pre-lock read refuses instead of being overwritten.
+
+    Returns:
+        True when the file was rewritten, False when it was already current or
+        absent.
+    """
+    if not config_path.is_file():
+        return False
+    try:
+        current = config_path.read_text()
+        normalized = _config_schema.generate_yaml(qs_config)
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    if expected_source is not None and current != expected_source:
+        raise click.ClickException(
+            "The desired configuration changed while apply waited for the "
+            f"project lock: {config_path}. Re-run 'quickscale apply'."
+        )
+    try:
+        current_data = yaml.safe_load(current) or {}
+        normalized_data = yaml.safe_load(normalized) or {}
+    except yaml.YAMLError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    if not isinstance(current_data, dict) or not isinstance(normalized_data, dict):
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: the desired YAML is not a mapping."
+        )
+    if (current_data.get("modules") or {}) == (normalized_data.get("modules") or {}):
+        return False
+    try:
+        config_path.write_text(normalized)
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    click.secho("✅ Normalized quickscale.yml", fg="green")
+    return True
 
 
 def _abort_for_disabled_required_modules(qs_config: QuickScaleConfig) -> None:

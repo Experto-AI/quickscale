@@ -99,7 +99,9 @@ one-time scaffolding.
   change to a path it would restore, so it never restores over later operator
   work.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
-  while the journal is pending.
+  while the journal is pending. Apply repeats that check under the shared
+  operation lock before any state write, and `quickscale update` symmetrically
+  refuses under the same lock while a pending apply recovery ledger exists.
 - ✅ **A split tag becomes permanent at PyPI publication, not at push.** Before the
   core release for that version is published, `splits/<module>-module/<version>`
   has no external consumer, so a wrong tag is corrected by deleting it and

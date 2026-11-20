@@ -28,8 +28,10 @@ from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAM
 
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.project_state_manager as _project_state_manager
+import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
 import quickscale_core.schema.delta as _delta
@@ -239,8 +241,24 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     Returns:
         ApplyContext with all loaded and computed data
     """
-    # Load and validate configuration
-    qs_config = _config._load_and_validate_config(config_path)
+    # Load and validate configuration.  Normalization is persisted only after
+    # the project is admitted under the apply lock, so a late sibling journal
+    # refuses the run before desired state is rewritten.  The pre-lock text is
+    # kept so the locked write can detect a concurrent user edit.
+    try:
+        desired_source = config_path.read_text()
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to read configuration: {error}",
+            fg="red",
+            err=True,
+        )
+        raise click.Abort() from error
+    qs_config = _config._load_and_validate_config(
+        config_path,
+        write_normalized=False,
+        source_text=desired_source,
+    )
 
     # Determine output path
     output_path = _generation._determine_output_path(
@@ -320,6 +338,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         delta=delta,
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
+        original_config_text=desired_source,
     )
 
 
@@ -711,6 +730,28 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
     )
 
 
+def _persist_normalized_desired_config(ctx: ApplyContext) -> bool:
+    """Persist the desired YAML's normalized form after admission.
+
+    The pre-lock config load is read-only.  Test doubles that do not carry the
+    production config pair are left untouched.
+
+    Returns:
+        True when the desired file was rewritten, False otherwise.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    qs_config = getattr(ctx, "qs_config", None)
+    if isinstance(config_path, Path) and isinstance(
+        qs_config, _config_schema.QuickScaleConfig
+    ):
+        return _config._persist_normalized_desired_config(
+            config_path,
+            qs_config,
+            expected_source=getattr(ctx, "original_config_text", None),
+        )
+    return False
+
+
 def _record_adoption(
     ctx: ApplyContext,
     *,
@@ -735,9 +776,16 @@ def _record_adoption(
             f"adoption: {error}"
         ) from error
     try:
+        # The pre-lock preflight cannot see a journal another command created
+        # while this apply waited for the lock.  Re-read it under the lock
+        # before the refresh can migrate a legacy snapshot or record adoption.
+        _operation_admission.enforce_project_admission(
+            ctx.output_path, operation="apply"
+        )
         _refresh_context_after_lock(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
+        _persist_normalized_desired_config(ctx)
         return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:
         lock.release()

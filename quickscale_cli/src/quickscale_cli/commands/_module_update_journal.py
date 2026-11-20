@@ -179,6 +179,13 @@ def _append_update_journal_outputs(
     return updated
 
 
+def _journal_version_supported(version: object) -> bool:
+    """Return whether *version* names a supported journal format."""
+    return isinstance(version, str) and (
+        version == _JOURNAL_VERSION or version in _LEGACY_JOURNAL_VERSIONS
+    )
+
+
 def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     """Load and validate the journal, returning ``None`` when absent.
 
@@ -192,7 +199,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
 
     try:
         data = yaml.safe_load(path.read_text())
-    except (OSError, yaml.YAMLError) as error:
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
         raise _UpdateJournalError(
             f"Failed to read the update journal {path}: {error}. "
             "Fix or remove it before updating modules."
@@ -207,11 +214,11 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     if unknown_keys:
         raise _UpdateJournalError(
             f"The update journal {path} carries unknown keys: "
-            f"{', '.join(sorted(unknown_keys))}. Fix or remove it before "
+            f"{', '.join(sorted(map(str, unknown_keys)))}. Fix or remove it before "
             "updating modules."
         )
     version = data.get("version")
-    if version != _JOURNAL_VERSION and version not in _LEGACY_JOURNAL_VERSIONS:
+    if not _journal_version_supported(version):
         raise _UpdateJournalError(
             f"The update journal {path} has an unsupported version "
             f"{version!r}; expected {_JOURNAL_VERSION!r}."
@@ -251,7 +258,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         if unknown_module_keys:
             raise _UpdateJournalError(
                 f"The update journal {path} records unknown module keys: "
-                f"{', '.join(sorted(unknown_module_keys))}."
+                f"{', '.join(sorted(map(str, unknown_module_keys)))}."
             )
         values: dict[str, str] = {}
         for key in _MODULE_KEYS:

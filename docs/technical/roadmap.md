@@ -178,6 +178,7 @@ operation or failed release proof that requires early delivery.
 | SA517 | Prepare the exclusive maintenance restore path | 3 | SA515, SA572 | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
+| SA581 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
 | SA575 | Document and verify the account and organization restore policy | 1 | SA517, SA526 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA487, SA494, SA492, SA498 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
@@ -271,7 +272,7 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA480 → SA484 → SA487 → SA492 → SA494 → SA498 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA575 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA481 → SA572 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
-| 3 | SA505 → SA506 → SA509 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505 → SA506 → SA509 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA581 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
 The first parallel batch can start with SA480 or SA487 on Track 1, SA481 or SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
@@ -1113,6 +1114,16 @@ deletion is operator-gated.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
   **Audit** T backup-restore-overwrites-catalog-pk-collision. **Dependencies** SA517.
+
+- [ ] **SA581 — Lock-continuous publication for fresh and late apply targets. Tier 2-full, Track 3.**
+  Before migration. **Ownership** apply generation and publication boundary. **Scope and
+  acceptance** Admit the actual destination under the shared lock before every publication; keep
+  one ownership scope through Git initialization and the step runner; validate the desired snapshot
+  under the lock before the staged move; preserve a competing owner's files and byte-identical
+  recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
+  late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
+  lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; rebase on
+  SA505). **Dependencies** SA505. **Gate** Task tier.
 
 #### Post-release audit work
 

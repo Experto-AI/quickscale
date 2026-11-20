@@ -6,7 +6,7 @@ from pathlib import Path
 
 import click
 
-import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.manifest.required_modules as _required_modules
 import quickscale_core.project_state_manager as _project_state_manager
@@ -32,19 +32,17 @@ def _enforce_apply_contract_vintage_preflight(
     # An update journal means a module-set transaction was interrupted.  Apply
     # would finalize state over the mixed set and the next update would then
     # undo it by restoring the journal's pre-update content, so recover first.
-    if _module_update_journal._update_journal_path(output_path).exists():
+    # The same check runs again under the apply lock before any state write.
+    try:
+        _operation_admission.enforce_project_admission(output_path, operation="apply")
+    except click.ClickException as error:
         click.secho(
-            "\n❌ An interrupted module update is pending.",
+            f"\n❌ {error}",
             fg="red",
             bold=True,
             err=True,
         )
-        click.echo(
-            "💡 Run 'quickscale update' to restore or finish the recorded module "
-            "set before applying.",
-            err=True,
-        )
-        raise click.Abort()
+        raise click.Abort() from error
 
     try:
         existing_state = _project_state_manager.ProjectStateManager(

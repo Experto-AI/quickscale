@@ -22,6 +22,7 @@ from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.apply as _apply
@@ -83,10 +84,21 @@ def _execute_apply_steps(
         raise click.Abort() from error
 
     try:
+        # The pre-lock preflight cannot see a journal another command created
+        # while this apply waited for the lock.  Re-read it under the lock
+        # before any state write.
+        _operation_admission.enforce_project_admission(
+            ctx.output_path, operation="apply"
+        )
+
         # A legacy ledger has no intent, so the authoritative gate cannot
         # authorize the refresh's snapshot migration.  Refuse it here before
         # any state write; an explicit discard keeps the compatibility path.
         _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
+
+        # The desired YAML was read read-only before the lock.  Persist its
+        # normalized form only now; a file changed during admission refuses.
+        _context._persist_normalized_desired_config(ctx)
 
         # Re-read authoritative state and recompute delta after acquiring
         # the lock so that planning uses fresh state, not a stale snapshot
