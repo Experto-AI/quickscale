@@ -303,11 +303,14 @@ class QuickscaleOrgsConfig(AppConfig):
         #
         # Late import: checks.py reads models through tenancy, so it must load
         # after the app registry is ready.  Importing the module also
-        # registers the four warning-only checks (tenant isolation, model
-        # classification, personal-data declarations, and tenant-reference
-        # equality) as ``quickscale_orgs`` system checks; they are not passed
-        # to the eager runner because two of them read live database catalog
-        # state and none of them may block startup.
+        # registers the checks that stay off the eager runner as
+        # ``quickscale_orgs`` system checks: the four warning-only checks
+        # (tenant isolation, model classification, personal-data
+        # declarations, and tenant-reference equality), the purge-history
+        # check, and the error-level SaaS staff-implies-superuser check.  They
+        # are not passed to the eager runner because they read live database or
+        # catalog state and none of them may block startup before the database
+        # is ready.
         from quickscale_modules_orgs.checks import (
             check_provider_id_conformance,
             check_removal_obligation_discharge,

@@ -149,8 +149,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA481 | Gate admin org selection under the existing owner-only policy | 2 | — | Required |
-| SA484 | Give privilege mode one runtime owner | 1 | SA481 | Required |
+| SA484 | Give privilege mode one runtime owner | 1 | — | Required |
 | SA487 | Derive dev-proxy routes from module manifests | 1 | — | Required |
 | SA492 | Reject generated package names that collide with imports or scaffold paths | 2 | — | Required |
 | SA494 | Keep local configuration outside image builds | 2 | — | Required |
@@ -166,7 +165,7 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA572 | Verify maintenance credentials stay outside the serving service | 2 | SA481, SA484 | Required |
+| SA572 | Verify maintenance credentials stay outside the serving service | 2 | SA484 | Required |
 | SA485 | Remove maintenance authority from generated web serving | 1 | SA572 | Required |
 | SA486 | Read launcher environment policy from the package | 1 | SA485 | Required |
 | SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
@@ -243,11 +242,11 @@ operation or failed release proof that requires early delivery.
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | SA495, SA573, SA397 | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552, SA397 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | SA539, SA551, SA397 | Optional |
-| SA555 | Use the kit controls for VIEW-AS | 2 | SA481, SA397, SA573 | Optional |
+| SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 2 | SA531, SA474, SA397 | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 2 | SA501, SA397, SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573, SA397 | Optional |
-| SA527 | Scope profile saves to user-editable fields | 2 | SA481, SA573, SA568, SA397 | Optional |
+| SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568, SA397 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568, SA397 | Optional |
 | SA569 | Retain provider configuration through module disable | 2 | SA541, SA397 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 2 | SA569, SA397 | Optional |
@@ -256,6 +255,7 @@ operation or failed release proof that requires early delivery.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 2 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
+| SA581 | Retire the closed SA267 split-parity controls | 2 | SA474, SA490, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each track;
@@ -269,12 +269,12 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA481 → SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 2 | SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA487 on Track 1, SA481 or SA502 on Track 2,
+The first parallel batch can start with SA487 on Track 1, SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (11, 5 and 13 tasks before SA579): Track 2 takes the
+The board balances the pre-migration load (11, 4 and 13 tasks before SA579): Track 2 takes the
 generator emission slices SA492, SA494 and SA498 before its publication lane, which has slack until
 SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
@@ -322,7 +322,7 @@ remain verification scope with SA476 or SA580 as applicable.
   tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions,
   release/CI proof and, for v0.90, the generator emission slices SA492, SA494 and SA498. Track 3 owns
   project operation admission, CLI workflow and DR internals, including the SA575 restore policy.
-- Cross-track files follow explicit edges. SA481 precedes SA484 and SA572 on role checks.
+- Cross-track files follow explicit edges. SA484 and SA572 follow the landed SA481 role-check selector.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
   migration verification and promotion work from SA499–SA500.
@@ -389,7 +389,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `dr_engine/adapter.py`, CLI `development_commands.py`, devtools `constants.py`. **Acceptance** One
   definition of the set repo-wide (`git grep` of the literal returns only `runtime`); existing
   fail-closed behavior unchanged (production refuses `QS_ALLOW_BYPASSRLS` while serving).
-  **Dependencies** SA481 (orgs `checks.py`). **Sizing** One derive concern across
+  **Dependencies** —. **Sizing** One derive concern across
   seven files, accepted over the usual slice size. **Gate** Task tier with the orgs PostgreSQL boot
   guard tests. why → arch `privilege-mode-multi-decider`
 
@@ -666,18 +666,7 @@ deletion is operator-gated.
 
 - [x] **SA467 — Redirect after successful public form submissions.**
 
-- [ ] **SA481 — Gate admin org selection and make "staff implies superuser" executable. Tier 2-full, Track 2.**
-  Before migration. **Scope** Put explicit requests and retained session scope through one authorized admin selector
-  in orgs `admin.py`. Apply the established SaaS owner-only boundary before resolving organization
-  scope, and require membership for an existing permitted non-owner staff path outside SaaS.
-  Record actor, organization and path for successful switches and denied scope requests. Add an orgs
-  system check that errors when a non-superuser has `is_staff` in SaaS mode. Fix the CRM staff
-  fixture that contradicts the policy; record the policy in `organizations.md` and `decisions.md`.
-  **Files** orgs `admin.py`, `checks.py`, their tests, `crm/tests/conftest.py`, the two docs; a
-  contract step if the vintage gate requires one. **Acceptance** Reject non-owner SaaS staff enrollment and stale unauthorized scope; exercise
-  explicit and session scope. An owner can select a tenant, and any already permitted non-SaaS
-  member path keeps its existing permissions. **Dependencies** —. **Decision** D10. **Sizing** One selector plus one check. **Gate** Task tier with the
-  orgs PostgreSQL suite. why → arch `operator-authority-multi-path`
+- [x] **SA481 — Gate admin org selection and make "staff implies superuser" executable.**
 
 #### Migration-bound audit work
 
@@ -688,7 +677,7 @@ deletion is operator-gated.
   launcher change. Prove a serving worker cannot discover maintenance credentials through inherited
   settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
   owner-only access. **Decision** D4, D10.
-  **Audit** A3 D4 D10. **Dependencies** SA481, SA484.
+  **Audit** A3 D4 D10. **Dependencies** SA484.
 
 - [ ] **SA492 — Reject generated package names that collide with imports or scaffold paths. Tier 2-full, Track 2.**
   Before migration. **Ownership** config schema, generator namespace validation and emission mapping.
@@ -802,6 +791,22 @@ deletion is operator-gated.
   and close gaps 60 and 61 in the audit.
   why → coherence gaps 60, 61; `core-module-name-references` widening
 
+- [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
+  After release. **Ownership** `scripts/tests_module_conventions/*_parity.py` and the top-level
+  `scripts/test_*_split_parity.py` / `*_parity.py` controls that name SA267. **Scope and
+  acceptance** For each control, confirm whether it pins a closed split (frozen pre-split
+  diagnostics, private-helper import rules) or a live parity contract. Delete split
+  controls once every diagnostic they pin is asserted by the rule's own behavior tests; move any
+  uncovered case into those tests first. Keep live parity checks and give each kept file a
+  one-line reason. The rules' own tests and the module-conventions suite pass unchanged; per-rule
+  branch coverage does not drop; `git grep SA267 -- scripts` returns only kept, justified files;
+  the removed line count is recorded in the task. **Sizing** Test-only deletions across about 21
+  files (~8.4k lines), no production change; dispatch in two slices (module conventions, then
+  top-level gates) if review load needs it. **Dependencies** SA474 (rule 37 detector tests),
+  SA490 (SA117 scope-guard tooling deletion). **Gate** Task tier with the module-conventions suite
+  and the gate-registry checks.
+  why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
+
 - [ ] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
   After release. **Ownership** workspace roster and static-check dispatch. **Scope and acceptance**
   Discover eligible workspace members once and consume explicit owned exceptions. Prove a newly
@@ -824,7 +829,7 @@ deletion is operator-gated.
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
   acceptance** Keep the existing authorized form and method while using the kit control renderer.
   Verify keyboard semantics and role-based availability.
-  **Audit** C39. **Dependencies** SA481, SA397, SA573.
+  **Audit** C39. **Dependencies** SA397, SA573.
 
 - [ ] **SA563 — Give scanner downloads a clear cleanup owner. Tier 2-fast, Track 2.**
   After release. **Ownership** scripts/check_secret_scanning.py. **Scope and acceptance** Scope
@@ -958,7 +963,7 @@ deletion is operator-gated.
   After release. **Ownership** auth profile form and save path. **Scope and acceptance** Write only
   profile fields and preserve concurrent authoritative account changes. Exercise a stale form
   instance and normal profile refresh.
-  **Audit** T29. **Dependencies** SA481, SA573, SA568, SA397.
+  **Audit** T29. **Dependencies** SA573, SA568, SA397.
 
 - [ ] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
   After release. **Ownership** auth templates and kit/auth metadata adapter.

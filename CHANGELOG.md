@@ -227,6 +227,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Tenant admin defaults to System.** A platform operator with no selected organization sees the
     System organization's rows, or the sole non-personal organization's, with an "organization not
     selected" notice instead of an empty changelist; non-operators stay fail-closed.
+  - **Tenant admin scope is authorized.** In SaaS mode only the platform owner can select or retain
+    an admin organization scope, while outside SaaS a non-owner staff account must belong to the
+    selected organization; a refused selection fails closed, a nonexistent or malformed retained
+    one is cleared, a valid SaaS workspace selection is preserved, and every switch or denial is
+    logged with the actor, organization, a redaction-safe reference and path. A non-superuser `is_staff`
+    account in SaaS mode fails `manage.py check` and the pre-deploy `migrate`.
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.

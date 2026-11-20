@@ -10,12 +10,14 @@ Org selection follows a four-priority source order (via ``TenantModelAdmin``):
   3. Session persistence.
   4. Platform-operator default (System, else the sole non-personal org), with
      an "organization not selected" notice; non-operators stay fail-closed.
+  In SaaS mode only the platform operator may resolve a scope; outside SaaS a
+  non-operator must hold a membership in the selected organization.
 
 On PostgreSQL the ``_org_db_context`` context manager wraps every admin
 view in a ``transaction.atomic()`` block that also runs
-``SET LOCAL app.current_org_id`` so that FORCE RLS permits the query.
-On SQLite (test suite) the DB-level steps are no-ops, and the Django-level
-``TenantManager`` scoping via ContextVar is the operative protection.
+``SET LOCAL app.current_org_id`` so that FORCE RLS permits the query.  The
+Django-level ``TenantManager`` scoping via the ContextVar is the parallel
+application-layer protection.
 """
 
 from __future__ import annotations
@@ -88,6 +90,19 @@ def _request_with_session(
     for key, value in session_data.items():
         request.session[key] = value  # type: ignore[index]
     return request
+
+
+def _superuser_actor() -> object:
+    """Return a platform-operator actor for the authorized selector."""
+    return type(
+        "FakeUser",
+        (),
+        {
+            "is_superuser": True,
+            "is_authenticated": True,
+            "pk": 1,
+        },
+    )()
 
 
 def _org_cache_key(base_key: str, org_id: object) -> str:
@@ -340,6 +355,7 @@ class TestPerOrgHelpers:
             {"organization": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
@@ -352,12 +368,14 @@ class TestPerOrgHelpers:
             {"organization__id__exact": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
     def test_resolve_falls_back_to_session(self, rf: RequestFactory, org) -> None:
         """Session value is used when no explicit selection is present."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org.pk
 
@@ -382,6 +400,7 @@ class TestPerOrgHelpers:
             {"organization": str(org.pk)},
         )
         request.session = {}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         _resolve_active_org_id(request)
         assert request.session.get(ACTIVE_ORG_SESSION_KEY) == str(org.pk)
 
@@ -392,6 +411,7 @@ class TestPerOrgHelpers:
     def test_org_db_context_sets_contextvar(self, rf: RequestFactory, org) -> None:
         """Inside the context manager, the ContextVar should be set."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             assert get_current_org_id() == org.id
 
@@ -403,6 +423,7 @@ class TestPerOrgHelpers:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             assert get_current_org_id() == org.id
         assert get_current_org_id() == prior
@@ -433,6 +454,7 @@ class TestPerOrgHelpers:
         finally:
             set_current_org_id(None)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             titles = list(SocialLink.objects.all().values_list("title", flat=True))
             assert titles == ["Test Link"]
@@ -445,6 +467,7 @@ class TestPerOrgHelpers:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with pytest.raises(RuntimeError):
             with _org_db_context(request):
                 raise RuntimeError("simulated error")
@@ -471,6 +494,7 @@ class TestPerOrgHelpers:
         mock_request = _request_with_session(
             rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)}
         )
+        mock_request.user = _superuser_actor()
 
         with patch(
             "quickscale_modules_orgs.current_org.set_db_current_org_id"
@@ -1186,12 +1210,10 @@ class TestSocialAdminNonexistentOrg:
             "resolve to a real Organization"
         )
 
-    def test_session_with_nonexistent_org_does_not_scrub_session_value(
+    def test_session_with_nonexistent_org_is_cleared(
         self, admin_client: Client, org
     ) -> None:
-        """After viewing the changelist with a nonexistent org UUID, the
-        session value should remain unchanged (the fix ignores but does
-        not clear it)."""
+        """A nonexistent retained organization is stale and is cleared."""
         set_current_org_id(org.id)
         try:
             SocialLink.objects.create(
@@ -1208,12 +1230,8 @@ class TestSocialAdminNonexistentOrg:
 
         admin_client.get(reverse("admin:quickscale_social_sociallink_changelist"))
 
-        # The session should still contain the bogus UUID.
-        session_after = admin_client.session.get(ACTIVE_ORG_SESSION_KEY)
-        assert session_after == str(bogus), (
-            "The session org value should not be scrubbed — the fix "
-            "safely ignores nonexistent orgs instead of clearing them"
-        )
+        # The stale UUID is removed; the request stays unscoped.
+        assert ACTIVE_ORG_SESSION_KEY not in admin_client.session
 
     def test_nonexistent_org_does_not_reprime_contextvar_inside_view(
         self, rf: RequestFactory
@@ -1230,6 +1248,7 @@ class TestSocialAdminNonexistentOrg:
 
         bogus = uuid.uuid4()
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(bogus)})
+        request.user = _superuser_actor()
 
         site = AdminSite()
         admin_instance = SocialLinkAdmin(SocialLink, site)
@@ -1291,13 +1310,17 @@ class TestSocialAdminViewAsPriority:
         }  # type: ignore[assignment]
         request.user = type("FakeUser", (), {"is_superuser": False})()
         result = _resolve_active_org_id(request)
-        # Should fall through to session persistence.
-        assert result == org_b.pk
+        # VIEW-AS is ignored, and the SaaS owner-only selector refuses the
+        # admin scope.  The session key is the tenant workspace selection, so
+        # the admin denial leaves it for the tenant middleware.
+        assert result is None
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org_b.pk)
 
     def test_view_as_ignored_when_not_set(self, rf: RequestFactory, org) -> None:
         """When VIEW-AS is not active, falls through to other sources."""
         request = rf.get("/admin/")
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org.pk
 
