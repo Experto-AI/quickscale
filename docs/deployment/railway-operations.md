@@ -7,7 +7,7 @@
 - QuickScale-generated Railway deployments provision PostgreSQL 18, and the backups follow-up defines PostgreSQL 18 custom dumps as the real backup/restore path for generated Railway projects.
 - JSON artifacts are export-only; do not treat them as a restore surface for Railway PostgreSQL deployments.
 - Admin download and validate stay local-file-only.
-- The BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk; exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax.
+- The BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk and only outside the serving web process; the generated Railway service declares `QS_SERVING_PROCESS=1`, so its admin create and restore dispatch refuse. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and production recovery uses the CLI from a separate one-off job; CLI restore keeps its existing syntax.
 - Capture refuses while the database has an unapplied migration; run `./predeploy.sh` on a deployment (or `quickscale manage migrate` locally), then capture again. The refusal happens before the dump, so no artifact is created.
 - `quickscale apply` does not rewrite user-owned Docker, CI, or E2E files in already-generated projects. Older projects adopt the PostgreSQL 18 tooling from the current Docker, CI and E2E templates manually.
 

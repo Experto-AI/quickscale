@@ -40,7 +40,7 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone as django_timezone
-from quickscale_core.runtime import ADAPTER_FUNCTIONS
+from quickscale_core.runtime import ADAPTER_FUNCTIONS, mark_maintenance_job
 
 from quickscale_modules_backups._restore_gate import (
     restore_execution_allowed,
@@ -200,6 +200,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        # This management command is the explicitly scoped operator job: it may
+        # run inside a deployment whose web process declares itself serving.
+        mark_maintenance_job("backups-restore")
         _require_single_restore_source(options)
         artifact = _mark_restore_started(options["artifact_id"])
         allow_restore = restore_execution_allowed()

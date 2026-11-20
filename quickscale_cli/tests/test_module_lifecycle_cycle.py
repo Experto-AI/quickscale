@@ -477,6 +477,29 @@ def _embed_modules_into_project(
     """Create valid embedded modules without touching git subtrees."""
     del no_modules, existing_state
     _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
+    if "backups" in modules_to_embed:
+        # The apply contract adoption check reads the module's services.py.  A
+        # real embed carries the source tree; this fixture must carry the same
+        # checked target so the drill exercises the recorded step, not a
+        # missing-file failure.
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "quickscale_modules"
+            / "backups"
+            / "src"
+            / "quickscale_modules_backups"
+            / "services.py"
+        )
+        target = (
+            output_path
+            / "modules"
+            / "backups"
+            / "src"
+            / "quickscale_modules_backups"
+            / "services.py"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
     return EmbedModulesResult(success=True, embedded_modules=modules_to_embed)
 
 

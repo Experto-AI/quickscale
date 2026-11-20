@@ -20,7 +20,7 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import ADAPTER_FUNCTIONS
+from quickscale_core.runtime import ADAPTER_FUNCTIONS, mark_maintenance_job
 
 from quickscale_modules_backups._restore_gate import (
     restore_execution_allowed,
@@ -91,6 +91,9 @@ class Command(BaseCommand):
         return kwargs
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        # The CLI bridge is an explicitly scoped operator job, so it still runs
+        # when it is invoked inside a deployment's serving container.
+        mark_maintenance_job("dr-adapter-bridge")
         function_name = options["function_name"]
         func = ADAPTER_FUNCTIONS.get(function_name)
         if func is None:

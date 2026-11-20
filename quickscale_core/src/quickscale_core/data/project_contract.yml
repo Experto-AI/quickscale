@@ -1964,3 +1964,25 @@ steps:
     title: "Adopt the orgs boot guard's shared privilege classification"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: the RLS boot guard classifies the process through `quickscale_core.runtime.privilege.privilege_mode()` and keeps only its two existing exemptions (a sanctioned privileged command or `QS_ALLOW_BYPASSRLS=1`); it no longer reads the selectors from the environment. The check reads the shipped guard, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa572-serving-process-boundary
+    class: manual
+    content_check:
+      path: "start.sh"
+      contains: "export QS_SERVING_PROCESS=1"
+    minimum: "0.90.0"
+    title: "Adopt the serving-process maintenance-credential boundary"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.privilege` declares `SERVING_PROCESS_ENV_VAR`, `MAINTENANCE_JOB_ENV_VAR` and `require_maintenance_credentials()`, and the DR engine refuses capture, restore and lifecycle credential resolution in a serving process before it reads any environment variable or project dotenv file. The serving declaration is absolute; a job label never overrides it."
+      - "Compare and manually adopt the current start.sh: after its unsupported-argv refusal it exports `QS_SERVING_PROCESS=1`, so the web process is classified as the serving service and cannot resolve a maintenance credential even when the platform still injects DATABASE_URL or a job label. A one-off operator job runs in a separate process outside the serving service; `QS_MAINTENANCE_JOB=<job>` only labels it. The content check proves the marker line is present; confirm it is an active `export`, not a comment, because a substring check cannot distinguish the two. The embedded backups module step `sa572-backups-maintenance-dispatch` carries the matching admin-dispatch refusal."
+
+  - id: sa572-backups-maintenance-dispatch
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/services.py"
+      contains: "require_maintenance_credentials("
+    minimum: "0.90.0"
+    title: "Adopt the backups maintenance-dispatch boundary"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: the admin background create and restore dispatch call the runtime maintenance-credential validation before they claim an artifact or spawn a child, so a serving web process refuses both instead of inheriting its maintenance credentials. The operator management commands (`quickscale_backups_create`, `quickscale_backups_restore`, `quickscale_backups_sync_media` and the DR adapter bridge) label a separate one-off job with `QS_MAINTENANCE_JOB`, so the CLI and a job outside the serving process keep working. No project-side file edit is needed."

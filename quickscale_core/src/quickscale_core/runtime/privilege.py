@@ -1,4 +1,4 @@
-"""The one owner of QuickScale's database-privilege classification.
+"""The one owner of QuickScale's database-privilege and credential scope.
 
 Generated launchers select a one-shot command mode with environment variables:
 ``QS_PRIVILEGED_COMMAND`` runs schema work under the superuser ``DATABASE_URL``,
@@ -7,6 +7,18 @@ Generated launchers select a one-shot command mode with environment variables:
 Every QuickScale package that has to know which mode a process is in reads those
 selectors through this module, so the organizations boot guard, the launcher
 helpers and the settings resolver cannot drift into separate policies.
+
+The serving launcher also declares ``QS_SERVING_PROCESS=1`` for the web
+process.  Maintenance work — a database backup, a restore, or a lifecycle lock —
+must not resolve its privileged credential there: a serving worker keeps only
+the restricted runtime connection.  ``maintenance_credentials_available()`` is
+that decision, and the serving declaration always wins: a separate operator
+process runs maintenance work, and may label itself with
+``QS_MAINTENANCE_JOB=<job>`` for diagnostics, but that label never overrides
+the serving declaration.  The DR resolver calls
+:func:`require_maintenance_credentials` before it reads any environment
+variable or project dotenv file, so inherited settings cannot make a serving
+worker a maintenance client.
 
 ``PRIVILEGED_COMMANDS`` is the only declaration of the sanctioned privileged
 commands.  The runtime settings facade re-exports it as
@@ -30,6 +42,74 @@ PRIVILEGE_MODE_BYPASS = "bypass"
 PRIVILEGE_MODE_NON_DB = "non_db"
 #: This process is an ordinary serving process.
 PRIVILEGE_MODE_SERVING = "serving"
+
+#: The generated serving launcher sets this selector for the web process.
+SERVING_PROCESS_ENV_VAR = "QS_SERVING_PROCESS"
+#: An explicitly scoped operator job selects itself with this variable.
+MAINTENANCE_JOB_ENV_VAR = "QS_MAINTENANCE_JOB"
+
+
+class MaintenanceCredentialError(RuntimeError):
+    """A serving process tried to resolve a maintenance credential."""
+
+
+def serving_process_selected() -> bool:
+    """Return whether this process declares itself the serving web service."""
+    return os.environ.get(SERVING_PROCESS_ENV_VAR) == "1"
+
+
+def maintenance_job_selected() -> bool:
+    """Return whether this process carries an operator-job diagnostic label.
+
+    The label identifies a one-off job in diagnostics.  It never grants
+    maintenance credentials and never overrides the serving declaration.
+    """
+    return bool(os.environ.get(MAINTENANCE_JOB_ENV_VAR, "").strip())
+
+
+def maintenance_credentials_available() -> bool:
+    """Return whether this process may resolve maintenance credentials.
+
+    The serving declaration is absolute: a process that declares itself the
+    serving web service never resolves a maintenance credential, even when an
+    inherited :data:`MAINTENANCE_JOB_ENV_VAR` label is present.  A separate
+    operator process — one that does not carry the serving declaration — is the
+    only maintenance scope.
+    """
+    return not serving_process_selected()
+
+
+def mark_maintenance_job(job: str) -> None:
+    """Label this process as a maintenance job for diagnostics.
+
+    Operator entry points call this before they ask the DR engine for a
+    privileged connection.  *job* is a non-empty diagnostic label such as
+    ``backups-create`` or ``dr-restore``; the value is not a credential, and
+    the label never overrides the serving declaration.
+    """
+    scope = job.strip()
+    if not scope:
+        raise ValueError("A maintenance job needs a non-empty scope name.")
+    os.environ[MAINTENANCE_JOB_ENV_VAR] = scope
+
+
+def require_maintenance_credentials(operation: str) -> None:
+    """Refuse maintenance-credential resolution from the serving process.
+
+    The DR engine calls this *before* it reads any credential source, so an
+    inherited environment variable or project dotenv file cannot turn a serving
+    worker into a maintenance client.  The serving declaration is absolute; a
+    one-off job runs in a separate process outside it and may label itself with
+    :func:`mark_maintenance_job` or ``QS_MAINTENANCE_JOB=<job>`` for diagnostics.
+    """
+    if maintenance_credentials_available():
+        return
+    raise MaintenanceCredentialError(
+        f"{operation} needs a maintenance credential, but this process is the "
+        "serving web service. Run it as a separate operator job outside the "
+        "serving process; the serving declaration always wins, and "
+        f"{MAINTENANCE_JOB_ENV_VAR} is only a diagnostic label."
+    )
 
 
 def bypass_rls_enabled() -> bool:

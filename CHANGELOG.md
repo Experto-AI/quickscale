@@ -693,6 +693,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     set and the process-mode classification, and the settings facade, organizations boot guard,
     CLI, DR adapter and migration tooling read that one source instead of keeping command
     allowlist copies.
+  - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
+    serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
+    create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
+    separate one-off operator job runs the capture or restore outside the serving process.
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
     track's next item, open dependencies and file overlaps, writes the board's queues, diagram
     and track states back into the roadmap, and owns the roadmap consistency controls.

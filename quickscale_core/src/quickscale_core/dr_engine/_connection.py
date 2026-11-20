@@ -19,10 +19,14 @@ never exported to serving workers: it reaches only child processes — the
 ``pg_dump``/``pg_restore`` command and, after a DR snapshot restore, the fresh
 privileged migration child bound to the same target.
 
-The process's privilege mode belongs to
-``quickscale_core.runtime.privilege``; this module only resolves the maintenance
-connection an operation explicitly requests and never classifies the serving
-process on its own.
+The process's privilege and credential scope belongs to
+``quickscale_core.runtime.privilege``.  A process that declares itself the
+serving web service (``QS_SERVING_PROCESS=1``) is refused before any credential
+source is read: an inherited ``DATABASE_URL`` or a project ``.env`` file cannot
+turn the web worker into a maintenance client.  Only a separate operator
+process (which may label itself with ``QS_MAINTENANCE_JOB`` for diagnostics)
+resolves the maintenance connection, and this module routes that decision
+through the one runtime owner.
 
 The retired ``QUICKSCALE_BACKUP_DATABASE_URL`` and ``QS_BACKUP_DATABASE_URL``
 names are refused, not read: they differ from the backups family by one letter,
@@ -43,6 +47,10 @@ from django.conf import settings as _django_settings
 from django.db import connections as _django_connections
 
 import quickscale_core.dr_engine.primitives as _primitives
+from quickscale_core.runtime.privilege import (
+    MaintenanceCredentialError,
+    require_maintenance_credentials,
+)
 
 _POSTGRESQL_ENGINE = "django.db.backends.postgresql"
 _BACKUP_DB_URL_ENV_VAR = "QS_BACKUPS_DB_URL"
@@ -332,6 +340,21 @@ def _ensure_backup_connection_is_privileged(
 _SUPPORTED_OPERATIONS = frozenset({"capture", "restore", "lifecycle"})
 
 
+def _require_maintenance_scope(operation: str) -> None:
+    """Refuse maintenance-credential resolution from the serving process.
+
+    The check runs before any credential source is read, so a process that
+    declares itself the serving web service cannot discover an inherited
+    ``DATABASE_URL``, ``QS_BACKUPS_DB_URL`` or dotenv value.  The DR engine's
+    refusal reuses its one configuration-error boundary and never echoes a
+    credential value.
+    """
+    try:
+        require_maintenance_credentials(operation)
+    except MaintenanceCredentialError as exc:
+        raise _primitives.BackupConfigurationError(str(exc)) from None
+
+
 def resolve_guarded_backup_connection(
     default_settings: Mapping[str, Any],
     *,
@@ -341,7 +364,9 @@ def resolve_guarded_backup_connection(
     """Resolve the DR connection and apply the guards its operation requires.
 
     Every production caller resolves through this function; the bare
-    ``_resolve_backup_connection`` name is private to it.  The identity guard
+    ``_resolve_backup_connection`` name is private to it.  A process that
+    declares itself the serving web service is refused before any credential
+    source is read.  The identity guard
     always runs, because a capture, a restore and the lifecycle advisory lock
     must all name the database the project serves.  A dry-run restore passes
     *verify_role* ``False`` so it keeps its deliberate no-role-query variant
@@ -352,6 +377,7 @@ def resolve_guarded_backup_connection(
     """
     if operation not in _SUPPORTED_OPERATIONS:
         raise ValueError(f"Unsupported backup connection operation {operation!r}")
+    _require_maintenance_scope(f"Backup {operation}")
     connection = _resolve_backup_connection(default_settings)
     _ensure_backup_connection_matches_default_database(
         connection,
@@ -373,8 +399,11 @@ def resolve_target_runtime_connection(
     target project's database, so the target runtime payload's database URL is
     parsed here.  The target database is intentionally not compared with the
     source default: the two environments name different databases.  A missing
-    URL keeps the caller's source database; a malformed URL fails closed.
+    URL keeps the caller's source database; a malformed URL fails closed.  The
+    serving process is refused first: the explicit target payload is another
+    maintenance credential, so only a separate operator job reaches it.
     """
+    _require_maintenance_scope("Backup target runtime connection")
     for environment_variable in _TARGET_RUNTIME_DB_URL_ENV_VARS:
         database_url = str(runtime_settings.get(environment_variable) or "").strip()
         if not database_url:

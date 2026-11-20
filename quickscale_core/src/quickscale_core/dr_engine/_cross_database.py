@@ -411,6 +411,11 @@ def resolve_cross_database_history(
     if _primitives._database_engine_family(target_engine) != "postgresql":
         return CrossDatabaseHistory((), False, _empty_history)
 
+    # The declared source connection is another maintenance credential.  Refuse
+    # the serving process before the declaration or a project dotenv file is
+    # read, so only an explicitly scoped operator job can reach the source read.
+    _connection._require_maintenance_scope("Backup source history read")
+
     recorded_identity = _recorded_identity(artifact, recorded_metadata)
     captured_history = _recorded_history(artifact, recorded_metadata)
     source_lost_name = _acknowledged_source_lost(source_lost_confirmation)

@@ -156,15 +156,14 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA572 | Verify maintenance credentials stay outside the serving service | 1 | — | Required |
-| SA485 | Remove maintenance authority from generated web serving | 1 | SA572 | Required |
+| SA485 | Remove maintenance authority from generated web serving | 1 | — | Required |
 | SA486 | Read launcher environment policy from the package | 1 | SA485 | Required |
 | SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
 | SA495 | Prove effective production bootstrap in readiness | 1 | SA486 | Required |
 | SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA517 | Prepare the exclusive maintenance restore path | 4 | SA572 | Required |
+| SA517 | Prepare the exclusive maintenance restore path | 4 | — | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 4 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 4 | SA517, SA526 | Required |
@@ -267,32 +266,32 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | QST1 → QST2 → QST3 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA572 → SA485 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA502 → SA542 … SA577 ► SA581 → SA503 … SA536
-Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
-Track 4: SA517 → SA526 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA505+SA582 (Track 3)
+Track 1: SA485 → SA486 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
+Track 2: QST1 → QST2 → QST3 ► SA502 … SA577 → QST4…QST8 ► QST9 → SA581 … SA536
+Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
+Track 4: SA517 … SA500 ─────────────────► — ───────────────────────────► SA556 … SA576
+Next ready work: SA485 (Track 1), SA517 (Track 4); Track 2 is delivering QST1; Track 3 is delivering SA505+SA582
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA572 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | in progress in `quickscale-wt-track2` (QST1) | yes | release tier (shared CI) | after review, serialized queue | — |
-| 3 | SA505+SA582 | yes: no open dependency | — | one clean combined review | after that review | — |
-| 4 | SA517 | no: SA572 | — | — | — | SA572 |
+| 1 | SA485 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | QST1 | in progress in `wt-track2` | — | task tier | after review, serialized queue | — |
+| 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
+| 4 | SA517 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
 critical path to SA579 is about eight slots on each of Tracks 1, 3 and 4. Track 4 holds the restore
-path and migration-verification tooling before release. SA515's target inventory is delivered;
-SA572 remains the concurrent `dr_engine` credential-boundary work. SA564 and
+path and migration-verification tooling before release. SA515's target inventory and SA572's
+serving credential boundary are delivered; SA485 consumes the credential contract. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -303,7 +302,7 @@ the integrated candidate. Site migrations stay serial.
 |---|---|
 | A1 · Recovery lifecycle | A writer must retain operation authority through its commit. SA515/SA517/SA526 bound M5 to compatible targets and isolated maintenance with proved writer termination. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
 | A2 · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485 and SA486, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
-| A3 · Privileged database roles | SA572 and SA485 keep both credential resolution and generated serving on the restricted path, with provisioning and maintenance in explicitly scoped jobs. |
+| A3 · Privileged database roles | SA572 keeps credential resolution and generated serving on the restricted path, with maintenance in explicitly scoped jobs; SA485 removes the remaining inherited credential from the launcher. |
 | A4 · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | A5 · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
 | A6 · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
@@ -332,14 +331,14 @@ remain verification scope with SA476 or SA580 as applicable.
 ### Ownership and merge coordination
 
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
-  tooling, the SA572 credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
+  tooling, the SA485 credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the M5
   restore path (SA515–SA575, SA520) and the SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior.
-- Cross-track files follow explicit edges. SA572 precedes SA485 on the credential contract and SA517
-  on maintenance authority; its DR resolver and backups admin files border Track 4's SA515 and are untouched by
-  the in-flight SA505+SA582. SA509 precedes
+- Cross-track files follow explicit edges. SA572's landed credential contract precedes SA517 on
+  maintenance authority, and SA485 consumes it for the launcher; the DR resolver and backups admin
+  files border Track 4's SA515 and are untouched by the in-flight SA505+SA582. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
   SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
@@ -398,14 +397,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA484 — Give privilege mode one owner in `runtime`.**
 - [x] **SA487 — Derive the dev-proxy routes from module manifests.**
 
-- [ ] **SA572 — Verify maintenance credentials stay outside the serving service. Tier 2-full, Track 1.**
-  Before migration. **Ownership** DR credential resolver, backups admin dispatch and generated
-  deployment profile. **Scope and acceptance** Restrict the DR resolver and admin dispatch to the
-  established credential boundary. Adopt package-compatible credential validation before the
-  launcher change. Prove a serving worker cannot discover maintenance credentials through inherited
-  settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
-  owner-only access. **Decision** D4, D10.
-  **Audit** A3 D4 D10. **Dependencies** —.
+- [x] **SA572 — Verify maintenance credentials stay outside the serving service.**
 
 - [ ] **SA485 — Keep the superuser credential out of the web process. Tier 2-full, Track 1.**
   Before migration. **Scope** Role sync moves from `start.sh.j2` to `predeploy.sh.j2`; `start.sh.j2` starts the server
@@ -415,9 +407,10 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `local.py.j2`, `runtime/settings.py`, `project_contract.yml`, the deployment docs. **Acceptance**
   Isolated container experiment: the web process has no superuser URL in `os.environ` and still
   serves; predeploy syncs the role; the boot guard rejects a template test where `start.sh.j2`
-  reads `DATABASE_URL` after the strip. **Dependencies** SA572. Consume the proven credential and maintenance-job boundary.
+  reads `DATABASE_URL` after the strip. Consume the landed credential and maintenance-job boundary.
   **Sizing** Four templates plus one
   runtime function. **Gate** Task tier plus the generated-project lane and the vintage gate.
+  **Dependencies** —.
   why → arch `privilege-mode-multi-decider` and `upgrade-path-manual-ledger`
 
 - [ ] **SA486 — Read launcher env checks and env names through the package. Tier 2-full, Track 1.**
@@ -809,8 +802,8 @@ deletion is operator-gated.
 
 #### Roadmap tooling and ticket-ID sweep
 
-The board shows these tickets once Track 1's SA572 lands (its roadmap edits share those lines).
-Track 2 runs these `Optional` tickets in its slack: QST2–QST3 go before SA502; QST4–QST8 follow
+The board carries these tickets in Track 2's queues. Track 2 runs these `Optional` tickets in its
+slack: QST2–QST3 go before SA502; QST4–QST8 follow
 SA577, since Track 2's publication work only has to land before SA397, which waits on the site
 migrations. Only QST9 waits for SA397. Track 2 also owns `scripts/roadmap_tool.py`, its test and the
 roadmap's structure (not its task content). New tickets use the `QST` prefix; `SA` tickets keep theirs
@@ -919,9 +912,9 @@ audits, `docs/planning/`, commit messages and branch names.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Status** The SA505 delta is merged into `v90`; its round-5 fixes (F-025, F-028–F-030) are
-  unreviewed. The SA582 port is in progress in `wt-track3`. Acceptance adds F-002, F-025 and
-  F-028–F-030. Close SA505 and SA582 together after one clean review of the combined delta.
+  **Status** In progress. The narrowed SA505 delta and the partial SA582 delivery are merged into
+  `v90` at `4723c2df`; the round-5 fixes (F-025, F-028–F-030) remain unreviewed. Keep SA505 and
+  SA582 open until one clean combined review; see SA582's handoff.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -983,8 +976,18 @@ audits, `docs/planning/`, commit messages and branch names.
   recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
-  port from it, never base on it). **Dependencies** SA505; delivered and closed with it (see
-  SA505 **Status**). **Gate** Task tier.
+  port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
+  clean combined review. **Gate** Task tier.
+  **Handoff** In progress; partial delivery merged into `v90` at `4723c2df`. Open findings:
+  F-017 directory/symlink rollback records a replacement's identity.
+  F-020 cancellation after a successful directory install can leave it untracked.
+  F-021 force rollback deletes late files inside a moved tree.
+  F-022 lock verification can accept a detached lock descriptor.
+  F-023 the fresh lock can be unreachable between context clearing and local adoption.
+  F-024 restoring a populated 0555 directory fails or loses mode.
+  F-025 a completed move interrupted before recording leaves a staged tree and a restore collision.
+  The next review base is `4723c2df..HEAD`; the next cycle writes one reproduction test per finding
+  and fixes only the ones that fail.
 
 #### Post-release audit work
 
@@ -1154,7 +1157,7 @@ audits, `docs/planning/`, commit messages and branch names.
   retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
   finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
   writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
-  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** SA572.
+  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** —.
 
 - [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 4.**
   Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**

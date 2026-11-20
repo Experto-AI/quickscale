@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from quickscale_core.runtime import (
     ADAPTER_FUNCTIONS,
     BackupError,
+    mark_maintenance_job,
     require_scheduled_module_enabled,
 )
 
@@ -74,6 +75,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        # This management command is the explicitly scoped operator job: it may
+        # run inside a deployment whose web process declares itself serving.
+        mark_maintenance_job("backups-create")
         trigger = _resolve_backup_trigger(options)
         require_scheduled_module_enabled(trigger, module_name="backups")
         resume_snapshot_id = (

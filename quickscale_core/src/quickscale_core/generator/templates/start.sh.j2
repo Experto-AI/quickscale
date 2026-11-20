@@ -19,6 +19,14 @@ if [[ "$#" -gt 0 ]]; then
   exit 2
 fi
 
+# This process is the serving web service, never a maintenance job. The DR
+# credential resolver and the backups admin dispatch refuse to resolve a
+# privileged maintenance credential here, even when DATABASE_URL is inherited
+# from the platform. A separate operator job runs outside this process and may
+# label itself with QS_MAINTENANCE_JOB; the serving marker always wins, so
+# backup capture and restore stay outside the web worker.
+export QS_SERVING_PROCESS=1
+
 echo "========================================"
 echo "🚀 Starting deployment..."
 echo "========================================"
