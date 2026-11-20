@@ -300,6 +300,16 @@ class TenantMiddleware:
         if path.startswith(api):
             return True
 
+        # The slugless banner exit is the one root debug route; admit only
+        # its exact reversed path so an organization slug named ``debug``
+        # keeps normal resolution.
+        try:
+            debug_exit = _path_info(reverse("quickscale_orgs:debug_exit_root"))
+        except NoReverseMatch:
+            debug_exit = None
+        if debug_exit is not None and path == debug_exit:
+            return True
+
         # For the org-scoped pages under the index prefix, inspect what
         # follows the mount, relative to the mount itself, so a nested mount
         # keeps the same classification.
