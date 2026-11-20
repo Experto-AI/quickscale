@@ -269,24 +269,24 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA505 → SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA572 → SA485 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
-Track 2: — ─────────────────────────────► SA502 … SA547 → SA577 ───────► SA581 … SA536
-Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
-Track 4: SA517 … SA500 ─────────────────► — ───────────────────────────► SA556 … SA576
-Next ready work: SA572 (Track 1), SA502 (Track 2); Track 3 is delivering SA505+SA582; Track 4 has no ready item (SA517 needs SA572)
+Track 1: SA572 → SA485 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 2: — ► SA502 → SA542 … SA577 ► SA581 → SA503 … SA536
+Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
+Track 4: SA517 → SA526 … SA500 ► — ► SA556 → SA530 … SA576
+Next ready work: SA505+SA582 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA572 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
-| 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
-| 4 | SA517 | no: SA572 is in progress | — | — | — | SA572 |
+| 1 | SA572 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | SA502 | in progress in `quickscale-wt-track2` (QST1) | yes | release tier (shared CI) | after review, serialized queue | — |
+| 3 | SA505+SA582 | yes: no open dependency | — | one clean combined review | after that review | — |
+| 4 | SA517 | no: SA572 | — | — | — | SA572 |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
