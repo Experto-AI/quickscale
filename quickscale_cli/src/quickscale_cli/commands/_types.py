@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
@@ -44,6 +45,13 @@ class ApplyContext:
     acknowledge_contract_vintage: bool = False
     discard_recovery: bool = False
     original_config_text: str | None = None
+    # Captured before the operator confirmation: an absent or publishable-empty
+    # destination keeps that publication mode under the later project lock.
+    expected_publishable_empty: bool = False
+    # The apply lock acquired during publication of a fresh target.  The step
+    # runner adopts this one acquisition instead of taking a second lock, so
+    # publication, Git initialization and every step share one ownership scope.
+    late_apply_lock: Any = None
 
 
 @dataclass

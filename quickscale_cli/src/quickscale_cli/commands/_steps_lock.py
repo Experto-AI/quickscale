@@ -6,7 +6,8 @@ holds the shared project lock for the whole sequence.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 import click
 
@@ -17,6 +18,14 @@ import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
+import quickscale_core.project_state_manager as _project_state_manager
+from quickscale_cli.commands._contract_vintage_support import (
+    applied_mechanical_step_classes,
+)
+from quickscale_cli.commands.contract_vintage import (
+    record_automatic_contract_adoption,
+    record_contract_adoption,
+)
 
 
 def _run_locked_apply_gates(
@@ -27,14 +36,19 @@ def _run_locked_apply_gates(
     split_ref_overrides: Mapping[str, str] | None,
     split_refs_from_branches: bool,
     non_interactive: bool,
+    verify_lock: Callable[[], None] | None = None,
 ) -> tuple[bool, Mapping[str, str] | None]:
     """Run the under-lock admission and planning gates.
 
-    Returns:
-        ``(True, effective_split_refs)`` when the apply steps should run, or
-        ``(False, effective_split_refs)`` when the run ends as an adoption or
-        a settling no-op.
+    *verify_lock* re-proves the caller still owns the admitted destination
+    immediately before each gate that writes.  Returns
+    ``(True, effective_split_refs)`` when the apply steps should run, or
+    ``(False, effective_split_refs)`` when the run ends as an adoption or
+    a settling no-op.
     """
+    if verify_lock is not None:
+        verify_lock()
+
     # The pre-lock preflight cannot see a journal another command created
     # while this apply waited for the lock; re-read it under the lock.
     _operation_admission.enforce_project_admission(ctx.output_path, operation="apply")
@@ -98,16 +112,22 @@ def _run_locked_apply_gates(
     # The desired YAML was read and normalized in memory before the lock.
     # Persist it only after the source reread under the lock and the delta
     # gate; a refusal here leaves no new recovery pointer behind.
+    if verify_lock is not None:
+        verify_lock()
     _config._persist_normalized_config_if_present(ctx)
 
     # Provenance repair writes applied state, so it runs only after the last
     # desired-source check above: a source refusal can no longer leave a
     # repaired SHA on disk.
+    if verify_lock is not None:
+        verify_lock()
     _context._attempt_provenance_repair_if_needed(ctx)
 
     # SA347b: bind this invocation's intent, or refuse progress recorded for a
     # different/unidentified one, after all source checks and before step 1.
     # Binding last means a source refusal cannot replace the prior ledger.
+    if verify_lock is not None:
+        verify_lock()
     _apply_intent.enforce_apply_intent(
         ctx,
         no_modules=no_modules,
@@ -130,6 +150,8 @@ def _run_locked_apply_gates(
         and not ctx.delta.has_changes
         and not ctx.has_pending_post_embed_recovery
     ):
+        if verify_lock is not None:
+            verify_lock()
         if not _context._regenerate_and_record_adoption(
             ctx, automatic=not confirms_adoption
         ):
@@ -150,3 +172,85 @@ def _run_locked_apply_gates(
         return False, split_ref_overrides
 
     return True, split_ref_overrides
+
+
+def _apply_target_has_content(output_path: Any) -> bool:
+    """Return whether the destination already holds entries to preserve.
+
+    A path that is not a directory is reported as content so publication can
+    refuse it explicitly instead of generation trying to write through it.
+    """
+    try:
+        if output_path.is_symlink():
+            raise click.ClickException(
+                f"The apply target is a symbolic link: {output_path}"
+            )
+        if not output_path.exists():
+            return False
+        if not output_path.is_dir():
+            return True
+        return any(output_path.iterdir())
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to inspect the apply target {output_path}: {error}"
+        ) from error
+
+
+def _run_locked_apply_sequence(
+    ctx: ApplyContext,
+    force: bool,
+    no_docker: bool,
+    no_modules: bool,
+    verbose_docker: bool,
+    *,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+    non_interactive: bool,
+    locked_runner: Callable[..., None],
+    verify_lock: Callable[[], None] | None = None,
+) -> None:
+    """Run the admission gates, steps and adoption under one held lock."""
+    proceed, split_ref_overrides = _run_locked_apply_gates(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_ref_overrides=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+        non_interactive=non_interactive,
+        verify_lock=verify_lock,
+    )
+    if not proceed:
+        return
+
+    if verify_lock is not None:
+        verify_lock()
+    locked_runner(
+        ctx,
+        force,
+        no_docker,
+        no_modules,
+        verbose_docker,
+        has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
+        split_ref_overrides=split_ref_overrides,
+        non_interactive=non_interactive,
+    )
+
+    # Record the adoption after apply's own final state write, still under
+    # the lock, so the outer command never re-acquires it (SA207).  A
+    # confirmation records the verified steps and reports any failing
+    # target; without it, record every step the project proves with no
+    # flag (SA336b, SA336c2, SA336c4).
+    if verify_lock is not None:
+        verify_lock()
+    if _context._context_needs_adoption_refresh(ctx):
+        current_state = _project_state_manager.ProjectStateManager(
+            ctx.output_path
+        ).load_state()
+        if _context._context_confirms_contract_adoption(ctx):
+            record_contract_adoption(
+                current_state,
+                ctx.output_path,
+                mechanical_classes=(applied_mechanical_step_classes(ctx.output_path)),
+            )
+        else:
+            record_automatic_contract_adoption(current_state, ctx.output_path)
