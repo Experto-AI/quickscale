@@ -250,7 +250,7 @@ operation or failed release proof that requires early delivery.
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
 | QST1 | Compute roadmap readiness, claims and overlaps from the schedule | 2 | — | Optional |
 | QST2 | Check audit and roadmap finding links | 2 | QST1 | Optional |
-| QST3 | Keep only schedule inputs in the roadmap | 2 | QST1, QST2 | Optional |
+| QST3 | Keep the roadmap board current through the tool | 2 | QST1, QST2 | Optional |
 | QST4 | Remove ticket IDs from shipped surfaces | 2 | QST3 | Optional |
 | QST5 | Remove ticket IDs from package source | 2 | QST3 | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | QST3 | Optional |
@@ -811,6 +811,7 @@ deletion is operator-gated.
 
 #### Roadmap tooling and ticket-ID sweep
 
+The board shows these tickets once Track 1's SA572 lands (its roadmap edits share those lines).
 Track 2 runs these `Optional` tickets in its slack: QST1–QST3 go before SA502; QST4–QST8 follow
 SA577, since Track 2's publication work only has to land before SA397, which waits on the site
 migrations. Only QST9 waits for SA397. Track 2 also owns `scripts/roadmap_tool.py`, its test and the
@@ -828,13 +829,18 @@ audits, `docs/planning/`, commit messages and branch names.
   can-start, blocked-by, RUNNING/IDLE evidence (fresh `<git-dir>/track-active` under 12 hours, dirty
   tree, or commits not on the base branch in the `track-?N` worktree), and overlaps between tasks by
   backticked paths on their **Files**/**Ownership** line that `git ls-files` knows. A task without exact
-  paths reports `files: unproven`. Add `claim <track> <id>` and `release <track>`. Base branch is the
-  branch of the first `git worktree list` entry. **Files** `scripts/roadmap_tool.py`,
+  paths reports `files: unproven`. Add `claim <track> <id>` and `release <track>`. Add `sync`, which
+  writes the board back into this roadmap so it stays the place to read state: every open ticket in its
+  track's queue row (a missing one is appended), the diagram, the "Next ready work" line and the Track
+  states rows (next ticket, can-start, blocked-by, and "in progress" from a fresh claim). `sync --check`
+  fails when the claim-independent parts are stale. Base branch is the branch of the first
+  `git worktree list` entry. **Files** `scripts/roadmap_tool.py`,
   `scripts/test_roadmap_tool.py`, `quickscale_core/tests/test_roadmap_consistency.py` (removed), this
   roadmap's References line, and any Makefile or `scripts/gate_registry.json` entry naming the old test.
   **Acceptance** Every former consistency control passes at the new path; `ready` on this file reports
   the live track state; a synthetic shared path reports an overlap; a prose-only line reports
-  `unproven`; a fresh claim refuses a second claim. **Dependencies** —. **Gate** Task tier.
+  `unproven`; a fresh claim refuses a second claim; `sync` on a schedule row missing from its queue adds
+  it and updates the board, and `sync --check` then passes. **Dependencies** —. **Gate** Task tier.
 
 - [ ] **QST2 — Check audit and roadmap finding links. Tier 2-fast, Track 2.**
   **Scope** `roadmap_tool.py check-audits` loads the fenced index of each audit
@@ -847,25 +853,26 @@ audits, `docs/planning/`, commit messages and branch names.
   live files; a removed or unknown slug fails. Roadmap net lines ≤ 0. **Dependencies** QST1.
   **Gate** Task tier.
 
-- [ ] **QST3 — Keep only schedule inputs in the roadmap. Tier 2-fast, Track 2.**
-  **Scope** Delete the Track states table, the "Next ready work" line and the wave diagram; one
-  sentence points to `scripts/roadmap_tool.py ready`. Keep the schedule, track queues, task bodies,
-  dependency prose and ownership. Add the ticket-ID placement rule to Rules and the Pending leads
+- [ ] **QST3 — Keep the roadmap board current through the tool. Tier 2-fast, Track 2.**
+  **Scope** The board (queues, diagram, "Next ready work", Track states) stays in this roadmap for
+  people to read; sessions update it by running `roadmap_tool.py sync` instead of editing it by hand,
+  and the roadmap check runs `sync --check`. Add the ticket-ID placement rule to Rules and the Pending leads
   format `- <lead> (found in <ID>)` for non-blocking issues a task discovers. The References section
   declares the tool's commands next to the roadmap check command. Outside this repo, update
   `~/code/prompt-templates/roadmap-template.md` and the first two prompts in
   `~/code/prompt-templates/WIP.txt`. Other projects share them and have no tool, so every change is
-  conditional: when the roadmap declares a readiness/claim/audit-link command, use it and omit the
-  derived sections; otherwise keep today's manual steps and sections. Nothing names QuickScale paths
+  conditional: when the roadmap declares a readiness/claim/sync/audit-link command, use it; otherwise
+  keep today's manual steps. Every project keeps the board sections. Nothing names QuickScale paths
   or the `SA`/`QST` prefixes. Hand-off prompt (`TRACK=`): setup learns the declared commands (or
-  "none"); steps 0 and 10b–d use them when present; 10f edits derived state only when they are absent;
+  "none"); steps 0 and 10b–d use them when present; 10f runs the sync command when present and edits
+  the board by hand only when it is absent;
   step 4/6 records leads instead of growing scope; the ID pattern may list several prefixes; code,
   tests and docs carry no ticket IDs. Cleanup prompt: steps 1, 5 and 9 use the declared commands when
-  present. The template keeps Track states, Next ready work and the diagram as sections to omit when
-  a readiness command is declared. Leave the helper prompts unchanged. Acceptance adds a dry read of
+  present; step 5 runs the sync command instead of hand-editing the board. The template notes that a
+  declared sync command maintains the board. Leave the helper prompts unchanged. Acceptance adds a dry read of
   both prompts against a roadmap with no declared tool: they behave as today.
   **Files** this roadmap; the two prompt-template files (separate repository and commit).
-  **Acceptance** Roadmap net lines < 0; a Track 2 dispatch runs end to end with the tool.
+  **Acceptance** A Track 2 dispatch runs end to end with the tool and leaves the board current.
   **Dependencies** QST1, QST2. **Gate** Roadmap check.
 
 - [ ] **QST4 — Remove ticket IDs from shipped surfaces. Tier 2-full, Track 2.**
