@@ -852,13 +852,19 @@ audits, `docs/planning/`, commit messages and branch names.
   **Scope** Delete the Track states table, the "Next ready work" line and the wave diagram; one
   sentence points to `scripts/roadmap_tool.py ready`. Keep the schedule, track queues, task bodies,
   dependency prose and ownership. Add the ticket-ID placement rule to Rules and the Pending leads
-  format `- <lead> (found in <ID>)` for non-blocking issues a task discovers. Outside this repo, update
-  `~/code/prompt-templates/roadmap-template.md` to match, and in `~/code/prompt-templates/WIP.txt` only
-  its first two prompts. Hand-off prompt (`TRACK=`): steps 0 and 10b–d use `roadmap_tool.py claim`,
-  `release` and `ready`; 10f stops editing derived state; step 4/6 records leads instead of growing
-  scope; the ID pattern may list several prefixes; code, tests and docs carry no ticket IDs.
-  Cleanup prompt: step 1 uses `check-audits`, step 5 updates queues only, step 9 runs the tool and
-  drops checklist items the tool covers. Leave the helper prompts below them unchanged.
+  format `- <lead> (found in <ID>)` for non-blocking issues a task discovers. The References section
+  declares the tool's commands next to the roadmap check command. Outside this repo, update
+  `~/code/prompt-templates/roadmap-template.md` and the first two prompts in
+  `~/code/prompt-templates/WIP.txt`. Other projects share them and have no tool, so every change is
+  conditional: when the roadmap declares a readiness/claim/audit-link command, use it and omit the
+  derived sections; otherwise keep today's manual steps and sections. Nothing names QuickScale paths
+  or the `SA`/`QST` prefixes. Hand-off prompt (`TRACK=`): setup learns the declared commands (or
+  "none"); steps 0 and 10b–d use them when present; 10f edits derived state only when they are absent;
+  step 4/6 records leads instead of growing scope; the ID pattern may list several prefixes; code,
+  tests and docs carry no ticket IDs. Cleanup prompt: steps 1, 5 and 9 use the declared commands when
+  present. The template keeps Track states, Next ready work and the diagram as sections to omit when
+  a readiness command is declared. Leave the helper prompts unchanged. Acceptance adds a dry read of
+  both prompts against a roadmap with no declared tool: they behave as today.
   **Files** this roadmap; the two prompt-template files (separate repository and commit).
   **Acceptance** Roadmap net lines < 0; a Track 2 dispatch runs end to end with the tool.
   **Dependencies** QST1, QST2. **Gate** Roadmap check.
