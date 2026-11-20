@@ -55,7 +55,12 @@ before `pg_restore` and re-applies every recorded purge through its owning modul
 replayer inside the same lifecycle lease, so a recovery point captured before a completed purge
 restores without resurrecting the organization; a forward restore reconciles a preserved history
 table with the archive's migration recorder and advances the restored schema inside the lease
-before replay. A purge with no database history, an unreadable history, or a live purge tombstone
+before replay. An in-place forward restore also refuses before `pg_restore` when the target has
+schema objects the archive does not define (tables every capture excludes are preserved by
+design); after review, remove those target-only objects and their migration-recorder rows, then
+retry the forward restore so the migration recreates them. A target whose objects are all defined
+by the archive keeps working. A purge with no database history, an unreadable history, or a live
+purge tombstone
 with no history row still refuses. A media sync keeps the refusal for a recovery point at or before
 a completed purge or its recorded file-effects completion and does not re-apply history; a row with
 no effects completion is unproven. A refusal lists the affected
