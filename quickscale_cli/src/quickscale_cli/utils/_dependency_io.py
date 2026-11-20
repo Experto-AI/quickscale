@@ -216,6 +216,14 @@ def _find_local_wheel_candidates(
     )
 
 
+def _lockstep_wheels_available(wheelhouse: Path) -> bool:
+    """Return whether *wheelhouse* carries both lockstep release wheels."""
+    return all(
+        bool(_find_local_wheel_candidates(wheelhouse, name))
+        for name in ("quickscale_core", "quickscale_ui")
+    )
+
+
 def _raise_for_missing_explicit_wheel(
     wheelhouse: Path,
     dependency_name: str,
