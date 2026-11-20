@@ -728,11 +728,11 @@ obligation remains.
   Storage is the one carve-out: an `s3`/`r2` backend may take credentials from the environment's
   default provider chain (instance role, shared config), which the storage helper already supports
   by omitting empty static keys, so only a half-configured static pair fails startup.
-- ❌ `os.getenv` / `os.environ` in module code (listed exceptions: orgs' RLS boot guard reads core's
-  runtime-role variables `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND`, which
-  start before settings load; backups' `_restore_gate.py` reads `QS_BACKUPS_ALLOW_RESTORE`, the
-  one-shot destructive-restore gate the DR engine must not read and `apply` does not project as a
-  setting), or a default variable name written in code.
+- ✅ The orgs RLS boot guard reads core's runtime-role selectors through
+  `quickscale_core.runtime.privilege`, which owns their classification before settings load.
+- ❌ `os.getenv` / `os.environ` in module code (listed exception: backups' `_restore_gate.py` reads
+  `QS_BACKUPS_ALLOW_RESTORE`, the one-shot destructive-restore gate the DR engine must not read and
+  `apply` does not project as a setting), or a default variable name written in code.
 
 **36. Type checking.**
 - ✅ Every module is type-checked through the root `mypy.ini`, where it has one

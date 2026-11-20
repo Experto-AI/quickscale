@@ -674,6 +674,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     to a read-only preview when an explicit flag selects writes, and rule 37 reads module names in
     bare path-segment literals while recording the three legacy `.quickscale/backups/` sites until
     a compatible move.
+  - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
+    set and the process-mode classification, and the settings facade, organizations boot guard,
+    CLI, DR adapter and migration tooling read that one source instead of keeping command
+    allowlist copies.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

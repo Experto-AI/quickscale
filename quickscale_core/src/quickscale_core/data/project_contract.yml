@@ -1928,3 +1928,22 @@ steps:
     adoption_steps:
       - "Compare and adopt the current frontend/vite.config.ts: import `QS_DEV_PROXY_ROUTES` from `./src/quickscaleRoutes`, remove every hand-listed module proxy entry (`/accounts`, `/blog`, `/listings`, `/crm`, `/social`, `/markdownx` and any other module mount), and spread the managed list into `server.proxy`; keep the project-owned core entries (`/admin`, `/healthcheck`, `/_quickscale`, and the `/static` exception) beside it. A module mount added or removed by `quickscale apply` then needs no edit here."
       - "Run `quickscale apply` (or `quickscale update` when the modules are embedded) from a clean tree to write `frontend/src/quickscaleRoutes.ts`, then run `pnpm dev` and open an installed module's page to confirm the proxy forwards it; run `pnpm build` before serving built assets. The managed file is hash-tracked, so `quickscale status` reports a local edit as drift; `quickscale apply --confirm-contract-adoption` regenerates and records it when the configuration is otherwise unchanged."
+
+  - id: sa484-runtime-privilege-owner
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Adopt the single runtime privilege-mode owner"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `privilege_mode()` and the one sanctioned `PRIVILEGED_COMMANDS` set, and the runtime settings facade, the orgs boot guard, the CLI and the migration tooling import that owner instead of keeping their own command allowlists. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded orgs module update is the manual step `sa484-orgs-privilege-owner`."
+
+  - id: sa484-orgs-privilege-owner
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "mode = privilege_mode()"
+    minimum: "0.90.0"
+    title: "Adopt the orgs boot guard's shared privilege classification"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the RLS boot guard classifies the process through `quickscale_core.runtime.privilege.privilege_mode()` and keeps only its two existing exemptions (a sanctioned privileged command or `QS_ALLOW_BYPASSRLS=1`); it no longer reads the selectors from the environment. The check reads the shipped guard, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

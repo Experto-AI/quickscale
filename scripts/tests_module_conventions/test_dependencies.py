@@ -258,7 +258,15 @@ def test_secrets_control() -> None:
         orgs,
         checks=('import os\n\nBYPASS = os.environ.get("QS_ALLOW_BYPASSRLS")\n'),
     )
-    assert _violations(checker.rule_35_secrets, boot_guard) == []
+    assert any(
+        "uses os.getenv/os.environ (QS_ALLOW_BYPASSRLS)" in violation
+        for violation in _violations(checker.rule_35_secrets, boot_guard)
+    )
+    delegated = _with_files(
+        orgs,
+        checks=("from quickscale_core.runtime import privilege_mode\n\nMODE = privilege_mode()\n"),
+    )
+    assert _violations(checker.rule_35_secrets, delegated) == []
     other_variable = _with_files(orgs, checks='import os\n\nKEY = os.environ.get("DEMO_KEY")\n')
     assert any(
         "uses os.getenv/os.environ" in violation

@@ -9,9 +9,9 @@ first.
 
 from __future__ import annotations
 
-import os
-
 import pytest
+
+from quickscale_core.runtime.privilege import bypass_rls_enabled
 
 __all__ = [
     "ALLOW_BYPASS_RLS_ENV_VAR",
@@ -46,7 +46,7 @@ def pytest_collection_modifyitems(
     BYPASSRLS-dependent tests are deselected so the suite passes
     cleanly with a restricted DB role.
     """
-    if os.environ.get(ALLOW_BYPASS_RLS_ENV_VAR) == "1":
+    if bypass_rls_enabled():
         return  # Explicit BYPASSRLS authorization — run all tests
     selected: list[pytest.Item] = []
     deselected: list[pytest.Item] = []

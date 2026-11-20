@@ -358,9 +358,9 @@ def test_rule_34_resolves_qs_labels_and_rejects_an_upward_reference() -> None:
     assert _violations(checker.rule_34_name_references, downward) == []
 
 
-def test_rule_35_accepts_the_qs_core_runtime_role_variables() -> None:
+def test_rule_35_rejects_direct_orgs_reads_and_accepts_the_runtime_decider() -> None:
     orgs = _qs_module(_golden_module("orgs"))
-    good = _with_files(
+    direct = _with_files(
         orgs,
         checks=(
             "import os\n\n"
@@ -368,7 +368,16 @@ def test_rule_35_accepts_the_qs_core_runtime_role_variables() -> None:
             "COMMAND = os.getenv('QS_PRIVILEGED_COMMAND')\n"
         ),
     )
-    assert _violations(checker.rule_35_secrets, good) == []
+    violations = _violations(checker.rule_35_secrets, direct)
+    assert len(violations) == 2
+    text = "\n".join(violations)
+    assert "QS_ALLOW_BYPASSRLS" in text
+    assert "QS_PRIVILEGED_COMMAND" in text
+    delegated = _with_files(
+        orgs,
+        checks=("from quickscale_core.runtime import privilege_mode\n\nMODE = privilege_mode()\n"),
+    )
+    assert _violations(checker.rule_35_secrets, delegated) == []
     bad = _with_files(orgs, checks="import os\n\nALLOW = os.getenv('QS_OTHER')\n")
     assert _violations(checker.rule_35_secrets, bad)
 

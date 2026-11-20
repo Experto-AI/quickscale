@@ -6,6 +6,7 @@ from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PAT
 from quickscale_core.generator.kit_styles import KIT_STYLES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import OPERATIONS_PAGE_RELATIVE_PATH
 from quickscale_core.generator.tailwind_sources import TAILWIND_SOURCES_RELATIVE_PATH
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 from .model import WebsiteMigrationMode, RequiredPathSpec, VerificationCommandSpec
 import re
 
@@ -532,7 +533,7 @@ _GUNICORN_SHELL_WORD = "gunicorn"
 
 
 _REQUIRED_RUNTIME_COMMANDS: dict[str, frozenset[str]] = {
-    "QS_PRIVILEGED_COMMAND": frozenset({"migrate", "createcachetable"}),
+    "QS_PRIVILEGED_COMMAND": PRIVILEGED_COMMANDS,
     "QS_NON_DB_COMMAND": frozenset({"collectstatic"}),
 }
 

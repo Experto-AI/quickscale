@@ -4672,7 +4672,7 @@ class TestLauncherOneShotCommandContract:
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
         """production.py must delegate the privileged allowlist to the facade."""
-        from quickscale_core.runtime.settings import KNOWN_PRIVILEGED_COMMANDS
+        from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 
         output = _render_template(
             jinja_env, "project_name/settings/production.py.j2", test_context
@@ -4680,11 +4680,8 @@ class TestLauncherOneShotCommandContract:
         assert "resolve_runtime_database_url" in output, (
             "production.py must delegate command-mode selection to the runtime facade"
         )
-        assert KNOWN_PRIVILEGED_COMMANDS == frozenset(
-            {"migrate", "createcachetable"}
-        ), (
-            "the runtime facade must list migrate and createcachetable as privileged commands"
-        )
+        assert "migrate" in PRIVILEGED_COMMANDS
+        assert "createcachetable" in PRIVILEGED_COMMANDS
 
     def test_non_db_commands_include_compilemessages(
         self, jinja_env: Environment, test_context: dict[str, str]

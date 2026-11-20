@@ -26,9 +26,11 @@ Public API (SA206):
   guard: serving production traffic refuses container-local
   ``FileSystemStorage`` unless an explicit development flag permits it.
 * :func:`require_redis_cache_client` — the production Redis-cache client guard.
-* :data:`KNOWN_PRIVILEGED_COMMANDS`, :data:`KNOWN_NON_DB_COMMANDS`, and
+* :data:`PRIVILEGED_COMMANDS` (also :data:`KNOWN_PRIVILEGED_COMMANDS`),
+  :data:`KNOWN_NON_DB_COMMANDS`, and
   :func:`resolve_runtime_database_url` — the launcher one-shot command-mode
-  contract and the privileged/runtime database selection.
+  contract and the privileged/runtime database selection.  The privileged set
+  is owned by :mod:`quickscale_core.runtime.privilege`.
 * :class:`CorrelationIdFilter` and :class:`JsonFormatter` — the structured
   logging helpers that consume the correlation context variable.
 * :func:`redact_sensitive_text` and :class:`RedactionFilter` — the single
@@ -73,6 +75,7 @@ from quickscale_core.runtime._env_retirement import (
 from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
 )
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 
 __all__ = [
     "ClientIdentityMiddleware",
@@ -82,6 +85,7 @@ __all__ = [
     "KNOWN_NON_DB_COMMANDS",
     "KNOWN_PRIVILEGED_COMMANDS",
     "NON_DB_FALLBACK_DB_URL",
+    "PRIVILEGED_COMMANDS",
     "RedactingAdminEmailHandler",
     "RedactionFilter",
     "SHIPPED_INSECURE_DEFAULT",
@@ -665,7 +669,9 @@ def require_redis_cache_client(redis_url: str | None) -> None:
 
 # ── Launcher one-shot command-mode contract ──────────────────────────
 
-KNOWN_PRIVILEGED_COMMANDS = frozenset({"migrate", "createcachetable"})
+#: Backward-compatible name for the one privileged-command set owned by
+#: :mod:`quickscale_core.runtime.privilege`.
+KNOWN_PRIVILEGED_COMMANDS = PRIVILEGED_COMMANDS
 KNOWN_NON_DB_COMMANDS = frozenset({"collectstatic", "compilemessages"})
 NON_DB_FALLBACK_DB_URL = "postgresql://dummy:dummy@localhost:5432/dummy"
 
@@ -699,10 +705,10 @@ def resolve_runtime_database_url(
 
     if privileged_command:
         # Privileged DB command: validate and require superuser DATABASE_URL
-        if privileged_command not in KNOWN_PRIVILEGED_COMMANDS:
+        if privileged_command not in PRIVILEGED_COMMANDS:
             raise ValueError(
                 f"Unknown QS_PRIVILEGED_COMMAND value {privileged_command!r}. "
-                f"Supported values: {', '.join(sorted(KNOWN_PRIVILEGED_COMMANDS))}."
+                f"Supported values: {', '.join(sorted(PRIVILEGED_COMMANDS))}."
             )
         if runtime_database_url is None or runtime_database_url != "":
             raise ValueError(

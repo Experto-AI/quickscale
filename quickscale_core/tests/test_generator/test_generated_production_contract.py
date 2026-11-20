@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -32,6 +33,7 @@ from quickscale_core.generator.runtime_pins import (
     QS_CORE_PIN,
     QS_UI_PIN,
 )
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 from quickscale_core.runtime.settings import retired_env_var_replacements
 
 _TEMPLATE_DIR = (
@@ -443,4 +445,35 @@ def test_predeploy_rejects_argv_modes(tmp_path: Path) -> None:
     assert result.stdout == ""
     assert result.stderr == (
         "ERROR: unsupported predeploy.sh command: some_unsupported_command\n"
+    )
+
+
+def test_launchers_name_the_runtime_privileged_set() -> None:
+    """The pre-deploy launcher selects exactly the runtime-owned command set."""
+    predeploy = _render("predeploy.sh.j2")
+    start_sh = _render("start.sh.j2")
+
+    observed = frozenset(re.findall(r"QS_PRIVILEGED_COMMAND=([a-z_]+)", predeploy))
+
+    assert observed == PRIVILEGED_COMMANDS
+    assert "QS_PRIVILEGED_COMMAND" not in start_sh
+
+
+def test_start_sh_rejects_argv_modes(tmp_path: Path) -> None:
+    """The serving launcher exposes no command modes through argv."""
+    rendered = _render("start.sh.j2")
+    launcher = tmp_path / "start.sh"
+    launcher.write_text(rendered)
+
+    result = subprocess.run(
+        ["bash", str(launcher), "some_unsupported_command"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr == (
+        "ERROR: unsupported start.sh command: some_unsupported_command\n"
     )

@@ -192,7 +192,14 @@ EXACT_FINDINGS = (
             "instead of an applied setting",
         ),
     ),
-    ("boot_guard", "rule_35_secrets", ()),
+    (
+        "boot_guard",
+        "rule_35_secrets",
+        (
+            "rule 35: orgs: checks.py:3 uses os.getenv/os.environ "
+            "(QS_ALLOW_BYPASSRLS) instead of an applied setting",
+        ),
+    ),
     (
         "required_specifier",
         "rule_39_module_dependencies",

@@ -149,7 +149,6 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA484 | Give privilege mode one runtime owner | 1 | — | Required |
 | SA494 | Keep local configuration outside image builds | 2 | — | Required |
 | SA498 | Use one owner map for dynamic island outputs | 2 | — | Required |
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
@@ -159,11 +158,11 @@ operation or failed release proof that requires early delivery.
 | SA500 | Promote migration recipients without losing the prior one | 1 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 3 | — | Required |
 | SA515 | Reject incompatible forward-restore targets before replacement | 3 | — | Required |
-| SA516 | Use the shared schema authority in native development | 3 | SA484 | Required |
+| SA516 | Use the shared schema authority in native development | 3 | — | Required |
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA572 | Verify maintenance credentials stay outside the serving service | 2 | SA484 | Required |
+| SA572 | Verify maintenance credentials stay outside the serving service | 2 | — | Required |
 | SA485 | Remove maintenance authority from generated web serving | 1 | SA572 | Required |
 | SA486 | Read launcher environment policy from the package | 1 | SA485 | Required |
 | SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
@@ -265,13 +264,13 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA494 → SA572 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA484 on Track 1, SA502 on Track 2,
+The first parallel batch can start with SA499 on Track 1 once SA509 lands, SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (10, 3 and 13 tasks before SA579): Track 2 takes the
+The board balances the pre-migration load (9, 3 and 13 tasks before SA579): Track 2 takes the
 generator emission slices SA494 and SA498 before its publication lane, which has slack until
 SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
@@ -284,7 +283,7 @@ findings into the larger site's rollout.
 |---|---|
 | A1 · Recovery lifecycle | A writer must retain operation authority through its commit. SA515/SA517/SA526 bound M5 to compatible targets and isolated maintenance with proved writer termination. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
 | A2 · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485–SA487 and SA498, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
-| A3 · Privileged database roles | SA484 owns the privilege decision. SA572 and SA485 keep both credential resolution and generated serving on the restricted path, with provisioning and maintenance in explicitly scoped jobs. |
+| A3 · Privileged database roles | SA484 landed the privilege decision. SA572 and SA485 keep both credential resolution and generated serving on the restricted path, with provisioning and maintenance in explicitly scoped jobs. |
 | A4 · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | A5 · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
 | A6 · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
@@ -319,7 +318,7 @@ remain verification scope with SA476 or SA580 as applicable.
   tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions,
   release/CI proof and, for v0.90, the generator emission slices SA494 and SA498. Track 3 owns
   project operation admission, CLI workflow and DR internals, including the SA575 restore policy.
-- Cross-track files follow explicit edges. SA484 and SA572 follow the landed SA481 role-check selector.
+- Cross-track files follow explicit edges. SA572 and SA485 follow the landed SA481 role-check selector and the SA484 privilege owner.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
   migration verification and promotion work from SA499–SA500.
@@ -376,19 +375,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA480 — Require a lockfile in generated projects.**
 
-- [ ] **SA484 — Give privilege mode one owner in `runtime`. Tier 2-full, Track 1.**
-  Before migration. **Scope** `quickscale_core.runtime` exports `privilege_mode()` and the privileged-command set; the
-  settings resolver, the orgs boot guard, `dr_engine/_connection.py`, `dr_engine/adapter.py`, the
-  CLI dev commands and devtools import them and drop their copies of
-  `frozenset({"migrate", "createcachetable"})`. Delete `test_privileged_command_contract.py`; add an
-  architecture test that only `runtime` reads `QS_PRIVILEGED_COMMAND` and `QS_ALLOW_BYPASSRLS`.
-  **Files** `runtime/settings.py`, `runtime/__init__.py`, orgs `checks.py`, `dr_engine/_connection.py`,
-  `dr_engine/adapter.py`, CLI `development_commands.py`, devtools `constants.py`. **Acceptance** One
-  definition of the set repo-wide (`git grep` of the literal returns only `runtime`); existing
-  fail-closed behavior unchanged (production refuses `QS_ALLOW_BYPASSRLS` while serving).
-  **Dependencies** —. **Sizing** One derive concern across
-  seven files, accepted over the usual slice size. **Gate** Task tier with the orgs PostgreSQL boot
-  guard tests. why → arch `privilege-mode-multi-decider`
+- [x] **SA484 — Give privilege mode one owner in `runtime`.**
 
 - [ ] **SA485 — Keep the superuser credential out of the web process. Tier 2-full, Track 1.**
   Before migration. **Scope** Role sync moves from `start.sh.j2` to `predeploy.sh.j2`; `start.sh.j2` starts the server
@@ -667,7 +654,7 @@ deletion is operator-gated.
   launcher change. Prove a serving worker cannot discover maintenance credentials through inherited
   settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
   owner-only access. **Decision** D4, D10.
-  **Audit** A3 D4 D10. **Dependencies** SA484.
+  **Audit** A3 D4 D10. **Dependencies** —.
 
 - [x] **SA492 — Reject generated package names that collide with imports or scaffold paths.**
 
@@ -1013,7 +1000,7 @@ deletion is operator-gated.
   and acceptance** Route native migrate and cache bootstrap through the existing privileged-command
   contract with separate serving credentials. Cover failure and ordinary serving; align maintained
   examples.
-  **Audit** T cli-local-schema-migration-role C4. **Dependencies** SA484.
+  **Audit** T cli-local-schema-migration-role C4. **Dependencies** —.
 
 - [ ] **SA511 — Make Docker checkpoints prove prerequisites and migration. Tier 2-full, Track 3.**
   Before migration. **Ownership** apply step registry, CLI Docker stages and resume checkpoints.
