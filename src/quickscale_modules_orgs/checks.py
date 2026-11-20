@@ -57,10 +57,11 @@ The checks:
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
-and are called there, while the registered checks, the privileged-command
-declaration (pinned by ``quickscale_core.tests.test_privileged_command_contract``),
-the RLS boot guard's ``os.environ`` reads (rule 35), and the
-``_boundary_implementations`` patch seam stay on this module.
+and are called there, while the registered checks and the
+``_boundary_implementations`` patch seam stay on this module.  The RLS boot
+guard classifies the process through
+:mod:`quickscale_core.runtime.privilege`, so this module reads no privilege
+selector itself.
 
 The isolation, classification, personal-data, tenant-reference equality and
 through-table checks use the same marker-based discovery as the management
@@ -108,13 +109,18 @@ from __future__ import annotations
 import ast as ast
 import importlib as importlib
 import inspect as inspect
-import os
 import warnings
 from collections.abc import Iterator as Iterator
 
 from django.apps import apps
 from django.core.checks import CheckMessage, Error, Warning, register
 from django.db import connection
+
+from quickscale_core.runtime import (
+    PRIVILEGE_MODE_BYPASS,
+    PRIVILEGE_MODE_PRIVILEGED,
+    privilege_mode,
+)
 
 import quickscale_modules_orgs._checks_structure as _checks_structure
 import quickscale_modules_orgs._personal_data as _personal_data
@@ -145,48 +151,6 @@ from quickscale_modules_orgs.tenancy import (
 )
 
 
-# Module-guard declaration of the sanctioned privileged DB commands.
-# Keep it aligned with the independent fail-closed declarations in the production
-# settings validator, CLI producer, and generated start.sh launcher; none is a SSOT.
-_PRIVILEGED_COMMANDS: frozenset[str] = frozenset({"migrate", "createcachetable"})
-
-
-def _is_privileged_command() -> bool:
-    """Return ``True`` when ``QS_PRIVILEGED_COMMAND`` is set to a
-    sanctioned privileged DB command.
-
-    Sanctioned values (``migrate`` and ``createcachetable``) are exempt from
-    the BYPASSRLS/SUPERUSER boot guard because the generated ``start.sh``
-    sets this env var alongside ``QS_RUNTIME_DB_URL=""`` so that
-    database DDL/DML runs under the superuser ``DATABASE_URL`` with
-    ``BYPASSRLS`` (and thus also ``SUPERUSER``).  All other management
-    commands and non-manage.py startup (gunicorn, WSGI) must still fail
-    closed — running with BYPASSRLS or SUPERUSER on a runtime server is
-    catastrophic for RLS enforcement.
-
-    ``_PRIVILEGED_COMMANDS`` is the module guard's declaration, one of four
-    independent fail-closed declarations in this contract.  The other three
-    are the generated production-settings validator, the CLI producer, and
-    the generated ``start.sh`` launcher.  If the env var is set to an
-    unrecognised value the guard still fails closed (return ``False``) — it
-    is not a catch-all escape hatch.
-
-    replaces the old ``sys.argv`` inspection with the
-    explicit env-var contract set by the generated ``start.sh`` and
-    ``Dockerfile`` launchers.
-
-    widened from a ``== "migrate"`` check to a
-    membership test against ``_PRIVILEGED_COMMANDS`` so that
-    ``createcachetable`` (and future sanctioned values) also skip the
-    boot guard without requiring the ``QS_ALLOW_BYPASSRLS=1``
-    escape hatch.
-
-    For the separate ``QS_ALLOW_BYPASSRLS=1`` escape
-    hatch see ``check_rls_role``.
-    """
-    return os.environ.get("QS_PRIVILEGED_COMMAND") in _PRIVILEGED_COMMANDS
-
-
 def check_rls_role(
     _app_configs: object = None,
     **kwargs: object,
@@ -197,15 +161,16 @@ def check_rls_role(
     or ``DEBUG``) with two narrow exemptions:
 
     1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned value
-       (``migrate`` or ``createcachetable``) — see
-       :func:`_is_privileged_command`.
+       (``migrate`` or ``createcachetable``) — the shared
+       :func:`quickscale_core.runtime.privilege.privilege_mode` returns
+       ``"privileged"``.
     2. ``QS_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
-       intentional single-tenant/development use, never runtime serving.
+       intentional single-tenant/development use, never runtime serving; the
+       shared decider returns ``"bypass"``.
 
-    This module guard declares its sanctioned command set in
-    ``_PRIVILEGED_COMMANDS`` and checks it via ``_is_privileged_command()``;
-    the production-settings validator, CLI producer, and generated launcher
-    carry independent fail-closed declarations of the same contract.
+    The sanctioned commands and their classification are owned by
+    :mod:`quickscale_core.runtime.privilege`; this guard imports that one
+    decision instead of keeping its own allowlist.
 
     The ``pg_roles`` read necessarily runs from ``ready()``: the guard must
     stop a gunicorn or other WSGI process that never executes Django's system
@@ -216,13 +181,15 @@ def check_rls_role(
 
     No-op on SQLite (non-PostgreSQL).
     """
+    mode = privilege_mode()
+
     # ---- Escape hatch --------------------------------------------------
     # Explicit non-serving opt-in for single-tenant/development environments.
-    if os.environ.get("QS_ALLOW_BYPASSRLS") == "1":
+    if mode == PRIVILEGE_MODE_BYPASS:
         return []
 
     # ---- Privileged command exemption ----------------------------------
-    if _is_privileged_command():
+    if mode == PRIVILEGE_MODE_PRIVILEGED:
         return []
 
     if connection.vendor != "postgresql":
