@@ -227,6 +227,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Tenant admin defaults to System.** A platform operator with no selected organization sees the
     System organization's rows, or the sole non-personal organization's, with an "organization not
     selected" notice instead of an empty changelist; non-operators stay fail-closed.
+  - **Tenant admin scope is authorized.** In SaaS mode only the platform owner can select or retain
+    an admin organization scope, while outside SaaS a non-owner staff account must belong to the
+    selected organization; a refused selection fails closed, a nonexistent or malformed retained
+    one is cleared, a valid SaaS workspace selection is preserved, and every switch or denial is
+    logged with the actor, organization, a redaction-safe reference and path. A non-superuser `is_staff`
+    account in SaaS mode fails `manage.py check` and the pre-deploy `migrate`.
   - **Generated error mail never invents a domain.** Production settings derive
     `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
@@ -652,6 +658,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     configured recipients with no delivery promise.
   - **Public forms redirect after submission.** A successful HTML POST follows the configured
     `redirect_url` or shows a one-time confirmation on a GET, so refreshing does not resend the form.
+  - **Generated projects require a Poetry lockfile.** Generation exits nonzero when `poetry lock`
+    fails, times out, or Poetry is missing, and leaves no half-written project; `QS_SKIP_POETRY_LOCK=1`
+    remains only the offline probe path. The generated Dockerfile copies `poetry.lock` as a
+    required build input, so an image build fails rather than re-resolving dependencies.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

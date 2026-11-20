@@ -81,6 +81,39 @@ class TestSetDebugAsOrg:
         assert any(
             getattr(record, "org_slug", None) == "log-test" for record in caplog.records
         )
+        assert any(getattr(record, "path", None) == "/" for record in caplog.records)
+
+    @pytest.mark.django_db
+    def test_activation_keeps_the_name_when_the_slug_is_token_shaped(
+        self, rf: RequestFactory, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The formatted activation record keeps the organization name."""
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        organization = Organization.objects.create(
+            name="North-Atlantic-Labs-2026",
+            slug="north-atlantic-labs-2026",
+        )
+        user = get_user_model().objects.create_superuser(
+            username="super-redacted-slug",
+            email="super-redacted-slug@example.com",
+            password="secret123",
+        )
+        request = rf.get("/")
+        request.user = user
+        request.session = {}
+
+        caplog.set_level(logging.INFO)
+        set_debug_as_org(request, organization)
+
+        record = next(
+            record
+            for record in caplog.records
+            if "VIEW-AS debug mode activated" in record.message
+        )
+        output = JsonFormatter().format(record)
+
+        assert f"organization_ref={str(organization.pk)[:18]}" in output
 
 
 class TestClearDebugAsOrg:
@@ -129,6 +162,113 @@ class TestClearDebugAsOrg:
 
         # Should not raise.
         clear_debug_as_org(request)
+
+    @pytest.mark.django_db
+    def test_banner_exit_logs_the_ref_after_the_organization_is_missing(
+        self, client, settings, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The banner exit route still records the stable ref for a missing org."""
+        import uuid
+
+        from django.urls import reverse
+
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        settings.QS_ORGS_MODE = "saas"
+        org_id = uuid.uuid4()
+        user = get_user_model().objects.create_superuser(
+            username="super-banner-exit",
+            email="super-banner-exit@example.com",
+            password="secret123",
+        )
+        client.force_login(user)
+        session = client.session
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(org_id)
+        session.save()
+
+        caplog.set_level(logging.INFO)
+        response = client.post(reverse("quickscale_orgs:debug_exit_root"))
+
+        assert response.status_code == 302
+        assert DEBUG_AS_ORG_SESSION_KEY not in client.session
+        record = next(
+            record
+            for record in caplog.records
+            if "VIEW-AS debug mode exited" in record.message
+        )
+        output = JsonFormatter().format(record)
+        assert f"organization_ref={str(org_id)[:18]}" in output
+
+    @pytest.mark.django_db
+    def test_banner_renders_the_exit_without_an_active_org(
+        self, rf: RequestFactory
+    ) -> None:
+        """The stale VIEW-AS banner still offers the slugless exit control."""
+        import uuid
+
+        from django.template.loader import render_to_string
+        from django.urls import reverse
+
+        user = get_user_model().objects.create_superuser(
+            username="super-banner-render",
+            email="super-banner-render@example.com",
+            password="secret123",
+        )
+        request = rf.get("/")
+        request.user = user
+        request.session = {DEBUG_AS_ORG_SESSION_KEY: str(uuid.uuid4())}
+
+        rendered = render_to_string(
+            "quickscale_orgs/_debug_banner.html",
+            request=request,
+        )
+
+        assert "Exit debug mode" in rendered
+        assert reverse("quickscale_orgs:debug_exit_root") in rendered
+
+    @pytest.mark.django_db
+    def test_exit_keeps_the_ref_when_the_organization_is_missing(
+        self, rf: RequestFactory, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The parsed session UUID yields the stable ref even without a row."""
+        import uuid
+
+        from quickscale_core.runtime.settings import JsonFormatter
+
+        org_id = uuid.uuid4()
+        user = get_user_model().objects.create_superuser(
+            username="super-exit-missing",
+            email="super-exit-missing@example.com",
+            password="secret123",
+        )
+        request = rf.get("/")
+        request.user = user
+        request.session = {DEBUG_AS_ORG_SESSION_KEY: str(org_id)}
+
+        caplog.set_level(logging.INFO)
+        clear_debug_as_org(request)
+
+        record = next(
+            record
+            for record in caplog.records
+            if "VIEW-AS debug mode exited" in record.message
+        )
+        output = JsonFormatter().format(record)
+
+        assert DEBUG_AS_ORG_SESSION_KEY not in request.session
+        assert f"organization_ref={str(org_id)[:18]}" in output
+
+    def test_malformed_session_value_clears_without_error(
+        self, rf: RequestFactory
+    ) -> None:
+        """A malformed retained VIEW-AS value is cleared, not sent to the UUID field."""
+        request = rf.get("/")
+        request.session = {DEBUG_AS_ORG_SESSION_KEY: "not-a-uuid"}
+        request.user = type("FakeUser", (), {"pk": 1})()
+
+        clear_debug_as_org(request)
+
+        assert DEBUG_AS_ORG_SESSION_KEY not in request.session
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +324,7 @@ class TestGetDebugAsOrg:
         assert DEBUG_AS_ORG_SESSION_KEY not in request.session
 
     @pytest.mark.django_db
-    def test_clears_stale_org(self, rf: RequestFactory) -> None:
+    def test_keeps_a_missing_org_for_the_exit_audit(self, rf: RequestFactory) -> None:
         user = get_user_model().objects.create_superuser(
             username="super-stale",
             email="super-stale@example.com",
@@ -197,7 +337,10 @@ class TestGetDebugAsOrg:
         }
 
         assert get_debug_as_org(request) is None
-        assert DEBUG_AS_ORG_SESSION_KEY not in request.session
+        assert (
+            request.session[DEBUG_AS_ORG_SESSION_KEY]
+            == "00000000-0000-0000-0000-000000000000"
+        )
 
     @pytest.mark.django_db
     def test_clears_non_uuid_value(self, rf: RequestFactory) -> None:
@@ -1106,8 +1249,8 @@ class TestAdminAffordances:
         assert "E2E Org" in content
         assert "Exit debug mode" in content
 
-        # Step 3: Exit VIEW-AS from the banner form (POST to debug exit).
-        response = client.post(f"/orgs/{organization.slug}/debug/exit/")
+        # Step 3: Exit VIEW-AS from the banner's slugless action.
+        response = client.post("/orgs/debug/exit/")
         assert response.status_code == 302
         assert DEBUG_AS_ORG_SESSION_KEY not in client.session
 

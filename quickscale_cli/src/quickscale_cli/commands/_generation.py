@@ -7,6 +7,7 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, cast
 
@@ -23,7 +24,10 @@ from quickscale_core.schema.state_schema import (
 # AF6 Phase 2 — core step bodies
 
 import quickscale_cli.commands._git_ops as _git_ops
+import quickscale_cli.utils._dependency_io as _dependency_io
+import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.generator as _generator
+from quickscale_core.generator.runtime_pins import QS_CORE_PIN, QS_UI_PIN
 
 
 def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
@@ -45,13 +49,47 @@ def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
             theme=config.project.theme,
             selected_modules=list(config.modules.keys()),
         )
-        # mypy can resolve an older installed quickscale-core signature here.
-        generate_project = cast(Any, generator.generate)
-        generate_project(
-            config.project.slug,
-            output_path,
-            package_name=config.project.package,
-        )
+        # An available wheelhouse (explicit or staged beside an installed CLI)
+        # is an acceptance input: apply's dependency step replaces the lockstep
+        # pins with those candidate wheels and its post-generation step runs the
+        # authoritative lock. Defer generation's own lock so it cannot chase
+        # the unpublished release pins, and restore the caller's setting.
+        wheelhouse = _dependency_io._resolve_wheelhouse_dir()
+        if (
+            wheelhouse is not None
+            and not _dependency_sync_ops.lockstep_wheels_available(
+                wheelhouse,
+                {"quickscale-core": QS_CORE_PIN, "quickscale-ui": QS_UI_PIN},
+            )
+        ):
+            # An explicit wheelhouse is a required candidate input; refuse it
+            # before generation writes the scaffold. An incomplete, ambiguous
+            # or incompatible implicit install wheelhouse falls back to the
+            # ordinary lock path.
+            if os.environ.get("QS_LOCAL_WHEELHOUSE"):
+                raise _dependency_io.DependencySyncError(
+                    "QS_LOCAL_WHEELHOUSE must contain exactly one version-"
+                    "compatible quickscale-core wheel and one version-compatible "
+                    f"quickscale-ui wheel; {wheelhouse} does not."
+                )
+            wheelhouse = None
+        previous_skip = os.environ.get("QS_SKIP_POETRY_LOCK")
+        if wheelhouse is not None:
+            os.environ["QS_SKIP_POETRY_LOCK"] = "1"
+        try:
+            # mypy can resolve an older installed quickscale-core signature here.
+            generate_project = cast(Any, generator.generate)
+            generate_project(
+                config.project.slug,
+                output_path,
+                package_name=config.project.package,
+            )
+        finally:
+            if wheelhouse is not None:
+                if previous_skip is None:
+                    os.environ.pop("QS_SKIP_POETRY_LOCK", None)
+                else:
+                    os.environ["QS_SKIP_POETRY_LOCK"] = previous_skip
 
         click.secho(f"✅ Project generated: {output_path}", fg="green")
         return True

@@ -55,6 +55,7 @@ trap cleanup EXIT
 echo "📦 Rendering showcase_react starter..."
 _QS_FRONTEND_PROOF_DIR="$PROJECT_DIR" \
 _QS_FRONTEND_PROOF_NAME="$PROJECT_NAME" \
+QS_SKIP_POETRY_LOCK=1 \
 	poetry run python - <<'PY'
 import os
 from pathlib import Path
