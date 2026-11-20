@@ -60,7 +60,7 @@ myapp/
 Notes:
 - `quickscale.yml` is created during planning and remains the user-owned desired-state file.
 - `.quickscale/state.yml` is the sole authoritative applied-state store after apply writes state. It carries consolidated sub-sections for module-tracking metadata and managed-file drift records. Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only (read-through imported when `state.yml` lacks consolidated sections; ignored when consolidated sections are present). Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
-- `.quickscale/<name>.lock` advisory lock files serialize concurrent `apply` operations.
+- `.quickscale/<name>.lock` advisory lock files serialize concurrent project operations (`apply`, `update`, `remove` and deploy's adoption write).
 - `Makefile` is always generated at the project root and is the local entrypoint for setup, lint, format, test, check, and ci workflows.
 - `scripts/lint.sh` is generated alongside the root `Makefile` and backs the shared `make lint` and `make check` workflows.
 - Frontend-specific Makefile targets run only when `frontend/package.json` exists.
@@ -205,7 +205,7 @@ When modules are embedded or applies are recorded, QuickScale writes:
 ```
 .quickscale/
 ├── state.yml   # Sole authoritative applied-state store
-└── <name>.lock # Advisory lock for concurrent-apply serialization
+└── <name>.lock # Advisory lock for project-operation serialization
 ```
 
 Rules:
@@ -260,7 +260,7 @@ artifact carries:
 | Local developer workflow entrypoints | `Makefile` |
 | Lint/check helper surface | `scripts/lint.sh` |
 | Applied state | `.quickscale/state.yml` (sole authoritative store; consolidated sub-sections for module tracking and managed-file drift) |
-| Advisory lock | `.quickscale/<name>.lock` (concurrent-apply serialization) |
+| Advisory lock | `.quickscale/<name>.lock` (project-operation serialization) |
 | Legacy compatibility inputs | `.quickscale/config.yml`, `.quickscale/file_hashes.yml` (read-through imported when `state.yml` lacks consolidated sections; ignored when present) |
 | Project generation | `quickscale_core/generator/` templates and generator logic |
 | Production deployment | `railway.json` (`preDeployCommand`, readiness gate), `predeploy.sh`, `start.sh` |

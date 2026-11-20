@@ -173,6 +173,7 @@ operation or failed release proof that requires early delivery.
 | SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
+| SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA498 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -265,9 +266,9 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA498 → SA572 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
-| 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505 → SA582 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA498 or SA502 on Track 2 and SA505 or SA509 on Track 3; Track 1's SA499 starts once SA509 lands. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
+The first parallel batch can start with SA498 or SA502 on Track 2 and SA505 or SA509 on Track 3; Track 1's SA499 starts once SA509 lands. SA505 and SA582 are one combined delivery: SA582 is chained directly after SA505 and the two close together, while the other Track 3 tasks that depend only on SA505 remain after them. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
 The board balances the pre-migration load (9, 2 and 13 tasks before SA579): Track 2's ready pre-migration slice SA498 and its publication lane SA502 can run in either order, and the publication lane has slack until SA577; Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
 consume the same workflows or generated outputs on the merged revision. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial to carry the smaller site's
@@ -958,6 +959,42 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
+  **Handoff (2026-11-20, merged into v90; SA505 stays open)** Saved work is the `wt-track3`
+  commit `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`); it is merged into
+  `v90`, and the round-5 fixes are unreviewed. The full earlier rewrite is parked on
+  `wt-track3-generation` at `bd22f4ac`; SA505 and SA582 are one combined delivery and close
+  together, and SA582's entry carries the combined-delivery boundary. The narrowed delta adds
+  `_operation_admission.py`
+  (confirmed-absence check via `lstat`, refuses non-regular and malformed records, owner resume),
+  with wiring in `_config.py`, `_context.py`, `_delta_gate.py`, `_steps.py`, `_steps_lock.py`,
+  `_apply_intent.py`, `_git_ops.py`, `apply_command.py` and `_module_update*.py`. The shared
+  `LedgerManager.load`, the legacy snapshot read and the update-journal loader open non-blocking,
+  refuse a final-component symlink, a non-regular or unreadable owner record, and a record that
+  disappears after inspection, all with the record path; the update preflight inspects presence
+  with `lstat` and a locked refresh translates ledger errors into a path-specific CLI refusal.
+  The checkpoint read refuses a failed ledger read instead of restarting at step 1. It also adds
+  `test_operation_admission.py`. Existing targets follow read-only load, lock, admission, source
+  reread, intent check, persist. A confirmed fresh target normalizes only after generation proves
+  its prerequisites and before the initial commit, with no amend; a declined or pre-generation
+  refusal leaves the desired YAML untouched.
+  F-001, F-004, F-005, F-006, F-007 and F-010 are resolved. F-002 (fresh-target lock ordering)
+  stays SA582 scope. The later owner-reader and ordering gaps raised by review were addressed
+  through the update-journal presence/write checks, the single-read legacy parser, the moved-target
+  and vanished-state refusals, and the provenance write moved after the desired-source write. The
+  last cycle-2 round-5 corrections are applied but no review round read them.
+  Validation: `make lint` green; CLI mypy green (86 files); focused apply/admission/update suites
+  757 passed; `make test-unit -- --cli` 2903 passed; `make test-unit -- --core` 4884 passed with
+  one pre-existing `test_manifest_loader.py::test_packaged_declaration_loads` failure whose files
+  this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
+  findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
+  16 quality findings that match BASE.
+  **Status: merged into `v90`; SA505 stays open.** The cycle-2 round-5 fixes for F-025, F-028,
+  F-029 and F-030 are unreviewed. SA505 closes only together with SA582, after one combined fresh
+  review is clean.
+  **Next session** Start a new worktree from `v90` (which holds the SA505 delta). Port the SA582
+  parts of `bd22f4ac` on top of it, using that commit as a source and not as a base. Acceptance is
+  the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. One fresh
+  review of the combined SA505+SA582 delta must be clean; then close SA505 and SA582 together.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -1053,6 +1090,20 @@ deletion is operator-gated.
   revert while a known post-backup organization purge is still replayed. Keep subject identifiers
   out of operator logs. **Decisions** D4, D10.
   **Audit** A1. **Dependencies** SA517, SA526.
+
+- [ ] **SA582 — Lock-continuous publication for fresh and late apply targets. Tier 2-full, Track 3.**
+  Before migration. **Ownership** apply generation and publication boundary. **Scope and
+  acceptance** Admit the actual destination under the shared lock before every publication; keep
+  one ownership scope through Git initialization and the step runner; validate the desired snapshot
+  under the lock before the staged move; preserve a competing owner's files and byte-identical
+  recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
+  late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
+  lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; its commit
+  message says SA581, which is Track 2's ID on v90; use it as a source, not as a base).
+  **Dependencies** SA505. **Combined delivery** SA505 is merged into `v90`; start a new worktree
+  from `v90` and port the SA582 parts of `bd22f4ac` on top of it. SA505 and SA582 close only
+  together, after one combined fresh review is clean. The two IDs remain separate for tracking.
+  **Gate** Task tier.
 
 #### Post-release audit work
 
