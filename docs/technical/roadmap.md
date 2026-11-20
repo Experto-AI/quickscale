@@ -1022,9 +1022,10 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Handoff (2026-11-20, merged into v90 on user decision; SA505 stays open)** Saved work is the
-  `wt-track3` commit `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`); it is
-  merged into `v90` on user decision, and the round-5 fixes are unreviewed. The full earlier
+  **Handoff (2026-11-20, merge into v90 pending; SA505 stays open)** Saved work is the
+  `wt-track3` commit `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`); its
+  merge into `v90` was stopped before the merge commit by a pre-existing CLI failure outside the
+  agreed tolerance, and the round-5 fixes are unreviewed. The full earlier
   rewrite is parked on `wt-track3-generation` at `bd22f4ac`; SA505 and SA582 are one combined
   delivery and close together, and SA582's entry carries the combined-delivery boundary. The
   narrowed delta adds
@@ -1052,10 +1053,13 @@ deletion is operator-gated.
   this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
   findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
   16 quality findings that match BASE.
-  **Status: merged into `v90` on user decision; SA505 stays open.** The cycle-2 round-5 fixes for
-  F-025, F-028, F-029 and F-030 are unreviewed. SA505 closes only together with SA582, after one
-  combined fresh review is clean.
-  **Next session** Start a new worktree from `v90` (which now holds the SA505 delta). Port the
+  **Status: merge into `v90` pending; SA505 stays open.** The merge was stopped before its commit
+  because `test_website_migration_classification.py::test_identity_normalization_keeps_generated_files_untouched`
+  fails on clean `v90` `77ff8c80`; `v90` remains clean at that commit and the wt-track3 branch is
+  clean. The cycle-2 round-5 fixes for F-025, F-028, F-029 and F-030 are unreviewed. SA505 closes
+  only together with SA582, after one combined fresh review is clean.
+  **Next session** First accept or fix that pre-existing red and merge `wt-track3` into `v90`.
+  Then start a new worktree from `v90` (which will hold the SA505 delta). Port the
   SA582 parts of `bd22f4ac` on top of it, using that commit as a source and not as a base.
   Acceptance is the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030.
   One fresh review of the combined SA505+SA582 delta must be clean; then close SA505 and SA582
@@ -1165,8 +1169,8 @@ deletion is operator-gated.
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; its commit
   message says SA581, which is Track 2's ID on v90; use it as a source, not as a base).
-  **Dependencies** SA505. **Combined delivery** SA505 is merged into `v90`; start a new worktree
-  from `v90` and port the SA582 parts of `bd22f4ac` on top of it. SA505 and SA582 close only
+  **Dependencies** SA505. **Combined delivery** SA505 is pending merge into `v90`; after that merge,
+  start a new worktree from `v90` and port the SA582 parts of `bd22f4ac` on top of it. SA505 and SA582 close only
   together, after one combined fresh review is clean. The two IDs remain separate for tracking.
   **Gate** Task tier.
 
