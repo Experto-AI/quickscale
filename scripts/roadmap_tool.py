@@ -38,8 +38,8 @@ from _roadmap_state import (
     check_sync,
     open_dependencies,
     parse,
+    recorded_progress,
     sync_text,
-    unplaced_tickets,
     validate,
 )
 
@@ -126,13 +126,16 @@ def worktree_for_track(track: str, worktrees: list[Worktree]) -> Worktree | None
 
 def read_claim(worktree: Worktree, now: datetime) -> Claim | None:
     path = worktree.git_dir / "track-active"
-    if not path.exists():
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            content = handle.read().strip()
+            modified = os.fstat(handle.fileno()).st_mtime
+    except FileNotFoundError:
         return None
-    content = path.read_text(encoding="utf-8").strip()
     fields = content.split()
     ticket = fields[0] if fields else ""
-    modified = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-    age = max(0.0, (now - modified).total_seconds())
+    moment = datetime.fromtimestamp(modified, tz=UTC)
+    age = max(0.0, (now - moment).total_seconds())
     return Claim(
         ticket=ticket,
         worktree=worktree.path.name,
@@ -297,7 +300,7 @@ def ready_report(
         deps = open_dependencies(head, roadmap) if head is not None else []
         running, evidence = _running_evidence(track, worktrees, base, moment)
         marker = roadmap.state_cells[track][2]
-        if not running and marker.startswith("in progress"):
+        if not running and recorded_progress(marker):
             running, evidence = True, f"roadmap records: {marker}"
         tracks.append(
             {
@@ -423,14 +426,11 @@ def main(argv: list[str] | None = None) -> int:
                 marker = _running_marker(track, worktrees, base, moment)
                 if marker is None:
                     existing = roadmap.state_cells[track][2]
-                    if existing.startswith("in progress"):
+                    if recorded_progress(existing):
                         marker = existing
                 if marker is not None:
                     running[track] = marker
             updated = sync_text(text, claims=claims, running=running)
-            unplaced = unplaced_tickets(roadmap)
-            if unplaced:
-                print(f"unplaced (no delivery phase): {', '.join(unplaced)}")
             if updated == text:
                 print("roadmap board: ok")
             else:

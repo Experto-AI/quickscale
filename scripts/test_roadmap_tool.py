@@ -424,9 +424,8 @@ def test_sync_requires_an_exact_phase_sentence() -> None:
         "  After release of everything. **Files** the docs and tests.",
     )
     assert "QST903" in state.unplaced_tickets(state.parse(changed))
-    synced = state.sync_text(changed, claims={}, running={})
-    track_one = next(line for line in synced.splitlines() if line.startswith("| 1 |"))
-    assert "QST903" not in track_one
+    with pytest.raises(state.SyncError, match="QST903"):
+        state.sync_text(changed, claims={}, running={})
 
 
 def test_sync_rejects_a_near_match_phase_sentence() -> None:
@@ -435,6 +434,21 @@ def test_sync_rejects_a_near_match_phase_sentence() -> None:
         "  After release., **Files** the docs and tests.",
     )
     assert "QST903" in state.unplaced_tickets(state.parse(changed))
+    with pytest.raises(state.SyncError, match="QST903"):
+        state.sync_text(changed, claims={}, running={})
+
+
+def test_sync_rejects_an_unplaced_open_ticket() -> None:
+    missing = ROADMAP_TEXT.replace(
+        "| 2 | — | QST901 → QST902 | — |", "| 2 | — | QST901 | — |"
+    ).replace("  Before publication. **Files** `other.py`.", "  **Files** `other.py`.")
+    with pytest.raises(state.SyncError, match="QST902"):
+        state.sync_text(missing, claims={}, running={})
+    status, message = state.check_sync(missing)
+    assert status == 1
+    assert "QST902" in message
+    synced = state.sync_text(ROADMAP_TEXT, claims={}, running={})
+    assert state.check_sync(synced)[0] == 0
 
 
 def test_open_dependencies_is_deterministic_for_combined_deliveries() -> None:
@@ -478,6 +492,23 @@ def test_sync_preserves_a_recorded_in_progress_delivery() -> None:
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     assert report["tracks"][0]["can_start"] is False
+
+
+def test_release_restores_readiness_after_a_claim_marker() -> None:
+    claim = state.Claim("QST900", "quickscale-wt-track1", Path("claim"), 0.0, True)
+    claimed = state.sync_text(ROADMAP_TEXT, claims={"1": claim}, running={})
+    assert "in progress in" in claimed
+    released = state.sync_text(claimed, claims={}, running={})
+    assert "in progress in" not in released
+    assert state.check_sync(released)[0] == 0
+    worktree = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
+    report = tool.ready_report(
+        state.parse(claimed),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "IDLE"
 
 
 def test_sync_preserves_a_combined_delivery_and_its_running_state() -> None:

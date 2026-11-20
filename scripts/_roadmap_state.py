@@ -405,6 +405,11 @@ def unplaced_tickets(roadmap: Roadmap) -> list[str]:
     return _synced_queues(roadmap)[1]
 
 
+def recorded_progress(cell: str) -> bool:
+    """Return True for an explicit marker, not a generated claim marker."""
+    return cell.startswith("in progress;")
+
+
 def _head(queues: dict[str, list[list[str]]], track: str) -> str | None:
     for phase in queues[track]:
         if phase:
@@ -457,7 +462,13 @@ def _state_values(
 
 def sync_text(text: str, *, claims: dict[str, Claim], running: dict[str, str]) -> str:
     roadmap = parse(text)
-    queues, _ = _synced_queues(roadmap)
+    queues, unplaced = _synced_queues(roadmap)
+    if unplaced:
+        raise SyncError(
+            "unplaced ticket(s) with no delivery phase: "
+            + ", ".join(unplaced)
+            + "; add each to its track's queue row"
+        )
     lines = list(roadmap.lines)
     for track in TRACKS:
         cells = [track, *roadmap.board[track]]
@@ -494,7 +505,10 @@ def check_sync(text: str) -> tuple[int, str]:
         for track in TRACKS
         if roadmap.state_cells[track][2].startswith("in progress")
     }
-    expected = sync_text(text, claims={}, running=running)
+    try:
+        expected = sync_text(text, claims={}, running=running)
+    except SyncError as error:
+        return 1, str(error)
     if expected == text:
         return 0, ""
     diff = "\n".join(
