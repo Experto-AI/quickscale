@@ -327,37 +327,3 @@ def _commit_pending_config_changes(output_path: Path) -> None:
         err=True,
     )
     raise click.Abort()
-
-
-def _amend_normalized_config_into_head(output_path: Path, config_path: Path) -> None:
-    """Include a freshly normalized in-project config in the initial commit.
-
-    The first apply normalizes a user-owned ``quickscale.yml`` only after the
-    project lock is held.  The generated project's initial commit was already
-    written, so amend that commit instead of creating a dirty tree before the
-    pre-embed Git guard.
-    """
-    if not (output_path / ".git").exists():
-        return
-    try:
-        relative = config_path.resolve().relative_to(output_path.resolve()).as_posix()
-    except ValueError:
-        return
-    if _git_repo.is_working_directory_clean(output_path):
-        return
-    for args, description in (
-        (["add", "--", relative], "stage"),
-        (["commit", "--amend", "--no-edit"], "amend"),
-    ):
-        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", *args],  # noqa: S607 - PATH-resolved executable by design
-            cwd=output_path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            raise click.ClickException(
-                f"Failed to {description} the normalized {relative} into the "
-                f"initial commit: {result.stderr.strip()}"
-            )

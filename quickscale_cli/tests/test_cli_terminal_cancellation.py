@@ -187,7 +187,7 @@ _REVIEWED_PROMPTS = (
     ),
     ReviewedPrompt(
         "apply",
-        "_context.py",
+        "_delta_gate.py",
         "_handle_delta_and_existing_state",
         "'Continue anyway?'",
         1,

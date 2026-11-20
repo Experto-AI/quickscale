@@ -160,6 +160,7 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._steps as _steps
 
 
@@ -332,6 +333,11 @@ def apply(
     # _execute_apply_steps (CR-F26-001).
     has_pending_provenance_repair = _context._provenance_repair_might_be_needed(ctx)
 
+    # A normalization-only desired change has no config delta, but it still
+    # needs the lock: the write happens only after the project is admitted,
+    # so this case must not exit through the pre-lock no-op gate.
+    has_pending_normalization = _config._normalization_pending(ctx)
+
     # Adoption-only confirmation: a project whose configuration is unchanged
     # still needs a path to record the confirmed adoption (SA207), and a
     # project that can prove its steps records them with no flag (SA336c4).
@@ -383,6 +389,7 @@ def apply(
             ctx.existing_state,
             has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             has_pending_provenance_repair=has_pending_provenance_repair,
+            has_pending_normalization=has_pending_normalization,
             non_interactive=non_interactive,
         )
     except _interaction.NoChangesRequired:

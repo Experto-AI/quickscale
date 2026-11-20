@@ -1020,27 +1020,35 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Handoff (2026-11-20, open, not mergeable)** Saved work is branch `wt-track3` at `eb98d219`
-  (narrowed admission WIP, merged with v90 `1debf8a7`). The full earlier rewrite is parked on
+  **Handoff (2026-11-20, open, not mergeable)** Saved work is branch `wt-track3` (this delta
+  descends from `92b86473`, merged with v90 `1debf8a7`). The full earlier rewrite is parked on
   `wt-track3-generation` at `bd22f4ac` for SA582. The narrowed delta adds `_operation_admission.py`
-  (confirmed-absence check via `lstat`, refuses malformed records, owner resume), with wiring in
-  `_config.py`, `_context.py`, `_steps.py`, `_apply_intent.py`, `_git_ops.py`, `apply_command.py`
-  and `_module_update*.py`. It also adds `test_operation_admission.py`. Existing targets follow
-  read-only load, lock, admission, source reread, intent check, persist. Last review left five
-  blockers. F-001: the recovery ledger can be bound before the source reread, so a refusal leaves a
-  stray `apply-recovery.yml`. F-002: first apply writes the scaffold and commits Git before locked
-  admission. F-003: `lstat` mode is discarded, so a FIFO or other unsupported type reaches a
-  blocking reader, and permission errors are untested. F-004: the first-apply `git commit --amend`
-  is unscoped. F-005: a normalization-only change exits through the unlocked no-op branch. Proposed
-  resolution, to be confirmed against this entry's scope first: a fresh target has no project, so
-  no update journal can be pending there. Fresh-target ordering (F-002) is therefore SA582 scope.
-  Restore the BASE first-apply path (normalize before the initial commit), drop the amend (F-004),
-  keep the locked sequence for existing targets only, bind the ledger after the reread (F-001),
-  refuse any non-regular or unreadable record (F-003), and route normalization-only changes
-  through the lock (F-005). Then run one public test per finding, lint, `make test-unit -- --cli`,
-  roadmap consistency and one fresh review. Known pre-existing reds: core `_lock.py:212` mypy and
-  16 quality findings that match BASE. If that review is not clean, resume `wt-track3-generation`
-  as one combined SA505 + SA582 change instead of another patch cycle.
+  (confirmed-absence check via `lstat`, refuses non-regular and malformed records, owner resume),
+  with wiring in `_config.py`, `_context.py`, `_delta_gate.py`, `_steps.py`, `_steps_lock.py`,
+  `_apply_intent.py`, `_git_ops.py`, `apply_command.py` and `_module_update*.py`. The shared
+  `LedgerManager.load`, the legacy snapshot read and the update-journal loader open non-blocking,
+  refuse a final-component symlink, a non-regular or unreadable owner record, and a record that
+  disappears after inspection, all with the record path; the update preflight inspects presence
+  with `lstat` and a locked refresh translates ledger errors into a path-specific CLI refusal.
+  The checkpoint read refuses a failed ledger read instead of restarting at step 1. It also adds
+  `test_operation_admission.py`. Existing targets follow read-only load, lock, admission, source
+  reread, intent check, persist. A confirmed fresh target normalizes only after generation proves
+  its prerequisites and before the initial commit, with no amend; a declined or pre-generation
+  refusal leaves the desired YAML untouched.
+  F-001, F-004, F-005, F-006, F-007 and F-010 are resolved. F-002 (fresh-target lock ordering)
+  stays SA582 scope. The later owner-reader and ordering gaps raised by review were addressed
+  through the update-journal presence/write checks, the single-read legacy parser, the moved-target
+  and vanished-state refusals, and the provenance write moved after the desired-source write. The
+  last cycle-2 round-5 corrections are applied but no review round read them.
+  Validation: `make lint` green; CLI mypy green (86 files); focused apply/admission/update suites
+  757 passed; `make test-unit -- --cli` 2903 passed; `make test-unit -- --core` 4884 passed with
+  one pre-existing `test_manifest_loader.py::test_packaged_declaration_loads` failure whose files
+  this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
+  findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
+  16 quality findings that match BASE.
+  **Status: BLOCKED — no fresh review is clean.** The stop rule applies: resume
+  `wt-track3-generation` as one combined SA505 + SA582 change instead of another patch cycle. Do
+  not close SA505 and do not merge into `v90`.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and

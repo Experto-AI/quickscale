@@ -21,16 +21,14 @@ from quickscale_core.apply import (
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 
 import quickscale_cli.commands._apply_intent as _apply_intent
-import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
-import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
-import quickscale_cli.commands._split_refs as _split_refs
+import quickscale_cli.commands._steps_lock as _steps_lock
 import quickscale_cli.commands._embedding as _embedding
 from quickscale_cli.commands._contract_vintage_support import (
     applied_mechanical_step_classes,
@@ -71,8 +69,10 @@ def _execute_apply_steps(
     # Drift is non-fatal: apply reconciles the two at finalize time.
     _state._warn_version_drift_for_apply(ctx.output_path, ctx.qs_config)
 
-    # Generate and initialize the project before any state mutation (new only).
-    project_generated = _generation._prepare_apply_project(ctx, force)
+    # Generate (and normalize before its initial commit) the project before
+    # any state mutation.  Existing targets were already normalized under the
+    # locked path or wait there.
+    _generation._prepare_apply_project(ctx, force)
 
     # Acquire advisory lock after project directory exists but before any
     # state mutation. For new projects, the directory was just created by
@@ -85,88 +85,16 @@ def _execute_apply_steps(
         raise click.Abort() from error
 
     try:
-        # The pre-lock preflight cannot see a journal another command created
-        # while this apply waited for the lock; re-read it under the lock.
-        _operation_admission.enforce_project_admission(
-            ctx.output_path, operation="apply"
-        )
-
-        # A legacy ledger has no intent, so the authoritative gate cannot
-        # authorize the refresh's snapshot migration.  Refuse it here before
-        # any state write; an explicit discard keeps the compatibility path.
-        _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
-
-        # Re-read authoritative state and recompute delta after acquiring
-        # the lock so that planning uses fresh state, not a stale snapshot
-        # taken before the lock was held.
-        _context._refresh_context_after_lock(ctx)
-        # The embed set can change under the lock, so a set derived before it
-        # would no longer cover exactly the modules being embedded.  Re-derive
-        # rather than re-validating a stale map.
-        if split_refs_from_branches:
-            split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)
-        _split_refs._validate_split_ref_override_coverage(
-            ctx,
-            split_ref_overrides,
-            no_modules=no_modules,
-        )
-
-        # SA347b: bind this invocation's intent, or refuse progress recorded
-        # for a different/unidentified one, before provenance repair/step 1.
-        _apply_intent.enforce_apply_intent(
+        proceed, split_ref_overrides = _steps_lock._run_locked_apply_gates(
             ctx,
             no_modules=no_modules,
             no_docker=no_docker,
             split_ref_overrides=split_ref_overrides,
             split_refs_from_branches=split_refs_from_branches,
-        )
-
-        # The desired YAML was read and normalized in memory before the lock.
-        # Only a verified intent may now rewrite it, and a source removed or
-        # changed since the pre-lock read refuses before any project mutation.
-        normalized = _config._persist_normalized_config_if_present(ctx)
-        if project_generated is True and normalized is True:
-            _git_ops._amend_normalized_config_into_head(
-                ctx.output_path, ctx.config_path
-            )
-        # Phase 3: Attempt bounded provenance repair before no-op detection
-        _context._attempt_provenance_repair_if_needed(ctx)
-
-        # A confirmed adoption on a project with nothing else to apply is
-        # recorded here, under the lock, after any provenance repair, so the
-        # no-op gate below cannot discard the confirmation (SA207).  The same
-        # path runs when the project can prove a step with no flag: a
-        # managed/region class (SA336b), a pin-proven package step (SA336c2),
-        # a verified manual or informational step, or a present managed region
-        # whose body drifted (SA336c4).  The managed wiring is regenerated
-        # first so the adoption carries the release's settings schema; a
-        # failed regeneration records nothing.
-        confirms_adoption = _context._context_confirms_contract_adoption(ctx)
-        if (
-            _context._context_needs_adoption_refresh(ctx)
-            and not ctx.delta.has_changes
-            and not ctx.has_pending_post_embed_recovery
-        ):
-            if not _context._regenerate_and_record_adoption(
-                ctx, automatic=not confirms_adoption
-            ):
-                raise click.Abort()
-            click.secho(
-                "\n✅ Nothing else to do. Configuration matches applied state.",
-                fg="green",
-            )
-            return
-
-        # Re-run top-level gate decisions with the refreshed state so that
-        # stale pre-lock no-op / immutable-change / config-removal decisions
-        # cannot continue mutating under the lock if another apply won the
-        # race between the initial read and lock acquisition (CR-002).
-        _context._handle_delta_and_existing_state(
-            ctx.delta,
-            ctx.existing_state,
-            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             non_interactive=non_interactive,
         )
+        if not proceed:
+            return
 
         _execute_apply_steps_locked(
             ctx,
@@ -174,7 +102,6 @@ def _execute_apply_steps(
             no_docker,
             no_modules,
             verbose_docker,
-            project_generated=project_generated,
             has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
             split_ref_overrides=split_ref_overrides,
             non_interactive=non_interactive,
@@ -205,18 +132,32 @@ def _execute_apply_steps(
 
 def _resume_first_unsatisfied_step(
     executor: _apply.ApplyExecutor,
-) -> ApplyStep | None:
-    """Return the recovery checkpoint's first unsatisfied step, if readable."""
+    *,
+    require_record: bool = True,
+) -> ApplyStep:
+    """Return the recovery checkpoint's first unsatisfied step.
+
+    A valid ledger with no checkpoint starts from step 1.  A ledger that
+    cannot be read or parsed refuses before any step runs instead of being
+    mistaken for a missing checkpoint.  *require_record* is false only for
+    loose test doubles that simulate a pending recovery without a real file.
+    """
     try:
-        checkpoint = executor.get_checkpoint()
-        return executor.find_first_unsatisfied_step(checkpoint)
-    except _apply.LedgerError:
-        # Malformed checkpoint — fall back to running from step 1.
-        click.secho(
-            "⚠️  Could not read apply recovery checkpoint. Re-running from step 1.",
-            fg="yellow",
-        )
-        return None
+        ledger = executor.load_ledger()
+        if ledger is None:
+            if require_record:
+                raise click.ClickException(
+                    "The apply recovery ledger .quickscale/apply-recovery.yml "
+                    "disappeared while apply waited for the lock. Re-run "
+                    "'quickscale apply'."
+                )
+            return _apply.resolve_resume_step(None)
+        return _apply.resolve_resume_step(ledger.resume_checkpoint)
+    except _apply.LedgerError as error:
+        raise click.ClickException(
+            "Failed to read .quickscale/apply-recovery.yml: "
+            f"{error}. Fix or clear the ledger and re-run 'quickscale apply'."
+        ) from error
 
 
 def _embed_modules_for_apply(
@@ -607,7 +548,6 @@ def _execute_apply_steps_locked(
     no_modules: bool,
     verbose_docker: bool = False,
     *,
-    project_generated: bool = False,
     has_pending_post_embed_recovery: bool = False,
     split_ref_overrides: Mapping[str, str] | None = None,
     non_interactive: bool = False,
@@ -623,7 +563,11 @@ def _execute_apply_steps_locked(
     executor = _apply.ApplyExecutor(ctx.output_path)
     first_step: ApplyStep | None = None
     if has_pending_post_embed_recovery:
-        first_step = _resume_first_unsatisfied_step(executor)
+        first_step = _resume_first_unsatisfied_step(
+            executor,
+            require_record=getattr(ctx, "has_pending_post_embed_recovery", None)
+            is True,
+        )
 
     def _should_run(step_order: int) -> bool:
         """Return ``True`` when the step at *step_order* should execute

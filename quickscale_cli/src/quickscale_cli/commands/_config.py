@@ -7,6 +7,7 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 
 
 def _abort_for_not_ready_modules(module_names: list[str], *, source: str) -> None:
@@ -324,16 +326,147 @@ def _load_and_validate_config(
         raise click.Abort()
 
 
+def _read_desired_config_after_lock(config_path: Path, expected_source: str) -> str:
+    """Reread the desired YAML under the project lock and refuse a change.
+
+    Raises:
+        click.ClickException: When the file is removed, unreadable, or no
+            longer matches the pre-lock text snapshot (``Path.read_text``
+            normalizes newlines, so comparison is by decoded text).
+    """
+    try:
+        current = config_path.read_text()
+    except OSError as error:
+        raise click.ClickException(
+            "The desired configuration could not be reread while apply "
+            f"waited for the project lock: {config_path}. Re-run "
+            "'quickscale apply'."
+        ) from error
+    if current != expected_source:
+        raise click.ClickException(
+            "The desired configuration changed while apply waited for the "
+            f"project lock: {config_path}. Re-run 'quickscale apply'."
+        )
+    return current
+
+
+def _verify_desired_config_unchanged(ctx: Any) -> None:
+    """Refuse when the desired YAML changed since the pre-lock read.
+
+    Call this under the shared project lock before binding recovery intent or
+    rewriting desired state, so a refusal leaves no new apply ledger behind.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    expected_source = getattr(ctx, "original_config_text", None)
+    if not isinstance(config_path, Path) or not isinstance(expected_source, str):
+        return
+    _read_desired_config_after_lock(config_path, expected_source)
+
+
+def _normalization_pending(ctx: Any) -> bool:
+    """Return whether *ctx* holds a normalized module block to persist.
+
+    Read-only: compares the pre-lock YAML snapshot with the normalized
+    rendering so the pre-lock no-op gate can route this case through the
+    project lock instead of exiting before the write.
+    """
+    qs_config = getattr(ctx, "qs_config", None)
+    source = getattr(ctx, "original_config_text", None)
+    if not isinstance(qs_config, QuickScaleConfig) or not isinstance(source, str):
+        return False
+    try:
+        current_data = yaml.safe_load(source) or {}
+        normalized_data = yaml.safe_load(_config_schema.generate_yaml(qs_config)) or {}
+    except yaml.YAMLError:
+        return False
+    if not isinstance(current_data, dict) or not isinstance(normalized_data, dict):
+        return False
+    return (current_data.get("modules") or {}) != (normalized_data.get("modules") or {})
+
+
+def _normalize_before_generation(
+    config_path: Path,
+    qs_config: QuickScaleConfig,
+    desired_source: str,
+    *,
+    has_project_record: bool,
+) -> str:
+    """Normalize a journal-free fresh target before its initial commit.
+
+    Existing targets carry a project record, so their desired YAML is written
+    only after admission under the shared lock.  A fresh target takes the
+    BASE ordering instead: normalization precedes generation's initial commit,
+    so the tree is clean for the pre-embed Git guard.
+
+    Returns:
+        The desired text after a successful write, or *desired_source* when
+        the target must wait for admission or needed no normalization.
+    """
+    if has_project_record:
+        return desired_source
+    if _persist_normalized_desired_config(
+        config_path,
+        qs_config,
+        expected_source=desired_source,
+    ):
+        return config_path.read_text()
+    return desired_source
+
+
+def _normalize_confirmed_fresh_context(ctx: Any) -> None:
+    """Normalize a confirmed fresh apply before its initial commit.
+
+    Called by ``_prepare_apply_project`` after generation proves its
+    prerequisites and before the initial commit: a declined prompt or a
+    pre-generation refusal leaves the source untouched, while a successful
+    fresh run commits normalized YAML without an amend.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    qs_config = getattr(ctx, "qs_config", None)
+    source = getattr(ctx, "original_config_text", None)
+    output_path = getattr(ctx, "output_path", None)
+    if not (
+        isinstance(config_path, Path)
+        and isinstance(qs_config, QuickScaleConfig)
+        and isinstance(source, str)
+        and isinstance(output_path, Path)
+    ):
+        return
+    has_project_record = bool(
+        getattr(ctx, "existing_state", None) is not None
+        or (
+            getattr(ctx, "has_pending_post_embed_recovery", False) is True
+            and getattr(ctx, "discard_recovery", False) is not True
+        )
+        or os.path.lexists(_module_update_journal._update_journal_path(output_path))
+    )
+    ctx.original_config_text = _normalize_before_generation(
+        config_path,
+        qs_config,
+        source,
+        has_project_record=has_project_record,
+    )
+
+
 def _persist_normalized_config_if_present(ctx: Any) -> bool:
-    """Persist a context's normalized desired YAML when a real pair exists."""
+    """Persist a context's normalized desired YAML when a real pair exists.
+
+    On a write, the context's expected source text is advanced to the new
+    file content so a later under-lock check (for example the provenance
+    repair gate) does not mistake QuickScale's own normalization for an
+    operator edit.
+    """
     config_path = getattr(ctx, "config_path", None)
     qs_config = getattr(ctx, "qs_config", None)
     if isinstance(config_path, Path) and isinstance(qs_config, QuickScaleConfig):
-        return _persist_normalized_desired_config(
+        changed = _persist_normalized_desired_config(
             config_path,
             qs_config,
             expected_source=getattr(ctx, "original_config_text", None),
         )
+        if changed:
+            ctx.original_config_text = config_path.read_text()
+        return changed
     return False
 
 
@@ -343,31 +476,22 @@ def _persist_normalized_desired_config(
     *,
     expected_source: str | None = None,
 ) -> bool:
-    """Write the normalized desired YAML after the caller admits the project.
+    """Write the normalized desired YAML for an admitted or fresh target.
 
-    ``_load_and_validate_config`` is read-only before admission.  This write
-    runs under the shared project lock, so a late sibling journal refuses the
-    run before desired state is rewritten.  With *expected_source*, a file
-    changed since the pre-lock read refuses instead of being overwritten.
+    ``_load_and_validate_config`` is read-only before admission.  An
+    existing-target write runs under the shared project lock, so a late
+    sibling journal refuses the run before desired state is rewritten.  The
+    fresh-target caller (``_normalize_confirmed_fresh_context``) writes after
+    generation proves its prerequisites and before the initial commit, not
+    under that lock.  With *expected_source*, a file changed since the
+    pre-lock read refuses instead of being overwritten.
 
     Returns:
         True when the file was rewritten, False when it was already current or
         absent.
     """
     if expected_source is not None:
-        try:
-            current = config_path.read_text()
-        except OSError as error:
-            raise click.ClickException(
-                "The desired configuration could not be reread while apply "
-                f"waited for the project lock: {config_path}. Re-run "
-                "'quickscale apply'."
-            ) from error
-        if current != expected_source:
-            raise click.ClickException(
-                "The desired configuration changed while apply waited for the "
-                f"project lock: {config_path}. Re-run 'quickscale apply'."
-            )
+        current = _read_desired_config_after_lock(config_path, expected_source)
     else:
         if not config_path.is_file():
             return False

@@ -659,8 +659,15 @@ def _run_update_under_lock(
     no_preview: bool,
     confirm_contract_adoption: bool,
     allow_local_changes: bool,
+    resume_requested: bool = False,
 ) -> _UpdateOutcome:
-    """Run the locked journaled update sequence."""
+    """Run the locked journaled update sequence.
+
+    *resume_requested* records that the preflight saw a pending journal and
+    skipped the fresh-update checks.  If that journal disappears while the
+    lock is acquired, the run refuses instead of starting a fresh transaction
+    without those checks.
+    """
     lock = _acquire_update_lock(project_path)
     try:
         # A competing apply recovery ledger may have appeared after the
@@ -673,6 +680,12 @@ def _run_update_under_lock(
                 project_path,
                 journal,
                 confirm_contract_adoption=confirm_contract_adoption,
+            )
+        if resume_requested:
+            raise click.ClickException(
+                "The interrupted update journal .quickscale/update-journal.yml "
+                "disappeared while update waited for the project lock. "
+                "Re-run 'quickscale update'."
             )
 
         # Phase 2.3b: materialize authoritative state before any mutation.

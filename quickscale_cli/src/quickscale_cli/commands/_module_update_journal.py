@@ -19,6 +19,8 @@ a path the resume would restore refuses the resume instead of overwriting it.
 
 from __future__ import annotations
 
+import os
+import stat
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,6 +75,27 @@ class _UpdateJournal:
 def _update_journal_path(project_path: Path) -> Path:
     """Return the journal path inside *project_path*."""
     return Path(project_path) / UPDATE_JOURNAL_RELATIVE_PATH
+
+
+def _update_journal_present(project_path: Path) -> bool:
+    """Return whether a journal is present, including a dangling link.
+
+    Inspects the path with ``lstat`` so an uninspectable journal raises a
+    path-specific refusal instead of being mistaken for absence.  The update
+    preflight uses this instead of ``Path.exists`` so a present but invalid
+    journal still reaches the loader's refusal.
+    """
+    path = _update_journal_path(project_path)
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise _UpdateJournalError(
+            f"Failed to inspect the update journal {path}: {error}. "
+            "Fix or remove it before updating modules."
+        ) from error
+    return True
 
 
 def _journal_payload(journal: _UpdateJournal) -> dict[str, object]:
@@ -190,16 +213,58 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     """Load and validate the journal, returning ``None`` when absent.
 
     Raises:
-        _UpdateJournalError: When the journal exists but cannot be read or
-            does not match the closed schema.
+        _UpdateJournalError: When the journal exists but cannot be read,
+            is not a regular file, or does not match the closed schema.
     """
     path = _update_journal_path(project_path)
-    if not path.exists():
-        return None
-
     try:
-        data = yaml.safe_load(path.read_text())
-    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise _UpdateJournalError(
+            f"Failed to inspect the update journal {path}: {error}. "
+            "Fix or remove it before updating modules."
+        ) from error
+    if not stat.S_ISREG(mode):
+        raise _UpdateJournalError(
+            f"The update journal {path} is not a regular file. "
+            "Fix or remove it before updating modules."
+        )
+
+    # Open non-blocking so a path swapped after the lstat cannot hang the
+    # reader, then validate the opened descriptor.
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError as error:
+        # The lstat already observed a present record, so a failed open
+        # (including a swapped symlink or a vanished path) is a refusal.
+        raise _UpdateJournalError(
+            f"Failed to read the update journal {path}: {error}. "
+            "Fix or remove it before updating modules."
+        ) from error
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise _UpdateJournalError(
+                f"The update journal {path} changed to a non-regular file. "
+                "Fix or remove it before updating modules."
+            )
+        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+            descriptor = -1
+            text = handle.read()
+    except _UpdateJournalError:
+        raise
+    except (OSError, UnicodeError) as error:
+        raise _UpdateJournalError(
+            f"Failed to read the update journal {path}: {error}. "
+            "Fix or remove it before updating modules."
+        ) from error
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as error:
         raise _UpdateJournalError(
             f"Failed to read the update journal {path}: {error}. "
             "Fix or remove it before updating modules."

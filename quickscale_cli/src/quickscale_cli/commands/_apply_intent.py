@@ -9,14 +9,18 @@ Design invariants
 -----------------
 * **One gate.**  :func:`enforce_apply_intent` runs once per apply, under the
   advisory lock, after the post-lock context refresh and split-ref expansion,
-  and before module embedding, provenance repair, step skipping, or
-  finalization.  Two narrow preflights run earlier: one keeps regeneration from
-  destroying a recovery record that has no authoritative state, and one keeps a
-  legacy snapshot migration from writing before the intent decision.
+  after the desired-source reread and the refreshed-delta gate, and before
+  module embedding, step skipping, or finalization.  A read-only
+  :func:`enforce_recorded_apply_intent` check runs before provenance repair so
+  a mismatched recorded ledger refuses before that state write.  Two narrow
+  preflights run earlier: one keeps regeneration from destroying a recovery
+  record that has no authoritative state, and one keeps a legacy snapshot
+  migration from writing before the intent decision.
 * **Bind before effect.**  A fresh invocation with work to do writes its
   canonical intent to ``.quickscale/apply-recovery.yml`` before step 1, so a
   crash at any later boundary keeps the completed prefix bound to those
-  inputs.
+  inputs.  Desired-state normalization and its source reread happen before
+  that bind, so a source-change refusal cannot leave a new pointer.
 * **Stable execution choices.**  Bulk ``--split-refs-from-branches`` intent is
   derived from the full desired module set, not the remaining embed delta, so
   the identical command keeps its identity after embedding completes.  Explicit
@@ -124,9 +128,11 @@ def enforce_recorded_apply_intent(
 ) -> None:
     """Refuse a mismatched recorded intent without binding a new ledger.
 
-    The adoption-only apply path does not resume a pending operation.  It
-    still must not rewrite desired state while an interrupted apply recorded
-    a different configuration or invocation intent.
+    Callers run this before they rewrite desired state or bind a fresh
+    ledger: the adoption-only apply path, and the main apply path after its
+    first source reread and before the refreshed-delta gate and the YAML
+    write.  A pending operation recorded for a different configuration or
+    invocation must still refuse those writes.
     """
     intent = _build_invocation_intent(
         ctx,

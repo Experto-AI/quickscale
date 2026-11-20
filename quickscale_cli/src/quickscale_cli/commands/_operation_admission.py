@@ -19,6 +19,7 @@ than being treated as absent, so a changed or unreadable intent never passes.
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 
 import click
@@ -33,13 +34,23 @@ class AdmissionError(RuntimeError):
 
 
 def _record_state(path: Path) -> str:
-    """Return ``"absent"`` only when lstat confirms the path is missing."""
+    """Return ``"absent"`` only for a missing record that is safe to read.
+
+    A record that exists must be a regular file.  Refusing a directory, FIFO,
+    socket, device or symlink here keeps the loader from blocking on a special
+    file or following an operator's link.
+    """
     try:
-        os.lstat(path)
+        info = os.lstat(path)
     except FileNotFoundError:
         return "absent"
     except OSError as error:
         raise AdmissionError(f"Failed to inspect {path}: {error}") from error
+    if not stat.S_ISREG(info.st_mode):
+        raise AdmissionError(
+            f"Failed to load {path}: the path exists but is not a regular "
+            "file. Fix or remove it before another project operation."
+        )
     return "present"
 
 
