@@ -234,7 +234,10 @@ artifact carries:
 - `predeploy.sh` — the privileged pre-deploy bootstrap: `migrate` then `createcachetable` under
   `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at
   container boot; a failed pre-deploy step aborts the deployment before it replaces the running one.
-- `start.sh` — provisions the restricted runtime role and execs Gunicorn; it runs no schema work.
+- `start.sh` — provisions the restricted runtime role, exports `QS_SERVING_PROCESS=1` and execs
+  Gunicorn; it runs no schema work. The serving process refuses to resolve a maintenance
+  credential for the DR engine or the backups admin create/restore dispatch even when
+  `DATABASE_URL` is inherited, and a separate operator job runs outside that process.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite

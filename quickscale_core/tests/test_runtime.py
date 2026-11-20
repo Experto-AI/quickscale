@@ -287,14 +287,22 @@ class TestRuntimeAllExport:
             "validate_backup_artifact",
             "validate_module_options",
             "write_canonical_purge_record",
+            "MAINTENANCE_JOB_ENV_VAR",
             "PRIVILEGED_COMMANDS",
             "PRIVILEGE_MODE_BYPASS",
             "PRIVILEGE_MODE_NON_DB",
             "PRIVILEGE_MODE_PRIVILEGED",
             "PRIVILEGE_MODE_SERVING",
+            "SERVING_PROCESS_ENV_VAR",
+            "MaintenanceCredentialError",
             "bypass_rls_enabled",
+            "maintenance_credentials_available",
+            "maintenance_job_selected",
+            "mark_maintenance_job",
             "privilege_mode",
             "privileged_command_environment",
+            "require_maintenance_credentials",
+            "serving_process_selected",
         }
         actual = set(runtime.__all__)
         assert actual == expected, (

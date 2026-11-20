@@ -18,14 +18,21 @@ import pytest
 
 from quickscale_core import runtime
 from quickscale_core.runtime.privilege import (
+    MAINTENANCE_JOB_ENV_VAR,
     PRIVILEGED_COMMANDS,
     PRIVILEGE_MODE_BYPASS,
     PRIVILEGE_MODE_NON_DB,
     PRIVILEGE_MODE_PRIVILEGED,
     PRIVILEGE_MODE_SERVING,
+    SERVING_PROCESS_ENV_VAR,
     bypass_rls_enabled,
+    maintenance_credentials_available,
+    maintenance_job_selected,
+    mark_maintenance_job,
     privilege_mode,
     privileged_command_environment,
+    require_maintenance_credentials,
+    serving_process_selected,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +46,14 @@ _SOURCE_ROOTS = (
     _ROOT / "quickscale_devtools" / "src",
     *sorted((_ROOT / "quickscale_modules").glob("*/src")),
 )
-_SELECTORS = frozenset({"QS_PRIVILEGED_COMMAND", "QS_ALLOW_BYPASSRLS"})
+_SELECTORS = frozenset(
+    {
+        "QS_ALLOW_BYPASSRLS",
+        "QS_MAINTENANCE_JOB",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_SERVING_PROCESS",
+    }
+)
 _EXPECTED_COMMANDS = ("createcachetable", "migrate")
 _COMMAND_VALUES = frozenset(_EXPECTED_COMMANDS)
 
@@ -53,6 +67,10 @@ def _clear_privilege_selectors(monkeypatch: pytest.MonkeyPatch) -> None:
         "QS_NON_DB_COMMAND",
     ):
         monkeypatch.delenv(name, raising=False)
+    # ``delenv`` records no undo for an absent key; an empty value is the
+    # unselected state and is restored after a test that writes the selector.
+    for name in ("QS_SERVING_PROCESS", "QS_MAINTENANCE_JOB"):
+        monkeypatch.setenv(name, "")
 
 
 def _python_sources() -> Iterator[Path]:
@@ -222,6 +240,18 @@ class TestPrivilegeMode:
         assert runtime.PRIVILEGED_COMMANDS is PRIVILEGED_COMMANDS
         assert runtime.privilege_mode is privilege_mode
         assert runtime.bypass_rls_enabled is bypass_rls_enabled
+        assert runtime.SERVING_PROCESS_ENV_VAR is SERVING_PROCESS_ENV_VAR
+        assert runtime.MAINTENANCE_JOB_ENV_VAR is MAINTENANCE_JOB_ENV_VAR
+        assert runtime.serving_process_selected is serving_process_selected
+        assert runtime.maintenance_job_selected is maintenance_job_selected
+        assert (
+            runtime.maintenance_credentials_available
+            is maintenance_credentials_available
+        )
+        assert runtime.mark_maintenance_job is mark_maintenance_job
+        assert (
+            runtime.require_maintenance_credentials is require_maintenance_credentials
+        )
 
     def test_privileged_command_set_names_both_sanctioned_commands(self) -> None:
         assert PRIVILEGED_COMMANDS == _COMMAND_VALUES

@@ -31,6 +31,8 @@ from quickscale_core.runtime import (  # noqa: F401
     # primitives surface
     BackupConfigurationError,
     BackupError,
+    # credential-scope surface
+    MaintenanceCredentialError,
     # orchestration surface
     BackupLockError,
     BackupPolicySnapshot,
@@ -116,6 +118,7 @@ from quickscale_core.runtime import (  # noqa: F401
     prune_expired_backups,
     record_backup_snapshot_verification,
     report_backup_snapshot,
+    require_maintenance_credentials,
     restore_admin_uploaded_backup,
     restore_backup_artifact,
     restore_backup_source,
@@ -319,6 +322,22 @@ def _atomic_claim_restore(artifact: BackupArtifact) -> bool:
     return updated > 0
 
 
+def _require_admin_maintenance_scope(operation: str) -> None:
+    """Refuse an admin maintenance dispatch from the serving process.
+
+    The admin request runs in the web worker, which keeps only the restricted
+    runtime connection.  Refusing here, before a restore claims the artifact or
+    a child process is spawned, keeps the admin surface from turning into a
+    maintenance executor and reports the boundary through the existing
+    :class:`BackupError` handling.  A maintenance job runs in a separate
+    process; a job label never overrides the serving declaration.
+    """
+    try:
+        require_maintenance_credentials(operation)
+    except MaintenanceCredentialError as exc:
+        raise BackupError(str(exc)) from exc
+
+
 def _get_manage_py() -> str:
     """Return the path to manage.py for subprocess management-command dispatch.
 
@@ -470,8 +489,11 @@ def prepare_admin_uploaded_restore_artifact(
         the confirmation does not match the artifact filename.
     BackupError
         When the uploaded file does not resolve to a trusted artifact
-        (no match, ambiguous match, or incomplete snapshot contract).
+        (no match, ambiguous match, or incomplete snapshot contract), or when
+        this is the serving web process and no explicitly scoped maintenance
+        job selected it.
     """
+    _require_admin_maintenance_scope("Backup admin restore upload")
     staging_directory, staged_upload, trusted_artifact = (
         _stage_and_resolve_admin_upload(uploaded_file)
     )
@@ -520,9 +542,11 @@ def dispatch_background_restore(
         When the artifact cannot be claimed for restore (already claimed
         by another request, or deleted between eligibility check and claim).
     BackupError
-        When the child cannot be spawned.  In a caller transaction the error
-        surfaces from the commit, after the claim rollback is persisted.
+        When the child cannot be spawned, or before the claim when this is the
+        serving web process.  In a caller transaction a spawn error surfaces
+        from the commit, after the claim rollback is persisted.
     """
+    _require_admin_maintenance_scope("Backup admin restore dispatch")
     manage_py = _get_manage_py()
 
     # Snapshot pre-claim state so a spawn failure can roll the claim back
@@ -618,8 +642,10 @@ def dispatch_background_create(
     Raises
     ------
     BackupError
-        When ``subprocess.Popen`` itself fails (not a command error).
+        When ``subprocess.Popen`` itself fails (not a command error), or when
+        this is the serving web process.
     """
+    _require_admin_maintenance_scope("Backup admin create dispatch")
     manage_py = _get_manage_py()
     argv = [sys.executable, manage_py, "quickscale_backups_create"]
     if trigger != "manual":

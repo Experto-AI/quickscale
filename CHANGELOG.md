@@ -686,6 +686,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     set and the process-mode classification, and the settings facade, organizations boot guard,
     CLI, DR adapter and migration tooling read that one source instead of keeping command
     allowlist copies.
+  - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
+    serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
+    create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
+    separate one-off operator job runs the capture or restore outside the serving process.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

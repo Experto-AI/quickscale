@@ -41,7 +41,7 @@
 {% endblock %}
 
 {% block object-tools-items %}
-{% if show_create_prune_controls %}
+{% if show_create_control %}
 <li>
     <form action="{% url 'admin:quickscale_backups_backuppolicy_create' %}" method="post">
         {% csrf_token %}
@@ -54,7 +54,7 @@
     <a href="{% url 'admin:quickscale_backups_backuppolicy_restore' %}">Restore backup</a>
 </li>
 {% endif %}
-{% if show_create_prune_controls %}
+{% if show_prune_control %}
 <li>
     <form action="{% url 'admin:quickscale_backups_backuppolicy_prune' %}" method="post">
         {% csrf_token %}

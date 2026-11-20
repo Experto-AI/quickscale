@@ -1,12 +1,16 @@
+{% load quickscale_backups_admin %}
+{% backup_maintenance_available as show_create_backup %}
 {% if quickscale_admin_page == "app_index" %}
 <div class="app-list">
     <ul class="object-tools">
+        {% if show_create_backup %}
         <li>
             <form action="{% url 'admin:quickscale_backups_backuppolicy_create' %}" method="post">
                 {% csrf_token %}
                 <button type="submit" class="button">Create backup now</button>
             </form>
         </li>
+        {% endif %}
         <li>
             <a href="{% url 'admin:quickscale_backups_backuppolicy_changelist' %}" class="button">Open backup ops</a>
         </li>

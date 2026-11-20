@@ -18,6 +18,7 @@ _DR_ENGINE_DIRECTORY = (
 _CONNECTION_MODULE = _DR_ENGINE_DIRECTORY / "_connection.py"
 _BARE_RESOLVER = "_resolve_backup_connection"
 _GUARDED_RESOLVER = "resolve_guarded_backup_connection"
+_CREDENTIAL_SCOPE_GUARD = "_require_maintenance_scope"
 _IDENTITY_GUARD = "_ensure_backup_connection_matches_default_database"
 _PRIVILEGE_GUARD = "_ensure_backup_connection_is_privileged"
 
@@ -78,20 +79,30 @@ def test_dr_engine_resolves_only_through_the_guarded_entry_point() -> None:
     assert {"capture", "restore"} <= operations
 
 
-def test_guard_definition_applies_both_guards() -> None:
-    """The entry point itself calls the identity and privilege guards."""
+def test_guard_definition_applies_every_guard() -> None:
+    """The entry point calls the credential-scope, identity and privilege guards."""
     tree = ast.parse(_CONNECTION_MODULE.read_text(encoding="utf-8"))
     guard = next(
         node
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name == _GUARDED_RESOLVER
     )
-    called_names = {
-        _call_name(node.func) for node in ast.walk(guard) if isinstance(node, ast.Call)
-    }
+    calls = [node for node in ast.walk(guard) if isinstance(node, ast.Call)]
+    called_names = {_call_name(node.func) for node in calls}
 
+    assert _CREDENTIAL_SCOPE_GUARD in called_names
     assert _IDENTITY_GUARD in called_names
     assert _PRIVILEGE_GUARD in called_names
+
+    scope_line = next(
+        node.lineno
+        for node in calls
+        if _call_name(node.func) == _CREDENTIAL_SCOPE_GUARD
+    )
+    resolver_line = next(
+        node.lineno for node in calls if _call_name(node.func) == _BARE_RESOLVER
+    )
+    assert scope_line < resolver_line
 
 
 def test_guard_rejects_the_pre_fix_restore_form() -> None:

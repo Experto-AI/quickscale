@@ -459,6 +459,16 @@ def test_launchers_name_the_runtime_privileged_set() -> None:
     assert "QS_PRIVILEGED_COMMAND" not in start_sh
 
 
+def test_start_sh_marks_the_serving_process() -> None:
+    """The web launcher declares the serving scope before it execs Gunicorn."""
+    start_sh = _render("start.sh.j2")
+    marker = "export QS_SERVING_PROCESS=1"
+
+    assert marker in {line.strip() for line in start_sh.splitlines()}
+    assert start_sh.index(marker) < start_sh.index("exec gunicorn")
+    assert "QS_SERVING_PROCESS" not in _render("predeploy.sh.j2")
+
+
 def test_start_sh_rejects_argv_modes(tmp_path: Path) -> None:
     """The serving launcher exposes no command modes through argv."""
     rendered = _render("start.sh.j2")

@@ -41,10 +41,11 @@ adapters.  It re-exports all symbols from its sub-modules:
   shared purge error (registered history tables, dump exclusion, and restore
   re-application), loaded only when one of its symbols is requested.  The file
   journal that earlier releases wrote is retired.
-* ``runtime.privilege`` — the one database-privilege classification: the
-  sanctioned privileged-command set, the process mode, the bypass selector and
-  the command-mode environment for a privileged child.  Django-free, so the
-  facade imports it eagerly.
+* ``runtime.privilege`` — the one database-privilege and credential-scope
+  classification: the sanctioned privileged-command set, the process mode, the
+  bypass selector, the serving-process and maintenance-job scopes and the
+  command-mode environment for a privileged child.  Django-free, so the facade
+  imports it eagerly.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -75,14 +76,22 @@ import typing
 # eager inside dr.py and are loaded on first access through _load_dr().
 from quickscale_core.runtime import manifest as _manifest  # noqa: F401
 from quickscale_core.runtime.privilege import (
+    MAINTENANCE_JOB_ENV_VAR as MAINTENANCE_JOB_ENV_VAR,
     PRIVILEGED_COMMANDS as PRIVILEGED_COMMANDS,
     PRIVILEGE_MODE_BYPASS as PRIVILEGE_MODE_BYPASS,
     PRIVILEGE_MODE_NON_DB as PRIVILEGE_MODE_NON_DB,
     PRIVILEGE_MODE_PRIVILEGED as PRIVILEGE_MODE_PRIVILEGED,
     PRIVILEGE_MODE_SERVING as PRIVILEGE_MODE_SERVING,
+    SERVING_PROCESS_ENV_VAR as SERVING_PROCESS_ENV_VAR,
+    MaintenanceCredentialError as MaintenanceCredentialError,
     bypass_rls_enabled as bypass_rls_enabled,
+    maintenance_credentials_available as maintenance_credentials_available,
+    maintenance_job_selected as maintenance_job_selected,
+    mark_maintenance_job as mark_maintenance_job,
     privilege_mode as privilege_mode,
     privileged_command_environment as privileged_command_environment,
+    require_maintenance_credentials as require_maintenance_credentials,
+    serving_process_selected as serving_process_selected,
 )
 
 #: Symbols served lazily by ``runtime.conventions`` (SA218).  The facade
@@ -341,15 +350,23 @@ __all__ = [
     "read_purge_records",
     "remove_canonical_purge_record",
     "write_canonical_purge_record",
-    # One database-privilege classification (from privilege)
+    # One database-privilege and credential-scope classification (from privilege)
+    "MAINTENANCE_JOB_ENV_VAR",
     "PRIVILEGED_COMMANDS",
     "PRIVILEGE_MODE_BYPASS",
     "PRIVILEGE_MODE_NON_DB",
     "PRIVILEGE_MODE_PRIVILEGED",
     "PRIVILEGE_MODE_SERVING",
+    "SERVING_PROCESS_ENV_VAR",
+    "MaintenanceCredentialError",
     "bypass_rls_enabled",
+    "maintenance_credentials_available",
+    "maintenance_job_selected",
+    "mark_maintenance_job",
     "privilege_mode",
     "privileged_command_environment",
+    "require_maintenance_credentials",
+    "serving_process_selected",
     # Durable purge-history surface (from purge_authority)
     "LegacyPurgeJournalState",
     "PurgeAuthorityError",

@@ -64,6 +64,25 @@ FORWARDING_CELLS: tuple[tuple[str, str], ...] = (
 _WARNING_LINE = re.compile(r"^\?: \(([\w.]+)\)", re.MULTILINE)
 _PROXY_HEADER_EXPECTED = ("HTTP_X_FORWARDED_PROTO", "https")
 
+_SERVING_BOUNDARY_PROBE = """\
+from quickscale_core.dr_engine._connection import resolve_guarded_backup_connection
+
+DEFAULT = {
+    "ENGINE": "django.db.backends.postgresql",
+    "NAME": "probe",
+    "USER": "probe",
+    "PASSWORD": "",
+    "HOST": "localhost",
+    "PORT": "5432",
+}
+resolved = resolve_guarded_backup_connection(
+    DEFAULT,
+    operation="restore",
+    verify_role=False,
+)
+print(f"resolved: {resolved.source}")
+"""
+
 _DJ_DATABASE_URL_SHIM = '''"""Minimal dj_database_url stand-in for the deploy-posture gate."""
 
 from urllib.parse import urlsplit
@@ -143,6 +162,182 @@ def _cell_environment(project: Path, shim_dir: Path, *, use_x_forwarded_for: str
     return environment
 
 
+_PROBE_DATABASE_URL = "postgresql://probe:probe@localhost:5432/probe"
+_SCRUBBED_BOUNDARY_VARIABLES = (
+    "DATABASE_URL",
+    "DATABASE_PUBLIC_URL",
+    "QS_BACKUPS_DB_URL",
+    "QS_BACKUPS_SOURCE_DB_URL",
+    "QS_BACKUP_DATABASE_URL",
+    "QS_MAINTENANCE_JOB",
+    "QS_SERVING_PROCESS",
+    "QUICKSCALE_BACKUP_DATABASE_URL",
+)
+
+
+def _run_credential_boundary_probe(
+    project: Path,
+    environment: dict[str, str],
+    *,
+    serving: bool,
+    maintenance_job: str | None,
+    database_in_environment: bool,
+) -> subprocess.CompletedProcess[str]:
+    """Run the DR resolver in the generated project's process context."""
+    probe_environment = dict(environment)
+    # The probe passes its default connection directly; unset the setting module
+    # so the dotenv-path fallback uses the generated project directory.
+    probe_environment.pop("DJANGO_SETTINGS_MODULE", None)
+    # Never let the caller's shell decide this cell: scrub every scope selector
+    # and maintenance credential before the cell sets its intended values.
+    for variable in _SCRUBBED_BOUNDARY_VARIABLES:
+        probe_environment.pop(variable, None)
+    if serving:
+        probe_environment["QS_SERVING_PROCESS"] = "1"
+    if maintenance_job is not None:
+        probe_environment["QS_MAINTENANCE_JOB"] = maintenance_job
+    if database_in_environment:
+        probe_environment["DATABASE_URL"] = _PROBE_DATABASE_URL
+    return subprocess.run(
+        [sys.executable, "-c", _SERVING_BOUNDARY_PROBE],
+        cwd=project,
+        env=probe_environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _assert_launcher_marks_the_server(
+    project: Path,
+    environment: dict[str, str],
+) -> None:
+    """Run the generated start.sh and prove the server inherits its marker."""
+    probe_bin = project / ".boundary-probe-bin"
+    probe_bin.mkdir()
+    gunicorn = probe_bin / "gunicorn"
+    gunicorn.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "marker=%s\\n" "${QS_SERVING_PROCESS:-}" '
+        '> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        'printf "database=%s\\n" "${DATABASE_URL:+set}" '
+        '>> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    gunicorn.chmod(0o755)
+    probe_output = project / ".boundary-probe-result"
+
+    launcher_environment = dict(environment)
+    for variable in _SCRUBBED_BOUNDARY_VARIABLES:
+        launcher_environment.pop(variable, None)
+    launcher_environment["PATH"] = os.pathsep.join(
+        [str(probe_bin), launcher_environment.get("PATH", "")]
+    )
+    launcher_environment["QS_BOUNDARY_PROBE_OUTPUT"] = str(probe_output)
+    # Leave the role sync and superuser steps to their own paths; the probe only
+    # needs the environment check, the settings import and the WSGI import.
+    launcher_environment["QS_RUNTIME_DB_PASSWORD"] = ""
+    for variable in (
+        "DJANGO_SUPERUSER_USERNAME",
+        "DJANGO_SUPERUSER_EMAIL",
+        "DJANGO_SUPERUSER_PASSWORD",
+    ):
+        launcher_environment.pop(variable, None)
+    launcher_environment["DATABASE_URL"] = _PROBE_DATABASE_URL
+
+    result = subprocess.run(
+        ["bash", "start.sh"],
+        cwd=project,
+        env=launcher_environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    launcher_output = f"{result.stdout}\n{result.stderr}"
+    _require(
+        result.returncode == 0,
+        "the generated start.sh did not reach Gunicorn:\n" + launcher_output,
+    )
+    observed = probe_output.read_text(encoding="utf-8")
+    _require(
+        "marker=1" in observed,
+        "the generated start.sh did not deliver QS_SERVING_PROCESS=1 to the server:\n" + observed,
+    )
+    # The credential is still inherited at this revision; SA485 strips it.  The
+    # probe records that inheritance so the DR refusal proof below is not
+    # vacuous: the serving worker holds the URL and still cannot resolve it.
+    _require(
+        "database=set" in observed,
+        "the launcher probe did not inherit the platform DATABASE_URL:\n" + observed,
+    )
+
+
+def _assert_serving_credential_boundary(
+    project: Path,
+    environment: dict[str, str],
+) -> None:
+    """Prove a serving worker refuses inherited and dotenv credentials."""
+    (project / ".env").write_text(
+        f"DATABASE_URL={_PROBE_DATABASE_URL}\n",
+        encoding="utf-8",
+    )
+
+    inherited = _run_credential_boundary_probe(
+        project,
+        environment,
+        serving=True,
+        maintenance_job="inherited-job-label",
+        database_in_environment=True,
+    )
+    inherited_output = f"{inherited.stdout}\n{inherited.stderr}"
+    _require(
+        inherited.returncode != 0,
+        "a serving worker resolved an inherited maintenance credential:\n" + inherited_output,
+    )
+    _require(
+        "serving web service" in inherited_output and "QS_MAINTENANCE_JOB" in inherited_output,
+        "the serving credential refusal did not name the inherited job label:\n" + inherited_output,
+    )
+
+    dotenv_only = _run_credential_boundary_probe(
+        project,
+        environment,
+        serving=True,
+        maintenance_job="inherited-job-label",
+        database_in_environment=False,
+    )
+    dotenv_output = f"{dotenv_only.stdout}\n{dotenv_only.stderr}"
+    _require(
+        dotenv_only.returncode != 0,
+        "a serving worker resolved a dotenv maintenance credential:\n" + dotenv_output,
+    )
+    _require(
+        "serving web service" in dotenv_output,
+        "the dotenv refusal did not name the serving boundary:\n" + dotenv_output,
+    )
+
+    operator = _run_credential_boundary_probe(
+        project,
+        environment,
+        serving=False,
+        maintenance_job="generated-boundary-probe",
+        database_in_environment=False,
+    )
+    operator_output = f"{operator.stdout}\n{operator.stderr}"
+    _require(
+        operator.returncode == 0,
+        "a separate operator process could not resolve the maintenance "
+        "credential:\n" + operator_output,
+    )
+    _require(
+        "resolved: DATABASE_URL" in operator_output,
+        "the separate operator job did not resolve the dotenv database URL:\n" + operator_output,
+    )
+
+
 def _run_deploy_check(project: Path, environment: dict[str, str]) -> tuple[int, str]:
     result = subprocess.run(
         [sys.executable, "manage.py", "check", "--deploy"],
@@ -209,6 +404,15 @@ def main() -> int:
             root = Path(temp_name)
             project = _generate_project(root)
             shim_dir = _install_dj_database_url_shim(root)
+            boundary_environment = _cell_environment(
+                project,
+                shim_dir,
+                use_x_forwarded_for="True",
+            )
+            _assert_launcher_marks_the_server(project, boundary_environment)
+            print("✓ Generated start.sh marks its Gunicorn process as serving")
+            _assert_serving_credential_boundary(project, boundary_environment)
+            print("✓ Generated serving worker refuses inherited and dotenv credentials")
             for cell_name, use_x_forwarded_for in FORWARDING_CELLS:
                 environment = _cell_environment(
                     project, shim_dir, use_x_forwarded_for=use_x_forwarded_for
