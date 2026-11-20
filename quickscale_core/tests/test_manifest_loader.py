@@ -3780,6 +3780,8 @@ class TestLoadProjectContractVintage:
             "sa454-retired-env-guard-v2": "0.90.0",
             "sa465-stable-collection-ordering": "0.90.0",
             "sa470-restore-replay-marker-reconciliation": "0.90.0",
+            "sa473-restore-retry-supersede": "0.90.0",
+            "sa484-runtime-privilege-owner": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:
