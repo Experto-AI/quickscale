@@ -1022,10 +1022,12 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Handoff (2026-11-20, open, not mergeable)** Saved work is the `wt-track3` WIP checkpoint
-  `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`). The full earlier rewrite is
-  parked on `wt-track3-generation` at `bd22f4ac`. SA505 and SA582 are one combined delivery and
-  close together; SA582's entry carries the combined-delivery boundary. The narrowed delta adds
+  **Handoff (2026-11-20, merged into v90 on user decision; SA505 stays open)** Saved work is the
+  `wt-track3` commit `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`); it is
+  merged into `v90` on user decision, and the round-5 fixes are unreviewed. The full earlier
+  rewrite is parked on `wt-track3-generation` at `bd22f4ac`; SA505 and SA582 are one combined
+  delivery and close together, and SA582's entry carries the combined-delivery boundary. The
+  narrowed delta adds
   `_operation_admission.py`
   (confirmed-absence check via `lstat`, refuses non-regular and malformed records, owner resume),
   with wiring in `_config.py`, `_context.py`, `_delta_gate.py`, `_steps.py`, `_steps_lock.py`,
@@ -1050,11 +1052,14 @@ deletion is operator-gated.
   this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
   findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
   16 quality findings that match BASE.
-  **Status: BLOCKED — no fresh review is clean.**
-  **Next session** Start a new worktree from `wt-track3-generation` (`bd22f4ac`), then bring in
-  current `v90` and the `wt-track3` WIP checkpoint `255c553f`. Deliver one change whose acceptance
-  is the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. Done only
-  when one fresh review is clean; then merge into `v90` and close SA505 and SA582 together.
+  **Status: merged into `v90` on user decision; SA505 stays open.** The cycle-2 round-5 fixes for
+  F-025, F-028, F-029 and F-030 are unreviewed. SA505 closes only together with SA582, after one
+  combined fresh review is clean.
+  **Next session** Start a new worktree from `v90` (which now holds the SA505 delta). Port the
+  SA582 parts of `bd22f4ac` on top of it, using that commit as a source and not as a base.
+  Acceptance is the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030.
+  One fresh review of the combined SA505+SA582 delta must be clean; then close SA505 and SA582
+  together.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -1159,12 +1164,11 @@ deletion is operator-gated.
   recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; its commit
-  message says SA581, which is Track 2's ID on v90; rebase on SA505). **Dependencies** SA505.
-  **Combined delivery** SA505 and SA582 ship as one change and close together: start from
-  `wt-track3-generation`, bring in current `v90` and the `wt-track3` WIP checkpoint `255c553f`,
-  and carry the SA505 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. The two IDs
-  remain separate for tracking; close neither before the combined review is clean. **Gate** Task
-  tier.
+  message says SA581, which is Track 2's ID on v90; use it as a source, not as a base).
+  **Dependencies** SA505. **Combined delivery** SA505 is merged into `v90`; start a new worktree
+  from `v90` and port the SA582 parts of `bd22f4ac` on top of it. SA505 and SA582 close only
+  together, after one combined fresh review is clean. The two IDs remain separate for tracking.
+  **Gate** Task tier.
 
 #### Post-release audit work
 
