@@ -268,14 +268,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | QST1 → QST2 → QST3 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505 → SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA485 → SA486 … SA501 → SA579 … SA396 ► SA397 ──────────────► SA490 … SA571
-Track 2: — ─────────────────────────────► SA502 … SA547 → SA577 ───────► SA581 … SA536
+Track 2: QST1 → QST2 → QST3 ► SA502 … SA577 → QST4…QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ───► — ───────────────────────────► SA475 … SA578
 Track 4: SA517 … SA500 ─────────────────► — ───────────────────────────► SA556 … SA576
 Next ready work: SA485 (Track 1), SA517 (Track 4); Track 2 is delivering QST1; Track 3 is delivering SA505+SA582
@@ -284,9 +284,9 @@ Next ready work: SA485 (Track 1), SA517 (Track 4); Track 2 is delivering QST1; T
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA485 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
+| 2 | QST1 | in progress in `wt-track2` | — | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
-| 4 | SA517 | no: SA572 is in progress | — | — | — | SA572 |
+| 4 | SA517 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -803,8 +803,8 @@ deletion is operator-gated.
 
 #### Roadmap tooling and ticket-ID sweep
 
-The board shows these tickets once Track 1's SA572 lands (its roadmap edits share those lines).
-Track 2 runs these `Optional` tickets in its slack: QST1–QST3 go before SA502; QST4–QST8 follow
+The board carries these tickets in Track 2's queues. Track 2 runs these `Optional` tickets in its
+slack: QST1–QST3 go before SA502; QST4–QST8 follow
 SA577, since Track 2's publication work only has to land before SA397, which waits on the site
 migrations. Only QST9 waits for SA397. Track 2 also owns `scripts/roadmap_tool.py`, its test and the
 roadmap's structure (not its task content). New tickets use the `QST` prefix; `SA` tickets keep theirs
