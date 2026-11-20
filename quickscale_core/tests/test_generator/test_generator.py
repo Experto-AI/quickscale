@@ -604,10 +604,10 @@ class TestProjectGeneratorErrorPaths:
     def _exercise_real_poetry_lock(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Opt back into the real ``_generate_poetry_lock`` code path.
 
-        The session ``_skip_generator_poetry_lock`` fixture sets
-        ``QS_SKIP_POETRY_LOCK`` for non-e2e tests so generation never shells out
-        to Poetry. These tests deliberately exercise that method (with a mocked
-        subprocess, so no real Poetry runs), so the skip must be cleared here.
+        The test lane sets ``QS_SKIP_POETRY_LOCK`` at conftest import so
+        generation never shells out to Poetry. These tests deliberately
+        exercise that method (with a mocked subprocess, so no real Poetry
+        runs), so the skip must be cleared here.
         """
         monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
 
@@ -638,24 +638,20 @@ class TestProjectGeneratorErrorPaths:
             with pytest.raises(PermissionError, match="not writable"):
                 generator.generate("myproject", output_path)
 
-    def test_generate_poetry_lock_handles_file_not_found(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    def test_generate_poetry_lock_raises_when_poetry_is_missing(
+        self, tmp_path: Path
     ) -> None:
-        """Prints warning when poetry executable is not found; does not raise."""
+        """A missing poetry executable fails generation instead of warning."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
 
         with patch("subprocess.run", side_effect=FileNotFoundError("poetry not found")):
-            generator._generate_poetry_lock(project_path)
+            with pytest.raises(RuntimeError, match="Poetry was not found"):
+                generator._generate_poetry_lock(project_path)
 
-        captured = capsys.readouterr()
-        assert "Poetry not found" in captured.err or "poetry" in captured.err.lower()
-
-    def test_generate_poetry_lock_handles_timeout(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
-    ) -> None:
-        """A hung `poetry lock` times out and degrades to a warning; never blocks."""
+    def test_generate_poetry_lock_raises_on_timeout(self, tmp_path: Path) -> None:
+        """A hung `poetry lock` fails generation instead of blocking or warning."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
@@ -664,16 +660,15 @@ class TestProjectGeneratorErrorPaths:
             "subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd=["poetry", "lock"], timeout=300),
         ):
-            generator._generate_poetry_lock(project_path)
-
-        captured = capsys.readouterr()
-        assert "timed out" in captured.err.lower()
+            with pytest.raises(RuntimeError, match="timed out"):
+                generator._generate_poetry_lock(project_path)
 
     def test_generate_poetry_lock_passes_timeout(self, tmp_path: Path) -> None:
         """The `poetry lock` subprocess must be bounded by a timeout."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -691,6 +686,7 @@ class TestProjectGeneratorErrorPaths:
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
         ambient_venv = tmp_path / "ambient-venv"
         ambient_venv_bin = str(ambient_venv / "bin")
         monkeypatch.setenv("VIRTUAL_ENV", str(ambient_venv))
@@ -707,10 +703,10 @@ class TestProjectGeneratorErrorPaths:
         assert ambient_venv_bin not in isolated_env["PATH"]
         assert isolated_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
 
-    def test_generate_poetry_lock_handles_nonzero_return_code(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    def test_generate_poetry_lock_raises_on_nonzero_return_code(
+        self, tmp_path: Path
     ) -> None:
-        """Prints warning when poetry lock returns non-zero exit code; does not raise."""
+        """A failed `poetry lock` fails generation and carries its diagnostics."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
@@ -718,12 +714,71 @@ class TestProjectGeneratorErrorPaths:
         mock_result = MagicMock()
         mock_result.returncode = 1
         mock_result.stderr = "some error output"
+        mock_result.stdout = ""
 
         with patch("subprocess.run", return_value=mock_result):
-            generator._generate_poetry_lock(project_path)
+            with pytest.raises(
+                RuntimeError, match="`poetry lock` failed with exit code 1"
+            ) as excinfo:
+                generator._generate_poetry_lock(project_path)
 
-        captured = capsys.readouterr()
-        assert "poetry.lock" in captured.err or "poetry" in captured.err.lower()
+        assert "some error output" in str(excinfo.value)
+
+    def test_generate_removes_the_staged_project_when_poetry_lock_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A simulated lock failure exits nonzero and leaves no half-written project."""
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "myproject"
+        staging = tmp_path / "staged"
+
+        def _make_staging(**_: object) -> str:
+            staging.mkdir()
+            return str(staging)
+
+        monkeypatch.setattr(
+            "quickscale_core.generator.generator.tempfile.mkdtemp", _make_staging
+        )
+        failed = MagicMock(returncode=1, stderr="resolution failed", stdout="")
+
+        with patch("subprocess.run", return_value=failed):
+            with pytest.raises(RuntimeError, match="poetry lock"):
+                generator.generate("myproject", output_path)
+
+        assert not output_path.exists()
+        assert not staging.exists()
+
+    def test_generate_honors_the_skip_poetry_lock_probe(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The offline probe variable still generates a project without a lock."""
+        monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "myproject"
+
+        with patch("subprocess.run") as mock_run:
+            generator.generate("myproject", output_path)
+
+        mock_run.assert_not_called()
+        assert (output_path / "manage.py").exists()
+        assert not (output_path / "poetry.lock").exists()
+
+    def test_generate_poetry_lock_raises_when_it_writes_no_lock(
+        self, tmp_path: Path
+    ) -> None:
+        """A zero exit without the lockfile still fails generation."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_path = tmp_path / "fakeproject"
+        project_path.mkdir()
+
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stderr = ""
+        mock_result.stdout = ""
+
+        with patch("subprocess.run", return_value=mock_result):
+            with pytest.raises(RuntimeError, match="wrote no poetry.lock"):
+                generator._generate_poetry_lock(project_path)
 
     def test_generate_poetry_lock_succeeds_silently(
         self, tmp_path: Path, capsys: pytest.CaptureFixture
@@ -732,6 +787,7 @@ class TestProjectGeneratorErrorPaths:
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
 
         mock_result = MagicMock()
         mock_result.returncode = 0

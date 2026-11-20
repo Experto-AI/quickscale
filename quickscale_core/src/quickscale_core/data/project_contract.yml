@@ -1893,6 +1893,17 @@ steps:
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer runs the shared chain predicate before it queues a resolved predecessor for deletion, so an equal or later start keeps the marker. The check reads the corrected branch order, so a checkout with the earlier deletion-first finalizer does not mark it adopted. No project-side file edit is needed."
 
+  - id: sa480-required-generated-lockfile
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      path: "Dockerfile"
+      contains: "COPY pyproject.toml poetry.lock ./"
+    title: "Adopt the required generated-project Poetry lockfile"
+    adoption_steps:
+      - "Edit the project's Dockerfile builder copy from `COPY pyproject.toml poetry.lock* ./` to `COPY pyproject.toml poetry.lock ./`: an image build now fails when `poetry.lock` is missing instead of resolving dependencies without it. Generated projects already carry the lock; if it was removed, run `poetry lock` before rebuilding."
+      - "Generation now exits nonzero when `poetry lock` fails, times out, or Poetry is unavailable, and it removes the staged project instead of leaving a half-written tree. Install Poetry and make the package index reachable before generating; `QS_SKIP_POETRY_LOCK=1` remains only the offline probe path."
+
   - id: sa481-orgs-admin-scope-v1
     class: manual
     minimum: "0.90.0"

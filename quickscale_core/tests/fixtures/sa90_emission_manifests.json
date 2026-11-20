@@ -85,7 +85,8 @@
       "sa401a": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains blocking public-page performance budgets: tests/test_performance_budgets.py checks the P15 asset allowlist and per-page SQL query caps, and skips a module page the project does not route (SA401 slice a). 1 new path in all three variants: tests/test_performance_budgets.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
       "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa413-log-redaction": "Regenerated 2026-11-15 \u2014 generated settings wire the shared log redaction filter in base/local/production and production's mail_admins handler uses the redacting error-mail handler (SA413). testproject/settings/{base,local,production}.py hashes updated in all three variants. All unrelated paths, hashes, and modes remain authoritative."
+      "sa413-log-redaction": "Regenerated 2026-11-15 \u2014 generated settings wire the shared log redaction filter in base/local/production and production's mail_admins handler uses the redacting error-mail handler (SA413). testproject/settings/{base,local,production}.py hashes updated in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa480": "Regenerated 2026-11-20 \u2014 the generated Dockerfile copies poetry.lock as a required build input instead of an optional glob, matching generation's new fail-closed lock requirement (SA480). 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -182,7 +183,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
+      "sha256": "d8dbf9400a5fe781948a65dbea14f4344b3e64d51df0eb6d9e7d93c438ccc763"
     },
     "Makefile": {
       "mode": "644",
@@ -536,7 +537,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
+      "sha256": "d8dbf9400a5fe781948a65dbea14f4344b3e64d51df0eb6d9e7d93c438ccc763"
     },
     "Makefile": {
       "mode": "644",
@@ -890,7 +891,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "40adf5b34866fccff248274be32c179fc861887b296023bb07fe36b94fb285ad"
+      "sha256": "d8dbf9400a5fe781948a65dbea14f4344b3e64d51df0eb6d9e7d93c438ccc763"
     },
     "Makefile": {
       "mode": "644",
