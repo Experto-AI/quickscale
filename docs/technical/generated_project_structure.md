@@ -40,7 +40,7 @@ myapp/
 │   ├── wsgi.py
 │   └── asgi.py
 ├── frontend/                  # Default for showcase_react
-│   ├── src/
+│   ├── src/                   # Theme sources, including the managed route list
 │   ├── design/                # Project-owned Tailwind 4 entry and tokens
 │   ├── components.json
 │   ├── package.json
@@ -151,6 +151,7 @@ myapp/
 │   │   ├── alpine.ts               # Alpine CSP runtime entry
 │   │   ├── analytics.ts            # Dormant PostHog page-view module
 │   │   ├── index.css               # Stylesheet entry
+│   │   ├── quickscaleRoutes.ts     # Managed Vite dev-proxy route list
 │   │   ├── quickscaleSources.css   # Managed Tailwind 4 @source list
 │   │   └── quickscaleUi.css        # Managed UI kit component classes
 │   ├── public/
@@ -186,6 +187,7 @@ Notes:
 - Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the Tailwind 4 entry, the `@theme inline` mapping, and the `oklch()` design tokens the stylesheet entry imports; `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
 - Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleSources.css`, the Tailwind 4 `@source` list for project `templates/`, every embedded `modules/<name>/` folder, and `src/islands/`; `quickscale apply` and `quickscale update` regenerate it from the embedded module set, and a local edit is reported as managed-file drift (SA365).
 - Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleIslands.ts` and one Vite shim per island declared in an installed module's `islands:` manifest section under `frontend/src/islands/quickscale/`; `vite.config.ts` builds one entry per shim, the page loads it through django-vite, and `quickscale apply`/`quickscale update` regenerate the registry and shims (SA391). The production Dockerfile copies the built `static/frontend/.vite/manifest.json` beside the assets, because django-vite resolves each island entry from it at render time.
+- Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleRoutes.ts`, the Vite dev-proxy route list derived from each installed module's manifest-declared URL mount; the user-owned `frontend/vite.config.ts` imports it for the module prefixes and keeps only the project-owned core prefixes (`/admin`, `/healthcheck`, `/_quickscale`, the Django `/static` exception) beside it. `quickscale apply`/`quickscale update` regenerate the list, so a module that joins or leaves the project needs no proxy edit (SA487).
 - Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleUi.css`, the QuickScale UI kit's `@layer components` classes on the design tokens, stamped with the QuickScale version that rendered it; the user-owned `frontend/src/index.css` imports it after the source list and `quickscale apply`/`quickscale update` regenerate it under the managed-file hash guard. The generated `templates/base.html` renders its header, main region, flash messages and footer through the kit's `qs_ui` partials with a project-owned navigation and no module slot, and generated `settings/base.py` sets `FORM_RENDERER` to the kit's renderer so `{{ form }}` and allauth forms render on the kit field templates (SA376); migrated module templates use the same partials.
 - Fresh `showcase_react` generations load the kit's `qs-errors.js` failure-detection module on every page, mount `quickscale_ui.urls` so JavaScript and CSP reports reach `/csp-report/`, and mark `<html data-qs-ready>` once the handlers are installed; the generated Playwright suite waits for that marker and fails on a CSP violation outside the development asset server's origins. Reports carry an allowlisted payload with a token-stripped path rather than the full URL, the endpoint logs a bounded entry count behind a per-IP throttle, and the generated JSON log formatter redacts token and email shapes before any handler writes them. The shell also loads the Django-shipped htmx build and the theme's `assets/alpine.js` entry with the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` to serve its static build, so htmx filters push history and the kit's Alpine widgets initialize on server-rendered pages.
 - Fresh `showcase_react` generations keep the Django `templates/social/*.html` pages under Django ownership; they render the social module's curated links and embeds server-side on the `qs_ui` kit, the module mounts the page views through its manifest, and an absent or switched-off module keeps the theme's inactive fallback.

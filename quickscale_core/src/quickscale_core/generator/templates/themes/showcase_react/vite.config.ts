@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
 import { QS_ISLAND_ENTRIES } from './src/quickscaleIslands'
+import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'
 
 function quickscaleManualChunks(id: string): string | undefined {
   const normalizedId = id.replace(/\\/g, '/')
@@ -99,6 +100,31 @@ function quickscaleProjectIslandInputs(): Record<string, string> {
         path.resolve(islandDirectory, entry.name),
       ]),
   )
+}
+
+const QS_BACKEND_DEV_ORIGIN = 'http://localhost:8000'
+
+// The Django-owned prefixes every generated project serves regardless of its
+// module set. Module mounts are not listed here: the managed
+// `src/quickscaleRoutes.ts` names each installed module's manifest-declared
+// mount, so a module that joins or leaves the project needs no edit in this
+// file (SA487).
+const QS_CORE_DEV_PROXY_ROUTES = ['/_quickscale', '/admin', '/healthcheck'] as const
+const QS_STATIC_DEV_PROXY_PATTERN = '^/static(?:$|/(?!frontend(?:/|$)))'
+
+function quickscaleDevProxy(): Record<
+  string,
+  { target: string; changeOrigin: boolean }
+> {
+  const proxy: Record<string, { target: string; changeOrigin: boolean }> = {}
+  for (const route of [
+    ...QS_CORE_DEV_PROXY_ROUTES,
+    QS_STATIC_DEV_PROXY_PATTERN,
+    ...QS_DEV_PROXY_ROUTES,
+  ]) {
+    proxy[route] = { target: QS_BACKEND_DEV_ORIGIN, changeOrigin: true }
+  }
+  return proxy
 }
 
 function quickscaleCanonicalHostname(hostname: string): boolean {
@@ -228,21 +254,7 @@ export default defineConfig(({ mode }) => {
         // server must serve that file outside its frontend root.
         allow: [__dirname, path.resolve(__dirname, '..')],
       },
-      proxy: {
-        '/_quickscale': { target: 'http://localhost:8000', changeOrigin: true },
-        '/admin': { target: 'http://localhost:8000', changeOrigin: true },
-        '/accounts': { target: 'http://localhost:8000', changeOrigin: true },
-        '/blog': { target: 'http://localhost:8000', changeOrigin: true },
-        '/listings': { target: 'http://localhost:8000', changeOrigin: true },
-        '/crm': { target: 'http://localhost:8000', changeOrigin: true },
-        '/healthcheck': { target: 'http://localhost:8000', changeOrigin: true },
-        '^/static(?:$|/(?!frontend(?:/|$)))': {
-          target: 'http://localhost:8000',
-          changeOrigin: true,
-        },
-        '/markdownx': { target: 'http://localhost:8000', changeOrigin: true },
-        '/social': { target: 'http://localhost:8000', changeOrigin: true },
-      },
+      proxy: quickscaleDevProxy(),
     },
     build: {
       outDir: '../static/frontend',

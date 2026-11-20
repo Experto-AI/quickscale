@@ -70,11 +70,13 @@ from scripts.module_conventions._routes_throttles import (
     rule_32_throttles,
 )
 from scripts.module_conventions._routes_urls import (
+    THEME_DEV_PROXY_CONFIG,
     THEME_TS_ROOT,
     THEME_TS_TEST_MARKER,
     WIRING_LITERAL_FIELDS,
     _adapter_literal_wiring_violations,
     _declares_literal_wiring,
+    _dev_proxy_mount_literal_violations,
     _module_url_violations,
     _route_name_violations,
     _theme_api_literal_violations,
@@ -120,6 +122,7 @@ __all__ = (
     "RATE_LITERAL",
     "ROLE_ENFORCING_BASE_NAMES",
     "RULE_7_ALLOWED_TEMPLATE_MOUNTS",
+    "THEME_DEV_PROXY_CONFIG",
     "THEME_TS_ROOT",
     "THEME_TS_TEST_MARKER",
     "TRAFFIC_FILTER_TOKENS",
@@ -136,6 +139,7 @@ __all__ = (
     "_declares_permission_classes",
     "_defines_view_class",
     "_defines_view_code",
+    "_dev_proxy_mount_literal_violations",
     "_dotted_name",
     "_effective_methods",
     "_effective_permission_names",
@@ -302,6 +306,7 @@ def rule_7_urls(corpus: Corpus) -> list[str]:
     violations.extend(_template_mount_literal_violations(corpus))
     violations.extend(_url_prefix_collision_violations(corpus))
     violations.extend(_theme_api_literal_violations(corpus))
+    violations.extend(_dev_proxy_mount_literal_violations(corpus))
     return violations
 
 

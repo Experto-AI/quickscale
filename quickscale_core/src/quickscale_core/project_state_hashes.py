@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.dev_proxy_routes import DEV_PROXY_ROUTES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import (
     ISLAND_ENTRIES_RELATIVE_PATH,
     ISLAND_SHIM_DIRECTORY,
@@ -79,14 +80,16 @@ _PYCACHE_DIRECTORY = "__pycache__"
 # package directory.  The CI environment file renders from each installed
 # module's declared CI placeholders and the operations page from each installed
 # module's declared operations text (SA286).  The Tailwind source list renders
-# from the embedded module set (SA365), and the UI kit stylesheet from the
-# installed QuickScale version (SA367).
+# from the embedded module set (SA365), the UI kit stylesheet from the
+# installed QuickScale version (SA367), and the dev-proxy route list from each
+# installed module's declared URL mount (SA487).
 DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
     ISLAND_ENTRIES_RELATIVE_PATH,
+    DEV_PROXY_ROUTES_RELATIVE_PATH,
 )
 
 

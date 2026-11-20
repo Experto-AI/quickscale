@@ -190,6 +190,106 @@ def test_url_chain_duplicate_control(
     ]
 
 
+def test_dev_proxy_mount_literal_control() -> None:
+    """Rule 7: a hand-listed module mount in the Vite config fails (SA487)."""
+    module = _golden_module()
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+
+    literal = replace(
+        _corpus(module),
+        core_files={
+            vite_config: ("const proxy = {\n  '/demo': { target: 'http://localhost:8000' },\n}\n")
+        },
+    )
+    assert any(
+        "module 'demo' mount '/demo' is written as a dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(literal)
+    )
+
+    # A route-pattern spelling of the mount is still the mount written by
+    # hand.
+    route_pattern = replace(
+        _corpus(module),
+        core_files={vite_config: "proxy: { '^/demo/': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation for violation in checker.rule_7_urls(route_pattern)
+    )
+
+    # The derived config imports the managed list and keeps only core routes.
+    derived = replace(
+        _corpus(module),
+        core_files={
+            vite_config: (
+                "import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'\n"
+                "const proxy = { '/admin': { target: 'http://localhost:8000' } }\n"
+            )
+        },
+    )
+    assert checker.rule_7_urls(derived) == []
+
+    # A longer segment is not the module's mount.
+    longer = replace(
+        _corpus(module),
+        core_files={vite_config: "const proxy = { '/demoroll': {} }\n"},
+    )
+    assert checker.rule_7_urls(longer) == []
+
+    # A dotted sibling path is a distinct proxy key, not the mount.
+    dotted = replace(
+        _corpus(module),
+        core_files={vite_config: "const proxy = { '/demo.v2': {} }\n"},
+    )
+    assert checker.rule_7_urls(dotted) == []
+    assert checker.rule_7_urls(_corpus(module)) == []
+
+
+def test_dev_proxy_default_only_mount_control() -> None:
+    """Rule 7 sees a mount that only a projection's default declares (SA487)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    manifest["derivation"]["wiring_projections"] = [
+        {
+            "wiring_field": "url_includes",
+            "derivation_type": "conditional",
+            "expression": {"branches": {}},
+            "default": [["demo/", "quickscale_modules_demo.urls"]],
+        }
+    ]
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+    literal = replace(module, manifest=manifest)
+    corpus_with_literal = replace(
+        _corpus(literal),
+        core_files={vite_config: "const proxy = { '/demo': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(corpus_with_literal)
+    )
+
+
+def test_dev_proxy_option_scoped_mount_control() -> None:
+    """Rule 7 sees an option mount with the loader's default static type (SA487)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    manifest["derivation"]["option_derivations"]["cdn_url"]["wiring_projections"] = [
+        {
+            "wiring_field": "url_includes",
+            "expression": {"value": [["demo-preview/", "quickscale_modules_demo.urls"]]},
+        }
+    ]
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+    literal = replace(module, manifest=manifest)
+    corpus_with_literal = replace(
+        _corpus(literal),
+        core_files={vite_config: "const proxy = { '/demo-preview': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(corpus_with_literal)
+    )
+
+
 def test_theme_api_literal_control() -> None:
     """Rule 41: a /<mount>/api literal in the theme TypeScript fails."""
     module = _golden_module()

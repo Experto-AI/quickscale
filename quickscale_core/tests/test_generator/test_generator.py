@@ -1200,6 +1200,10 @@ class TestSa90MappingDrivenGeneration:
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
         )
+        from quickscale_core.generator.dev_proxy_routes import (
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
+            render_dev_proxy_routes,
+        )
         from quickscale_core.generator.island_entries import (
             ISLAND_ENTRIES_RELATIVE_PATH,
         )
@@ -1223,12 +1227,14 @@ class TestSa90MappingDrivenGeneration:
         assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
         assert TAILWIND_SOURCES_RELATIVE_PATH in mapping
         assert KIT_STYLES_RELATIVE_PATH in mapping
+        assert DEV_PROXY_ROUTES_RELATIVE_PATH in mapping
         assert DEFAULT_MANAGED_PROJECT_PATHS == (
             CI_ENVIRONMENT_RELATIVE_PATH,
             OPERATIONS_PAGE_RELATIVE_PATH,
             TAILWIND_SOURCES_RELATIVE_PATH,
             KIT_STYLES_RELATIVE_PATH,
             ISLAND_ENTRIES_RELATIVE_PATH,
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
@@ -1237,10 +1243,41 @@ class TestSa90MappingDrivenGeneration:
 
         emitted_sources = output / TAILWIND_SOURCES_RELATIVE_PATH
         assert emitted_sources.read_text() == render_tailwind_sources(None)
+        emitted_routes = output / DEV_PROXY_ROUTES_RELATIVE_PATH
+        assert emitted_routes.read_text() == render_dev_proxy_routes(None)
         emitted_kit_styles = output / KIT_STYLES_RELATIVE_PATH
         assert emitted_kit_styles.read_text() == render_kit_styles()
         entry = (output / "frontend" / "src" / "index.css").read_text()
         assert '@import "./quickscaleUi.css";' in entry
+
+    def test_managed_dev_proxy_routes_follow_selected_modules(
+        self, tmp_path: Path
+    ) -> None:
+        """The managed route list follows the selected manifests (SA487)."""
+        from quickscale_core.generator.dev_proxy_routes import (
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
+            render_dev_proxy_routes,
+        )
+
+        gen = ProjectGenerator(
+            theme="showcase_react", selected_modules=["blog", "forms", "social"]
+        )
+        output = tmp_path / "dev_proxy_routes"
+        gen.generate("validname", output)
+
+        emitted = (output / DEV_PROXY_ROUTES_RELATIVE_PATH).read_text()
+        assert emitted == render_dev_proxy_routes(["blog", "forms", "social"])
+        for route in ("/blog", "/forms", "/social", "/_quickscale/social"):
+            assert f"  '{route}'," in emitted
+        assert "/notifications" not in emitted
+
+        vite_config = (output / "frontend" / "vite.config.ts").read_text()
+        assert (
+            "import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'"
+            in vite_config
+        )
+        assert "proxy: quickscaleDevProxy()" in vite_config
+        assert "'/blog'" not in vite_config
 
     def test_managed_tailwind_sources_list_selected_modules(
         self, tmp_path: Path
