@@ -22,6 +22,14 @@ quickscale plan <project_slug> --package <python_package>
 quickscale apply
 ```
 
+An explicit package name must be a lowercase Python identifier and must not shadow a reserved
+import or a generated scaffold path: names such as `django`, `tests` or `frontend` are refused
+before any project file is written. The same check applies to the package inferred from the slug,
+so `quickscale plan frontend` is refused when the prompt's default package is accepted; use
+`quickscale plan frontend --package backend_app` to keep the slug and choose a distinct package.
+See the [desired-state schema](plan-apply-system.md#schema-definitions) for the `project.package`
+contract.
+
 **Theme Selection**:
 
 QuickScale uses the `showcase_react` React + TypeScript SPA as its sole theme. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.

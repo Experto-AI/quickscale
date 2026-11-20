@@ -16,10 +16,8 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import click
-import keyword
 import pathlib as _pathlib
 import quickscale_core.utils.theme_validation as _theme_validation
-import re
 
 
 def _configure_docker(*, non_interactive: bool = False) -> tuple[bool, bool, bool]:
@@ -92,18 +90,10 @@ def _validate_new_project_slug(slug: str | None) -> str:
 
 
 def _validate_package_name(package_name: str) -> None:
-    """Validate explicit project package value."""
-    if not package_name:
-        raise ValueError("Package name cannot be empty")
-    if not package_name.isidentifier():
-        raise ValueError("Package name must be a valid Python identifier")
-    if keyword.iskeyword(package_name):
-        raise ValueError(f"'{package_name}' is a Python keyword and cannot be used")
-    if not re.match(r"^[a-z][a-z0-9_]*$", package_name):
-        raise ValueError(
-            "Package name must start with a lowercase letter and use only lowercase "
-            "letters, numbers, and underscores"
-        )
+    """Validate an explicit package value with the shared package-name rule."""
+    is_valid, package_error = _file_utils.validate_package_name(package_name)
+    if not is_valid:
+        raise ValueError(package_error)
 
 
 def _resolve_project_package(

@@ -667,6 +667,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     fails, times out, or Poetry is missing, and leaves no half-written project; `QS_SKIP_POETRY_LOCK=1`
     remains only the offline probe path. The generated Dockerfile copies `poetry.lock` as a
     required build input, so an image build fails rather than re-resolving dependencies.
+  - **Generated package names are validated.** `quickscale plan` and `quickscale apply` refuse an
+    explicit Python package name that would shadow a reserved import or a generated scaffold path,
+    such as `django` or `tests`, before writing project files.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

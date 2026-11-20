@@ -77,6 +77,13 @@ docker:
 `version` is the desired-state schema version, not the QuickScale release
 number. The current desired-state contract requires the string `"1"`.
 
+`project.package` must be a lowercase Python identifier that does not shadow a
+reserved import, a shipped QuickScale module import root, or a generated
+scaffold path; plan, YAML validation and direct generation apply the same rule
+before writing files. The inferred package (the slug with hyphens replaced by
+underscores) is checked too, so a refused slug can keep its name with an
+explicit distinct `--package`.
+
 Auth desired config fails hard at the `quickscale.yml` boundary before
 sanitize/normalize compatibility helpers run. Only the canonical desired-config
 keys are accepted: `registration_enabled`, `email_verification`,

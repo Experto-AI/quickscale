@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,6 +14,9 @@ import pytest
 from quickscale_core.generator import (
     ProjectGenerator,
     get_generator_emission_mapping,
+)
+from quickscale_core.generator.emission_mapping import (
+    scaffold_owned_top_level_names,
 )
 
 
@@ -70,6 +75,144 @@ class TestProjectGeneratorValidation:
 
         with pytest.raises(ValueError, match="Invalid project name"):
             generator.generate("test", tmp_path / "output")
+
+
+class TestProjectGeneratorPackageName:
+    """The resolved package must pass the shared package-name rule."""
+
+    @pytest.mark.parametrize(
+        "package_name",
+        [
+            "django",
+            "tests",
+            "frontend",
+            "scripts",
+            "templates",
+            "db",
+            "json",
+            "asgiref",
+            "sqlparse",
+            "yaml",
+            "pytest_django",
+            "staticfiles",
+            "modules",
+            "htmlcov",
+            "makefile",
+            "quickscale_core",
+            "quickscale_ui",
+            "quickscale_modules_orgs",
+        ],
+    )
+    def test_generate_rejects_colliding_package_before_writing(
+        self, tmp_path: Path, package_name: str
+    ) -> None:
+        generator = ProjectGenerator(theme="showcase_react")
+        output = tmp_path / "output"
+
+        with pytest.raises(ValueError, match="Invalid package name"):
+            generator.generate("myapp", output, package_name=package_name)
+
+        assert not output.exists()
+
+    @pytest.mark.parametrize(
+        ("project_slug", "package_name", "expected_package"),
+        [
+            ("plaindefault", None, "plaindefault"),
+            ("my-app", "backend_app", "backend_app"),
+            ("frontend", "backend_app", "backend_app"),
+        ],
+    )
+    def test_generated_project_with_valid_package_passes_manage_check(
+        self,
+        tmp_path: Path,
+        project_slug: str,
+        package_name: str | None,
+        expected_package: str,
+    ) -> None:
+        generator = ProjectGenerator(theme="showcase_react")
+        output = tmp_path / project_slug
+        generator.generate(project_slug, output, package_name=package_name)
+
+        assert (output / expected_package / "__init__.py").is_file()
+        if project_slug == "my-app":
+            assert not (output / "my_app").exists()
+
+        environment = {
+            **os.environ,
+            "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
+            "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
+            "SECRET_KEY": "package-name-check-secret-0123456789abcdef",
+        }
+        # Exercise the launcher's emitted default rather than supplying it.
+        environment.pop("DJANGO_SETTINGS_MODULE", None)
+        result = subprocess.run(
+            [sys.executable, "manage.py", "check"],
+            cwd=output,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_custom_template_collision_is_rejected_before_parent_creation(
+        self, tmp_path: Path
+    ) -> None:
+        source = Path(ProjectGenerator(theme="showcase_react").template_dir)
+        templates = tmp_path / "templates"
+        shutil.copytree(source, templates)
+        (templates / "customroot").mkdir()
+        (templates / "customroot" / "__init__.py.j2").write_text("")
+        output = tmp_path / "missing" / "project"
+
+        generator = ProjectGenerator(template_dir=templates, theme="showcase_react")
+        with pytest.raises(ValueError, match="Invalid package name"):
+            generator.generate("myapp", output, package_name="customroot")
+
+        assert not output.parent.exists()
+
+
+class TestScaffoldOwnedNames:
+    """Scaffold-owned package names follow the template tree being rendered."""
+
+    def test_names_are_derived_from_the_supplied_template_tree(
+        self, tmp_path: Path
+    ) -> None:
+        templates = tmp_path / "templates"
+        (templates / "project_name").mkdir(parents=True)
+        (templates / "project_name" / "__init__.py.j2").write_text("")
+        (templates / "customroot").mkdir()
+        (templates / "customroot" / "__init__.py.j2").write_text("")
+
+        names = scaffold_owned_top_level_names(templates)
+
+        assert "customroot" in names
+        assert "tests" not in names
+
+        (templates / "laterroot").mkdir()
+        (templates / "laterroot" / "__init__.py.j2").write_text("")
+        assert "laterroot" in scaffold_owned_top_level_names(templates)
+
+    def test_runtime_owned_directories_are_derived_from_settings(
+        self, tmp_path: Path
+    ) -> None:
+        templates = tmp_path / "templates"
+        settings = templates / "project_name" / "settings"
+        settings.mkdir(parents=True)
+        (settings / "base.py.j2").write_text(
+            'STATIC_ROOT = BASE_DIR / "staticfiles"\nMEDIA_ROOT = BASE_DIR / "media"\n'
+        )
+        (settings / "production.py.j2").write_text('LOG_DIR = BASE_DIR / "logs"\n')
+
+        names = scaffold_owned_top_level_names(templates)
+
+        assert {"staticfiles", "media", "logs"} <= names
+
+    def test_installed_scaffold_owns_runtime_directories(self) -> None:
+        names = scaffold_owned_top_level_names()
+
+        assert {"static", "staticfiles", "media", "logs"} <= names
 
 
 class TestProjectGeneratorPathChecks:
