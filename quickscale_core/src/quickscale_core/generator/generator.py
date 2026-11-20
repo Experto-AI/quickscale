@@ -35,7 +35,7 @@ from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 # Hard ceiling for the `poetry lock` subprocess during generation. Without a
 # timeout a stalled dependency resolve (unreachable index, hung network) blocks
 # generation — and any test that drives it — indefinitely. Bounded so a hang
-# degrades to a warning instead of wedging.
+# fails generation with a clear error instead of wedging it.
 POETRY_LOCK_TIMEOUT_SECONDS = 300
 
 
@@ -186,6 +186,9 @@ class ProjectGenerator:
             ValueError: If project_name is invalid
             FileExistsError: If output_path already exists
             PermissionError: If output_path is not writable
+            RuntimeError: If a generation step fails, including the required
+                ``poetry lock``; the staged project is removed, so no partial
+                project is left at ``output_path``.
 
         """
         # SA94 retired-theme sentinel: reject retired themes before any
@@ -436,8 +439,13 @@ class ProjectGenerator:
         Generate poetry.lock file for the project.
 
         Runs `poetry lock` in the project directory to create a fresh lock
-        file that matches pyproject.toml. This ensures the lock file is
-        always in sync with dependencies.
+        file that matches pyproject.toml. The generated project requires the
+        lock: the emitted Dockerfile copies ``poetry.lock`` without a wildcard,
+        so generation must not hand back a project that cannot build.
+
+        ``QS_SKIP_POETRY_LOCK=1`` (the offline probe path) defers this step;
+        the CLI sets it for an apply that pins local candidate wheels and runs
+        the authoritative lock after generation.
 
         Args:
         ----
@@ -445,14 +453,16 @@ class ProjectGenerator:
 
         Raises:
         ------
-            RuntimeError: If poetry lock command fails
+            RuntimeError: If Poetry is unavailable, the lock command fails, or
+                it times out. ``generate()`` removes the staged project on the
+                way out, so a failed generation leaves no half-written output.
 
         """
-        # Escape hatch for test suites: ``poetry lock`` is a network side-effect
-        # that, under parallel/repeated generation, serializes on Poetry's global
-        # cache lock and can wedge the run. Setting ``QS_SKIP_POETRY_LOCK=1`` skips
-        # it so unit tests that drive ``generate()`` stay fast and hermetic. Tests
-        # that need a real lock (e2e) leave it unset and produce one explicitly.
+        # Offline probe path: ``poetry lock`` is a network side-effect that,
+        # under parallel/repeated generation, serializes on Poetry's global
+        # cache lock and can wedge the run. Setting ``QS_SKIP_POETRY_LOCK=1``
+        # skips it so unit tests and offline probes stay fast and hermetic;
+        # a real generation leaves it unset and requires the lock.
         if os.environ.get("QS_SKIP_POETRY_LOCK") == "1":
             return
         try:
@@ -465,39 +475,32 @@ class ProjectGenerator:
                 timeout=POETRY_LOCK_TIMEOUT_SECONDS,
                 env=build_isolated_poetry_env(),
             )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                "`poetry lock` timed out after "
+                f"{POETRY_LOCK_TIMEOUT_SECONDS}s; generation needs a lockfile. "
+                "Check the package index and retry."
+            ) from exc
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                "Poetry was not found on PATH; generation needs `poetry lock` "
+                "to produce the required poetry.lock. Install Poetry and retry."
+            ) from exc
 
-            if result.returncode != 0:
-                # Log warning but don't fail - user can run poetry install manually
-                # This handles cases where poetry is not available or network issues
-                import sys
-
-                print(
-                    f"Warning: Could not generate poetry.lock: {result.stderr}",
-                    file=sys.stderr,
-                )
-                print(
-                    "Run 'poetry install' in the project directory to generate it.",
-                    file=sys.stderr,
-                )
-        except subprocess.TimeoutExpired:
-            # `poetry lock` hung (typically a stalled network dependency
-            # resolve). Degrade to a warning instead of blocking forever, so a
-            # slow/unreachable index can never wedge generation (or the test
-            # suite that drives it). User can regenerate the lock manually.
-            import sys
-
-            print(
-                "Warning: 'poetry lock' timed out after "
-                f"{POETRY_LOCK_TIMEOUT_SECONDS}s (network issue?). "
-                "Run 'poetry install' in the project directory to generate it.",
-                file=sys.stderr,
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            message = (
+                f"`poetry lock` failed with exit code {result.returncode}; "
+                "generation needs a lockfile."
             )
-        except FileNotFoundError:
-            # Poetry not installed - user will need to run poetry install
-            import sys
+            if detail:
+                message = f"{message}\n{detail}"
+            raise RuntimeError(f"{message}\nFix the dependency resolution and retry.")
 
-            print(
-                "Warning: Poetry not found. Run 'poetry install' in the project "
-                "directory to generate poetry.lock.",
-                file=sys.stderr,
+        # A zero exit is not proof of the artifact: a PATH wrapper or a broken
+        # Poetry install can report success without writing the required lock.
+        if not (project_path / "poetry.lock").is_file():
+            raise RuntimeError(
+                "`poetry lock` reported success but wrote no poetry.lock; "
+                "generation needs the lockfile."
             )

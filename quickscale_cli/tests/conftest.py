@@ -11,6 +11,14 @@ import pytest
 from click.testing import CliRunner
 
 
+# Generation requires a resolvable lock; test lanes cannot resolve the
+# checkout's unpublished lockstep pins from an index, so generation always
+# runs the offline path. This is set at import time so module-scoped fixtures
+# that generate a project see it; a test that needs a real lock creates it
+# explicitly after pinning candidate wheels.
+os.environ["QS_SKIP_POETRY_LOCK"] = "1"
+
+
 # Prefer workspace source trees over any stale user-site installs.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 for _src_path in (
@@ -146,28 +154,25 @@ def pin_generated_project_core(local_core_wheelhouse: Path):
             "the generated project should declare the bounded quickscale-ui "
             "lockstep pin that the local wheel replaces"
         )
-        # The generator may have written a lock against the unpublished PyPI
-        # pin; drop it so the image resolves the local wheels instead.
-        (project_path / "poetry.lock").unlink(missing_ok=True)
+        # Re-lock the pinned local wheels before any image build: the generated
+        # Dockerfile requires poetry.lock, and a lock from the pre-pin PyPI
+        # pins would be stale.
+        from quickscale_core.utils.poetry_env import build_isolated_poetry_env
+
+        lock_result = subprocess.run(
+            ["poetry", "lock"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "the pinned local wheels must produce a poetry.lock before an "
+            f"image build: {lock_result.stderr}"
+        )
 
     return _pin
-
-
-@pytest.fixture(autouse=True)
-def _skip_generator_poetry_lock(request: pytest.FixtureRequest) -> None:
-    """Stop ``generate()`` from shelling out to real ``poetry lock`` in the unit lane.
-
-    Mirrors the fixture in ``quickscale_core/tests/conftest.py``: CLI tests also
-    drive real project generation, and the generator runs ``poetry lock`` during
-    ``generate()`` (see ``generator._generate_poetry_lock``). Left unset, those
-    tests spawn a network ``poetry lock`` (up to 300s) that hangs the unit run —
-    now surfaced as a ``--timeout`` kill/node-down. ``QS_SKIP_POETRY_LOCK`` makes
-    the generator skip it. Cleared for e2e tests, which need real generation.
-    """
-    if request.node.get_closest_marker("e2e"):
-        os.environ.pop("QS_SKIP_POETRY_LOCK", None)
-    else:
-        os.environ["QS_SKIP_POETRY_LOCK"] = "1"
 
 
 @pytest.fixture(autouse=True)

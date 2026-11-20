@@ -97,7 +97,7 @@ references identify source findings, not evidence that their proposed checks hav
 | Privilege mode (2026-11-19, user decision) | arch `privilege-mode-multi-decider` option 1 | One `runtime` decider and one privileged-command set; role sync moves to predeploy; the web launcher strips `DATABASE_URL` before starting the server. |
 | Generated-project upgrades (2026-11-19, user decision) | arch `upgrade-path-manual-ledger` option 1 + retirement | DB URL/role selection, launcher env checks, dev-proxy routes and env-name reads move behind package calls (one line in the user file). Under D14, retire eligible checks older than the migrated v0.90 baseline after proving that baseline’s direct upgrade. A merge updater is a watch. |
 | Parity gates (2026-11-19, user decision) | arch `parity-gates-instead-of-single-source` options 1 + 2 | Derive instead of pin wherever wave F touches a copy; one cleanup task (SA490); the "remove a copy" rule in Rules. |
-| Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. SA480 remains queued for the lockfile red flag. |
+| Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. The required generated lockfile closes the separate lockfile red flag. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
@@ -149,11 +149,10 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA480 | Require a lockfile in generated projects | 1 | — | Required |
 | SA484 | Give privilege mode one runtime owner | 1 | — | Required |
 | SA487 | Derive dev-proxy routes from module manifests | 1 | — | Required |
-| SA492 | Reject generated package names that collide with imports or scaffold paths | 2 | SA480 | Required |
-| SA494 | Keep local configuration outside image builds | 2 | SA480 | Required |
+| SA492 | Reject generated package names that collide with imports or scaffold paths | 2 | — | Required |
+| SA494 | Keep local configuration outside image builds | 2 | — | Required |
 | SA498 | Use one owner map for dynamic island outputs | 2 | SA487 | Required |
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
 | SA506 | Keep deploy on the settled project snapshot | 3 | SA505 | Required |
@@ -269,13 +268,13 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA480 → SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA480 or SA487 on Track 1, SA502 on Track 2,
+The first parallel batch can start with SA487 on Track 1, SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (12, 5 and 13 tasks before SA579): Track 2 takes the
+The board balances the pre-migration load (11, 4 and 13 tasks before SA579): Track 2 takes the
 generator emission slices SA492, SA494 and SA498 before its publication lane, which has slack until
 SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
@@ -327,8 +326,7 @@ remain verification scope with SA476 or SA580 as applicable.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
   migration verification and promotion work from SA499–SA500.
-  SA480 precedes SA492 on the generator and SA494 on `Dockerfile.j2`; SA487 precedes SA498 on emission
-  mapping. SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
+  SA487 precedes SA498 on emission mapping. SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
   adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
@@ -379,14 +377,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA471 — Re-run the architecture, technical and coherence audits after wave D.**
 - [x] **SA472 — Schedule the SA471 findings.**
 
-- [ ] **SA480 — Require a lockfile in generated projects. Tier 2-fast, Track 1.**
-  Before migration. **Scope** Generation fails when `poetry lock` fails, times out or Poetry is missing (unless
-  `QS_SKIP_POETRY_LOCK=1`, which stays the offline probe path); the generated Dockerfile copies
-  `poetry.lock` as required. Add the adoption step. **Files** `generator/generator.py`,
-  `generator/templates/Dockerfile.j2`, their tests, `project_contract.yml`. **Acceptance** A
-  simulated lock failure exits nonzero with no project left half-written; a Docker build without
-  `poetry.lock` fails; the skip variable still generates. **Dependencies** —. **Sizing** Two files
-  plus a step. **Gate** Task tier plus the generated-project lane. why → arch red flag and tech `generated-docker-python-lock-optional`
+- [x] **SA480 — Require a lockfile in generated projects.**
 
 - [ ] **SA484 — Give privilege mode one owner in `runtime`. Tier 2-full, Track 1.**
   Before migration. **Scope** `quickscale_core.runtime` exports `privilege_mode()` and the privileged-command set; the
@@ -695,13 +686,13 @@ deletion is operator-gated.
   imports, and derive scaffold-owned destinations from the emission map. Reject names such as
   `django` and `tests` before writing project files. A valid default and a valid explicit name
   distinct from the project slug both generate and pass `manage.py check`.
-  **Audit** T25 C7. **Dependencies** SA480.
+  **Audit** T25 C7. **Dependencies** —.
 
 - [ ] **SA494 — Keep local configuration outside image builds. Tier 2-full, Track 2.**
   Before migration. **Ownership** generated .dockerignore and build-context declarations. **Scope
   and acceptance** Derive file exclusions from supported local settings inputs and prove the emitted
   build context keeps deployment inputs while excluding local secrets.
-  **Audit** T35. **Dependencies** SA480 (`Dockerfile.j2`).
+  **Audit** T35. **Dependencies** —.
 
 - [ ] **SA498 — Use one owner map for dynamic island outputs. Tier 2-full, Track 2.**
   Before migration. **Ownership** emission mapping, island generator and

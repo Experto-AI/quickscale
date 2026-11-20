@@ -4210,7 +4210,7 @@ class TestDockerfileContent:
         """Test Dockerfile optimizes layer caching with dependency files first."""
         template = jinja_env.get_template("Dockerfile.j2")
         output = template.render(test_context)
-        assert "COPY pyproject.toml poetry.lock* ./" in output
+        assert "COPY pyproject.toml poetry.lock ./" in output
         # Dependencies installed before copying application code
         lines = output.split("\n")
         poetry_install_idx = next(
@@ -4218,6 +4218,15 @@ class TestDockerfileContent:
         )
         copy_app_idx = next(i for i, line in enumerate(lines) if "COPY --chown" in line)
         assert poetry_install_idx < copy_app_idx
+
+    def test_dockerfile_requires_the_generated_poetry_lock(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """An image build fails without the lock instead of re-resolving dependencies."""
+        output = _render_template(jinja_env, "Dockerfile.j2", test_context)
+
+        assert "COPY pyproject.toml poetry.lock ./" in output
+        assert "poetry.lock*" not in output
 
     @pytest.mark.parametrize("theme", ["showcase_react"])
     def test_collectstatic_uses_build_time_secret_key(

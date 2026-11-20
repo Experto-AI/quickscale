@@ -72,8 +72,10 @@ RUN echo "📦 Installing Poetry..." && \
 # Set working directory
 WORKDIR /app
 
-# Copy dependency files first for better caching
-COPY pyproject.toml poetry.lock* ./
+# Copy dependency files first for better caching. ``poetry.lock`` is required:
+# generation fails without one, and the image must install the resolved
+# dependency set rather than re-resolving it at build time.
+COPY pyproject.toml poetry.lock ./
 
 # Copy application code (needed for path dependencies like embedded modules)
 # We copy early to ensure Poetry can resolve path dependencies in pyproject.toml
