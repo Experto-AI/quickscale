@@ -1,1679 +1,1885 @@
 # Coherence Audit — Cross-Module Conformance
 
-Audited: `f7b918cc6044433d9b2f0a047e52aea3971a802a` (v90) · 2026-11-19 · working tree dirty (only the audit deliverables, excluded from product evidence) · visibility public · prompt: deep-coherence-audit v4 · passes: 3 · stopping reason: this pass reverified the nine resolutions that the SA460–SA467 commits had written into this report, completed the two partial pairs (`modules/D`, `docs-content/O`) and classified the 21-commit delta; a final gap pass added no further supported item. `packages/U` stays partial (no 0.90 artifact built). No test, build, generator, linter or gate was run · run: partial
+Audited: `90fb85ef98f6159b0ba2729963b44a95ae33d25c` (v90) · 2026-11-20 · working tree clean at inspection · visibility public (carried from prior verified hosting metadata) · prompt: deep-coherence-audit v4 · passes: 4 · stopping reason: independent inventory, comparative probes, source counterchecks and prior-ID reconciliation finished for the stated scopes. External artifacts and broader source obligations remain · run: partial
 
-Source basis: HEAD `f7b918cc`. The product tree is clean; `docs/others/tech-audit.md` and `docs/others/arch-audit.md` are dirty (SHA-256 prefixes `5d1b6c16…` and `ac542edd…`) and excluded. This file was `d9f7d9bc…` at HEAD before this pass. Scratch ledgers are in `/tmp/claude-1000/-home-victor-code-quickscale/63d8d6c2-0187-45a4-93d4-65a8c3a6171b/scratchpad/coh/` (`w1.md`–`w3.md`). This file is the audit's only repository write.
-
-This pass is a continuation (§3c) over `c0fbb0d5..f7b918cc`: 21 non-merge commits (SA460–SA470 plus roadmap rebalances), 107 changed files outside `docs/`. **Between audit runs the implementing commits edited this report** and set nine items to `resolved` with `verification: confirmed`. Those statuses were treated as claims, not evidence: a worker re-censused every affected population at HEAD and found each resolution holds at source (details in the 2026-11-19 reconciliation entry). The guards' rejecting and accepting controls are `observed-in-source`; the "ran 2026-11-19" statements in `verification_basis` are supplied by the implementing commits, not by this audit. **Delegation (§3a):** three general-purpose workers on the same model (resolution recheck; `modules/D` export census; `docs-content/O` plus delta classification) returned candidate cards; the main agent judged every card against §0 and reopened each confirmed anchor itself. No separate cold verifier ran this pass; the main agent's source reopen is the second pass (disclosed limitation). Only read-only `git`, `grep`, `sed`, `find` and `sha256sum` were used.
-
-Visibility is **public** (carried from verified hosting metadata). Item 1 overlaps a technical finding that the public tech report already states. This report keeps it at the rule level: it gives file anchors only, and no operating procedure for causing the mismatch.
+Source basis is the clean tracked tree of 2,030 paths. This report's earlier version and the companion reports were opened after the independent checkpoint. Six parallel reviews collected the initial evidence, followed by distinct cold verification on high-impact cards. The lead auditor applied the finding gates and reviewed the merged evidence. Check references are source observations or prior dated evidence. No project tests, gates, generators, builds or services ran.
 
 ## 1. Orientation and coverage
 
-QuickScale is a Python 3.14 / Django 6 generator, CLI, runtime library, first-party `quickscale_ui` kit, and workspace of twelve embedded Django modules. The generated frontend is templates-first: Django templates on the kit, plus htmx, Alpine (CSP build), and declared islands. Supported contexts are unchanged from the prior run: the monorepo, installed core/CLI/kit, standalone module distributions, generated Docker development projects, and Railway/PostgreSQL 18 applications. The following remain unknown: actual deployments, installed versions, credentials, retention obligations, and branch protection.
+QuickScale is a Python 3.14 CLI and generator, Django 6 runtime, published UI kit and workspace of twelve embedded modules. Supported settings include the monorepo, installed core/CLI/kit, standalone distributions, native and Docker development, and Railway/PostgreSQL production. Fresh starter projects use Django templates, htmx, Alpine CSP and declared React islands. User-owned copies adopt applicable changes separately.
 
-The module contract is the same explicit, shared one:
-- `module_conventions.md` rules 1–52 (rule 31 is a retired stub);
-- `module-extension.md`;
-- `module_architecture.md`;
-- `decisions.md`.
+Decisions is the tie-breaker. Module Conventions, the extension contract, design system, validation and release policies own their specific rules. Forms retention and purge-history import illustrate comparable database-operation boundaries. Blog and Listings illustrate kit page metadata. The gate catalog and distributed package catalog serve different discovery scopes. Actual deployment settings, required branch protections, third-party behavior, project-owned bytes and build output were unavailable.
 
-Versions are lockstep at 0.90.0.
+The earlier source basis was `f7b918cc6044433d9b2f0a047e52aea3971a802a`. The delta contains 17 commits including one merge, with 25 files changed outside audit reports. SA473 and SA479 change restore retry/finalization and their declared proof. Nine commits changing orgs source add orgs-bound manual evidence. Roadmap rebalances and recorded decisions change governance, not runtime. The earlier SA468 adoption claim was corrected after ancestry and timestamp checks.
+
+From 2025-11-20 through the audited branch, non-merge changed-path occurrences included 4,539 in core, 2,205 in CLI, 1,392 in orgs and 680 in billing. These counts include bulk work and only inform scope.
 
 ### Population register
 
-| ID | Membership / discovery | Total / inspected / skipped | Bounds |
-|---|---|---:|---|
-| modules | Real `quickscale_modules/*/module.yml` directories, reconciled with the catalog | 12 / 12 / 0 | Unchanged membership |
-| packages | Five workspace distributions plus twelve modules; the root `pyproject.toml` is the workspace, not a distribution | 17 / 17 / 0 | Metadata only |
-| commands | Public `quickscale_*.py` module management commands | 18 / 18 / 0 | **Correction:** 18, not 17; `quickscale_orgs_import_journal_history` (SA444b) was missing from the prior count |
-| cli-commands | Terminal proceed/save/cancel workflows | 6 / 6 / 0 | Source recheck of the shared abort |
-| json-collections | First-class routed GET collections | 12 / 12 / 0 | Carried; the orgs paginator was rechecked |
-| scripts-gates | `scripts/gate_registry.json` `gates` rows | 26 / 26 / 0 | Implication recomputed: 0 local+hosted rows lack publish |
-| models | Module `models.py` classes, with approved abstract bases | 41 / 41 / 0 | No class added or removed in the delta (diff of `^class` lines) |
-| project-contract-steps | Top-level `id` entries in `project_contract.yml` | 136 / 136 / 0 | **Correction:** 136 after SA463's package step and four per-module steps; 96 manual / 21 informational / 3 managed / 16 package / 0 region; 177 manual check targets traced to source |
-| manifest-wiring-fields | Executable `wiring_projections` fields | 4 / 4 / 0 | apps, middleware, url_includes, pre_home_url_includes; `spa_routes` is now refused by name |
-| kit-consuming-modules | Modules whose templates load `qs_ui` | 7 / 7 / 0 | auth, billing, blog, CRM, forms, listings, orgs |
-| template-declaring-modules | Manifests that declare `templates` | 9 / 9 / 0 | Unchanged |
-| org-page-shells | Module page bases under the active-org shell | 6 / 6 / 0 | Banner now comes from the shell tag |
-| dr-backup-connection-consumers | Production consumers of the DR backup connection; SA435 routes every resolution through `resolve_guarded_backup_connection` | 6 consumers / 3 operations / 0 skipped | Capture (`_capture.py`, `_metadata.py`), restore (`_restore.py`); the post-restore target (`adapter.py`) reuses the restore's guarded connection |
-| core-module-name-sites | Non-docstring references to a module's identity: package name, app label, settings name, `QS_<MODULE>_` environment name, or template path. Scope is core runtime, `dr_engine` and the kit, outside rule 37's listed `module_options.py`/`social_manifest.py` constants | 11 / 11 / 0 | 1 listed (`runtime/urls.py` template-URL table), 8 core unlisted, 2 kit |
-| **post-commit-senders** (new) | Modules whose committed write triggers a `send_notification` call | 2 / 2 / 0 | forms, orgs |
-| **module-page-bases** (new) | Module page base templates rendered inside the kit shell's `qs_main` | 8 / 8 / 0 | Of the 9 modules that render pages; backups, notifications and storage render none |
-| authoring-guides, docs-content, theme, saas-selection-ui, organization-creation-transports, retirement-surfaces, generator-templates | As in the prior run | carried | Delta did not touch their membership. SA424 cleaned retirement-surface text, recorded resolved on 2026-11-17 |
+| Population | Membership | Inspected / total | Context and limits |
+| --- | --- | ---: | --- |
+| modules | Shipped module manifests | 12/12 | analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, storage. Manifest directories, workspace paths and core catalog agree. |
+| cli | Registered Click command tree | 22/22 | Root, deploy and DR groups. Nineteen command leaves. Django commands are counted separately. |
+| django-commands | Django management command subclasses | 19/19 | Backups 9, billing 1, forms 2, orgs 6, storage 1. Django builtins and underscore support files are outside this roster. |
+| http | Module HTTP and operation families | 12/12 | Six ordinary JSON module families, two signed webhook adapters, one CSV path and 14 first-class paginated collections. Module roles overlap. |
+| ui | Shipped UI module declarations | 12/12 | Nine ordinary shell page families and three supporting/admin/email roles. Starter Profile, SEO and form field populations have separate denominators. |
+| generated | Tracked core generator template sources | 88/88 | 87 mapped sources and one intentional theme README exclusion. Three dynamic output classes compared separately. |
+| deployment | Supported production cache contexts | 2/2 | Railway with Redis or with the database cache. Native Poetry and Docker launchers are development and verification contexts. |
+| validation | Full validation execution contexts | 4/4 | Local serial, local parallel, hosted branch CI and tag publish. 26 registered gates and 17 member package manifests, excluding the root orchestration manifest. |
+| release | Coordinated build entry points | 6/6 | Make, hosted tag, hosted E2E, manual publish, global install, installed-wheel smoke. Four public distributions, five prep routes and two staged publication paths. |
+| adoption | Generated project contract declaration identities | 150/150 | 107 manual, 19 package, 21 informational, 3 managed. 282 nested entries. Per-entry adoption behavior remains partial. |
+| host-example | Reusable host extension example | 1/1 | The linked copyable project-owned extension example. Downstream projects are external. |
 
-The prior `manifest-wiring-fields` population counted five fields, including `spa_routes`. SA423 removed that field from the executable set: `loader_derivation_rules.py:57-66` now refuses it by name. The denominator is therefore four. This is a current-state correction, not a retroactive one.
+### Namespaces and vocabulary
 
-### Namespaces, references, and authoring context
+| Scope | Allocator and consumer | Effective comparison |
+|---|---|---|
+| Module and package identity | Manifests, package metadata, catalog, runtime composition | App labels, distributions, import names and env names are separately governed. Approved stem migrations have bounded exceptions. |
+| Generated paths | Emission mapper, selected manifests, filesystem, migration classifier | Fixed scaffold roots and normalized Python package names share one output scope. Dynamic outputs have three observed classes. |
+| Command namespace | Click registrations and Django discovery | 22 Click help nodes and 19 module commands are scoped independently. No duplicate name found. |
+| Route and role semantics | Managed URLconfs, Django reverse, canonical org-role helper, shared JSON handler | Compare route paths apart from reverse names and role vocabulary apart from endpoint capability. |
+| Adopted state | Project and module declarations, CLI state and vintage gate | Adoption IDs persist. Applicability is commit-bound and the evidence class changes the proof needed. |
 
-All namespace rows from the prior run hold. The delta added no new public name.
+### Aspect activation and coverage
 
-**Consumer edge retired.** SA410 added a core-owned `quickscale_purge_authority.E001` location check and `register_purge_authority_check()` registrar; SA439 made the call the consumer declaration, and SA444b retired both with the file journal. The current core-facing declaration is `register_purge_history_table`, which carries the owner's reader and re-applier without naming the module.
+Source-observed cells are labeled with their coverage. A completed pair is bounded by the named contract. Population discovery does not establish behavior beyond that pair.
 
-### Delta after the prior source basis (`ce5933b7..68d55acb`)
-
-**Convention-applying:**
-- SA423 refuses `spa_routes` and removes it from the loader, resolver, assembler, `ModuleWiringSpec` and seven adapters.
-- SA424 cleans the SPA residue and guards rule references.
-- SA422 adds the orgs kit dependency and rule-39 template scanning.
-- SA417 moves the VIEW-AS banner into the shell.
-- SA415 moves the kit wiring into kit-owned shell fragments.
-- SA425 derives gate package roots.
-- SA421 derives the tenant M2M classification.
-- SA426 derives the closed-ticket pins.
-- SA412 binds contract steps to their evidence.
-
-**Convention-breaking / observed residue:**
-- SA407 added the backup-database identity check to capture only; at the audit basis the restore and post-restore resolvers still skipped it (Item 1, resolved by SA435).
-- SA410 added a core predicate that names orgs and a backups setting; SA439 made it a declaration and SA444b retired it with the file journal (Item 2).
-- The SA413 redaction policy was copied into three generated `LOGGING` blocks, and its adoption check tested only for presence at the audit basis (gap 49, closed by SA432).
-
-**Unrelated:** the roadmap rebalances, the changelog, and release notes. SA408, SA409, SA411, SA414, SA416, SA418, SA419 and SA420 are behaviour fixes owned by the technical audit; none of them changed a sibling convention. No commit message was used as proof.
-
-### Delta after the prior source basis (`68d55acb..fbe6bda9`)
-
-**Convention-applying:**
-- SA435 adds the single guarded connection entry point (Item 1, resolved).
-- SA438 makes the restore gate an explicit request parameter.
-- SA439 adds the purge capability; SA444a/b then retire the file journal into `register_purge_history_table`.
-- SA440 adds the open-world string-form scan to rule 37 and lists every site.
-- SA432 checks that every `LOGGING` handler lists the redaction filter.
-- SA429/SA430 move CI and install stations onto the exported workspace roster.
-- SA431 keys the kit's Bandit suppressions by file and test ID.
-- SA434 refuses leftover retired environment names through one core rename map. That map is listed under rule 37.
-
-**Convention-breaking / observed residue:**
-- SA443b (`414cefd0`) adds `SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"` and its read to core (`dr_engine/_cross_database.py:43,221`). It also reads `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (`:227`). The file has no `RULE_37_ALLOWED_STRING_SITES` entry, and the commit does not touch rule 37 or its harness. Item 2 is re-scoped below and gap 51 is opened.
-- The listed orgs tombstone probe (`dr_engine/_purge_barrier.py:32`) has a self-referential revisit trigger ("the `core-module-name-references` coherence item is scheduled"). That trigger has fired: the roadmap schedules the item as SA445–SA447 (`roadmap.md:389`). None of those tickets covers the probe (`roadmap.md:360-362`).
-
-**Unrelated:** roadmap rebalances, changelog, and behaviour fixes owned by the technical audit (SA436, SA437, SA442, SA443a, SA448). No commit message was used as proof; every classification above was read at source.
-
-### Delta after the prior source basis (`fbe6bda9..c0fbb0d5`)
-
-**Convention-applying:**
-- SA456 lists `dr_engine/_cross_database.py` under rule 37 (`rules_identity.py:342-354`) and gives the orgs tombstone probe its own ticket, SA457 (`roadmap.md:408`).
-- SA454 moves module renames into the manifests' `retired_settings` maps; core's `_env_retirement.py` reads them generically, without a module name. All 11 shipped `*_env_var` options (analytics 2, backups 2, billing 3, notifications 2, storage 2) now carry the same retired-name exclusion pattern. That is eleven copies of one regex, but `test_env_retirement_contract.py` discovers every shipped manifest and every `*_env_var` option and checks it against the guard's own refused names, so the copies are held by a contract-based check (recorded under *Consistent by design*).
-- SA455 widens the E2E gate's trigger paths; `gate_registry.json` still has 26 rows.
-- orgs' new `checks.py` IDs (`quickscale_orgs.E001–E006`, `W001–W009`) follow the `quickscale_<module>.Ennn` namespace that the seven peers with checks use.
-
-**Unrelated:** SA450, SA451, SA452 and SA453 are restore behaviour fixes owned by the technical audit; roadmap rebalances. Every classification was read at source.
-
-### Delta after the prior source basis (`c0fbb0d5..f7b918cc`)
-
-**Convention-applying:** SA460 (manual/CLI parity guard), SA461 (landmark and accessible-name template scans), SA462 (one generator admin source), SA463 (runtime-adoption clause), SA464 (rule 3 coercion/default clauses), SA465 (stable ordering contract), SA466 (post-commit sender policy), SA467 (forms PRG). SA470 adds `quickscale_orgs_reconcile_restore`: `BaseCommand`, `CommandError` refusals, README parity (`orgs/README.md:210,298`), migration hash recorded, a `package` step for the core runtime change and a bound `manual` orgs step (`project_contract.yml:1766-1782`).
-
-**Convention-breaking:** SA468 (`5253f791`) edits the `--source-lost` `help=` literal of `quickscale_backups_restore`; that is an AST change under `quickscale_modules/backups/src/`, and no backups `manual` step was added (Item 12).
-
-**Unrelated:** SA469 (tests and docs only), `6f6a50e1` and the roadmap rebalances.
-
-### Aspect × population activation / coverage
-
-| Population | Aspect(s) | Activation / coverage | Evidence bounds |
-|---|---|---|---|
-| modules | A | active / complete | Twelve identities |
-| modules | B, C, E, F, G, K, L, M, O, R, S, V | active / complete | Full 12-member census this run (workers 1–5); bounds per aspect in the index notes |
-| modules | H, I, P, T | active / complete | Pass 4 closed the sub-questions: 12 paged collections' ordering; SDK effective defaults (stripe 15.3.1, posthog 7.33.0, botocore 1.43.58; anymail unpinned); 22 form templates and duplicate-submit handling; backups child leases, analytics exit behaviour |
-| modules | D | active / complete | 2026-11-19: the six remaining modules' 96 `services.__all__` exports classified (one `<Module>Error` base each, no async export, keyword-only signatures, `is_enabled()` in all); private raise paths read by signature only |
-| modules | Q | inert | English-only rule; the template i18n lead stays pending |
-| commands | J | active / complete | 18/18: errors, exit codes, `--dry-run`, `--json`, `--confirm`, `--trigger`, README parity |
-| cli-commands | J | active / complete | Shared abort rechecked |
-| json-collections | H | active / complete | Carried with an orgs recheck |
-| scripts-gates | N, U | active / complete | Implication recomputed |
-| authoring-guides | O | active / complete | Carried; SA424 checklist confirmed |
-| docs-content | O | active / complete | 2026-11-19: the four Railway documents' flags, 37 `QS_*` names, `quickscale dr`/`deploy` options and management commands checked against source with no contradiction; `module_architecture.md` MUST-rules checked. Step-order prose in the interrupted-restore section was checked by name, not by behaviour |
-| saas-selection-ui | P | active / complete | Carried |
-| organization-creation-transports | D | active / complete | Shared form/service rechecked |
-| project-contract-steps | R, L | active / complete | 136 steps; class semantics checked against the header; 177 manual check targets traced; whether checks prove every prose obligation stays a stated limit |
-| theme | P | active / complete | Kit tags, shell and all six kit JS files plus `auth.js` |
-| theme | Q | active / complete | Translation-tag census over generator, theme, kit and modules |
-| packages | N | active / complete | Seventeen distributions |
-| packages | U | active / partial | Artifacts not built |
-| org-page-shells | E | active / complete | Shell tag; no module-base include remains |
-| kit-consuming-modules | C | active / complete | Seven consumers declare the kit |
-| template-declaring-modules | O | active / complete | Carried; notifications answer rechecked |
-| manifest-wiring-fields | L | active / complete | Four live fields plus the named refusal |
-| retirement-surfaces | O | active / complete | Carried (SA424) |
-| generator-templates | L | active / complete | Whole template source tree and emission precedence; emitted output not generated |
-| post-commit-senders | F | active / complete | Both senders |
-| module-page-bases | P | active / complete | Landmarks and labelled controls |
-| dr-backup-connection-consumers | B | active / complete | All six production call sites and both guards |
-| core-module-name-sites | C | active / complete | Grep census over `quickscale_core/src/{runtime,dr_engine}` and `quickscale_ui/src`; docstring-only mentions excluded |
-
-**§3c.3 note (2026-11-18, basis `c0fbb0d5`).** The obligation is met. All 24 pairs that were at `runs_sampled: 3` received a full census this run and leave the `sampled` state, so every counter resets to 0. After pass 4, twenty-two are `complete` and two are `partial` on named, bounded limits: `modules/D` (six modules' export bodies) and `docs-content/O` (runbook prose). A partial pair is examined further, not re-sampled, on the next continuation.
+| Population | Aspect | Activation | Coverage |
+| --- | --- | --- | --- |
+| modules | [A](#modules-a) | active | complete |
+| modules | [B](#modules-b) | active | partial |
+| modules | [C](#modules-c) | active | partial |
+| modules | [D](#modules-d) | active | partial |
+| modules | [G](#modules-g) | active | partial |
+| modules | [L](#modules-l) | active | complete |
+| modules | [M](#modules-m) | active | partial |
+| modules | [O](#modules-o) | active | partial |
+| modules | [R](#modules-r) | active | partial |
+| modules | [S](#modules-s) | active | pending |
+| modules | [T](#modules-t) | active | partial |
+| modules | [V](#modules-v) | active | partial |
+| cli | [A](#cli-a) | active | complete |
+| cli | [D](#cli-d) | active | partial |
+| cli | [E](#cli-e) | active | partial |
+| cli | [J](#cli-j) | active | partial |
+| cli | [K](#cli-k) | active | partial |
+| cli | [O](#cli-o) | active | partial |
+| cli | [R](#cli-r) | active | partial |
+| cli | [T](#cli-t) | active | partial |
+| django-commands | [J](#django-commands-j) | active | partial |
+| http | [E](#http-e) | active | partial |
+| http | [F](#http-f) | active | partial |
+| http | [H](#http-h) | active | partial |
+| http | [I](#http-i) | active | partial |
+| http | [K](#http-k) | active | partial |
+| http | [S](#http-s) | active | partial |
+| http | [T](#http-t) | active | partial |
+| http | [V](#http-v) | active | partial |
+| ui | [A](#ui-a) | active | partial |
+| ui | [M](#ui-m) | active | partial |
+| ui | [O](#ui-o) | active | partial |
+| ui | [P](#ui-p) | active | partial |
+| ui | [Q](#ui-q) | active | partial |
+| ui | [R](#ui-r) | active | partial |
+| generated | [A](#generated-a) | active | complete |
+| generated | [L](#generated-l) | active | partial |
+| generated | [O](#generated-o) | active | partial |
+| generated | [R](#generated-r) | active | partial |
+| generated | [U](#generated-u) | active | partial |
+| deployment | [B](#deployment-b) | active | partial |
+| deployment | [T](#deployment-t) | active | complete |
+| validation | [M](#validation-m) | active | partial |
+| validation | [N](#validation-n) | active | partial |
+| release | [U](#release-u) | active | partial |
+| adoption | [R](#adoption-r) | active | partial |
+| host-example | [O](#host-example-o) | active | complete |
+| host-example | [U](#host-example-u) | inert | — |
+| deployment | [P](#deployment-p) | inert | — |
+| release | [Q](#release-q) | inert | — |
 
 ## 2. Machine-readable index
 
+The fenced JSON uses the JSON subset of YAML. Older population identifiers retain their historical scope.
+
 ```yaml
-schema: coherence-audit/v3
-prompt: deep-coherence-audit/v4
-run: partial
-audited: "f7b918cc6044433d9b2f0a047e52aea3971a802a"
-snapshot_basis: "HEAD f7b918cc product source (clean); dirty tech/arch deliverables excluded; prior deliverable sha256 d9f7d9bc… at HEAD"
-visibility: public
-populations:
-  - {id: modules, size: 12, inspected: 12, unknown: 0, discovery: "module.yml, catalog, root editable dependencies"}
-  - {id: packages, size: 17, inspected: 17, unknown: 0, discovery: "five workspace distributions plus twelve modules"}
-  - {id: commands, size: 18, inspected: 18, unknown: 0, discovery: "public quickscale_*.py command files; corrected from 17"}
-  - {id: cli-commands, size: 6, inspected: 6, unknown: 0, discovery: "registered terminal-cancellation workflows"}
-  - {id: json-collections, size: 12, inspected: 12, unknown: 0, discovery: "routed first-class resource GET collections"}
-  - {id: scripts-gates, size: 26, inspected: 26, unknown: 0, discovery: "gate_registry.json gates"}
-  - {id: models, size: 41, inspected: 41, unknown: 0, discovery: "38 concrete plus 3 approved abstract classes; no class delta"}
-  - {id: authoring-guides, size: 2, inspected: 2, unknown: 0, discovery: "linked manifest-admission workflow"}
-  - {id: docs-content, size: 42, inspected: 42, unknown: 0, discovery: "carried; not recounted"}
-  - {id: theme, size: 1, inspected: 1, unknown: 0, discovery: "showcase_react generated scaffold"}
-  - {id: saas-selection-ui, size: 2, inspected: 2, unknown: 0, discovery: "organization list and dashboard/select session route"}
-  - {id: organization-creation-transports, size: 2, inspected: 2, unknown: 0, discovery: "orgs HTML and JSON creation routes"}
-  - {id: project-contract-steps, size: 136, inspected: 136, unknown: 0, discovery: "project_contract.yml top-level ids; 268 nested instructions"}
-  - {id: org-page-shells, size: 6, inspected: 6, unknown: 0, discovery: "module page bases under the active-org shell"}
-  - {id: kit-consuming-modules, size: 7, inspected: 7, unknown: 0, discovery: "modules whose templates load qs_ui"}
-  - {id: template-declaring-modules, size: 9, inspected: 9, unknown: 0, discovery: "extension_surfaces containing templates"}
-  - {id: manifest-wiring-fields, size: 4, inspected: 4, unknown: 0, discovery: "_WIRING_FIELDS; spa_routes refused by _RETIRED_WIRING_FIELDS"}
-  - {id: retirement-surfaces, size: 16, inspected: 16, unknown: 0, discovery: "carried (SA424)"}
-  - {id: generator-templates, size: 1, inspected: 1, unknown: 0, discovery: "generated theme/template set"}
-  - {id: dr-backup-connection-consumers, size: 6, inspected: 6, unknown: 0, discovery: "production call sites of _resolve_backup_connection (3 operations)"}
-  - {id: core-module-name-sites, size: 10, inspected: 10, unknown: 0, discovery: "(file, module) sites in quickscale_core/src/{runtime,dr_engine,contracts} and quickscale_ui/src carrying a module package/label/stem path/QS_<M>_ name in a non-docstring string; recounted 2026-11-18 by rule 37 key, not by line"}
-coverage:
-  - {population: modules, aspect: A, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: modules, aspect: B, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; registration, is_enabled, own-setting and env reads, snapshot form"}
-  - {population: modules, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; required_modules vs imports, direction, published names"}
-  - {population: modules, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "f7b918cc", note: "all twelve modules' exports classified; billing cancel None-return judged a no-op (question 11)"}
-  - {population: modules, aspect: E, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; views, API bases, webhooks; host overrides out of scope"}
-  - {population: modules, aspect: F, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; rule 21 effects; file effects unassessed"}
-  - {population: modules, aspect: G, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; concrete/abstract models, field types, ordering"}
-  - {population: modules, aspect: H, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "12 paged collections' ordering"}
-  - {population: modules, aspect: I, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "SDK effective defaults read from installed source; anymail version unpinned"}
-  - {population: modules, aspect: K, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; loggers, channels, telemetry names; consumers unknown"}
-  - {population: modules, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; required files, rule 28 names, version stamp, cov targets"}
-  - {population: modules, aspect: M, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; required-test matrix, isolation and RLS suites; not run"}
-  - {population: modules, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; 97 manifest options vs README, URL names, QS_* names, links; free prose sampled"}
-  - {population: modules, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "22 form templates; duplicate-submit census"}
-  - {population: modules, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; manifest R keys, contract-vintage prose"}
-  - {population: modules, aspect: S, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; webhook owners, post-commit senders, subprocess launch"}
-  - {population: modules, aspect: T, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "child leases, exit flush; deployment behaviour unknown"}
-  - {population: modules, aspect: V, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "full census; personal-data declarations, retention commands; copies in caches/logs/backups untraced"}
-  - {population: modules, aspect: Q, activation: inert, reason: "explicit English-only module policy; template i18n tags remain a pending lead", runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: commands, aspect: J, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "18 commands; count corrected"}
-  - {population: cli-commands, aspect: J, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: json-collections, aspect: H, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: scripts-gates, aspect: N, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: scripts-gates, aspect: U, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: authoring-guides, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: docs-content, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "f7b918cc", note: "Railway runbooks and module_architecture MUST-rules checked against source"}
-  - {population: saas-selection-ui, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "ce5933b7", note: "carried; delta did not touch it"}
-  - {population: organization-creation-transports, aspect: D, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: project-contract-steps, aspect: R, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "132 steps; class semantics vs header"}
-  - {population: project-contract-steps, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "166 manual check pairs traced to source"}
-  - {population: theme, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "kit tags, shell and kit JS"}
-  - {population: theme, aspect: Q, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "translation-tag census over generator, theme, kit and modules"}
-  - {population: packages, aspect: N, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: packages, aspect: U, activation: active, coverage: partial, runs_sampled: 0, last_basis: "68d55acb", note: "artifacts not built; publication execution unknown"}
-  - {population: org-page-shells, aspect: E, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: kit-consuming-modules, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: template-declaring-modules, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: manifest-wiring-fields, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: retirement-surfaces, aspect: O, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: generator-templates, aspect: L, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "template source tree and emission precedence; output not generated"}
-  - {population: post-commit-senders, aspect: F, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5"}
-  - {population: module-page-bases, aspect: P, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5"}
-  - {population: json-collections, aspect: H, activation: active, coverage: complete, runs_sampled: 0, last_basis: "c0fbb0d5", note: "ordering sub-question added in pass 4"}
-  - {population: dr-backup-connection-consumers, aspect: B, activation: active, coverage: complete, runs_sampled: 0, last_basis: "68d55acb"}
-  - {population: core-module-name-sites, aspect: C, activation: active, coverage: complete, runs_sampled: 0, last_basis: "fbe6bda9"}
-items:
-  - id: user-manual-plan-section
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: O
-    cost: ["defect", "ambiguity"]
-    population: docs-content
-    members_affected: null
-    rule_ref: null # the CLI, command discovery, production settings, managed-path table and module catalog are the authorities
-    check: {kind: docs-parity, state: observed-in-source, model: contract-based}
-    handoff: ["tech"]
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    resolution: "SA460 corrects the manual's plan overwrite, module list, backups commands, production run, managed-file lists and recovery guidance, and the adapter census; quickscale_cli/tests/test_docs_command_parity.py walks the Click tree and the shipped module commands for every fenced example's quickscale and manage.py spans, with the pre-fix --overwrite and backups_create lines as rejecting controls."
-  - id: paged-collection-stable-order
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: H
-    cost: ["defect"]
-    population: json-collections
-    members_affected: [crm-companies, crm-contacts, crm-stages, crm-deals, crm-contact-notes, crm-deal-notes, forms-forms, forms-submissions]
-    rule_ref: "module_conventions.md:244-256 (rule 9)"
-    check: {kind: structural, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    verification_basis: "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19"
-    resolution: "SA465 adds core's StableOrderingFilter: DRF still validates the client's ordering_fields terms, and the filter appends pk unless the final term is already the primary key. CRM's seven viewsets use it, the six tie-prone defaults and both nested note actions end on pk, and forms' form and submission lists order by title, pk and -submitted_at, pk; the tag name and orgs organization_id stay accepted as keys unique in their result scope. quickscale_core/tests/test_collection_ordering_contract.py discovers every pagination_class collection and every paginate_queryset call, rejecting a tie-prone declaration or a raw OrderingFilter; its rejecting control is a two-name contact ordering and its accepting controls are the shipped tree plus documented unique-key fixtures."
-  - id: post-redirect-get
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: P
-    cost: ["defect"]
-    population: modules
-    members_affected: [forms]
-    rule_ref: null # proposed
-    check: {kind: behavioural, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    resolution: "SA467 redirects both public forms success paths; the Forms PostgreSQL control fails on the old 200-on-POST path and checks that repeated GETs create no second submission or notification."
-  - id: module-page-main-landmark
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: P
-    cost: ["defect"]
-    population: module-page-bases
-    members_affected: [analytics]
-    rule_ref: null # proposed; the shell-owned main landmark is now enforced by the module template scan
-    check: {kind: template-structure, state: observed-in-source, model: open-world}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    resolution: "SA461 renders the analytics dashboard in a <div>, adds a core module-template scan that refuses a <main> start tag under every module's templates, and proves the pre-fix dashboard and crm's base as rejecting and accepting controls."
-  - id: kit-select-accessible-name
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: P
-    cost: ["defect"]
-    population: module-page-bases
-    members_affected: [orgs]
-    rule_ref: null # proposed; the accessible-name requirement is now enforced by the module template scan
-    check: {kind: template-structure, state: observed-in-source, model: contract-based}
-    handoff: ["tech"]
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    resolution: "SA461 adds an optional aria_label to qs_select, names every orgs member-row role selector from its member, and adds a core module-template scan requiring aria_label or an id bound to a kit or native label; the pre-fix members select is the rejecting control and listings/forms are accepting controls."
-  - id: contract-step-class-runtime-only
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: R
-    secondary_aspects: [L]
-    cost: ["ambiguity"]
-    population: project-contract-steps
-    members_affected: ["sa373b-scheduled-enabled-setting-v2", "sa373b-scheduled-enabled-setting-analytics-v2", "sa373b-scheduled-enabled-setting-crm-v2", "sa373b-scheduled-enabled-setting-forms-v2", "sa373b-scheduled-enabled-setting-storage-v2"]
-    rule_ref: "project_contract.yml header (class definitions and the runtime-adoption clause)"
-    check: {kind: vintage-gate, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    verification_basis: "the focused vintage-gate controls and the live gate ran 2026-11-19"
-    resolution: "SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a non-optional modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications."
-  - id: post-commit-send-failure-status
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: F
-    secondary_aspects: [S, D]
-    cost: ["ambiguity"]
-    population: post-commit-senders
-    members_affected: [forms]
-    rule_ref: "decisions.md:687-693 (post-commit sender failure policy and public forms exception)"
-    check: {kind: behavioural, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    verification_basis: "the focused forms and core contract suites ran 2026-11-19; the retained orgs invitation checks stay the policy control"
-    resolution: "SA466 records forms as the exception the decision now names: the committed submission stays, notification_status keeps its workflow value, and a raised NotificationsError or a provider failure persisted on the returned message is logged without recipient addresses. The public HTML page signals the successful submission independently of the optional success message and shows a fixed plain confirmation, the notification email names its purpose and recipient role, and the README distinguishes the public status values from the helper-only skipped_spam value. quickscale_core/tests/test_post_commit_sender_contract.py reads each module's declared notification workflow (the rule 4 notification_templates key, which also covers orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests are the exception control and the retained orgs HTML and JSON invitation checks are the accepting policy controls."
-  - id: generator-shadowed-admin-templates
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: L
-    cost: ["tax"]
-    population: generator-templates
-    members_affected: ["templates/admin/index.html.j2", "templates/admin/app_index.html.j2"]
-    rule_ref: null # proposed rule 6 (this audit); the guard refuses a root copy shadowed by common/
-    check: {kind: structural, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    verification_basis: "the focused generator suite ran the structural guard's rejecting and accepting controls on 2026-11-19"
-    resolution: "SA462 deletes the shadowed root templates/admin pair, keeps common/templates/admin as the shared fallback and the winning source when no theme override exists, points REACT_THEME_SHARED_DJANGO_TEMPLATES and test_themes.py at that source, and adds a structural scan that rejects a root template shadowed by a common/ copy; an intentional theme-specific override still takes precedence."
-  - id: settings-reader-coercion-defaults
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: B
-    cost: ["tax", "ambiguity"]
-    population: modules
-    members_affected: [blog, social]
-    rule_ref: "module_conventions.md:103-104 (rule 3)"
-    check: {kind: structural, state: observed-in-source, model: open-world}
-    handoff: []
-    first_seen: "2026-11-18"
-    last_verified: "2026-11-19" # reverified at source by this audit 2026-11-19
-    verification_basis: "focused module-conventions controls and the live-tree check ran 2026-11-19"
-    resolution: "SA464 reads QS_BLOG_RSS_ENABLED directly in blog's RSS gate and reports social's option-derived error-payload fields (the provider allowlists included) as null; rule_3_settings_reads rejects an isinstance() branch over a declared read (direct or a local alias bound only from declared reads) and a None-guarded conditional fallback that repeats a manifest default when its configured branch reads that option. Rejecting controls are the two pre-fix shapes, accepting controls are a raw read and an explicit null fallback."
-  - id: dr-backup-connection-guard-pairing
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: B
-    secondary_aspects: [T]
-    cost: ["defect", "ambiguity"]
-    population: dr-backup-connection-consumers
-    members_affected: null
-    rule_ref: "module_architecture.md:149-153 (capture and restore; the post-restore target reuses the guarded connection)"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: ["tech:dr-restore-target-identity-unchecked"]
-    first_seen: "2026-11-17"
-    last_verified: "2026-11-17"
-    resolution: "SA435 adds resolve_guarded_backup_connection: capture and restore apply the identity guard (restore also on dry run) and the privilege guard before execution; the post-restore migration reuses the restore's guarded connection; test_dr_engine_connection_guards.py auto-discovers every resolver call and rejects the pre-fix form."
-  - id: module-runtime-step-help-text
-    kind: rule-violation
-    status: open
-    verification: confirmed
-    aspect: R
-    secondary_aspects: [L]
-    cost: ["ambiguity"]
-    population: project-contract-steps
-    members_affected: [backups]
-    rule_ref: "project_contract.yml:102-117 (SA463 runtime-adoption clause, runtime_adoption_since 0.90.0)"
-    check: {kind: vintage-gate, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-19"
-    last_verified: "2026-11-19"
-  - id: core-module-name-references
-    kind: rule-violation
-    status: open
-    verification: confirmed
-    aspect: C
-    secondary_aspects: [B, N]
-    cost: ["ambiguity", "tax"]
-    population: core-module-name-sites
-    members_affected: [] # every site is listed; SA445–SA447 and SA457 retire the remaining temporary entries
-    rule_ref: "module_conventions.md:169-170 (rule 5), :722 (rule 35), :738-775 (rule 37); decisions.md:377-378 vs module_architecture.md:140-142"
-    check: {kind: structural, state: observed-in-source, model: open-world}
-    handoff: ["arch"]
-    first_seen: "2026-11-17"
-    last_verified: "2026-11-19"
-    regressed: false # the item never closed
-    note: "2026-11-19: three unlisted path-segment sites — core writes DR state under the backups module's default directory `.quickscale/backups/` (dr_engine/_lock.py:162, _purge_authority_journal.py:62, purge_records.py:69); the detector does not read bare names in path segments (gap 61)"
-    note: "every site is listed; gap 51 closed with SA456"
-  - id: view-as-banner-coverage
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: E
-    cost: ["defect", "ambiguity"]
-    population: org-page-shells
-    members_affected: ["analytics", "billing", "theme"]
-    rule_ref: "decisions.md:807-811; organizations.md:667"
-    check: {kind: conformance, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-11-15"
-    last_verified: "2026-11-17"
-    verification_basis: "focused orgs and kit suites ran 2026-11-17"
-    resolution: "The kit shell renders the orgs VIEW-AS banner once through `{% qs_shell_banner %}` in the generated theme base; the tag is inert without orgs, the four module-local includes are gone, and the orgs suite discovers every `OrgRoleMixin` page in the resolver and asserts one banner plus an anonymous public-page control."
-  - id: orgs-ui-kit-dependency
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: C
-    cost: ["defect", "tax"]
-    population: kit-consuming-modules
-    members_affected: ["orgs"]
-    rule_ref: "module_conventions.md:777-786; module_architecture.md:209"
-    check: {kind: dependency, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-15"
-    last_verified: "2026-11-17"
-    verification_basis: "focused module-conventions suite and live-tree check ran 2026-11-17"
-    resolution: "orgs declares quickscale-ui in module.yml and pyproject.toml; rule 39 scans module templates for the qs_ui tag library and requires the dependency; controls reject the old orgs shape and accept the six peers."
-  - id: manifest-declared-surface
-    kind: rule-violation
-    status: resolved
-    verification: unknown
-    aspect: L
-    cost: ["tax", "ambiguity"]
-    population: manifest-wiring-fields
-    members_affected: null
-    rule_ref: "module_architecture.md:376-385; module_conventions.md:818-820"
-    check: {kind: structural, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-10-13"
-    last_verified: "2026-11-17"
-    regressed: true
-    verification_limit: "source conforms at 68d55acb (SA423 refuses spa_routes by name; test_manifest_loader.py:2727-2736 is the negative control); the control was not run by this audit and no run evidence was supplied"
-    resolution: "loader_derivation_rules.py:57-66 keeps four executable wiring fields and refuses spa_routes with its replacement; resolver, assembler, ModuleWiringSpec and seven adapters no longer carry it"
-  - id: spa-retirement-residue
-    kind: drift
-    status: resolved
-    verification: confirmed
-    aspect: O
-    cost: ["tax", "ambiguity"]
-    population: retirement-surfaces
-    members_affected: null
-    rule_ref: "module-extension.md:764-771; module_conventions.md:818-820; module_architecture.md:376-385"
-    check: {kind: documentation, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-11-15"
-    last_verified: "2026-11-17"
-    verification_basis: "focused module-conventions suite and live-tree check ran 2026-11-17"
-    resolution: "The authoring checklist names only _TEMPLATE_MODULE_URLS; rule 31 is a retired stub; the five manifest comments describe frontend_resources as compatibility-only, the blog README lists only current managed files, and the core/orgs docstrings and harness comments describe the seam as retired; the docs-reference guard resolves every rule citation in the **A** documents and refuses the retired identifiers."
-  - id: notifications-template-extension-answer
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: O
-    cost: ["tax", "ambiguity"]
-    population: template-declaring-modules
-    members_affected: ["notifications"]
-    rule_ref: "module_conventions.md:951-965; module-extension.md:498-500"
-    check: {kind: documentation, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-11-15"
-    last_verified: "2026-11-17"
-    verification_basis: "focused module-conventions suite ran 2026-11-17"
-    resolution: "notifications' Structured extension points names templates/quickscale_notifications/; rule 52 requires the module's override path or an explicit template-override/presentation-surface phrase; controls reject sender-only wording and another module's path."
-  - id: deploy-cancellation-exit-code
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: J
-    cost: ["defect", "ambiguity"]
-    population: cli-commands
-    members_affected: null
-    rule_ref: "commands/interaction.py:10-18; user_manual.md:567"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-03"
-    last_verified: "2026-11-15"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current source recheck"
-    resolution: "The shared abort still covers the six terminal workflows; the reviewed six-workflow suite is present and the push/deploy declines route through it. Not re-run this pass."
-  - id: command-failure-exit-contract
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: J
-    cost: ["defect", "ambiguity"]
-    population: commands
-    members_affected: null
-    rule_ref: "module_conventions.md rule 17"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-04"
-    last_verified: "2026-11-15"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current source recheck"
-    resolution: "Billing reconciliation still retains later progress and the summary before raising CommandError for actual provider/reconciliation errors; live/pending reservations remain successful outcomes. The command tests are present; not re-run this pass."
-  - id: publish-context-conformance
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: U
-    cost: ["tax", "ambiguity"]
-    population: scripts-gates
-    members_affected: ["check-module-app-declaration", "check-gate-suites"]
-    rule_ref: "release_gates_policy.md:101-115"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-04"
-    last_verified: "2026-11-15"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current registry implication recomputed"
-    resolution: "All 26 registry rows keep the local+hosted→publish implication; the publish workflow still invokes both commands. The new publish+e2e-only ui-snapshots gate is a valid separate context. Not re-run this pass."
-  - id: http-api-shape
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: H
-    cost: ["tax", "ambiguity"]
-    population: json-collections
-    members_affected: null
-    rule_ref: "module_conventions.md rule 9"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-09-26"
-    last_verified: "2026-11-15"
-    regressed: true
-    reopening_basis: "prior closure missed orgs; historical lifecycle flag retained"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current source recheck"
-    resolution: "OrgApiListCreateView still returns one bare page sized by QS_ORGS_ORGANIZATIONS_PER_PAGE with deterministic order and an empty past-end page; the shipped-corpus detector still pins twelve collections. The generated useOrgs hook is retired; the Django org list page consumes the server-side page. Not re-run this pass."
-  - id: saas-workspace-selection-policy
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: P
-    cost: ["tax", "ambiguity"]
-    population: saas-selection-ui
-    members_affected: null
-    rule_ref: "decisions.md:162-174,705"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-04"
-    last_verified: "2026-11-15"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current template/session recheck"
-    resolution: "The ordinary selector and second-create action remain absent; the Django organization list page opens the dashboard/select route, and OrgDashboardView.get records the active organization before flat content. The former React surfaces are retired by SA390."
-  - id: saas-organization-creation-cardinality
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: D
-    cost: ["defect", "ambiguity"]
-    population: organization-creation-transports
-    members_affected: null
-    rule_ref: "decisions.md:164; organizations.md:155"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-04"
-    last_verified: "2026-11-15"
-    verification_basis: "prior focused-suite evidence 2026-11-06 retained; current source recheck"
-    resolution: "OrgCreateForm.save still delegates to the shared service guard used by both transports; the first-create, second-create/concurrency, invitation and admin controls remain present. Not re-run this pass."
-  - id: module-manifest-absence-guidance
-    kind: rule-violation
-    status: resolved
-    verification: confirmed
-    aspect: O
-    cost: ["tax", "ambiguity"]
-    population: authoring-guides
-    members_affected: null
-    rule_ref: "module_architecture.md:214; module-extension.md:857-870"
-    check: {kind: conformance, state: observed-in-source, model: contract-based}
-    handoff: []
-    first_seen: "2026-11-04"
-    last_verified: "2026-11-15"
-    verification_basis: "prior doc-check evidence 2026-11-06 retained; current guide recheck"
-    resolution: "The architecture guide still states the mandatory manifest/adapter and no-fallback rule; module-extension.md still carries the four-case admission-contract review. No manifest-less compatibility promise found."
-  - id: core-cli-module-knowledge
-    kind: drift
-    status: accepted
-    verification: confirmed
-    aspect: C
-    cost: ["tax"]
-    population: modules
-    members_affected: null
-    rule_ref: "2026-10-13 acceptance retained; current module_conventions.md rule 37"
-    check: {kind: structural, state: observed-in-source, model: open-world}
-    handoff: ["arch"]
-    first_seen: "2026-10-08"
-    last_verified: "2026-11-15"
-    revisit_trigger: "thirteenth module or new module-named apply step"
-    note: "trigger not fired at 68d55acb; the unlisted core sites in core-module-name-references are outside this accepted scope"
-    resolution: "Twelve modules remain; the rule-37 exception table was updated with the seam/urls/env-sync exceptions but no thirteenth module or new module-named apply step was added. Accepted scope retained."
-  - id: theme-retired-error-shapes
-    kind: drift
-    status: superseded
-    verification: confirmed
-    aspect: P
-    cost: ["tax"]
-    population: theme
-    members_affected: null
-    rule_ref: "SA390 SPA retirement"
-    check: {kind: structural, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-10-16"
-    last_verified: "2026-11-15"
-    resolution: "Superseded by SA390: useApi.ts and the React page/client tree no longer exist; the theme's client surface is islands only."
-  - id: theme-request-paths
-    kind: drift
-    status: superseded
-    verification: confirmed
-    aspect: P
-    cost: ["tax"]
-    population: theme
-    members_affected: null
-    rule_ref: "SA390 SPA retirement"
-    check: {kind: structural, state: observed-in-source, model: closed-world}
-    handoff: []
-    first_seen: "2026-10-16"
-    last_verified: "2026-11-15"
-    resolution: "Superseded by SA390: the React pages, hooks, seam files, and shell routes are retired; module pages are server-rendered templates."
-  - {id: planning-naming-doc-unindexed, kind: rule-violation, status: resolved, verification: unknown, aspect: O, cost: ["tax"], population: docs-content, first_seen: "2026-11-03", last_verified: "2026-11-04", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: generated-module-branches, kind: rule-violation, status: resolved, verification: unknown, aspect: L, cost: ["tax", "ambiguity"], population: generator-templates, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: notifications-anymail-wiring-split, kind: rule-violation, status: resolved, verification: unknown, aspect: B, cost: ["tax"], population: modules, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: billing-feature-gate, kind: rule-violation, status: resolved, verification: unknown, aspect: H, cost: ["ambiguity"], population: modules, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: billing-admin-org-filter, kind: drift, status: resolved, verification: unknown, aspect: E, cost: ["tax"], population: tenant-admin-classes, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: forms-tenant-isolation-evidence, kind: drift, status: resolved, verification: unknown, aspect: M, cost: ["tax"], population: tenant-isolation-suites, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: tenant-suite-default-role, kind: drift, status: resolved, verification: unknown, aspect: M, cost: ["tax"], population: test-settings, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: crm-null-org-legacy, kind: rule-violation, status: resolved, verification: unknown, aspect: G, cost: ["tax", "ambiguity"], population: tenant-models, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: public-read-marker-mixins, kind: rule-violation, status: resolved, verification: unknown, aspect: E, cost: ["ambiguity"], population: modules, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: listings-publish-org-fallback, kind: drift, status: resolved, verification: unknown, aspect: D, cost: ["ambiguity"], population: modules, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: stale-isolation-narratives, kind: drift, status: resolved, verification: unknown, aspect: O, cost: ["tax"], population: tenant-isolation-suites, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: orgs-invitation-notification-failure, kind: drift, status: resolved, verification: unknown, aspect: F, cost: ["defect", "ambiguity"], population: modules, first_seen: "2026-10-24", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: readonly-admin-computed-fields, kind: rule-violation, status: resolved, verification: unknown, aspect: E, cost: ["defect", "tax"], population: readonly-admin-classes, first_seen: "2026-11-02", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: webhook-unmatched-event-policy, kind: drift, status: resolved, verification: unknown, aspect: H, cost: ["defect", "ambiguity"], population: inbound-webhooks, first_seen: "2026-11-02", last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: cli-module-name-branches, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: startup-presence-guard-copies, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: throttle-rate-merge-copies, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: readme-flag-coverage, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-02", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: api-renderer-parser-pinning, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: superuser-escape-spelling, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: adapter-restates-manifest-validation, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: command-off-refusal-and-atomic, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: test-ticket-ids-in-identifiers, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: test-harness-parity, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-10-16", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: pyproject-residue, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: manifest-option-residue, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-11-03", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: structured-log-fields, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: "2026-10-16", verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: module-enabled-switch, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: markdownx-shared-mount, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: tenant-authorization, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: option-schema-and-validation, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: unauthenticated-status-code, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: module-error-http-mapping, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: startup-checks-and-errors, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: upward-name-references, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: throttle-attachment, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: optional-sender-guard, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: module-dependency-direction, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: capability-collection, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: command-flag-conventions, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: dependency-spec-sources, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: secret-env-var-names, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: session-and-host-names, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: model-basics, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: template-folder-depth, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: test-file-names, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: ticket-ids-in-shipped-source, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: constraint-purpose-tokens, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-  - {id: contract-vintage-identity, kind: drift, status: resolved, verification: unknown, aspect: null, cost: [], population: null, first_seen: null, last_verified: null, verification_limit: "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
-gaps:
-  - {id: 44, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: manifest-declared-surface, note: "load-time refusal present; control not run by this audit"}
-  - {id: 47, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: dr-backup-connection-guard-pairing, note: "SA435 auto-discovering AST check; rejecting control is the pre-fix restore form, accepting controls capture and dry run"}
-  - {id: 48, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 rule 37 string-form scan over core and kit; rejecting controls are the pre-SA438 restore-gate and purge-predicate forms, accepting controls runtime/urls.py and module_options.py"}
-  - {id: 49, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: null, note: "SA432 reissues the step as sa413-log-redaction-v2 and parses every module-level LOGGING block so every handler's filters list must name redaction; rejecting control is a mail_admins handler without it, accepting control the current templates"}
-  - {id: 50, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"}
-  - {id: 51, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: core-module-name-references, note: "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"}
-  - {id: 52, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: settings-reader-coercion-defaults, note: "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"}
-  - {id: 53, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: post-commit-send-failure-status, note: "SA466 adds quickscale_core/tests/test_post_commit_sender_contract.py, which reads every shipped module's declared notification workflow (the rule 4 notification_templates key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests pin the recorded exception (submission kept, queued status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status; rejecting control is a synthetic second key through the same discovery, accepting controls are the shipped registry and the orgs checks"}
-  - {id: 54, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: contract-step-class-runtime-only, note: "SA463 watches quickscale_modules/<name>/src/ and refuses informational for core or shipped-module runtime changes; a core runtime step is package or manual, a shipped-module runtime step is manual and must bind every changed module with a modules/<name>/ target; the boundary keeps historical commits exempt. Rejecting controls are the pre-fix informational and core-pin-only shapes; accepting controls are the lockfile-only informational step, the package step and the bound manual step"}
-  - {id: 55, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: generator-shadowed-admin-templates, note: "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"}
-  - {id: 56, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: kit-select-accessible-name, note: "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"}
-  - {id: 57, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: user-manual-plan-section, note: "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"}
-  - {id: 58, state: closed, evidence: observed-in-source, remedy: implemented, linked_item: paged-collection-stable-order, note: "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"}
-  - {id: 59, state: open, evidence: observed-in-source, linked_item: post-redirect-get, note: "SA467 guards both Forms redirect paths; the proposed cross-module discovery check is not implemented"}
-counts:
-  unique_confirmed_open: 1
-  cost_defect: 0
-  cost_collision: 0
-  cost_tax: 1
-  cost_ambiguity: 1
-  current_resolved_confirmed: 21
-  prior_accepted_confirmed: 1
-  resolved_unverified: 50 # 49 historical plus manifest-declared-surface
-  prior_superseded: 2
-  open_enforcement_gaps: 1
-  collisions: 0
+{
+  "schema": "coherence-audit/v3",
+  "prompt": "deep-coherence-audit/v4",
+  "run": "partial",
+  "audited": "90fb85ef98f6159b0ba2729963b44a95ae33d25c",
+  "snapshot_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c on v90, clean before audit output, 2030 tracked paths",
+  "populations": [
+    {"id": "modules", "size": 12, "inspected": 12, "unknown": 0, "discovery": "Shipped module manifests"},
+    {"id": "cli", "size": 22, "inspected": 22, "unknown": 0, "discovery": "Registered Click command tree"},
+    {"id": "django-commands", "size": 19, "inspected": 19, "unknown": 0, "discovery": "Django management command subclasses"},
+    {"id": "http", "size": 12, "inspected": 12, "unknown": 0, "discovery": "Module HTTP and operation families"},
+    {"id": "ui", "size": 12, "inspected": 12, "unknown": 0, "discovery": "Shipped UI module declarations"},
+    {"id": "generated", "size": 88, "inspected": 88, "unknown": 0, "discovery": "Tracked core generator template sources"},
+    {"id": "deployment", "size": 2, "inspected": 2, "unknown": 0, "discovery": "Supported production cache contexts"},
+    {"id": "validation", "size": 4, "inspected": 4, "unknown": 0, "discovery": "Full validation execution contexts"},
+    {"id": "release", "size": 6, "inspected": 6, "unknown": 0, "discovery": "Coordinated build entry points"},
+    {"id": "adoption", "size": 150, "inspected": 150, "unknown": 0, "discovery": "Generated project contract declaration identities"},
+    {"id": "host-example", "size": 1, "inspected": 1, "unknown": 0, "discovery": "Reusable host extension example"}
+  ],
+  "historical_populations": ["authoring-guides", "cli-commands", "commands", "docs-content", "dr-backup-connection-consumers", "generator-templates", "inbound-webhooks", "json-collections", "kit-consuming-modules", "manifest-wiring-fields", "module-page-bases", "org-page-shells", "organization-creation-transports", "post-commit-senders", "project-contract-steps", "readonly-admin-classes", "retirement-surfaces", "saas-selection-ui", "scripts-gates", "template-declaring-modules", "tenant-admin-classes", "tenant-isolation-suites", "tenant-models", "test-settings", "theme"],
+  "coverage": [
+    {"population": "modules", "aspect": "A", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Scope is declared module identities and the reopened rule 37 sites."},
+    {"population": "modules", "aspect": "B", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full derived-option, override and runtime boot matrix pending."},
+    {"population": "modules", "aspect": "C", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full dynamic reference and extension dependency census pending."},
+    {"population": "modules", "aspect": "D", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full downstream distribution and failure cases pending."},
+    {"population": "modules", "aspect": "G", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete relationship and migration semantics remain."},
+    {"population": "modules", "aspect": "L", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Source layout only. Built contents covered in U."},
+    {"population": "modules", "aspect": "M", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full rule-by-rule control acceptance and branch requirement evidence remain."},
+    {"population": "modules", "aspect": "O", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full authoring and maintained prose claims remain."},
+    {"population": "modules", "aspect": "R", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full installation/version/removal matrix remains."},
+    {"population": "modules", "aspect": "S", "activation": "active", "coverage": "pending", "runs_sampled": 0, "last_basis": null, "note": "Review effective retries, queues and cancellation."},
+    {"population": "modules", "aspect": "T", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete client and process lifetime census remains."},
+    {"population": "modules", "aspect": "V", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Derived copies, restore, export and downstream policy remain."},
+    {"population": "cli", "aspect": "A", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Scope is CLI path and backend target selection."},
+    {"population": "cli", "aspect": "D", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full schema, subprocess stream and long-running failures remain."},
+    {"population": "cli", "aspect": "E", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full vendor trust and operator privilege contexts remain."},
+    {"population": "cli", "aspect": "J", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Remaining exceptional exits and cancellation/signal handling."},
+    {"population": "cli", "aspect": "K", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Broader vendor and log consumers remain."},
+    {"population": "cli", "aspect": "O", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Emitted and maintained docs beyond verified examples remain."},
+    {"population": "cli", "aspect": "R", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete prior-project recovery matrix remains."},
+    {"population": "cli", "aspect": "T", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full timeout, overlap and historical checkpoint behavior remains."},
+    {"population": "django-commands", "aspect": "J", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full error and dry-run effects across the broader set remain."},
+    {"population": "http", "aspect": "E", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full role/path matrix, downstream overrides and sensitive policy leads remain."},
+    {"population": "http", "aspect": "F", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full rollback/failure evidence pending."},
+    {"population": "http", "aspect": "H", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full protocol/version/error matrix remains."},
+    {"population": "http", "aspect": "I", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete budget and actual upstream delivery behavior remain."},
+    {"population": "http", "aspect": "K", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full log fields, label and redaction coverage remain."},
+    {"population": "http", "aspect": "S", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Real provider redelivery and ordering remain unknown."},
+    {"population": "http", "aspect": "T", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete capacity, deadlines and callback recovery remain."},
+    {"population": "http", "aspect": "V", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full lifecycle across stores, restore and provider copies remains."},
+    {"population": "ui", "aspect": "A", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Downstream reverse use and whole generated resolver remain."},
+    {"population": "ui", "aspect": "M", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Actual browser checks and future usage discovery remain."},
+    {"population": "ui", "aspect": "O", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "All historical/downstream copies remain."},
+    {"population": "ui", "aspect": "P", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Exhaustive routes, noindex and browser/assistive evidence remain."},
+    {"population": "ui", "aspect": "Q", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Complete locale and page format census remains."},
+    {"population": "ui", "aspect": "R", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Donor and mixed-release behavior remains."},
+    {"population": "generated", "aspect": "A", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Scope is package versus scaffold root collisions."},
+    {"population": "generated", "aspect": "L", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Emitted combinations and historical actual output remain."},
+    {"population": "generated", "aspect": "O", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Remaining instructions and adopters."},
+    {"population": "generated", "aspect": "R", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Older consumers and lockfile combinations pending."},
+    {"population": "generated", "aspect": "U", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Built 0.90 wheel contents and emitted artifact bytes unavailable."},
+    {"population": "deployment", "aspect": "B", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Full deployment overrides and rollback remain."},
+    {"population": "deployment", "aspect": "T", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Scoped bootstrap contract only. No deployed outcome verified."},
+    {"population": "validation", "aspect": "M", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Effective execution and full policy controls unavailable."},
+    {"population": "validation", "aspect": "N", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Actual required checks and undeclared control discovery remain."},
+    {"population": "release", "aspect": "U", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Remote approval, artifact bytes and provenance remain."},
+    {"population": "adoption", "aspect": "R", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Individual manual acceptance and old project state replay remain."},
+    {"population": "host-example", "aspect": "O", "activation": "active", "coverage": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "External copies remain beyond repository visibility."},
+    {"population": "host-example", "aspect": "U", "activation": "inert", "reason": "This sample is copied into a host project and is not independently built or published."},
+    {"population": "deployment", "aspect": "P", "activation": "inert", "reason": "Production cache configurations concern service initialization. The generated frontend has its own population."},
+    {"population": "release", "aspect": "Q", "activation": "inert", "reason": "Build stations allocate package and artifact identity. Locale presentation is not part of their shared contract."}
+  ],
+  "items": [
+    {"id": "cli-update-journal-check-at-operation", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "T", "population": "cli", "cost": ["defect"], "members_affected": ["apply", "deploy railway"], "rule_ref": "Plan/Apply Contract, update journal", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical", "architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high for apply, medium for deploy"},
+    {"id": "cli-dr-execute-failure-exit", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["dr execute"], "rule_ref": "Implementation Contract, exit status", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "forms-option-checkbox-single-value", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["option-backed checkbox"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "cli-local-schema-migration-role", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "tax"], "members_affected": ["native existing-project apply", "current native examples"], "rule_ref": "Decisions, One-Shot Command-Env Contract", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "orgs-promotion-atomicity", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "django-commands", "cost": ["defect"], "members_affected": ["orgs SaaS promotion"], "rule_ref": "Module Conventions rule 17", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "production-readiness-predeploy-cache", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "T", "population": "deployment", "cost": ["defect", "ambiguity"], "members_affected": ["database cache configuration"], "rule_ref": "Generated Operations and Railway readiness wording", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "generated-package-tests-namespace", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "A", "population": "generated", "cost": ["collision", "defect"], "members_affected": ["explicit plan package", "explicit YAML package"], "rule_ref": "Generator destination ownership and reserved stems", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "billing-dashboard-subscription-actions", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["portal control", "cancel control"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "starter-auth-links-by-route", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "tax"], "members_affected": ["profile auth links"], "rule_ref": "Module Conventions rule 41", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "api-nested-note-object-validation", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "H", "population": "http", "cost": ["defect"], "members_affected": ["contact nested note POST", "deal nested note POST"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "billing-webhook-retry-error-class", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "H", "population": "http", "cost": ["defect", "ambiguity"], "members_affected": ["billing signed webhook"], "rule_ref": "Module Conventions rule 26", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "coverage-policy-context-parity", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["defect", "ambiguity"], "members_affected": ["hosted CI", "tag publish"], "rule_ref": "Validation Policy, coverage thresholds", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "rendered-frontend-lint-publish-parity", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["defect"], "members_affected": ["tag publish"], "rule_ref": "Release Gates Policy, full publish coverage", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "scoped-module-test-profile", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "M", "population": "validation", "cost": ["defect", "ambiguity"], "members_affected": ["scoped make test"], "rule_ref": "Validation Policy module integration criteria", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source; medium outcomes"},
+    {"id": "cli-apply-docker-migration-phase", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["Docker apply"], "rule_ref": "Apply startup and migration step contract", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical", "architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "dynamic-island-output-ownership", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "L", "population": "generated", "cost": ["defect", "ambiguity"], "members_affected": ["generated island shim"], "rule_ref": "Generated File Ownership inventory", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical", "architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "public-page-seo-head", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["home", "auth", "pricing", "forms", "social"], "rule_ref": "Design System, Pages and SEO", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high scoped"},
+    {"id": "forms-configurable-fields-accessible-feedback", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["visible form fields"], "rule_ref": "Design System accessibility", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "blog-taxonomy-navigation-head", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["htmx tag link"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source"},
+    {"id": "analytics-request-policy-conformance", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "K", "population": "http", "cost": ["defect"], "members_affected": null, "rule_ref": "Documented request analytics policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "medium"},
+    {"id": "extension-example-registration-idempotence", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "host-example", "cost": ["defect"], "members_affected": ["client extensions example"], "rule_ref": "Project extension example registration instructions", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "auth-single-allauth-mount", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "A", "population": "ui", "cost": ["collision", "tax"], "members_affected": ["nested auth mount"], "rule_ref": "Module Conventions rule 41", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high core, unknown downstream use"},
+    {"id": "release-testpypi-promotion", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["ambiguity", "tax"], "members_affected": ["tag publish"], "rule_ref": "Publish Procedure phase 6", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "workspace-static-roster-scope", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["ambiguity", "tax"], "members_affected": ["local serial", "local parallel", "tag publish", "Make dispatch"], "rule_ref": "Gate registry and workspace package scope", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "core-module-name-references", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "C", "population": "modules", "cost": ["ambiguity", "tax"], "members_affected": ["core lifecycle fallback", "legacy records reader", "retained journal default"], "rule_ref": "Module Conventions rule 37 and roadmap decision", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-11-17", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "module-enabled-switch", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["ambiguity"], "members_affected": ["Notifications configured provider profile"], "rule_ref": "Module Conventions rule 1", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": null, "last_verified": "2026-11-20", "confidence": "medium", "reopened": true, "regressed": false},
+    {"id": "cli-compose-target-identity", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "A", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["direct Compose with a renamed checkout"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "medium"},
+    {"id": "module-json-action-input-policy", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "H", "population": "http", "cost": ["ambiguity"], "members_affected": ["two orgs JSON actions"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "cli-development-child-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["ambiguity"], "members_affected": ["shell", "manage"], "rule_ref": "Implementation Contract, exit codes", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "cli-container-failure-diagnostics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["noninteractive shell", "noninteractive manage"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "cli-remove-keep-data-option-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["remove keep-data option help"], "rule_ref": "Implementation Contract module removal", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "starter-rendering-guides-current", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "O", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["implementation matrix", "user manual", "generated README", "Forms manifest", "CRM readme"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "forms-required-control-semantics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["select", "radio", "textarea"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "module-snapshot-scalar-coercion", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["tax"], "members_affected": ["analytics", "backups", "billing", "notifications"], "rule_ref": "Module Conventions rules 3 and 42", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
+    {"id": "coordinated-release-build-roster", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["tax"], "members_affected": ["Make full build"], "rule_ref": "Gate registry coordinates membership and order", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "release-wheel-dependency-rewrite-parity", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["tax"], "members_affected": ["five wheel preparation stations"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "generated-lockstep-floor-release-patch", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "R", "population": "generated", "cost": ["ambiguity", "tax"], "members_affected": ["nonzero patch generation"], "rule_ref": "Publish Procedure version integrity", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source"},
+    {"id": "root-poetry-venv-scope", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["ambiguity", "tax"], "members_affected": ["UI", "devtools"], "rule_ref": "Development guide root environment policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
+    {"id": "orgs-view-as-kit-controls", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["tax"], "members_affected": ["orgs VIEW-AS partial"], "rule_ref": "Design System template and style policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "forms-admin-anonymous-status-documentation", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["ambiguity", "tax"], "members_affected": ["Forms README"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "user-manual-plan-section", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "O", "cost": ["defect", "ambiguity"], "population": "docs-content", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "docs-parity", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["tech"], "members_affected": null},
+    {"id": "paged-collection-stable-order", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "H", "cost": ["defect"], "population": "json-collections", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md:244-256 (rule 9)", "check": {"kind": "structural", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19", "members_affected": ["crm-companies", "crm-contacts", "crm-stages", "crm-deals", "crm-contact-notes", "crm-deal-notes", "forms-forms", "forms-submissions"]},
+    {"id": "post-redirect-get", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "P", "cost": ["defect"], "population": "modules", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "behavioural", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "members_affected": ["forms"]},
+    {"id": "module-page-main-landmark", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "P", "cost": ["defect"], "population": "module-page-bases", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "template-structure", "state": "observed-in-source", "model": "open-world"}, "handoff": [], "members_affected": ["analytics"]},
+    {"id": "kit-select-accessible-name", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "P", "cost": ["defect"], "population": "module-page-bases", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "template-structure", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["tech"], "members_affected": ["orgs"]},
+    {"id": "contract-step-class-runtime-only", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "R", "cost": ["ambiguity"], "population": "project-contract-steps", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": "project_contract.yml header (class definitions and the runtime-adoption clause)", "check": {"kind": "vintage-gate", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "the focused vintage-gate controls and the live gate ran 2026-11-19", "members_affected": ["sa373b-scheduled-enabled-setting-v2", "sa373b-scheduled-enabled-setting-analytics-v2", "sa373b-scheduled-enabled-setting-crm-v2", "sa373b-scheduled-enabled-setting-forms-v2", "sa373b-scheduled-enabled-setting-storage-v2"]},
+    {"id": "post-commit-send-failure-status", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "F", "cost": ["ambiguity"], "population": "post-commit-senders", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": "decisions.md:687-693 (post-commit sender failure policy and public forms exception)", "check": {"kind": "behavioural", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "the focused forms and core contract suites ran 2026-11-19; the retained orgs invitation checks stay the policy control", "members_affected": ["forms"]},
+    {"id": "generator-shadowed-admin-templates", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "L", "cost": ["tax"], "population": "generator-templates", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "structural", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "verification_basis": "the focused generator suite ran the structural guard's rejecting and accepting controls on 2026-11-19", "members_affected": ["templates/admin/index.html.j2", "templates/admin/app_index.html.j2"]},
+    {"id": "settings-reader-coercion-defaults", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "B", "cost": ["tax", "ambiguity"], "population": "modules", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md:103-104 (rule 3)", "check": {"kind": "structural", "state": "observed-in-source", "model": "open-world"}, "handoff": [], "verification_basis": "focused module-conventions controls and the live-tree check ran 2026-11-19", "members_affected": ["blog", "social"]},
+    {"id": "dr-backup-connection-guard-pairing", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "B", "cost": ["defect", "ambiguity"], "population": "dr-backup-connection-consumers", "first_seen": "2026-11-17", "last_verified": "2026-11-20", "rule_ref": "module_architecture.md:149-153 (capture and restore; the post-restore target reuses the guarded connection)", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["tech:dr-restore-target-identity-unchecked"], "members_affected": null},
+    {"id": "module-runtime-step-help-text", "kind": "rule-violation", "status": "superseded", "verification": "confirmed", "aspect": "R", "cost": ["ambiguity"], "population": "project-contract-steps", "first_seen": "2026-11-19", "last_verified": "2026-11-20", "rule_ref": "project_contract.yml:102-117 (SA463 runtime-adoption clause, runtime_adoption_since 0.90.0)", "check": {"kind": "vintage-gate", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "members_affected": ["backups"], "scope_evidence": "SA468 predates SA463 activation"},
+    {"id": "view-as-banner-coverage", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "E", "cost": ["defect", "ambiguity"], "population": "org-page-shells", "first_seen": "2026-11-15", "last_verified": "2026-11-20", "rule_ref": "decisions.md:807-811; organizations.md:667", "check": {"kind": "conformance", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "verification_basis": "focused orgs and kit suites ran 2026-11-17", "members_affected": ["analytics", "billing", "theme"]},
+    {"id": "orgs-ui-kit-dependency", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "C", "cost": ["defect", "tax"], "population": "kit-consuming-modules", "first_seen": "2026-11-15", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md:777-786; module_architecture.md:209", "check": {"kind": "dependency", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "focused module-conventions suite and live-tree check ran 2026-11-17", "members_affected": ["orgs"]},
+    {"id": "manifest-declared-surface", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "L", "cost": ["tax", "ambiguity"], "population": "manifest-wiring-fields", "first_seen": "2026-10-13", "last_verified": "2026-11-17", "rule_ref": "module_architecture.md:376-385; module_conventions.md:818-820", "check": {"kind": "structural", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "regressed": true, "verification_limit": "source conforms at 68d55acb (SA423 refuses spa_routes by name; test_manifest_loader.py:2727-2736 is the negative control); the control was not run by this audit and no run evidence was supplied", "members_affected": null},
+    {"id": "spa-retirement-residue", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "O", "cost": ["tax", "ambiguity"], "population": "retirement-surfaces", "first_seen": "2026-11-15", "last_verified": "2026-11-20", "rule_ref": "module-extension.md:764-771; module_conventions.md:818-820; module_architecture.md:376-385", "check": {"kind": "documentation", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "verification_basis": "focused module-conventions suite and live-tree check ran 2026-11-17", "members_affected": null},
+    {"id": "notifications-template-extension-answer", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "O", "cost": ["tax", "ambiguity"], "population": "template-declaring-modules", "first_seen": "2026-11-15", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md:951-965; module-extension.md:498-500", "check": {"kind": "documentation", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "verification_basis": "focused module-conventions suite ran 2026-11-17", "members_affected": ["notifications"]},
+    {"id": "deploy-cancellation-exit-code", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "J", "cost": ["defect", "ambiguity"], "population": "cli-commands", "first_seen": "2026-11-03", "last_verified": "2026-11-20", "rule_ref": "commands/interaction.py:10-18; user_manual.md:567", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current source recheck", "members_affected": null},
+    {"id": "command-failure-exit-contract", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "J", "cost": ["defect", "ambiguity"], "population": "commands", "first_seen": "2026-11-04", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md rule 17", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current source recheck", "members_affected": null},
+    {"id": "publish-context-conformance", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "cost": ["tax", "ambiguity"], "population": "scripts-gates", "first_seen": "2026-11-04", "last_verified": "2026-11-20", "rule_ref": "release_gates_policy.md:101-115", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current registry implication recomputed", "members_affected": ["check-module-app-declaration", "check-gate-suites"]},
+    {"id": "http-api-shape", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "H", "cost": ["tax", "ambiguity"], "population": "json-collections", "first_seen": "2026-09-26", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md rule 9", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "regressed": true, "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current source recheck", "members_affected": null},
+    {"id": "saas-workspace-selection-policy", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "P", "cost": ["tax", "ambiguity"], "population": "saas-selection-ui", "first_seen": "2026-11-04", "last_verified": "2026-11-20", "rule_ref": "decisions.md:162-174,705", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current template/session recheck", "members_affected": null},
+    {"id": "saas-organization-creation-cardinality", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "D", "cost": ["defect", "ambiguity"], "population": "organization-creation-transports", "first_seen": "2026-11-04", "last_verified": "2026-11-20", "rule_ref": "decisions.md:164; organizations.md:155", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior focused-suite evidence 2026-11-06 retained; current source recheck", "members_affected": null},
+    {"id": "module-manifest-absence-guidance", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "O", "cost": ["tax", "ambiguity"], "population": "authoring-guides", "first_seen": "2026-11-04", "last_verified": "2026-11-20", "rule_ref": "module_architecture.md:214; module-extension.md:857-870", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "prior doc-check evidence 2026-11-06 retained; current guide recheck", "members_affected": null},
+    {"id": "core-cli-module-knowledge", "kind": "drift", "status": "accepted", "verification": "confirmed", "aspect": "C", "cost": ["tax"], "population": "modules", "first_seen": "2026-10-08", "last_verified": "2026-11-20", "rule_ref": "2026-10-13 acceptance retained; current module_conventions.md rule 37", "check": {"kind": "structural", "state": "observed-in-source", "model": "open-world"}, "handoff": ["arch"], "revisit_trigger": "thirteenth module or new module-named apply step", "members_affected": null},
+    {"id": "theme-retired-error-shapes", "kind": "drift", "status": "superseded", "verification": "confirmed", "aspect": "P", "cost": ["tax"], "population": "theme", "first_seen": "2026-10-16", "last_verified": "2026-11-20", "rule_ref": "SA390 SPA retirement", "check": {"kind": "structural", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "members_affected": null},
+    {"id": "theme-request-paths", "kind": "drift", "status": "superseded", "verification": "confirmed", "aspect": "P", "cost": ["tax"], "population": "theme", "first_seen": "2026-10-16", "last_verified": "2026-11-20", "rule_ref": "SA390 SPA retirement", "check": {"kind": "structural", "state": "observed-in-source", "model": "closed-world"}, "handoff": [], "members_affected": null},
+    {"id": "planning-naming-doc-unindexed", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "O", "cost": ["tax"], "population": "docs-content", "first_seen": "2026-11-03", "last_verified": "2026-11-04", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "generated-module-branches", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "L", "cost": ["tax", "ambiguity"], "population": "generator-templates", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "notifications-anymail-wiring-split", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "B", "cost": ["tax"], "population": "modules", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "billing-feature-gate", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "H", "cost": ["ambiguity"], "population": "modules", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "billing-admin-org-filter", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "E", "cost": ["tax"], "population": "tenant-admin-classes", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "forms-tenant-isolation-evidence", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "M", "cost": ["tax"], "population": "tenant-isolation-suites", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "tenant-suite-default-role", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "M", "cost": ["tax"], "population": "test-settings", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "crm-null-org-legacy", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "G", "cost": ["tax", "ambiguity"], "population": "tenant-models", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "public-read-marker-mixins", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "E", "cost": ["ambiguity"], "population": "modules", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "listings-publish-org-fallback", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "D", "cost": ["ambiguity"], "population": "modules", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "stale-isolation-narratives", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "O", "cost": ["tax"], "population": "tenant-isolation-suites", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "orgs-invitation-notification-failure", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "F", "cost": ["defect", "ambiguity"], "population": "modules", "first_seen": "2026-10-24", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "readonly-admin-computed-fields", "kind": "rule-violation", "status": "resolved", "verification": "unknown", "aspect": "E", "cost": ["defect", "tax"], "population": "readonly-admin-classes", "first_seen": "2026-11-02", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "webhook-unmatched-event-policy", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": "H", "cost": ["defect", "ambiguity"], "population": "inbound-webhooks", "first_seen": "2026-11-02", "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "cli-module-name-branches", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "startup-presence-guard-copies", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "throttle-rate-merge-copies", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "readme-flag-coverage", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-02", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "api-renderer-parser-pinning", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "superuser-escape-spelling", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "adapter-restates-manifest-validation", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "command-off-refusal-and-atomic", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "test-ticket-ids-in-identifiers", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "test-harness-parity", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-10-16", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "pyproject-residue", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "manifest-option-residue", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-11-03", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "structured-log-fields", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": "2026-10-16", "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "markdownx-shared-mount", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "tenant-authorization", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "option-schema-and-validation", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "unauthenticated-status-code", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "module-error-http-mapping", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "startup-checks-and-errors", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "upward-name-references", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "throttle-attachment", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "optional-sender-guard", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "module-dependency-direction", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "capability-collection", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "command-flag-conventions", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "dependency-spec-sources", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "secret-env-var-names", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "session-and-host-names", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "model-basics", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "template-folder-depth", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "test-file-names", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "ticket-ids-in-shipped-source", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "constraint-purpose-tokens", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"},
+    {"id": "contract-vintage-identity", "kind": "drift", "status": "resolved", "verification": "unknown", "aspect": null, "cost": [], "population": null, "first_seen": null, "last_verified": null, "verification_limit": "last-known lifecycle retained; bound guard/acceptance or named review unavailable"}
+  ],
+  "gaps": [
+    {"id": 44, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "manifest-declared-surface", "note": "load-time refusal present; control not run by this audit"},
+    {"id": 47, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "dr-backup-connection-guard-pairing", "note": "SA435 auto-discovering AST check; rejecting control is the pre-fix restore form, accepting controls capture and dry run"},
+    {"id": 48, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "core-module-name-references", "note": "SA440 rule 37 string-form scan over core and kit; rejecting controls are the pre-SA438 restore-gate and purge-predicate forms, accepting controls runtime/urls.py and module_options.py"},
+    {"id": 49, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": null, "note": "SA432 reissues the step as sa413-log-redaction-v2 and parses every module-level LOGGING block so every handler's filters list must name redaction; rejecting control is a mail_admins handler without it, accepting control the current templates"},
+    {"id": 50, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "core-module-name-references", "note": "SA440 adds the kit to rule 37's corpus; _shell.py's orgs entries are listed with reason, trigger and fix"},
+    {"id": 51, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "core-module-name-references", "note": "SA456 lists the cross-database site; check-module-conventions passes; rejecting control without the entry, accepting control _connection.py"},
+    {"id": 52, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "settings-reader-coercion-defaults", "note": "SA464 rule 3 coercion clause and conditional-default clause; check-module-conventions exits 0 on the live tree; rejecting controls are the pre-fix blog reader and social conditional defaults, accepting controls are a raw read and an explicit null fallback"},
+    {"id": 53, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "post-commit-send-failure-status", "note": "SA466 adds quickscale_core/tests/test_post_commit_sender_contract.py, which reads every shipped module's declared notification workflow (the rule 4 notification_templates key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. Forms' tests pin the recorded exception (submission kept, queued status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status; rejecting control is a synthetic second key through the same discovery, accepting controls are the shipped registry and the orgs checks"},
+    {"id": 54, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "contract-step-class-runtime-only", "note": "SA463 watches quickscale_modules/<name>/src/ and refuses informational for core or shipped-module runtime changes; a core runtime step is package or manual, a shipped-module runtime step is manual and must bind every changed module with a modules/<name>/ target; the boundary keeps historical commits exempt. Rejecting controls are the pre-fix informational and core-pin-only shapes; accepting controls are the lockfile-only informational step, the package step and the bound manual step"},
+    {"id": 55, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "generator-shadowed-admin-templates", "note": "SA462 adds a test_themes.py structural scan that rejects a root template shadowed by a common/ copy; the pre-fix root pair is the rejecting control, an unshadowed root template and a theme-specific override are accepting controls"},
+    {"id": 56, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "kit-select-accessible-name", "note": "SA461 adds quickscale_core/tests/test_module_page_style_contract.py scans: no <main> in any module template, and every qs_select/qs_input/qs_textarea call has aria_label or an id with a label in the same or an enclosing branch (a sibling branch does not count); rejecting controls are the pre-fix analytics dashboard, the orgs members select, a removed branch label and a label moved to a sibling branch, accepting controls crm's base and the listings/forms controls"},
+    {"id": 57, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "user-manual-plan-section", "note": "SA460 adds quickscale_cli/tests/test_docs_command_parity.py: Click-tree flags plus Django and shipped manage.py commands in current docs; rejecting controls are the pre-fix --overwrite and backups_create lines, accepting controls --output and the placeholder forms; required-env and list claims stay review-held"},
+    {"id": 58, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "linked_item": "paged-collection-stable-order", "note": "SA465 adds the collection ordering contract test; it discovers every pagination_class collection and every paginate_queryset call, requires a unique final ordering term or a documented unique key, and requires core's StableOrderingFilter in place of DRF's raw OrderingFilter; rejecting control is a two-name contact ordering, accepting controls are orgs my-orgs and crm tags"},
+    {"id": 59, "state": "open", "evidence": "observed-in-source", "title": "Cross-module post-redirect-get discovery", "linked_item": "post-redirect-get"},
+    {"id": 60, "state": "open", "evidence": "observed-in-source", "title": "Flag-selected write preview", "linked_item": null},
+    {"id": 61, "state": "open", "evidence": "observed-in-source", "title": "Rule 37 path-segment names", "linked_item": "core-module-name-references"},
+    {"id": 62, "state": "open", "evidence": "observed-in-source", "title": "Coverage thresholds across CI", "linked_item": "coverage-policy-context-parity"},
+    {"id": 63, "state": "open", "evidence": "observed-in-source", "title": "Rendered lint in tag validation", "linked_item": "rendered-frontend-lint-publish-parity"},
+    {"id": 64, "state": "open", "evidence": "observed-in-source", "title": "Workspace static scope", "linked_item": "workspace-static-roster-scope"},
+    {"id": 65, "state": "open", "evidence": "observed-in-source", "title": "Coordinated build roster", "linked_item": "coordinated-release-build-roster"},
+    {"id": 66, "state": "open", "evidence": "observed-in-source", "title": "Scoped module test profile", "linked_item": "scoped-module-test-profile"},
+    {"id": 67, "state": "open", "evidence": "observed-in-source", "title": "Off-switch profiles", "linked_item": "module-enabled-switch"},
+    {"id": 68, "state": "open", "evidence": "observed-in-source", "title": "Scalar settings snapshot conversions", "linked_item": "module-snapshot-scalar-coercion"},
+    {"id": 69, "state": "open", "evidence": "observed-in-source", "title": "Command rollback", "linked_item": "orgs-promotion-atomicity"},
+    {"id": 70, "state": "open", "evidence": "observed-in-source", "title": "Optional starter route availability", "linked_item": "starter-auth-links-by-route"},
+    {"id": 71, "state": "open", "evidence": "observed-in-source", "title": "Nested route ownership", "linked_item": "auth-single-allauth-mount"},
+    {"id": 72, "state": "open", "evidence": "observed-in-source", "title": "Public metadata presence", "linked_item": "public-page-seo-head"},
+    {"id": 73, "state": "open", "evidence": "observed-in-source", "title": "Visible field relationships", "linked_item": "forms-configurable-fields-accessible-feedback"},
+    {"id": 74, "state": "open", "evidence": "observed-in-source", "title": "Staged operational exit status", "linked_item": "cli-dr-execute-failure-exit"},
+    {"id": 75, "state": "open", "evidence": "observed-in-source", "title": "Update journal timing", "linked_item": "cli-update-journal-check-at-operation"},
+    {"id": 76, "state": "open", "evidence": "observed-in-source", "title": "Dynamic generator ownership", "linked_item": "dynamic-island-output-ownership"},
+    {"id": 77, "state": "open", "evidence": "observed-in-source", "title": "Nested collection envelopes", "linked_item": "http-api-shape"},
+    {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
+    {"id": 79, "state": "open", "evidence": "observed-in-source", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache"}
+  ],
+  "counts": {"unique_confirmed_needing_work": 40, "cost_classes": {"defect": 22, "ambiguity": 23, "tax": 17, "collision": 2}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 21, "coverage_states": {"complete": 6, "partial": 40, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 39, "decided": 1, "resolved": 70, "superseded": 3, "accepted": 1}}
+}
 ```
 
 ## 3. Summary table
 
-**One unique confirmed item needs work; one cross-module enforcement gap remains open.** Overlapping cost totals: **defect 0, collision 0, tax 1, ambiguity 1**. Nine items were new in the audit run; all came from the full census of the formerly sampled pairs (seven in pass 3, two in pass 4), and none from the 14-commit delta.
-- Twenty-one current items are resolved and confirmed.
-- One prior item remains accepted.
-- Fifty IDs are `resolved` with `verification: unknown`: the 49 historical IDs plus `manifest-declared-surface`, whose control was not run.
-- Two IDs are superseded.
-- Gap 59 is open; gaps 51–58 are closed.
+**40 confirmed current items need work.** Cost classes overlap: 22 defect, 2 collision, 17 contributor tax and 23 ambiguity. 21 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
-**2026-11-19 update.** Two unique confirmed items need work: `core-module-name-references` (widened by three path-segment sites) and the new `module-runtime-step-help-text`. Overlapping cost totals: defect 0, collision 0, tax 1, ambiguity 2. Two enforcement gaps were opened (60, 61). The nine SA460–SA467 resolutions were reverified at source by this audit.
+Pending-update journal enforcement ranks first because apply or deployment can proceed while the project needs recovery. The two collisions concern competing generated file destinations and duplicate authentication route ownership.
 
-Ranking (§6): `core-module-name-references` leads; it covers the most sites and has scheduled retirements. `module-runtime-step-help-text` is a single missed step whose consequence is limited to stale help text in embedded projects.
+| Rank and ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
+| --- | --- | --- | --- | --- | --- |
+| 1 · [`cli-update-journal-check-at-operation`](#cli-update-journal-check-at-operation) | rule-violation | T / cli | defect | 2/3 non-update consumers | open / high for apply, medium for deploy |
+| 2 · [`cli-dr-execute-failure-exit`](#cli-dr-execute-failure-exit) | rule-violation | J / cli | defect, ambiguity | 1/1 staged executor, both output modes | open / high |
+| 3 · [`forms-option-checkbox-single-value`](#forms-option-checkbox-single-value) | drift | P / ui | defect | 1/3 option-backed field controls | open / high |
+| 4 · [`cli-local-schema-migration-role`](#cli-local-schema-migration-role) | rule-violation | J / cli | defect, tax | 1/4 launch contexts, plus four maintained examples | open / high |
+| 5 · [`orgs-promotion-atomicity`](#orgs-promotion-atomicity) | rule-violation | J / django-commands | defect | 1/3 database-only bulk commands with preview | open / high |
+| 6 · [`production-readiness-predeploy-cache`](#production-readiness-predeploy-cache) | rule-violation | T / deployment | defect, ambiguity | 1/2 production cache branches, one of two predeploy obligations unobserved | open / high |
+| 7 · [`generated-package-tests-namespace`](#generated-package-tests-namespace) | rule-violation | A / generated | collision, defect | 2/3 package naming paths | open / high |
+| 8 · [`billing-dashboard-subscription-actions`](#billing-dashboard-subscription-actions) | drift | P / ui | defect | 2/3 subscription-card actions | open / high |
+| 9 · [`starter-auth-links-by-route`](#starter-auth-links-by-route) | rule-violation | P / ui | defect, tax | 6/6 optional links | open / high |
+| 10 · [`api-nested-note-object-validation`](#api-nested-note-object-validation) | rule-violation | H / http | defect | 2 nested note write handlers | open / high |
+| 11 · [`billing-webhook-retry-error-class`](#billing-webhook-retry-error-class) | rule-violation | H / http | defect, ambiguity | 1/2 signed webhook adapters | open / high |
+| 12 · [`coverage-policy-context-parity`](#coverage-policy-context-parity) | rule-violation | N / validation | defect, ambiguity | 2/4 full validation contexts | open / high |
+| 13 · [`rendered-frontend-lint-publish-parity`](#rendered-frontend-lint-publish-parity) | rule-violation | N / validation | defect | 1/4 full validation contexts when tools are present | open / high |
+| 14 · [`scoped-module-test-profile`](#scoped-module-test-profile) | rule-violation | M / validation | defect, ambiguity | 1/3 entry point contexts for 12 module suites | open / high source; medium outcomes |
+| 15 · [`cli-apply-docker-migration-phase`](#cli-apply-docker-migration-phase) | rule-violation | J / cli | defect, ambiguity | 1/2 apply runtime paths | open / high |
+| 16 · [`dynamic-island-output-ownership`](#dynamic-island-output-ownership) | rule-violation | L / generated | defect, ambiguity | 1/3 dynamic output classes | open / high |
+| 17 · [`public-page-seo-head`](#public-page-seo-head) | rule-violation | P / ui | defect, ambiguity | 5/7 page families on inspected representatives | open / high scoped |
+| 18 · [`forms-configurable-fields-accessible-feedback`](#forms-configurable-fields-accessible-feedback) | rule-violation | P / ui | defect | 10/10 lack explicit association, one type omits help | open / high |
+| 19 · [`blog-taxonomy-navigation-head`](#blog-taxonomy-navigation-head) | drift | P / ui | defect, ambiguity | 1/2 taxonomy link roles | open / high source |
+| 20 · [`analytics-request-policy-conformance`](#analytics-request-policy-conformance) | rule-violation | K / http | defect | restricted | open / medium |
+| 21 · [`extension-example-registration-idempotence`](#extension-example-registration-idempotence) | rule-violation | O / host-example | defect | 1/1 under reusable registration contract | open / high |
+| 22 · [`auth-single-allauth-mount`](#auth-single-allauth-mount) | rule-violation | A / ui | collision, tax | 2 branches claim the same paths | open / high core, unknown downstream use |
+| 23 · [`release-testpypi-promotion`](#release-testpypi-promotion) | rule-violation | U / release | ambiguity, tax | 1/2 staged publish paths | open / high |
+| 24 · [`workspace-static-roster-scope`](#workspace-static-roster-scope) | rule-violation | N / validation | ambiguity, tax | 3/4 contexts omit one eligible package, all inherit fixed dispatch | open / high |
+| 25 · [`core-module-name-references`](#core-module-name-references) | rule-violation | C / modules | ambiguity, tax | 3 unlisted / 13 prior scoped sites | decided / high |
+| 26 · [`module-enabled-switch`](#module-enabled-switch) | rule-violation | B / modules | ambiguity | 1/12 adapter families, configured profile | open / medium |
+| 27 · [`cli-compose-target-identity`](#cli-compose-target-identity) | drift | A / cli | defect, ambiguity | 1/2 startup routes in that context | open / medium |
+| 28 · [`module-json-action-input-policy`](#module-json-action-input-policy) | rule-violation | H / http | ambiguity | 2 actions compared with body-consuming peers | open / high |
+| 29 · [`cli-development-child-exit-contract`](#cli-development-child-exit-contract) | rule-violation | J / cli | ambiguity | 2/6 development wrappers | open / high |
+| 30 · [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics) | drift | K / cli | ambiguity, tax | 2/4 captured backend command contexts | open / high |
+| 31 · [`cli-remove-keep-data-option-contract`](#cli-remove-keep-data-option-contract) | rule-violation | O / cli | ambiguity, tax | 1/2 help variants | open / high |
+| 32 · [`starter-rendering-guides-current`](#starter-rendering-guides-current) | drift | O / ui | ambiguity, tax | current-facing instructions and discovery copy | open / high |
+| 33 · [`forms-required-control-semantics`](#forms-required-control-semantics) | drift | P / ui | ambiguity, tax | 3/9 comparable visible scalar controls | open / high |
+| 34 · [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) | rule-violation | B / modules | tax | 4/5 snapshot producers | open / high source, medium cost |
+| 35 · [`coordinated-release-build-roster`](#coordinated-release-build-roster) | rule-violation | U / release | tax | 1/6 build entry points | open / high |
+| 36 · [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity) | drift | U / release | tax | 5 stations, four effective strategy groups | open / high |
+| 37 · [`generated-lockstep-floor-release-patch`](#generated-lockstep-floor-release-patch) | rule-violation | R / generated | ambiguity, tax | 1/2 derivations under a nonzero patch | open / high source |
+| 38 · [`root-poetry-venv-scope`](#root-poetry-venv-scope) | rule-violation | N / validation | ambiguity, tax | 2/17 package manifests | open / high source, medium cost |
+| 39 · [`orgs-view-as-kit-controls`](#orgs-view-as-kit-controls) | rule-violation | P / ui | tax | 1/9 normal page families | open / high |
+| 40 · [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation) | rule-violation | O / modules | ambiguity, tax | 1/3 compared module access guides | open / high |
 
-| Priority / ID | Kind | Aspect / population | Cost | Affected / applicable | Status / confidence |
-|---|---|---|---|---|---|
-| 1 · `core-module-name-references` | rule-violation | C (B, N) / core-module-name-sites | ambiguity, tax | 10 listed sites plus 3 unlisted `.quickscale/backups/` path segments | open / high (cost: medium) |
-| 2 · `module-runtime-step-help-text` | rule-violation | R (L) / project-contract-steps | ambiguity | 1 commit (SA468), 1 module (backups) | open / medium |
-| `post-redirect-get` | drift | P / modules handling HTML POSTs | defect | 1 of 6 at audit basis | resolved / high |
-| prior `manifest-declared-surface` | rule-violation | L / manifest-wiring-fields | — | 0 of 4 | resolved / verification unknown |
-| prior `core-cli-module-knowledge` | drift | C / modules | tax | accepted scope; trigger not fired | accepted / source-confirmed |
-
-Items 1 and 3–11 are resolved by SA435 and SA460–SA467; Item 2 stays open on its scheduled retirements. Item numbers are section labels, and priority is the table order above.
+Prior unverified IDs and remaining pairs appear in §§10 and 12.
 
 ## 4. Aspect sections
 
 ### A — Identity and shared namespaces
 
-| Effective value / state | Members / count | Source |
-|---|---|---|
-| present: manifest/package 0.90.0; package `quickscale_modules_<m>`; label `quickscale_<m>` | modules / 12 | Every `module.yml`, `pyproject.toml`, `apps.py` |
-| present: matching URL app namespace `quickscale_<m>` | analytics, auth, billing, blog, CRM, forms, listings, notifications, orgs, social / 10 | Respective `urls.py:app_name` |
-| not-applicable: no ordinary public module URLconf | backups, storage / 2 | Admin/adapter routes; storage's MarkdownX mount is a shared guarded URLconf |
+<a id="modules-a"></a>
 
-**Already consistent:** package identity, Django label, and public stem are one family; the env rename is complete; package/label target slices remain unscheduled and accepted. **Items:** none. **Unknowns / exceptions:** database truncation and dynamic identifier lifetime were not exhaustively traced; vendor/admin exceptions remain explicit. No collision was established.
+#### modules / A
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | 12 declared app and package names align with discovery. Core and kit module names are governed by a scoped exception table. Persisted names and distributable names occupy distinct scopes. | module_catalog.py:48–108, module_conventions rules 2/33/37 | Scope is declared module identities and the reopened rule 37 sites. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Scope is declared module identities and the reopened rule 37 sites.
+
+<a id="cli-a"></a>
+
+#### cli / A
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | 22 named help nodes unique. Development startup and service lookup identities differ between documented entry points in one checked context. | main.py:26–63, cli_help.py, docker_workflows.md:18–27 | Scope is CLI path and backend target selection. |
+
+**Qualifying differences.** [`cli-compose-target-identity`](#cli-compose-target-identity)
+
+**Unknowns and scope.** Scope is CLI path and backend target selection.
+
+<a id="ui-a"></a>
+
+#### ui / A
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Both auth include branches traced and starter Profile route ownership reviewed. | auth/module.yml:100–108, auth urls.py:13–19, rule 41 | Downstream reverse use and whole generated resolver remain. |
+
+**Qualifying differences.** [`auth-single-allauth-mount`](#auth-single-allauth-mount)
+
+**Unknowns and scope.** Downstream reverse use and whole generated resolver remain.
+
+<a id="generated-a"></a>
+
+#### generated / A
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | All three package naming inputs traced. Fixed and variable output paths share one destination filesystem. | config_schema.py:141–178,220–245, emission_mapping.py:168–227 | Scope is package versus scaffold root collisions. |
+
+**Qualifying differences.** [`generated-package-tests-namespace`](#generated-package-tests-namespace)
+
+**Unknowns and scope.** Scope is package versus scaffold root collisions.
 
 ### B — Configuration and feature policy
 
-| Effective value / state | Members / count | Source |
-|---|---|---|
-| present: generic settings registration from `ready`; own `is_enabled` exported | modules / 12 | `apps.py`, `services.py`; core runtime conventions |
-| present: private frozen snapshot with `from_settings` | analytics, billing, notifications, social / 4 | Each `_settings.py` |
-| present: private builder over a core-owned snapshot type | backups / 1 | `_settings.py`; core backup policy snapshot |
-| unknown/not required by a demonstrated caller: multi-setting snapshot | auth, blog, CRM, forms, listings, orgs, storage / 7 | Direct settings access does not require one |
+<a id="modules-b"></a>
 
-**Already consistent:** all twelve manifest/registration cells; no runtime fallback inferred from a mapping accessor; `QS_*` settings and retired-name refusal are consistent. **Items:** none. **Unknowns:** every projected default, override, secret rotation/reload path and actual deployment use; no claim that all runtime readers were proved conforming.
+#### modules / B
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12 enable declarations inspected. Default adapter settings are compared by source checks. Four of five snapshot producers cast scalars. A supported non-default notifications case diverges on retention. | module_conventions rules 1/3/42, test_module_off_switch_parity.py:26–84 | Full derived-option, override and runtime boot matrix pending. |
+
+**Qualifying differences.** [`module-enabled-switch`](#module-enabled-switch), [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion)
+
+**Unknowns and scope.** Full derived-option, override and runtime boot matrix pending.
+
+<a id="deployment-b"></a>
+
+#### deployment / B
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Both effective production cache choices and migration environment reviewed. Launch command markers are one-shot by decision. | decisions.md:509–555, production.py.j2:253–282 | Full deployment overrides and rollback remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full deployment overrides and rollback remain.
 
 ### C — Dependencies and layering
 
-| Required module value / state | Members / count | Manifest anchor |
-|---|---|---|
-| present `required_modules: []` | backups, notifications, storage / 3 | Respective `module.yml` |
-| present `[orgs]` | analytics, auth, billing, CRM, social / 5 | Respective `module.yml` |
-| present `[orgs, storage]` | blog, listings / 2 | Respective `module.yml` |
-| present `[analytics, notifications, orgs]` | forms / 1 | `module.yml` |
-| present `[auth, notifications]` | orgs / 1 | `module.yml` |
+<a id="modules-c"></a>
 
-| Kit dependency / state | Members / count | Source |
-|---|---|---|
-| present in manifest and pyproject; seven templates load `qs_ui` | auth, billing, blog, CRM, forms, listings, orgs / 7 | `dependencies` and `pyproject.toml`; `templates/quickscale_orgs/*.html` |
+#### modules / C
 
-**Already consistent:** all twelve carry bare `required_modules` and package-only `dependencies`; every module declares `quickscale-core`; declared dependency names have pyproject specs; the layer table governs imports and capability vocabulary. **Items:** none (the prior `orgs-ui-kit-dependency` is resolved). **Accepted:** `core-cli-module-knowledge`, rule 37's reasoned exceptions; trigger remains a thirteenth module or new module-named apply step. **Unknowns:** dynamic imports/reference closure and inverse runtime-package equality; see residual work.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12 manifests and dependency declarations reconciled. Auth/orgs installation closure is deliberate and the direct import direction stays separately governed. | manifest/required_modules.py:70–84,130–169, module_conventions rules 39/43 | Full dynamic reference and extension dependency census pending. |
 
-### D — Public service semantics
+**Qualifying differences.** [`core-module-name-references`](#core-module-name-references)
 
-| Value / state | Members / count | Source |
-|---|---|---|
-| present `services.__all__` and own enabled question | modules / 12 | Every `services.py`; core package-service resolver |
-| selected refusal raises module error | blog, CRM, listings, storage, billing / 5 | Service mutators; billing client |
-| deliberate result/completion variants | analytics best-effort capture; notifications durable logical message plus delivery status; backups recovery/launch APIs / 3 | `decisions.md`; respective services |
-| present extension-class behavior contract | notifications / 1 | `extension.py`; `get_extension("notifications")` |
-| unknown: full exported semantics | auth, forms, orgs, social / 4 | Export census is not every-path proof |
+**Unknowns and scope.** Full dynamic reference and extension dependency census pending.
 
-**Already consistent:** explicit service publication, keyword-only signatures, role-sensitive completion, and the notifications extension class. **Items:** none. **Exceptions:** analytics' best-effort result and notification logical acceptance differ by purpose; notifications is the only extension-class module. **Unknowns:** notification validation/template errors at API boundaries; exported classes alone do not prove a reachable unmapped failure.
+### D — Public surface and semantic contracts
 
-**Organization creation (D.2):**
+<a id="modules-d"></a>
 
-| Effective ordinary SaaS creation / state | Members / count | Source |
-|---|---|---|
-| present: first creation creates an owner membership; an existing ordinary member is refused at the shared boundary | HTML `OrgCreateView`, JSON `OrgApiListCreateView.post` / 2 | Shared `OrgCreateForm` → service guard; focused policy tests |
-| present: pair uniqueness is per user/organization; ordinary creation additionally refuses any existing membership | both transports / 2 | Model/service; creation tests |
-| unknown: future multi-membership acquisition roles | invitation/admin paths / 2 | Separate sanctioned contexts; not this creation subgroup |
+#### modules / D
 
-**Already consistent:** both transports share the creation form, transactional service guard, and first-organization-only rule. **Items:** none. **Exceptions / unknowns:** invitation acceptance and operator membership add remain separate; no global user-membership uniqueness is prescribed.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12/12 services.py have explicit __all__, with 232 names including operations, types and constants. Selected signatures and returned values were traced. | module_conventions rules 4/23 and services.py declarations | Full downstream distribution and failure cases pending. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full downstream distribution and failure cases pending.
+
+<a id="cli-d"></a>
+
+#### cli / D
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Status plus four DR commands expose designated JSON. Other fourteen leaves do not. Staged failure and captured subprocess output checked. | status_command.py:63–70,136, dr_commands.py:80,133,380,538 | Full schema, subprocess stream and long-running failures remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full schema, subprocess stream and long-running failures remain.
 
 ### E — Authorization and trust
 
-| Inspected role / state | Members / count | Source |
-|---|---|---|
-| present public system-org read mixin | blog, listings, social / 3 | Respective public-read mixins |
-| present no-tenant-read presentation marker | billing, forms / 2 | `PublicReadPresentationMixin` users |
-| present shared tenant-admin contract / selected class review | 20 tenant-model admins (prior census; not re-counted this pass) | Orgs admin bases and prior-ID rechecks |
-| present: shell renders the orgs VIEW-AS banner once while active, inert without orgs | six module shells + theme / 7 | `{% qs_shell_banner %}` in `base.html.j2`; module bases carry no include |
+<a id="cli-e"></a>
 
-**Already consistent:** public-read roles are distinct documented contracts; operator admin and ordinary content authority differ. **Items:** none (the prior `view-as-banner-coverage` is resolved). **Unknowns:** full host/custom view overrides and deployed staff/operator assumptions; no new security-conformance claim is made. The necessary private security evidence remains outside this report.
+#### cli / E
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Commands use a shared cancellation boundary. Native vs container DDL role behavior inspected. | decisions.md:509–555, interaction.py, development_commands.py | Full vendor trust and operator privilege contexts remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full vendor trust and operator privilege contexts remain.
+
+<a id="http-e"></a>
+
+#### http / E
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 46 ordinary JSON identities partition as 43 authenticated and 3 explicitly public. There are also two signed webhook identities and one CSV path. Checked representative settings and roles. | decisions.md JSON base contract, module_conventions rules 9/26/44 | Full role/path matrix, downstream overrides and sensitive policy leads remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full role/path matrix, downstream overrides and sensitive policy leads remain.
 
 ### F — Effects and transactions
 
-| Effective selected path / state | Members / count | Source |
-|---|---|---|
-| present `on_commit` for inspected post-write effects | notifications, forms, orgs, social, blog, CRM / 6 | Respective services/views/receivers |
-| explicit vendor-before-write exception | billing / 1 | Rule 21; checkout/reservation services |
-| purge authority / restore preflight | orgs + backups / 2 | Database purge history and restore preflight |
-| unknown: full effect closure | analytics, auth, backups, listings, storage / 5 | Unread paths not called absent |
+<a id="http-f"></a>
 
-**Already consistent:** the effect owner schedules inspected callbacks; a purge history row is written in the deletion transaction and restore refuses an unreconciled point. **Items:** none. **Unknowns:** not all rollback negatives were read; no tests were run.
+#### http / F
 
-### G — Model basics and extensions
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Selected domain writes and notification/provider effects were traced. Provider initiation and post-commit callbacks have distinct boundaries. | module_conventions rule 21, billing _webhooks.py:100–148, notifications services.py:191–236 | Full rollback/failure evidence pending. |
 
-| Source value / state | Members / count | Source |
-|---|---|---|
-| concrete tenant inheritance / approved Meta inheritance | billing 4, blog 4, CRM 7, forms 4, listings 1, social 2 / 22 | Each `models.py`; approved bases |
-| other concrete model roles | auth 1, backups 3, billing 3, blog 1, notifications 4, orgs 4 / 16 | Account/global/provider/configuration contexts |
-| no concrete models | analytics, storage / 2 | Source file census |
-| explicit abstract extension bases | orgs `TenantModel`, listings `AbstractListing`, social `BaseSocialItem` / 3 | Respective models |
+**Qualifying differences.** None in this checked scope.
 
-**Already consistent:** 38 concrete plus 3 abstract classes; tenant markers preserve extension invariants; settings mirrors and provider inbox rows differ in purpose. **Items:** none. **Exceptions:** singleton ordering and unnamed indexes on approved abstract models; concrete subclasses own index names. **Unknowns:** full field semantics, storage constraints, migration sequencing and rollback were not executed.
+**Unknowns and scope.** Full rollback/failure evidence pending.
 
-### H — API/protocol shape
+### G — Data model basics
 
-| Effective collection value / state | Members / count | Source / consumer |
-|---|---|---|
-| present bare paged arrays via setting-owned core paginator | CRM 7, forms 2, billing 2, orgs 1 / 12 | Module views/serializers; core paginator |
-| denominator | 12 | 12 paged / 0 unpaged / 0 unknown for this aspect |
+<a id="modules-g"></a>
 
-**Already consistent:** twelve first-class collections share the effective contract; the shipped-corpus detector pins the twelve; `OrgApiListCreateView` returns one bare page. **Items:** none (the prior `http-api-shape` remains resolved). **Exceptions / unknowns:** composite members document, upload/parser endpoints, provider-signature webhooks and detail documents are outside the collection role; a concurrency/cursor-stability guarantee is not claimed.
+#### modules / G
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 40 concrete model types, 40 display methods, 36 effective default orderings and four allowed omissions. 15 user relations, with 12 SET_NULL and three documented exceptions. | Module model sources, module_conventions rules 13/14/27 | Complete relationship and migration semantics remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete relationship and migration semantics remain.
+
+### H — API and protocol shape
+
+<a id="http-h"></a>
+
+#### http / H
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 48 JSON route identities plus one CSV. All 14 first-class collections use shared pagination and unique effective ordering. Parser and provider paths differ in scoped cases. | module_conventions rules 9/26, conventions.py, test_collection_ordering_contract.py | Full protocol/version/error matrix remains. |
+
+**Qualifying differences.** [`api-nested-note-object-validation`](#api-nested-note-object-validation), [`billing-webhook-retry-error-class`](#billing-webhook-retry-error-class), [`module-json-action-input-policy`](#module-json-action-input-policy)
+
+**Unknowns and scope.** Full protocol/version/error matrix remains.
 
 ### I — Outbound integrations
 
-| Client role / state | Members / count | Source |
-|---|---|---|
-| present module provider client | analytics PostHog, billing Stripe, notifications Anymail/Resend, storage S3 / 4 | Respective services/clients |
-| present policy passed to core DR engine | backups / 1 | `_settings.py`, persistence port |
-| not-applicable to this direct-client subgroup | auth, blog, CRM, forms, listings, orgs, social / 7 | Delegation/framework paths |
+<a id="http-i"></a>
 
-**Already consistent:** module credentials/client responsibilities follow purpose; email senders delegate. **Items:** none. **Unknowns:** SDK/proxy effective timeout and retry defaults, total deadlines and provider runtime behavior. Different numeric budgets were not treated as drift without a shared requirement.
+#### http / I
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Stripe, Anymail/Resend and analytics adapter paths sampled for outbound error translation. Providers differ by capability and ownership. | decisions.md operational provider rules, billing _stripe_client.py, notifications and analytics services.py | Complete budget and actual upstream delivery behavior remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete budget and actual upstream delivery behavior remain.
 
 ### J — Commands and jobs
 
-Public command membership remains: backups create, dr_adapter_call, pin, prune, record_verification, report, restore, sync_media, validate (9); orgs check_tenant_isolation, create_site_org, promote_to_saas, purge_organization (4); forms seed_presets, anonymize_submissions (2); billing reconcile_checkouts (1); storage media_inventory (1).
+<a id="cli-j"></a>
 
-| Named aspect / value | Members / count | Source |
-|---|---|---|
-| present trigger manual by default; shared scheduled-off helper first | backups create/prune, forms anonymize_submissions / 3 | Command files; core helper |
-| not-applicable scheduled promise | remaining public commands / 14 | Flag census; operator/manual roles |
-| present expected-error translation in inspected paths | backups 9, orgs 4, storage 1 / 14 | Command sources |
-| present caught provider errors then CommandError after the summary | billing reconcile_checkouts / 1 | Command; tests |
-| not-applicable deeper expected-error translation | forms two commands / 2 | Private helpers have no expected-failure branch |
+#### cli / J
 
-**Already consistent:** all 17 flags censused; seven explicit `--json` commands; no retired selector spelling found. **Resolved:** `command-failure-exit-contract`. **Unknowns:** the error table certifies only named paths; scheduled-off applies to scheduled provenance.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 19 leaves and 3 groups enumerated. Six dev wrappers, six prompt workflows and four DR commands examined. | implementation_contract.md:139–175, test_help_tree.py:38–92 | Remaining exceptional exits and cancellation/signal handling. |
 
-| Effective terminal decline / state | Members / count | Source |
-|---|---|---|
-| present abort / exit 1 | plan, apply, update, remove, push, deploy railway / 6 | Shared abort; reviewed six-workflow suite |
+**Qualifying differences.** [`cli-dr-execute-failure-exit`](#cli-dr-execute-failure-exit), [`cli-local-schema-migration-role`](#cli-local-schema-migration-role), [`cli-apply-docker-migration-phase`](#cli-apply-docker-migration-phase), [`cli-development-child-exit-contract`](#cli-development-child-exit-contract)
 
-**Already consistent:** the shared abort covers every terminal decline; noninteractive flags deliberately cover four workflows. **Resolved:** `deploy-cancellation-exit-code`. **Exceptions:** completed idempotent no-op apply is success; declining an optional feature while continuing is not terminal cancellation.
+**Unknowns and scope.** Remaining exceptional exits and cancellation/signal handling.
 
-### K — Observability semantics
+<a id="django-commands-j"></a>
 
-| Source value / state | Members / count | Source |
-|---|---|---|
-| present local logger; inspected splits preserve facade channels | analytics, auth, billing, blog, forms, listings, notifications, orgs / 8 | Services; split-facade loggers |
-| local `getLogger` absent in source search | backups, CRM, social, storage / 4 | Module source search; core/caller logging may apply |
+#### django-commands / J
 
-**Already consistent:** no equal telemetry name with demonstrated differing unit or meaning found. **Items:** none. **Unknowns:** complete security/audit event `extra=` classification, dashboards and redaction review; local logger absence imposes no demonstrated cost.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 19 command classes and flags searched. Three scheduled commands use one helper. Three DB-only mutating commands offer preview and two own their batch atomic scope in called support. | module_conventions rule 17, rules_package.py:252–263, _package_commands.py:178–221,344–381 | Full error and dry-run effects across the broader set remain. |
 
-### L — Files, packaging, generation
+**Qualifying differences.** [`orgs-promotion-atomicity`](#orgs-promotion-atomicity)
 
-| Effective required files / state | Members / count | Source |
-|---|---|---|
-| present manifest, adapter, services, apps, `py.typed`, `poetry.toml`, pyproject, README | modules / 12 | Each module root/package; discovery |
-| present own public URL/templates only as applicable | purpose-dependent / 12 classified | Manifests and module files; rules 7/8/11/18 |
-| present `extension_surfaces`, `ui_contract`, `required_modules`, `dependencies` | modules / 12 | All manifests |
-| present four executable wiring fields; `spa_routes` refused by name with its replacement (SA423) | 4 fields / 0 divergent | `loader_derivation_rules.py:57-66`; negative control `test_manifest_loader.py:2727-2736` (not run) |
+**Unknowns and scope.** Full error and dry-run effects across the broader set remain.
 
-**Already consistent:** no placeholder module directories; one module-owned adapter source; required files present; the wiring schema is closed over live fields. **Items:** none current; `manifest-declared-surface` is resolved at source (`verification: unknown`, control unrun). **Unknowns/Exceptions:** emitted package/bundled-output parity was not generated or established; frozen migration helper copies are historical artifacts, not a demand to rewrite applied files.
+### K — Observability
 
-| Generated-template branch / state | Members / count | Source |
-|---|---|---|
-| present: generic admin shortcut tag and manifest `project_blocks`; no per-module page branch | theme/admin templates / generic | Generated admin templates; `quickscale_admin` tag |
-| present: explicit social module checks in the theme's public pages and the orgs import in the generated isolation test | 2 recorded rule 37 exceptions | `social/*.html.j2`; `tests/test_tenant_isolation.py.j2` |
+<a id="cli-k"></a>
 
-**Already consistent:** the remaining per-module generated references are recorded exceptions, not hidden branches. **Items:** none; historical `generated-module-branches` remains resolved/unverified. **Unknowns:** emitted-output guard was not run.
+#### cli / K
 
-### M — Tests and conformance evidence
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Four captured child contexts compared. Two preserve useful child diagnostics and two discard them. Interactive streams have a distinct path. | development_commands.py:508–551,565–591,621–642, _development_up_errors.py:110–123, _dr_adapter.py:45–65 | Broader vendor and log consumers remain. |
 
-| Evidence state / value | Members / count | Source |
-|---|---|---|
-| present test_apps and test_services | modules / 12 | Module tests directories |
-| present test_migrations | model-owning modules / 10 | Same; analytics/storage no models |
-| present isolation and RLS-boundary files | billing, blog, CRM, forms, listings, social / 6 | Respective tests; tenant counts |
-| present shared collection hooks | modules / 12 | Conftest imports |
-| present new extension/UI/env control suites | scripts / 3 suites | `test_extension_surfaces.py`, `test_ui.py`, `test_env_names.py` |
-| supplied-run-evidence | none / 0 | Historical narrative/source tests do not supply bound run results |
+**Qualifying differences.** [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics)
 
-**Already consistent:** automatic file discovery and purpose-based suite membership. **Items:** no new M item. **Unknowns:** all tests remain unrun; file presence does not establish behavioural inclusion or closure of prior resolutions.
+**Unknowns and scope.** Broader vendor and log consumers remain.
 
-### N/U — Tooling, gate parity, release trust
+<a id="http-k"></a>
 
-| Declared effective contexts | Named gates / count | Source |
-|---|---|---|
-| local serial+parallel, hosted, publish (no e2e trigger) | module-app-declaration, project-contract-vintage, gate-suites, website-migration-smoke, generated-deploy-posture, generated-project-automation, workflow-security, secret-scanning, module-conventions, split-facade-imports, migration-freeze, security-negative-probes, generated-workflow-lint, migration-hashes / 14 | `scripts/gate_registry.json` |
-| local+hosted+publish+e2e-trigger | core-compat, module-core-imports, org-context-primitives, csrf-exempt, dependency-vulnerabilities, security-static-analysis / 6 | Registry |
-| hosted only | check-commit-testimony / 1 | Registry |
-| local only | quality / 1 | Registry |
-| publish + e2e-trigger | frontend-proof, smoke-install, ui-snapshots / 3 | Registry |
-| publish only | check-module-seals / 1 | Registry |
+#### http / K
 
-All 26 partition 14+6+1+1+3+1; the local+hosted→publish implication holds. **Already consistent:** generated projections follow declared membership. **Resolved:** `publish-context-conformance`. **Exceptions:** local-only quality, hosted-only testimony, publish-only seals, and the publish+e2e visual/smoke lanes have different contexts. **Unknowns:** actual CI runs, required branch statuses, artifact provenance verification; no bad release established.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Selected request telemetry and provider receipt semantics inspected. | analytics README and services.py, provider receipt handlers | Full log fields, label and redaction coverage remain. |
 
-All 17 package versions align at 0.90.0 and Python 3.14. Release classes: core/CLI/convenience/UI kit (4) use coordinated public wheel publication; devtools (1) is maintainer-only; modules (12) use immutable split tags/embed. The publish order is core → UI → CLI → convenience. **Items:** none (the prior `orgs-ui-kit-dependency` is resolved). **Unknowns:** actual built-artifact binding and publication execution.
+**Qualifying differences.** [`analytics-request-policy-conformance`](#analytics-request-policy-conformance)
 
-### O — Documentation/governance
+**Unknowns and scope.** Full log fields, label and redaction coverage remain.
 
-| Effective source value / state | Members / count | Source |
-|---|---|---|
-| present required README headings and five Extending subsections | modules / 12 | Every README; conformance harness |
-| present current doc-index link | docs-content / 42 | `docs/index.md`; tracked-doc discovery |
-| present four-surface extension table and rule 52 | extension guide / 1 | `module-extension.md`; all manifests |
-| present authoring checklist | extension guide / 1 | `module-extension.md:548-771`; the current core edit list |
-| present declared README extension answers | template-declaring modules / 9 | Manifests and READMEs; all nine answers name their surface |
-| absent stale rule-31/seam/client-hook references | retirement-surfaces / 16 | prior `spa-retirement-residue` (resolved); guard in `scripts/module_conventions/_docs_references.py` |
+### L — Files, packaging and generation
 
-**Already consistent:** required outlines, indexed naming plan, generic loader admission, and the four-surface model. **Resolved:** `module-manifest-absence-guidance`, `spa-retirement-residue`. **Items:** none. **Unknowns:** full README option/flag prose and every relative-link consumer were not revalidated by a run; historical navigation repair stays source-observed.
+<a id="modules-l"></a>
 
-### P/Q — Frontend policy and presentation
+#### modules / L
 
-| Effective surface / state | Members / count | Source |
-|---|---|---|
-| present templates-first shell, no SPA routes, project-owned nav, kit tags | theme / 1 | Theme `base.html.j2`; generated pages |
-| present module page bases extending the shell with kit tags | analytics, auth, billing, blog, CRM, forms, listings, orgs / 8 | Respective base/page templates |
-| present ordinary-user organization list, no selector, session-authority dashboard/select | saas-selection-ui / 2 | `org_list.html`; orgs views |
-| present: shell renders the VIEW-AS banner once while active | analytics, billing, blog, CRM, listings, orgs, theme / 7 | prior `view-as-banner-coverage` (resolved) |
-| present declared islands only (blog reading progress) | blog / 1 | Manifest; `qs_island`; Vite shim |
-| theme translation tags, no locale catalogs | theme / 1 | Social/theme templates; default language |
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | 12/12 module manifests, pyprojects and READMEs present. Manifest settings and extension vocabularies are closed by rule. | module-extension.md:497–540,544–650, module_conventions rule 52 | Source layout only. Built contents covered in U. |
 
-**Already consistent:** selected client calls use the kit and server-rendered pages; loading/error/empty/success states were read on the org list; islands are declared and per-page. **Items:** none (the prior `view-as-banner-coverage` is resolved). **Exceptions:** solo hides SaaS surfaces; operator VIEW-AS is separately sanctioned; public pages that render a POST form or CSRF token stay private even when marked for caching. **Unknowns:** whole theme accessibility, stale/account races, all mutation states and custom project themes; module template i18n tags remain a pending lead.
+**Qualifying differences.** None in this checked scope.
 
-### R — Compatibility, rollout, retirement
+**Unknowns and scope.** Source layout only. Built contents covered in U.
 
-| Effective declaration / state | Members / count | Source |
-|---|---|---|
-| present manual class, content_check declared | 96 contract IDs | `project_contract.yml`; 268 nested instructions |
-| present informational class | 21 IDs | Same declaration |
-| present managed class | 3 IDs | Same declaration |
-| present package class | 16 IDs | Same declaration |
-| region class | absent / 0 | Closed vocabulary permits it; no current step uses it |
-| retired SPA cleanup step present | `sa390-spa-retirement` / 1 | Project contract; release note |
+<a id="generated-l"></a>
 
-Denominator 136 IDs; no duplicate top-level ID. The class counts and 177 target total are the current declaration after SA463; the `c0fbb0d5` basis had 132 steps and 166 traced manual pairs, retained in the reconciliation history. **Already consistent:** class vocabulary agrees across loader/gate; all manual steps declare a check; module manifests/pyprojects share the release stamp. **Items:** none; `manifest-declared-surface` and `spa-retirement-residue` are resolved. The historical `sa235-module-shell-routes-v2` step (minimum 0.89.0) still tells an older project to regenerate routes from `spa_routes` (`project_contract.yml:377`); the later `sa390-spa-retirement` step supersedes it for any project crossing 0.90, and dated contract text may name retired artifacts (Proposed rule 4 of the prior run), so this is consistent by design. The contract's own steps are correctly classed. **Unknowns:** whether every content/hash predicate proves all prose obligations; actual adoption, downgrade/restore results.
+#### generated / L
 
-| Contract-step layout (L) / state | Count / value | Source |
-|---|---|---|
-| top-level IDs / nested adoption instructions | 136 / 268 | `project_contract.yml` |
-| class vocabulary | 96 manual, 21 informational, 3 managed, 16 package, 0 region | Same |
-| content checks / package minimums | 96 / 16 | Same |
-| duplicate IDs | 0 | Same |
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 88 source template files discovered, 87 mapped and one excluded theme README. Two of three dynamic output classes are declared in the map. | generated_file_ownership.md:50–64,151–157, emission_mapping.py:230–318 | Emitted combinations and historical actual output remain. |
 
-### S — Asynchronous work and delivery
+**Qualifying differences.** [`dynamic-island-output-ownership`](#dynamic-island-output-ownership)
 
-| Effective role / state | Members / count | Source |
-|---|---|---|
-| incoming provider event dedupe/ordering path present | billing, notifications / 2 | Billing services/locks; notification webhooks |
-| post-commit senders | forms, orgs / 2 | F table paths |
-| background operation launch | backups / 1 | DR services |
-| best-effort SDK queue | analytics / 1 | Analytics services |
-| not-applicable to named delivery subgroup | auth, blog, CRM, listings, social, storage / 6 | Selected local synchronous effect paths |
+**Unknowns and scope.** Emitted combinations and historical actual output remain.
 
-**Already consistent:** notification logical acceptance is not provider delivery; incoming dedupe does not promise exactly-once outgoing effects. **Items:** none. **Unknowns:** reply-lost sends, replay windows and recovery; no uniform safeguard invented solely from missing evidence.
+### M — Tests and conformance
 
-### T — Lifetime, capacity, recovery
+<a id="modules-m"></a>
 
-| Effective role / state | Members / count | Source |
-|---|---|---|
-| cached client replacement/shutdown path | analytics / 1 | Analytics services |
-| operation/framework client ownership | billing, notifications, storage / 3 | I table paths |
-| background child ownership/recovery | backups / 1 | DR services |
-| unknown broader member lifetime | auth, blog, CRM, forms, listings, orgs, social / 7 | No common numerical policy inferred |
+#### modules / M
 
-**Already consistent:** workload-specific ownership can differ. **Items:** none. **Unknowns:** total SDK deadlines/cleanup, fleet capacity and restored deployment behavior. Analytics failed initialization still caches a disabled client until settings/process changes; without an eventual-retry promise this is a residual question, not confirmed drift.
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Source guards for manifest, startup settings, snapshots, commands and test scope reviewed. Hosted tests did not run during this audit. | module_conventions rule 40, scripts/check_module_conventions.py | Full rule-by-rule control acceptance and branch requirement evidence remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full rule-by-rule control acceptance and branch requirement evidence remain.
+
+<a id="ui-m"></a>
+
+#### ui / M
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 4 browser proof groups, 7 data-free route entries and two in-use React parity peers reviewed from source. | public-pages.spec.ts, test_kit_island_parity.py:63–112 | Actual browser checks and future usage discovery remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Actual browser checks and future usage discovery remain.
+
+<a id="validation-m"></a>
+
+#### validation / M
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 17 package manifests inventoried and three module test runner entry contexts traced. Dedicated profiles serve intentional restricted or privileged purpose. | validation_policy.md:175–215,230–311, Makefile:493–615,692–834 | Effective execution and full policy controls unavailable. |
+
+**Qualifying differences.** [`scoped-module-test-profile`](#scoped-module-test-profile)
+
+**Unknowns and scope.** Effective execution and full policy controls unavailable.
+
+### N — Tooling and parity
+
+<a id="validation-n"></a>
+
+#### validation / N
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Four full contexts and 26 registered gates inventoried. Full lint/type scope, environment scan, coverage and frontend lint compared. | gate_registry.json, check_gate_parity.py, validation_policy.md | Actual required checks and undeclared control discovery remain. |
+
+**Qualifying differences.** [`coverage-policy-context-parity`](#coverage-policy-context-parity), [`rendered-frontend-lint-publish-parity`](#rendered-frontend-lint-publish-parity), [`workspace-static-roster-scope`](#workspace-static-roster-scope), [`root-poetry-venv-scope`](#root-poetry-venv-scope)
+
+**Unknowns and scope.** Actual required checks and undeclared control discovery remain.
+
+### O — Documentation and governance
+
+<a id="modules-o"></a>
+
+#### modules / O
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12/12 READMEs and description fields checked for current client claims and selected access/on-off guidance. Forms access matrix differs from the effective challenge. | module-extension.md, module README/manifest pairs, docs Command Parity test | Full authoring and maintained prose claims remain. |
+
+**Qualifying differences.** [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation)
+
+**Unknowns and scope.** Full authoring and maintained prose claims remain.
+
+<a id="cli-o"></a>
+
+#### cli / O
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Help tests discover visible commands and require examples/options. Current remove and launcher guidance compared with runtime. | test_help_tree.py:38–92, test_docs_command_parity.py:33–56,94–114,232–256 | Emitted and maintained docs beyond verified examples remain. |
+
+**Qualifying differences.** [`cli-remove-keep-data-option-contract`](#cli-remove-keep-data-option-contract)
+
+**Unknowns and scope.** Emitted and maintained docs beyond verified examples remain.
+
+<a id="ui-o"></a>
+
+#### ui / O
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Current user manual, generated README and advertised module rendering were compared to shipped Django entry points. | implementation_contract.md:124–136, frontend.md, generated README.md.j2 | All historical/downstream copies remain. |
+
+**Qualifying differences.** [`starter-rendering-guides-current`](#starter-rendering-guides-current)
+
+**Unknowns and scope.** All historical/downstream copies remain.
+
+<a id="generated-o"></a>
+
+#### generated / O
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Current generated setup and runtime guides were compared with selected emitted settings and route choices. | generated_project_structure.md, README.md.j2, OPERATIONS.md.j2 | Remaining instructions and adopters. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Remaining instructions and adopters.
+
+<a id="host-example-o"></a>
+
+#### host-example / O
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | One linked extension example under its explicit registration invariant. Automatic project generation is excluded today. | examples/client_extensions/README.md:5–17, module-extension.md:45–64 | External copies remain beyond repository visibility. |
+
+**Qualifying differences.** [`extension-example-registration-idempotence`](#extension-example-registration-idempotence)
+
+**Unknowns and scope.** External copies remain beyond repository visibility.
+
+### P — Frontend and clients
+
+<a id="ui-p"></a>
+
+#### ui / P
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12/12 module UI declarations, nine shell page families and three other roles. Seven SEO families, ten visible Forms kinds and all six Profile actions checked in scope. | design_system.md:85–95,143–179, shared-design-system.md:166–174 | Exhaustive routes, noindex and browser/assistive evidence remain. |
+
+**Qualifying differences.** [`forms-option-checkbox-single-value`](#forms-option-checkbox-single-value), [`billing-dashboard-subscription-actions`](#billing-dashboard-subscription-actions), [`starter-auth-links-by-route`](#starter-auth-links-by-route), [`public-page-seo-head`](#public-page-seo-head), [`forms-configurable-fields-accessible-feedback`](#forms-configurable-fields-accessible-feedback), [`blog-taxonomy-navigation-head`](#blog-taxonomy-navigation-head), [`forms-required-control-semantics`](#forms-required-control-semantics), [`orgs-view-as-kit-controls`](#orgs-view-as-kit-controls)
+
+**Unknowns and scope.** Exhaustive routes, noindex and browser/assistive evidence remain.
+
+<a id="deployment-p"></a>
+
+#### deployment / P
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| inert | Production cache configurations concern service initialization. The generated frontend has its own population. | generated production settings and deployment docs | No repeated user interface in this population. |
+
+### Q — Locale and presentation
+
+<a id="ui-q"></a>
+
+#### ui / Q
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | One default language and mixed translation markup. No shipped second language identified. | design_system.md:154–157, generated settings/base, module templates | Complete locale and page format census remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete locale and page format census remains.
+
+<a id="release-q"></a>
+
+#### release / Q
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| inert | Build stations allocate package and artifact identity. Locale presentation is not part of their shared contract. | gate_registry.json, publish_procedure.md | No locale-carrying interface in this population. |
+
+### R — Compatibility and retirement
+
+<a id="modules-r"></a>
+
+#### modules / R
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 12 current shipped modules match the catalog and package targets. Older generated callers retain user-owned frontend behavior. | module-extension.md:530–540, module_catalog.py:48–108 | Full installation/version/removal matrix remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full installation/version/removal matrix remains.
+
+<a id="cli-r"></a>
+
+#### cli / R
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Three pending-journal refusal consumers plus update recovery traced. Remove rechecks under the lock while apply/deploy check early only. | plan-apply-system.md:202, _context_contract.py, _steps.py, deployment_commands.py, remove_command.py | Complete prior-project recovery matrix remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete prior-project recovery matrix remains.
+
+<a id="ui-r"></a>
+
+#### ui / R
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | New pages use Django templates and islands. Older projects adopt by vintage and own their copied starter files. | decisions.md:214–263, project_contract.yml:1490–1538 | Donor and mixed-release behavior remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Donor and mixed-release behavior remains.
+
+<a id="generated-r"></a>
+
+#### generated / R
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Core floor consumers were compared. Checked release has a zero patch. Project-owned files keep adoption policy. | runtime_pins.py:41–53, check_release_published.py:108–128 | Older consumers and lockfile combinations pending. |
+
+**Qualifying differences.** [`generated-lockstep-floor-release-patch`](#generated-lockstep-floor-release-patch)
+
+**Unknowns and scope.** Older consumers and lockfile combinations pending.
+
+<a id="adoption-r"></a>
+
+#### adoption / R
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | 150 declarations indexed, including 107 manual, 19 package, 21 informational and 3 managed. 282 nested adoption entries. Historical applicability gate reverified. | project_contract.yml:1–123, adoption_checks.py:583–716, _vintage_adoption.py:102–119 | Individual manual acceptance and old project state replay remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Individual manual acceptance and old project state replay remain.
+
+### S — Asynchronous delivery
+
+<a id="modules-s"></a>
+
+#### modules / S
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| pending | Non-HTTP post-commit callbacks and scheduled delivery need a complete comparison. | module_conventions rules 16/17/21 | Review effective retries, queues and cancellation. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Review effective retries, queues and cancellation.
+
+<a id="http-s"></a>
+
+#### http / S
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Two signed boundary handlers traced through ordinary validation, ignored/duplicate receipt and provider failure branches. | module_conventions rule 26, billing and notifications webhook files | Real provider redelivery and ordering remain unknown. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Real provider redelivery and ordering remain unknown.
+
+### T — Runtime lifetime and recovery
+
+<a id="modules-t"></a>
+
+#### modules / T
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Read-only and mutating operator scopes were compared in the management subgroup. Background child ownership and capacity are separate. | decisions.md DR and Notifications contracts, module command sources | Complete client and process lifetime census remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete client and process lifetime census remains.
+
+<a id="cli-t"></a>
+
+#### cli / T
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Crash/retry path examined around pending update, DR receipt and apply startup checkpoints. | _steps.py, dr_commands.py, plan-apply-system.md | Full timeout, overlap and historical checkpoint behavior remains. |
+
+**Qualifying differences.** [`cli-update-journal-check-at-operation`](#cli-update-journal-check-at-operation)
+
+**Unknowns and scope.** Full timeout, overlap and historical checkpoint behavior remains.
+
+<a id="http-t"></a>
+
+#### http / T
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Selected outbound client lifetime and failure behavior examined. | billing _stripe_client.py, notifications services.py, decisions.md:487–500 | Complete capacity, deadlines and callback recovery remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Complete capacity, deadlines and callback recovery remain.
+
+<a id="deployment-t"></a>
+
+#### deployment / T
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| complete | Two cache branches traced through predeploy, liveness and readiness. Liveness remains process-only. Managed predeploy failure is a separate documented control. | railway-config-as-code.md:65–74,187–189, predeploy.sh.j2:51–70, urls.py.j2:34–61 | Scoped bootstrap contract only. No deployed outcome verified. |
+
+**Qualifying differences.** [`production-readiness-predeploy-cache`](#production-readiness-predeploy-cache)
+
+**Unknowns and scope.** Scoped bootstrap contract only. No deployed outcome verified.
+
+### U — Build, release and artifact trust
+
+<a id="generated-u"></a>
+
+#### generated / U
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Source metadata and publication floor reviewed. | publish_procedure.md:29–55 | Built 0.90 wheel contents and emitted artifact bytes unavailable. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Built 0.90 wheel contents and emitted artifact bytes unavailable.
+
+<a id="release-u"></a>
+
+#### release / U
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Four coordinated distributions, six full build routes, five wheel prep stations and two staged upload paths compared. | workspace_packages.py:190–208, publish.yml:329–339,370–415, publish_procedure.md:497–504 | Remote approval, artifact bytes and provenance remain. |
+
+**Qualifying differences.** [`release-testpypi-promotion`](#release-testpypi-promotion), [`coordinated-release-build-roster`](#coordinated-release-build-roster), [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity)
+
+**Unknowns and scope.** Remote approval, artifact bytes and provenance remain.
+
+<a id="host-example-u"></a>
+
+#### host-example / U
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| inert | This sample is copied into a host project and is not independently built or published. | examples/client_extensions/README.md:7–11 | No distribution role for this member. |
 
 ### V — Data lifecycle and sensitive copies
 
-| Declaration role / state | Members / count | Source |
+<a id="modules-v"></a>
+
+#### modules / V
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Module declarations and selected anonymization, purge and restore paths inspected. AppConfig owns module-specific declarations. | module_conventions rules 47–50, orgs apps.py:220–258 | Derived copies, restore, export and downstream policy remain. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Derived copies, restore, export and downstream policy remain.
+
+<a id="http-v"></a>
+
+#### http / V
+
+| State | Observed effective contract | Source anchors | Coverage or exception |
+| --- | --- | --- | --- |
+| partial | Selected data retention, caller context and provider-copy paths inspected. | module_conventions rules 47–50, AppConfig capability consumers | Full lifecycle across stores, restore and provider copies remains. |
+
+**Qualifying differences.** None in this checked scope.
+
+**Unknowns and scope.** Full lifecycle across stores, restore and provider copies remains.
+
+### Scenario probes
+
+| Scenario | Peer outcomes | Evidence still needed |
 |---|---|---|
-| present module-owned personal-data declarations | auth, backups, billing, blog, CRM, forms, listings, notifications / 8 | Respective AppConfigs |
-| central own/contrib/third-party declarations | orgs / 1 | `_personal_data.py` |
-| no module model declarations | analytics, storage / 2 | No models |
-| declarations absent; no user-linked fields established in census | social / 1 | AppConfig/models; no claim about every possible sensitive copy |
-
-**Already consistent:** KEEP_LINK, reasoned exclusions and anonymization execution depend on data subject/role; non-user contacts and organization content are not automatically account-erasure fields. **Items:** no new lifecycle conformance claim. **Unknowns:** complete store/cache/log/artifact copies, project custom models, retention and restore treatment.
-
-
-### Delta tables (2026-11-17, basis `68d55acb`)
-
-The tables above are carried from basis `ce5933b7`. Rows that the delta made stale were corrected in place: L's wiring-field row and R's contract counts. The two tables below cover the new complete pairs.
-
-#### B (with T) — `dr-backup-connection-consumers`: guards applied after resolving the privileged connection
-
-Two guards apply to a resolved connection:
-- **Privilege:** `_ensure_backup_connection_is_privileged`.
-- **Identity:** `_ensure_backup_connection_matches_default_database`. It compares NAME, HOST and PORT with Django's default connection.
-
-| Operation · call site | Privilege guard | Identity guard | Anchor |
-|---|---|---|---|
-| Capture, fresh (`_capture.py:616`) | present | present, through the preflight (`_metadata.py:267`) | `_capture.py:616-624`; `_metadata.py:256-270,315-321` |
-| Capture, resume (`_capture.py:492`) | present | present, through the same preflight | `_capture.py:492-503` |
-| Capture, self-resolved (`_metadata.py:340`) | present | present: the preflight connection is resolved at `:315` | `_metadata.py:308-346` |
-| Restore (`_restore.py:324`) | present, when not a dry run | **absent** | `_restore.py:322-331` |
-| Post-restore migration target (`adapter.py:323`) | absent; it reuses the restore's resolution | **absent** | `adapter.py:310-323` |
-
-Count at the audit basis: 3 of 3 capture paths carry both guards; 0 of 2 restore-side paths carry the identity guard. SA435 resolved this: every resolution now goes through `resolve_guarded_backup_connection`, and the post-restore target reuses the restore's connection.
-
-**Already consistent (keep):** every path resolves the connection through one helper. Every path that executes a destructive tool applies the privilege guard. There is one documented proxy-alias opt-out, `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
-
-**Item:** `dr-backup-connection-guard-pairing` (§5.1).
-
-**Unknowns:** whether any deployment points `QS_BACKUPS_DB_URL` and `DATABASE_URL` at different databases. Media sync acquires the lease but does not resolve the connection, so it is outside this population.
-
-#### C — `core-module-name-sites`: core and kit source that names a module
-
-| Site | Form | Listed in rule 37 / harness? | Anchor |
-|---|---|---|---|
-| Template-URL table | URL names for billing | **listed** (`_TEMPLATE_MODULE_URLS`) | `runtime/urls.py:127` |
-| Backup URL env | `QS_BACKUPS_DB_URL` constant + env read | no | `dr_engine/_connection.py:43` |
-| Host-alias env | `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` | no | `dr_engine/_connection.py:49` |
-| Restore gate env | `os.getenv("QS_BACKUPS_ALLOW_RESTORE")` | no | `dr_engine/recovery.py:363-373` |
-| Purge-check predicate | `apps.is_installed("quickscale_modules_orgs")` | no | `runtime/purge_authority.py:222` |
-| Purge-check predicate | `getattr(settings, "QS_BACKUPS_ENABLED")` | no | `runtime/purge_authority.py:226` |
-| Storage import | `import_module("quickscale_modules_storage.services")` | no; the `_media.py` exception covers only the descriptor's `storage` key | `dr_engine/_metadata.py:199-203` |
-| Storage absence check | package-name tuple | no | `dr_engine/_sidecar.py:56-58` |
-| Storage absence check | package-name tuple | no | `dr_engine/_media.py:370-372` |
-| Kit shell banner | orgs app label | outside rule 37's corpus (core/CLI/scripts only) | `quickscale_ui/templatetags/_shell.py:35` |
-| Kit shell banner | orgs template path | outside rule 37's corpus | `quickscale_ui/templatetags/_shell.py:36` |
-
-Count: 1 of 11 sites is listed. 8 are unlisted core sites. 2 are kit sites that no rule covers.
-SA439 retired the two purge-check predicate rows and SA438 retired the restore-gate row; the
-remaining listed exceptions retire with SA445–SA447.
-
-**Current census (2026-11-18, basis `fbe6bda9`), keyed as rule 37 keys exceptions: (tree, file, module).** The table above is the 2026-11-17 line-level census and is kept for history. This one replaces its counts.
-
-| Site (tree/file → module) | Form | Rule 37 entry | Ticket | Anchor |
-|---|---|---|---|---|
-| core `contracts/module_options.py` → backups | restore-gate classifier name | listed | SA446 | `module_options.py:257-263` |
-| core `dr_engine/_connection.py` → backups | `QS_BACKUPS_DB_URL`, `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` | listed | SA446 | `_connection.py:43,49,51` |
-| core `runtime/_env_retirement.py` → backups | rename-map replacement | listed | SA446 | `_env_retirement.py:37-38` |
-| core `dr_engine/_cross_database.py` → backups | `QS_BACKUPS_SOURCE_DB_URL` constant + read; host-alias read | listed | SA446 | `_cross_database.py:47,249,255` |
-| core `dr_engine/_media.py` → storage | package-name tuple | listed | SA445 | `_media.py:375-376` |
-| core `dr_engine/_metadata.py` → storage | `import_module` | listed | SA445 | `_metadata.py:206` |
-| core `dr_engine/_sidecar.py` → storage | package-name tuple | listed | SA445 | `_sidecar.py:57-58` |
-| core `dr_engine/_purge_barrier.py` → orgs | `quickscale_orgs` app label | listed | SA457 | `_purge_barrier.py:32` |
-| core `runtime/urls.py` → billing | template-URL table | listed (constant table) | — | `runtime/urls.py` `_TEMPLATE_MODULE_URLS` |
-| kit `templatetags/_shell.py` → orgs | app label + template path | listed | SA447 | `_shell.py:35-36` |
-
-Count: 10 sites, all listed after SA456. Nine have a scheduled retirement (SA445–SA447 and SA457) and one is permanent (`runtime/urls.py`). `social_manifest.py` (orgs, social) is outside this population as before. In the delta, `recovery.py` and `runtime/purge_authority.py` no longer name a module.
-
-**Already consistent (keep):**
-- `contracts/module_options.py` and `manifest/social_manifest.py` constants are listed, with reasons.
-- The DR boundary decision gives backups' policy snapshot to the engine (`module_conventions.md:169-170`).
-- The kit banner tag is inert without orgs and imports nothing from it.
-
-**Item:** `core-module-name-references` (§5.2).
-
-**Unknowns:** CLI sites were not re-censused this pass. The prior accepted `core-cli-module-knowledge` covers them.
+| Add one more peer | CLI help discovery requires a new example. Tooling and Make still need manual membership edits. An island declaration produces a file absent from migration ownership. | Verify a representative addition across all applicable consumers. |
+| Upgrade or roll back | Apply, deploy and remove differ at the pending update boundary. Package, mechanical and manual adoption have deliberately different proof. | Existing project lockfiles and prior artifacts, and deploy snapshot timing. |
+| An effect fails or loses acknowledgement | DR persists a partial receipt while returning success. Billing's webhook can classify a dependency failure as invalid data. | Real provider retry and end-to-end replay remain unknown. |
+| Configuration changes | Traced auth-on/off starter links, Redis/database-cache bootstrap and a non-default notifications settings projection. | Full startup combinations and host overrides. |
+| Interruption or capacity | Traced Docker startup/migration checkpoints and the DB-only promotion path. | Broader queue, vendor and child process lifetime. |
+| Add a public page | Module route ownership, kit metadata and generated browser lists are independently governed. | Complete page, assisted navigation and evidence coverage. |
 
 ## 5. Coherence items
 
-Items 1 and 3–11 are resolved by SA435 and SA460–SA467. Item 2 remains open on its scheduled retirements.
+<a id="cli-update-journal-check-at-operation"></a>
 
-### Item 1: B — Every privileged-connection consumer applies the same guards: identity is missing on restore
+### Item 1 — Recheck pending update recovery at the mutation boundary
 
-**ID / kind / status:** `dr-backup-connection-guard-pairing` · drift · resolved (new 2026-11-17; resolved by SA435).
+`cli-update-journal-check-at-operation` · rule-violation · open · [cli / T](#cli-t) · 2/3 non-update consumers · high for apply, medium for deploy confidence.
 
-**Aspect / population / context:**
-- Aspects: B (validation placement), with T as secondary.
-- Population: `dr-backup-connection-consumers`, 6 production call sites across 3 operations (capture, restore, post-restore target).
-- Context: PostgreSQL projects in which `QS_BACKUPS_DB_URL` or `DATABASE_URL` resolves.
-- Coverage: complete.
+**Authority.** Plan/Apply Contract, update journal. **Cost.** defect.
 
-**Table / evidence:** §4 delta table B. At the audit basis, capture applied both guards on all 3 paths, restore applied only the privilege guard (`_restore.py:322-331`), and the post-restore target re-resolved the connection with neither guard (`adapter.py:310-323`).
+Three consumers required to refuse pending update per implementation_contract.md:55. Remove checks pre-prompt and in lock (remove_command.py:659–663,713–729). Apply early only (_context_contract.py:32–47, _steps.py:78–115, _context.py:406–475 and 729–742). Deploy early only (deployment_commands.py:106–140), optional state write locks in contract_vintage.py:646–655 without journal check. Fourth lifecycle member update resumes/owns. A competing update can begin after initial prompt/preflight and exit leaving journal before apply acquires lock to mutate unresolved state. Deployment artifact capture outcome depends on external consumer. test_update_journal.py:1529–1543 and test_remove_command.py:267–298 cover entry and remove locked recheck in source. Proposed contract checks new journal appearing before protected operation, accept clear journal. High for apply, medium for deploy, technical and potential arch hand-off.
 
-**Difference and cost — defect, ambiguity.**
-- **Defect:** a destructive tool can be bound to a database that differs from the one the project serves. SA407 made capture refuse exactly that configuration, so the restore path now accepts what capture refuses.
-- **Ambiguity:** the two guard helpers are separate calls, so each new consumer decides for itself whether identity matters.
+**Conformance rule.** A mutation or deploy snapshot must verify update-journal absence while holding the operation lock or binding an equivalent immutable snapshot.
 
-Counterevidence checked:
-- No shared wrapper applies both guards.
-- The proxy-alias opt-out is read only inside the identity guard.
-- A dry run skips both guards deliberately; that is a justified variant.
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
 
-**Declared rule:** ambiguous.
-- At the audit basis, `module_architecture.md:149-151` made the identity check a capture invariant only ("Capture MUST use a privileged connection that names the same database"); SA435 amends it to cover capture and restore and the post-restore reuse.
-- The guard's own docstring says the dump **and restore** child processes must name the same database (`_connection.py:152-160`).
+**Hand-off.** technical, architectural.
 
-No approved exception exempts restore.
+<a id="cli-dr-execute-failure-exit"></a>
 
-**Options:**
-- **(a)** A single entry point, `resolve_guarded_backup_connection(operation)`, returns a connection only after both guards pass. The bare resolver becomes private to it.
-- **(b)** Keep two helpers, but state the pairing as an invariant in `module_architecture.md` and test it.
+### Item 2 — Return failure after a selected DR surface fails
 
-Option (a) removes the per-site decision. Option (b) keeps today's shape at the cost of a check. Neither changes a persisted name.
+`cli-dr-execute-failure-exit` · rule-violation · open · [cli / J](#cli-j) · 1/1 staged executor, both output modes · high confidence.
 
-**Recommended rule (proposal):** every non-dry-run DR operation that executes a tool against the resolved privileged connection applies both the privilege guard and the identity guard before the first destructive or recording step. The post-restore target reuses the guarded connection that the restore resolved; it does not re-resolve. The only exception is the documented `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` proxy alias, which relaxes host and port, never the database name.
+**Authority.** Implementation Contract, exit status. **Cost.** defect, ambiguity.
 
-**Enforcement at the audit basis:** no existing check; SA435 adds the auto-discovering AST check named below.
-- Proposed contract-based check: an AST test over `dr_engine/` that discovers every call to the resolver automatically. It requires the call to be the guarded entry point, or to be followed in the same function by both guards, or to sit on a dry-run branch.
-- Rejecting control: today's `_restore.py:324`.
-- Accepting control: `_capture.py:616`, and a dry-run restore.
+Execute catches selected failure, persists partial recovery payload and exits 0 in both modes (dr_commands.py:254–312,315–326,496–519). Capture/plan/report success covers their performed action, execute preflight errors already raise. test_dr_commands.py:415–483 asserts 0 despite selected DB failure and unattempted media. Implementation contract 155–157 says 1 for command failure. User manual 523–541 and Railway operations 322–341 prescribe resume, no exception. Defect/ambiguity for ordinary shell automation. Preserve recording and return 1 on actual failed selected surface, retain success for completed and allowed no-op, classify manual-required separately. Change release notes and existing test, add JSON and human controls.
 
-The technical audit names the same tooling gap (`tech-audit.md:285`).
+**Conformance rule.** Each selected DR execution failure must return the documented failure status after writing the staged receipt.
 
-**Migration / acceptance:** this is internal to core. No project file, setting, or persisted name changes. Acceptance takes two parts:
-- the restore and post-restore paths refuse a mismatched NAME, and refuse a mismatched HOST/PORT without the alias;
-- the AST check above passes on the tree and rejects its control.
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
 
-**Resolution (SA435, 2026-11-17):** `resolve_guarded_backup_connection(default_settings, *, operation, verify_role=True)` is the one entry point; capture and restore use it, restore passes `verify_role=not dry_run` so its dry run still applies the identity guard, and the post-restore migration receives the same connection through `guarded_connection_observer` instead of re-resolving. `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`, rejects the pre-fix restore form, and accepts capture and dry-run controls; the SA407 second-database integration test now also proves the restore refusal.
+**Hand-off.** technical.
 
-Owner: core DR maintainers (role); `unassigned` beyond that.
+<a id="forms-option-checkbox-single-value"></a>
 
-**Confidence / hand-off:** high. All six call sites and both guards were read and rechecked. Linked to the technical audit's `dr-restore-target-identity-unchecked` (F12); both are resolved by SA435.
+### Item 3 — Preserve the answer selected in the browser
 
-### Item 2: C — Core and kit name modules outside rule 37's exception list; the restore-gate authority contradicts itself
+`forms-option-checkbox-single-value` · drift · open · [ui / P](#ui-p) · 1/3 option-backed field controls · high confidence.
 
-**ID / kind / status:** `core-module-name-references` · rule-violation · open (new, 2026-11-17).
+**Authority.** Scalar answer and field contract. **Cost.** defect.
 
-**Aspect / population / context:**
-- Aspects: C (layering), with B and N as secondary.
-- Population: `core-module-name-sites`, 11 sites. 1 is listed; 8 are unlisted core sites; 2 are kit sites.
-- Context: every generated project.
-- Coverage: complete over the stated scope.
+Choice subtype frames 3 option-backed widgets: select and radio expose exclusive selection, checkbox allows concurrent selections; boolean checkbox exempt. Model forms/models.py:86-113 documents option-backed type, service services.py:474-489, :525-541 accepts one string, serializer/API tests exercise scalar model, and no skip/waiver. Marking multiple independent option-backed checkboxes in normal browser, then submitting, keeps only first via _submitted_payload views.py:431-449 and the success path :548-575 proceeds. Actual differing effect and user-visible data loss, no deployed counts. Proposed maintain scalar wire by rendering an exclusive widget for option-backed checkbox, and reject multiply supplied values at adapter boundary. Larger alternative changes service, JSON API, storage, CSV consumers to a list; expensive and incompatible. Accept unchanged boolean and existing scalar records, reject successful loss upon multiple selections, independently verify rendered controls and service acceptance. Responsibility forms maintainer.
 
-**Table / evidence:** §4 delta table C.
+**Conformance rule.** A field backed by a scalar answer must offer exclusive selection and must reject an over-cardinality submission. Boolean fields retain their current scalar behavior.
 
-**Difference and cost — ambiguity, tax.**
-- Rule 5 says core never names a module's settings, and that backups passes a policy to `dr_engine` (`module_conventions.md:169-170`).
-- Rule 35 says backups' credentials reach the engine through that policy (`:722`).
-- Rule 37 says core names a module only in the listed exceptions (`:738-775`).
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
 
-Yet core reads three `QS_BACKUPS_*` environment variables itself, one of them a credential URL, plus one `QS_BACKUPS_*` setting. It imports storage by package name, and it hard-codes orgs' app label in a new SA410 predicate.
+**Hand-off.** technical.
 
-The restore gate has two contradicting authorities:
-- `decisions.md:377-378` says it "becomes an explicit parameter on the restore request rather than the `QS_BACKUPS_ALLOW_RESTORE` env var".
-- `module_architecture.md:140-142` and `recovery.py:363-373` keep the environment gate.
+<a id="cli-local-schema-migration-role"></a>
 
-**Partial resolution (SA438, 2026-11-17).** `decisions.md:377-378` is now the sole
-authority: the backups module reads `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on
-the restore request, core `recovery.py` no longer reads the environment and refuses a request
-that omits the value outside local `DEBUG`, and `module_architecture.md:140-142` states the
-same contract. The purge predicate is resolved by SA439 (below).
+### Item 4 — Apply the migration role contract to native launches
 
-The planning naming doc already flags the restore-gate read as unassessed (`naming-conventions.md:100-102`).
+`cli-local-schema-migration-role` · rule-violation · open · [cli / J](#cli-j) · 1/4 launch contexts, plus four maintained examples · high confidence.
 
-Who pays:
-- A module author following the rules cannot tell whether core may read their module's environment.
-- A maintainer changing backups' configuration must find core readers that no list names.
-- The SA410 predicate means a thirteenth purge consumer edits core.
+**Authority.** Decisions, One-Shot Command-Env Contract. **Cost.** defect, tax.
 
-Counterevidence checked:
-- The `_media.py` exception covers only the descriptor key.
-- The accepted `core-cli-module-knowledge` scope is the listed exception table, and its trigger did not fire. These sites are outside that list, so the acceptance does not cover them.
-- The DR boundary decision makes the engine core-owned, but its interface clause forbids environment-variable passing.
+Four launcher contexts, native existing-project apply omits scoped DB command mode; Docker up, Docker CLI manage/indirect apply, generated Railway predeploy emit it. _runtime.py:62–79,98–114; core utils/poetry_env.py:8–31; _steps_helpers.py:13–19; _steps.py:526–543; development_commands.py:265–274,528–539,622–631; generated predeploy.sh.j2:56. Authority decisions.md:518–555,720–727. Local settings template 147–174 selects runtime URL when set or falls back to privileged URL, orgs apps.py:290–329 calls eager guard checks.py:145–181,218–249. Four local doc examples affected: generator README.md.j2:40,98,232 only clear runtime URL, main user_manual.md:696 leaves both unchanged. CLI emitted examples _steps.py:542 and remove_output.py:56 omit both. Generated OPERATIONS.md.j2:167–172 valid Railway example. Defect/tax, ordinary orgs native path can fail from DDL permissions or guard. Preserve guard and apply settled one-shot launcher rule; test normal native apply and fail-closed normal server.
 
-**Declared rule:** rules 5, 35 and 37 as cited. The DR boundary decision is internally contradicted on the restore gate. Under §0 this contradiction is the reason to offer options rather than treat the rule as settled.
+**Conformance rule.** Every supported schema-migration launcher must select the one-shot command and database role policy for that invocation.
 
-**Options:**
-- **(a) Conform:**
-  - backups passes `db_url`, `allow_host_alias` and `allow_restore` in its policy and request;
-  - storage is reached through a declared capability or the adapter;
-  - the purge-check predicate becomes a capability the consumers declare, and the shared registrar already exists.
-
-  This matches `decisions.md:377-378` and rule 35, and costs a moderate core change. The environment names are unchanged, because backups' settings would read them.
-- **(b) Record exceptions:** add the eight core sites to rule 37's list with reasons, and amend `decisions.md:377-378` to keep the environment gate.
-
-  This is cheap and honest, but leaves core holding backups and storage vocabulary, much like `core-holds-module-vocabulary`.
-- **(c) Hybrid:**
-  - conform the purge predicate (new, single site) and the restore gate (the decision already says so);
-  - list the storage imports and the connection environment names as reasoned exceptions until storage exposes a capability.
-
-**Recommended rule (proposal):** core and kit source names a module's package, app label, setting, environment variable, or template path only where rule 37 lists the site with a reason. Every other module-specific input reaches core through the module's policy, request, adapter, or a declared capability. A cross-module shell fragment in the kit is either listed or registered by the owning module. Option (c) is the recommended path. Whichever option is chosen, one of `decisions.md:377-378` and `module_architecture.md:140-142` must be amended so the two agree.
-
-**Enforcement:**
-- **Existing at the audit basis:** rule 37's detector and rule 5's core-setting detector are observed in source, not run. Neither saw these forms (gap 48):
-  - rule 5's detector matches only `settings.QS_*` attribute reads (`_core_ast.py:220-229`);
-  - rule 37's detector matches bare module names in branches and module-prefixed constants;
-  - rule 37's corpus is core, CLI and scripts, so the kit is excluded (`rules_identity.py:359-381`).
-- **Proposed at the audit basis:** an open-world detector over core and kit for the following forms, keyed to rule 37's allowlist:
-  - string constants matching `quickscale_modules_<m>`, `quickscale_<m>/`, or `QS_<M>_`;
-  - `getattr(settings, "<QS_M_…>")`;
-  - `os.getenv("QS_<M>_…")`;
-  - `import_module`/`is_installed` arguments.
-
-  Rejecting controls: the pre-SA438 `recovery.py:373` form and `purge_authority.py:226`; accepting controls: `runtime/urls.py:127` and `module_options.py`.
-
-**Delivered (SA440, 2026-11-17).** Rule 37's detector now scans core and the kit for these
-forms, and every remaining site is listed with its reason, revisit trigger and conforming fix
-(`module_conventions.md` rule 37); gaps 48 and 50 are closed. The purge predicate's two listed
-exceptions were retired by SA439, and the storage, backups and kit shell sites retire with
-SA445–SA447.
-
-**Partial resolution (SA439, 2026-11-18; retired by SA444b).** `register_purge_authority_check()` was the
-capability declaration: orgs always declares, backups declares while its module is enabled, and
-the location check reports only after a declaration. Core's `apps.is_installed("quickscale_modules_orgs")`
-and `QS_BACKUPS_ENABLED` predicate is deleted, and rule 37's two temporary purge-predicate
-exceptions are removed. The item remains open for the listed storage, backup-connection and kit
-shell sites (SA445–SA447).
-
-**Re-run recheck (2026-11-18, basis `fbe6bda9`).** The item stays open and widens by one site.
-- **Unlisted site.** SA443b put `SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"` in core (`dr_engine/_cross_database.py:43`). Core reads it through `_connection._read_configuration_value` (`:221`) and reads the host-alias name again (`:227`). This is a third backups connection variable read by core, the same form SA446 is meant to retire. `RULE_37_ALLOWED_STRING_SITES` has no `_cross_database.py` key (`rules_identity.py:317-451`). By source, `_string_form_module_names` matches the non-docstring constant against the `QS_BACKUPS_` prefix (`_identity_module_lists.py:154-174`; `_core_ast.py:168-193`), so the rule 37 check is predicted to fail. The check was not run (gap 51).
-- **Cost (tax, ambiguity).** SA446's scope names two variables (`roadmap.md:361`), so a third would be missed when backups starts passing its policy. The variable's documentation is also split: the operations runbook (`railway-operations.md:77`) and the restore command's text name it; the backups README names only `QS_BACKUPS_DB_URL`; and no backups document names `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
-- **Listed site without a ticket.** The orgs tombstone probe (`_purge_barrier.py:32`) is listed, but its revisit trigger points at this item being scheduled. That has happened (`roadmap.md:389`), yet SA445–SA447 do not cover the probe. The conforming fix it records, an orgs-declared tombstone lookup through the purge-history registrar, belongs naturally with `register_purge_history_table` (`orgs/apps.py:352`).
-- **Counterevidence checked.** Neither the docstrings nor `social_manifest.py` are counted. The source-history connection is read-only by role, so the absence of the privilege guard there is a justified variant, not Item 1 drift.
-
-**Delivered (SA456, 2026-11-18).** `_cross_database.py` → backups is listed with its reason, the
-SA446 trigger and the conforming policy fix; SA446 already names all three connection variables.
-`_purge_barrier.py`'s orgs exception now names SA457, its own ticket. The backups README documents
-`QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS`.
-`poetry run python scripts/check_module_conventions.py` passed on the live tree; the rejecting
-control is the same source without the entry, and the accepting control is `_connection.py`'s
-listed site. The item stays open for the SA445–SA447 and SA457 retirements; gap 51 is closed.
-
-**Migration / acceptance:** depends on the option chosen.
-- Option (a) or (c) changes backups' policy dataclass and the restore request signature. The environment variable names and the operator documentation (`railway.md:204-206,254`; the backups README) stay valid, because backups would read them.
-- A release note is needed if the restore-gate parameter changes the admin path.
-
-Acceptance: the detector passes with every remaining site listed, and the two documents agree on the restore gate. Owner: `unassigned`; this is a decision edit.
-
-**Confidence / hand-off:** high on the census and the contradiction; medium on cost magnitude, because no failure is observed. Hand-off to the architectural audit: `core-holds-module-vocabulary` widens to `dr_engine` and the SA410 predicate, and the kit-to-orgs name is the arch lead "one registration pattern for shell fragments".
-
-### Item 3: O — The user manual (and one architecture table) disagree with the CLI, the commands and the catalog
-
-**ID / kind / status:** `user-manual-plan-section` · drift · resolved (new 2026-11-18; resolved by SA460, 2026-11-19).
-
-**Aspect / population / context:** O; `docs-content`. Every operator using the manual, and maintainers reading `module_architecture.md`. Coverage: every section of `user_manual.md` walked in pass 4; the ID is kept from pass 3, when only the planning section was known.
-
-**Table / evidence:**
-- `--overwrite`: documented at `user_manual.md:386-387` ("# Overwrite existing config / quickscale plan myapp --overwrite"). The command declares `--output`, `--package`, `--add`, `--reconfigure`, `--include-experimental`, `--configure-modules` and the shared non-interactive option, and no `--overwrite` (`plan_command.py:66-105`).
-- Module list: `user_manual.md:392` names 11 modules and omits orgs. The catalog marks orgs ready (`module_catalog.py:60`), and README, `START_HERE.md` and `implementation_contract.md` list all 12.
-- Backup commands: `user_manual.md:430-434` and `:497` run `manage.py backups_create` and `backups_restore`. The shipped commands are `quickscale_backups_create` and `quickscale_backups_restore`, with no alias, so the restore runbook fails as written.
-- Production run: the `docker run` example (`user_manual.md:692-698`) sets `SECRET_KEY`, `ALLOWED_HOSTS` and `DATABASE_URL`, but not `QS_RUNTIME_DB_URL`, which the generated production settings require. This is inferred from the settings source and was not run (medium).
-- Managed files: four managed-file lists omit `frontend/src/quickscaleIslands.ts` and its shims, which source manages (`project_state_hashes.py:84-90`).
-- Recovery advice: manual `git subtree` is called useful for recovery (`:135`, `:151`) and unsupported (`:733`).
-- Adapter list: `module_architecture.md:514` lists 9 modules whose adapter is imported; all 12 ship and load `adapter.py` (auth, orgs and storage are missing).
-
-**Difference and cost — defect, ambiguity.** An operator following the restore runbook gets Django's unknown-command error at the moment a restore is needed. The documented `plan` command fails with Click's unknown-option error. The intended path is the interactive overwrite prompt, which `--yes` answers No, so a scripted reader cannot reproduce the documented step. The list misleads a SaaS planner about whether orgs can be selected.
-
-**Declared rule:** none for the user manual; rule 38 binds module command READMEs only.
-
-**Recommended rule (proposal):** documents state CLI flags, management-command names, required environment variables, managed paths and module lists from their authorities: the Click declarations, the shipped command files, the production settings, the managed-path table and the module catalog. Examples name only declared commands and options.
-
-**Enforcement (delivered by SA460, 2026-11-19).** `quickscale_cli/tests/test_docs_command_parity.py`
-extracts `quickscale …` and `manage.py …` spans from fenced examples in current docs, resolves CLI
-command paths and option spellings through the Click tree in `quickscale_cli.main`, and resolves
-`manage.py` names through Django's installed management-command packages plus the shipped module
-commands; a bare `<placeholder>` is accepted. Rejecting controls: the pre-fix `--overwrite` and
-`backups_create`/`backups_restore` lines. Accepting controls: `--output`, the DR command examples
-and the angle-bracket placeholder forms. Planning, audit and release-note docs are outside the
-corpus; required-env and list claims stay review-held.
-
-**Delivered (SA460, 2026-11-19).** The manual documents the interactive overwrite prompt instead
-of `--overwrite`, lists all twelve modules, names `quickscale_backups_create` and
-`quickscale_backups_restore` (runbook and DR plan text), adds `QS_RUNTIME_DB_URL` to the production
-`docker run` example, lists the managed `frontend/src/quickscaleIslands.ts` and
-`frontend/src/islands/quickscale/` shims in every managed-file list, and points interrupted-update
-recovery at `quickscale update`. `module_architecture.md`'s G4 row names all twelve adapters.
-
-**Migration / acceptance:** documentation edits only; no compatibility impact. Acceptance met
-2026-11-19: the live docs and manual pass the check, whose rejecting controls fail on the pre-fix
-lines and whose accepting control passes `--output`. Owner: `unassigned`.
-
-**Confidence / hand-off:** high. Hand-off to the technical audit as a documentation defect; delivered by SA460.
-
-### Item 4: P — Module page bases render inside the shell's `<main>`, but analytics adds its own
-
-Compact form.
-- **ID / kind / status:** `module-page-main-landmark` · drift · resolved (new 2026-11-18; resolved by SA461, 2026-11-19).
-- **Population / context:** `module-page-bases`, 8 of the 9 page-rendering modules (backups, notifications and storage render none); every rendered analytics dashboard.
-- **Table / anchors:** 7 of 8 use `<div>` content roots inside `{% qs_main %}` (`quickscale_ui/templates/qs_ui/main.html:1`). At the audit basis, analytics' dashboard, a child of `analytics/base.html`, rendered `<main>` inside its block (`analytics/templates/quickscale_analytics/dashboard.html:7-18`); SA461 now renders it as a `<div>`.
-- **Consequence — defect (audit basis):** two `<main>` landmarks were on one page. HTML allows one visible `main`, and assistive technology announces a nested main region.
-- **Rule / exceptions:** none declared. Proposed: module templates never emit `<main>`, because the shell owns the page landmark.
-- **Guard / acceptance:** gap 56. A template scan refuses a `<main>` element or a `qs_main` tag under `quickscale_modules/*/templates`. Rejecting control: the audit-basis analytics dashboard. Accepting control: crm's base.
-- **Migration:** change one tag to `<div>`; no compatibility impact.
-- **Confidence:** high.
-
-**Enforcement (delivered by SA461, 2026-11-19).** `quickscale_core/tests/test_module_page_style_contract.py`
-scans every `.html` template a module ships and refuses a `<main>` element or a `qs_main` tag,
-because the shell owns the single page landmark; comments and longer element names such as
-`<main-panel>` are not landmarks. The analytics dashboard renders its content root as a `<div>`.
-Rejecting control: the pre-fix dashboard markup. Accepting control: crm's base. The scan proves
-source markup, not visibility; the rendered page test owns that.
-
-**Migration / acceptance:** one template tag changed to `<div>`; no compatibility impact. Acceptance
-met 2026-11-19: the scan passes on the delivered templates, the rendered analytics dashboard exposes
-one `<main>`, and the scan's rejecting control is the pre-fix markup.
-
-### Item 5: P — Kit select controls in module templates carry an accessible name, except one
-
-Compact form.
-- **ID / kind / status:** `kit-select-accessible-name` · drift · resolved (new 2026-11-18; resolved by SA461, 2026-11-19).
-- **Population / context:** `qs_select` call sites in module templates, 3 in total; orgs' members page, per member row.
-- **Table / anchors:** forms (`form_page.html:47`) and listings (`listing_list.html:43`) pass an `id` bound to a label. At the audit basis, orgs passed only `name="role"` (`members.html:93`), with no id, label or `aria-label`; SA461 now passes a per-row `aria_label`.
-- **Consequence — defect (audit basis):** a screen-reader user heard an unnamed combo box once per member row and could not tell what it changes (WCAG 4.1.2).
-- **Rule / exceptions:** none declared. Proposed: every kit form control rendered by a module has an accessible name, from an associated label or `aria-label`.
-- **Guard / acceptance:** gap 56. Either the kit tags refuse a call without an `id` or `aria_label`, or a template scan does. Rejecting control: the audit-basis `members.html:93`. Accepting control: `listing_list.html:43`.
-- **Migration:** pass a per-row `aria_label`. A kit-level refusal would be a kit contract change, so it needs a release note.
-- **Confidence / hand-off:** high. The general kit-tag lead goes to the technical audit (§9).
-
-**Enforcement (delivered by SA461, 2026-11-19).** `qs_select` takes an optional `aria_label`, which
-renders as the native attribute, and the module-template scan requires every `qs_select`, `qs_input`
-and `qs_textarea` call to carry `aria_label` or a label named for its `id` in the same or an
-enclosing `if`/`for` branch; a label in a sibling branch does not count. The orgs member list names
-each row's selector from that member ("Role for <member>"). Rejecting controls: `members.html:93`
-pre-fix and one unlabelled branch of a shared-id template. Accepting controls: `listing_list.html:43`,
-forms' labelled controls and the new `aria_label` call. Known limit: a dynamic `aria_label` that
-resolves empty, or a label supplied by an included partial, is outside a source scan; the rendered
-member-list test covers the shipped call sites.
-
-**Migration / acceptance:** the kit argument is optional, so no downstream caller is required to
-change. Acceptance met 2026-11-19: the scan passes, the rendered member list names each row's
-selector, and the kit tag test escapes the value. The general lead that the kit tags themselves do
-not require a name remains with the technical audit.
-
-### Item 6: R — A runtime-only contract step is classed `informational`
-
-**ID / kind / status:** `contract-step-class-runtime-only` · rule-violation · resolved (new 2026-11-18; resolved by SA463, 2026-11-19).
-
-**Aspect / population / context:** R, with L secondary; `project-contract-steps` (136); the subgroup is the 16 steps whose change reaches the project only through package code. Coverage: complete.
-
-**Table / evidence:** 15 runtime-only steps are `package`, with a `package_minimum` that the installed pin proves. At the audit basis `sa373b-scheduled-enabled-setting` (`project_contract.yml:1116-1121`) was `informational`. Its own prose says "the shared scheduled-command refusal now resolves each module's manifest-declared enabled setting" and asks for an embedded-module update.
-
-**Difference and cost — ambiguity.**
-- The header defines `informational` as "no generated-project runtime behavior changes" and routes a runtime-only change to `package` (`:40-67`).
-- `update` records an `informational` step automatically, so a project can be marked adopted without the pin proof that the other 15 require.
-- The step was added after the `package` class existed (SA336c2), so this is not dated history.
-
-**Declared rule:** the contract header, enforced in part by `check_project_contract_vintage.py`.
-
-**Recommended rule (settled; compliance only):** a step whose change reaches the project only through package code is `package` and names its `package_minimum`.
-
-**Enforcement (delivered by SA463, 2026-11-19).** The vintage gate watches
-`quickscale_modules/<name>/src/` as a runtime surface and refuses `informational` for a new step whose
-diff touches core or shipped-module runtime code. A core runtime change may be `package` with its
-`package_minimum` or `manual`; a shipped-module runtime change is `manual` and must bind every
-changed module with a non-optional content-check target under `modules/<name>/`, with one scoped
-step per changed module. The `runtime_adoption_since` boundary keeps historical commits exempt.
-Gap 54 is closed. Rejecting controls: the pre-fix `informational` classification and a core-pin-only
-module step. Accepting controls: a lockfile-only `informational` step, a `package` core-runtime
-step, a bound `manual` module step and a mixed package-plus-scoped-manual commit. A content check
-proves the declared text is present; a deliberately edited comment that reproduces the block and
-the source read is outside a text check, as with every content check.
-
-**Migration / acceptance:** step IDs are persisted adoption records, so the helper is reissued as
-`sa373b-scheduled-enabled-setting-v2` (class `package`) and the four module steps are
-`sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2` (class `manual`, each scoped by
-`requires_modules` to its non-optional `modules/<module>/module.yml` block and the module service's
-`settings.QS_<MODULE>_ENABLED` read). A core-pin-only upgrade leaves the module steps outstanding and
-a module-only upgrade leaves the package step outstanding. Owner: `unassigned`.
-
-**Resolution (SA463, 2026-11-19):** the gate's runtime-adoption clause refuses the old
-`informational` and core-pin-only shapes while accepting updated consumers, the package core-runtime
-control, the lockfile-only documentation control and a mixed commit's package-plus-manual split.
-Existing recorded step IDs are preserved.
-
-**Confidence:** high on the class mismatch; whether any project skipped the module update is unknown.
-
-### Item 7: F — Post-commit senders surface a failed send differently
-
-**ID / kind / status:** `post-commit-send-failure-status` · rule-violation · resolved (new; resolved by SA466).
-
-**Aspect / population / context:** F, with S and D secondary; `post-commit-senders` (2); public form submissions, and the API or HTML caller that reads `notification_status`.
-
-**Table / evidence (audit basis `c0fbb0d5`):**
-- orgs conforms. After a failed send it re-reads the message status, records FAILED and warns on the HTML surface (`orgs/services.py:123-160`).
-- forms catches `NotificationsError` and only logs (`forms/_email.py:116-124`). It returns `"queued"` before commit (`:126-132`), and the submission result carries that value (`forms/services.py:249`).
-
-**Difference and cost — ambiguity.** For a forms submission whose send then fails, the caller and any client reading the payload see `queued`. Orgs exposes the same failure as FAILED. The same apparent contract carries two meanings.
-
-**Declared rule:** `decisions.md:687-693`: a sender whose write commits "catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning)". It names orgs as the "first adopter" and records the public forms exception.
-
-**Options:** the rule is settled, so the work is compliance.
-- (a) forms records a terminal delivery status after dispatch and exposes it on the submission.
-- (b) The decision records forms as an exception, because its recipient is the form owner and not the submitter, with a revisit trigger.
-
-**Recommended rule (audit basis):** (a) unless the team records (b). "First adopter" read as an ordering, not an exemption; the team recorded (b) on 2026-11-19 (see Decision).
-
-**Decision:** the Notifications Contract records option (b): forms is the public forms exception, keeps best-effort sends and the existing `notification_status` values, names the configured recipients, and requires the public confirmation copy to say the submission was saved and the submitter need not resend it or wait for an email confirmation. A provider failure persisted on the tracked message is refreshed and logged; the response value stays `queued`.
-
-**Enforcement:** implemented (gap 53). `quickscale_core/tests/test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow — the rule 4 `notification_templates` key, which also covers orgs' injected sender — and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new declared key and fails until recorded, and a declaration with no literal key fails closed; a mapping unpacked beside literal keys is outside the literal-key read boundary (neither shipped sender unpacks). Forms' tests pin the recorded exception — the committed submission stays, `notification_status` stays `queued`, and a raised or persisted failure is logged without recipient addresses — and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key in the forms app through the same discovery. Accepting controls: the shipped registry and the retained orgs checks.
-
-**Migration / acceptance:** no status meaning changes for API consumers under option (b); the README now states whose email `notification_status` describes and that it carries no delivery promise. No data migration. Owner: `unassigned`.
-
-**Resolution (SA466, 2026-11-19):** the public form page signals a successful submission independently of the optional success message and shows a fixed plain confirmation beside it: the submission was saved and the submitter need not send it again or wait for a confirmation email. The notification email names its purpose and recipient role without listing addresses, and the forms README documents the public status values, the absent-recipient and switched-off paths, the helper-only `skipped_spam` value, and the raised or persisted post-commit failure that stays `queued` for operators to find in logs. `quickscale_core/tests/test_post_commit_sender_contract.py` binds both declared notification workflows to the decision, with forms' failure tests as the exception control and the retained orgs HTML and JSON checks as the accepting controls.
-
-**Confidence:** high on the recorded exception. The durability lead (a send inside `on_commit` is lost on a crash) goes to the technical audit.
-
-### Item 8: L — Two generator admin templates are shadowed copies named canonical
-
-Compact form.
-- **ID / kind / status:** `generator-shadowed-admin-templates` · drift · resolved (new 2026-11-18; resolved by SA462).
-- **Population / context:** `generator-templates`; every generated project's admin index pages.
-- **Table / anchors (pre-fix basis `c0fbb0d5`):**
-  - `generator/templates/templates/admin/{index,app_index}.html.j2` and `generator/templates/common/templates/admin/` held byte-identical pairs (`cmp`).
-  - The lookup checks `themes/<theme>/` and then `common/` and never the root `templates/` (`generator.py:142-154`); the emission mapping gives `common/` priority over root-level templates for the same emitted path (`emission_mapping.py:246-251`), so the root copies were never emitted.
-  - Yet `REACT_THEME_SHARED_DJANGO_TEMPLATES` (`generator.py:42-47`) and `test_themes.py:381-395` called the root copies canonical.
-- **Consequence — tax:** commits `6fe010b4` and `337c7fd8` each edited all four files. An edit to the "canonical" copy alone would never ship and no test would notice.
-- **Rule / exceptions:** none declared. Proposed: each emitted generator path resolves to exactly one winning template source; a `common/` copy is the shared fallback and a theme-specific copy is an intentional override that wins.
-- **Guard / acceptance:** gap 55. A structural check over the template tree refuses a root template shadowed by a `common/` copy. Rejecting control: the pre-fix root pair. Accepting controls: any unshadowed template and an intentional theme-specific override.
-- **Migration:** delete one copy and point the constant and test at the survivor; no generated-output change.
-- **Confidence:** high.
-
-**Resolution (SA462, 2026-11-19):** the root `templates/admin/{index,app_index}.html.j2`
-pair is deleted; `common/templates/admin/` is the shared fallback and the winning source
-when no theme override exists. `REACT_THEME_SHARED_DJANGO_TEMPLATES` names those common
-sources, `test_themes.py` asserts the emission mapping resolves both admin overrides
-through the theme-then-common precedence, and its `_shadowed_root_templates` scan rejects
-any root template that a `common/` copy shadows. The pre-fix root pair is the rejecting
-control; an unshadowed root template and an intentional theme-specific override are
-accepting controls, and the same source assertions run against an isolated override
-tree. Generated admin output is byte-identical to the pre-change baseline.
-
-### Item 9: B — Two settings readers coerce or repeat manifest defaults
-
-Compact form.
-- **ID / kind / status:** `settings-reader-coercion-defaults` · rule-violation · resolved (new 2026-11-18; resolved by SA464).
-- **Population / context:** `modules` (12); a configuration error path in social, and the RSS route gate in blog.
-- **Table / anchors (audit basis `c0fbb0d5`):**
-  - 10 of 12 readers read their declared setting raw.
-  - blog's `_blog_rss_enabled()` coerces strings ("0/false/no/off", "1/true/yes/on") and falls back to `bool()` (`blog/urls.py:16-31`).
-  - social repeats four manifest defaults in code, `"list"`, 24, 300 and 12 (`social/services.py:313-321,346-354`; `module.yml:27,55,63,71`), and puts them in its error payload when no runtime settings exist.
-- **Consequence — tax, ambiguity:**
-  - The blog coercion is a permitted-but-unused hazard: startup validation already rejects a non-boolean, so the code never runs, yet it invites copying.
-  - social's literal defaults will drift silently from the manifest on the next default change, and the error payload then reports values the project never configured.
-- **Rule / exceptions:** rule 3 ❌: "a settings reader that defaults or coerces, or defaults written in code" (`module_conventions.md:103-104`). No exception is listed. Settled; compliance only.
-- **Guard / acceptance (proposed at the audit basis):** gap 52. A detector over module source refuses `isinstance(settings.QS_…, str)` coercion branches and literal fallbacks in `x if settings is not None else <literal>` for declared options. Rejecting controls: the two sites. Accepting control: crm's raw read.
-- **Migration:** delete the branches and fallbacks; no compatibility impact.
-- **Confidence:** high.
-
-**Resolution (SA464, 2026-11-19):** blog's `_blog_rss_enabled()` returns
-`settings.QS_BLOG_RSS_ENABLED` directly, so the generic startup check is the only type gate.
-Social's error payload reports the option-derived fields (`provider_allowlist`,
-`embed_provider_allowlist`, `layout_variant`, `links_per_page`, `cache_ttl_seconds` and
-`embeds_per_page`) as `null`; only a valid runtime snapshot supplies those values, and the
-module README and `frontend_resources` types record the nullable fields.
-`rule_3_settings_reads` adds two clauses: an `isinstance()` call over a declared setting read
-(direct, or a local alias bound only from declared reads in the same scope) is a coercion
-surface, and a literal `x if configured is not None else <literal>` fallback that repeats a
-manifest default is a second home when the configured branch reads that option from a settings
-snapshot or its declared Django setting. The controls under `scripts/tests_module_conventions/test_settings.py` reject the
-pre-fix shapes and accept a raw read and an explicit `None` fallback;
-`poetry run python scripts/check_module_conventions.py` exits 0 on the live tree.
-
-### Item 10: H — Paged collections end their ordering on a unique key in 4 of 12
-
-**ID / kind / status:** `paged-collection-stable-order` · drift · resolved (new, pass 4; resolved by SA465).
-
-**Aspect / population / context:** H; `json-collections` (12 routed GET collections on `PlainListPagination`); every API client that pages. Coverage: complete.
-
-**Table / evidence (audit basis `c0fbb0d5`):**
-- Deterministic (4): billing's plans and transactions (`pk`/`-id` tie-break); orgs' my-orgs list (`order_by("organization__name", "organization_id")`, `orgs/services.py:293-301`, with the comment "Names are not unique, so the membership's organization id keeps every page boundary stable"); crm tags by `name`, unique per org (`crm/views.py:306`).
-- Tie-prone (8): crm companies by `name` (`crm/views.py:319`; Company `name` is not unique, `models.py:60-68`), contacts by last and first name (`:342`), stages by `order` (`:393`), deals and both note lists by `-created_at` (`:418`); forms' form list by `title` and submissions by `-submitted_at`.
-- crm's `ordering_fields` let a client reorder by a non-unique field, which drops even the tags' unique key.
-
-**Difference and cost — defect.** PostgreSQL gives no stable order among rows that tie under `ORDER BY`. Offset paging can therefore repeat a row on one page and skip another, for example two contacts with the same name. A client syncing a list can silently miss records.
-
-**Declared rule (audit basis):** none; the orgs comment stated the intent in source. Rule 9 now declares the requirement (see Resolution).
-
-**Recommended rule (proposal at the audit basis):** every paged collection's effective ordering, including client-selected orderings, ends on a unique key (the primary key).
-
-**Enforcement (proposed at the audit basis):** gap 58. A test discovers every view using `PlainListPagination` and asserts that the final `ordering` or `order_by` term is unique, appending `pk` to client orderings. Rejecting control: crm contacts. Accepting control: orgs my-orgs.
-
-**Migration / acceptance:** append `pk` to eight orderings and the ordering filter. Response order changes only among ties, so there is no compatibility concern. Owner: `unassigned`.
-
-**Confidence:** medium. The ordering and the PostgreSQL semantics are verified; no repeat or skip has been observed.
-
-**Resolution (SA465, 2026-11-19):** core's `StableOrderingFilter` reuses DRF's
-`ordering_fields` validation and appends `pk` unless the final term is already the primary key;
-CRM's seven viewsets install it in place of DRF's `OrderingFilter`. The six tie-prone CRM
-defaults (companies, contacts, stages, deals, contact notes and deal notes) end on `pk`, both
-nested note actions order their relation by `-created_at, pk`, and forms' form and submission
-lists order by `title, pk` and `-submitted_at, pk`. CRM's tag name and orgs' membership
-`organization_id` are accepted as keys unique in their result scope.
-`quickscale_core/tests/test_collection_ordering_contract.py` discovers every
-`pagination_class` collection and every direct `paginate_queryset` call, rejecting a tie-prone
-declaration, an unordered direct call, or a raw `OrderingFilter`. Rejecting controls are a
-two-name contact ordering and an unordered nested note query; accepting controls are the
-shipped tree, the documented unique-key fixtures, and the CRM/forms tied-page integration tests.
-
-### Item 11: P — Forms was missing a redirect after a successful HTML POST
-
-Compact form.
-- **ID / kind / status:** `post-redirect-get` · drift · resolved by SA467 (new, pass 4).
-- **Population / context:** module page views that handle an HTML POST, across 6 modules (22 form templates); a public form without a configured redirect URL.
-- **Table / anchors at audit basis:** every auth and orgs POST view redirected on success. Forms redirected only when `result.redirect_url` was set; otherwise it rendered 200 on the POST.
-- **Consequence at audit basis:** refreshing could resubmit the form after the browser's resend prompt, creating a duplicate submission and a second notification.
-- **Proposed rule:** a successful HTML POST redirects (post/redirect/get); a validation failure re-renders with 422, as Forms already did at the audit basis.
-- **Guard / acceptance:** gap 59. A behavioural test posts a valid payload to each discovered page form and asserts a 3xx. Rejecting control: a forms form with no redirect URL. Accepting control: the orgs invitation POST.
-- **Resolution:** Forms redirects to the configured URL or to its own page with a one-time browser confirmation; no API change. The Forms integration test checks both branches, notification count and persisted count after GET refresh. The cross-module guard remains a proposal.
-- **Confidence:** high.
-
-### Item 12: R — A shipped-module runtime change landed without its manual contract step
-
-- **ID / kind / status:** `module-runtime-step-help-text` · rule-violation · open.
-- **Aspect / population / context:** R (secondary L); the commits that change `quickscale_modules/<name>/src/` since `runtime_adoption_since` (0.90.0). In this delta, three commits change module source: SA464 (blog, social), SA470 (orgs) and SA468 (backups).
-- **Evidence:**
-  - SA470 → `sa470-restore-reconciliation-orgs` (`manual`, orgs-bound): conforms.
-  - SA468 → no step. `git show 5253f791 -- quickscale_modules/backups/src` changes the `help=` literal of `--source-lost` in `quickscale_backups_restore.py`.
-  - `scripts/_vintage_module_runtime.py:82-111` strips only docstrings before comparing ASTs. A help literal is therefore runtime, and no step after `:1741` names `modules/backups/`.
-  - SA464's steps were not re-checked by name this pass (unknown).
-- **Difference and cost:** an embedded backups copy keeps the old `--source-lost` help, which describes the unrecoverable window differently from `railway-operations.md` and the module README after SA468 (ambiguity for an operator in a recovery incident). The clause and the gate also disagree in practice: either the gate refused this commit and the refusal was bypassed, or the gate admits it. Both outcomes are unknown, because no gate run was supplied.
-- **Declared rule:** `project_contract.yml:102-117`. A comment- or docstring-only edit is exempt; nothing else is.
-- **Options:**
-  - (a) Add a `manual` backups step that adopts the new help text.
-  - (b) Widen the exemption to argparse `help=` literals in management commands, with the gate changed to match.
-- **Recommended rule:** keep the clause as written and add the step (a). Option (b) would make a user-visible string unadoptable.
-- **Enforcement:** existing, `observed-in-source`. Rejecting control: SA468's diff. Accepting control: SA470's bound orgs step. Whether the vintage gate evaluated `5253f791` is unknown.
-- **Migration / acceptance:** one `manual` step bound to `modules/backups/` with a non-optional content target. Acceptance is the vintage gate passing on a range that includes `5253f791`.
-- **Confidence:** medium. The violation is verified at source; whether the gate saw the commit is not.
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="orgs-promotion-atomicity"></a>
+
+### Item 5 — Run slug promotion as one database operation
+
+`orgs-promotion-atomicity` · rule-violation · open · [django-commands / J](#django-commands-j) · 1/3 database-only bulk commands with preview · high confidence.
+
+**Authority.** Module Conventions rule 17. **Cost.** defect.
+
+The documented solo-to-SaaS command saves each changed slug inside its loop without a containing transaction. A later write failure under Django's normal autocommit can leave earlier slugs committed. Forms retention and purge-history import both place their comparable database-only batch in called support and own an atomic boundary. All three offer a write-free preview. Rule 17 has no progressive promotion exception.
+
+See `docs/technical/module_conventions.md:453–480`, `docs/technical/organizations.md:65–76`, `quickscale_orgs_promote_to_saas.py:84–90,101–157`, forms `management/commands/_retention.py:41–103`, orgs `_purge_history.py:621–703` and orgs `tests/test_management_commands.py:145–258`. The AST check does not resolve transaction ownership in called services (`scripts/module_conventions/_package_commands.py:178–221,344–381`).
+
+Keep the documented preview and give a called support operation ownership of the batch transaction. A proposed behavioral check interrupts the second write and verifies the first slug remains unchanged. Accept a successful run, an idempotent rerun and a preview with zero writes. Keep command arguments stable and report changes after their commit. Responsibility lies with orgs maintainers.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="production-readiness-predeploy-cache"></a>
+
+### Item 6 — Cover required bootstrap in the production readiness contract
+
+`production-readiness-predeploy-cache` · rule-violation · open · [deployment / T](#deployment-t) · 1/2 production cache branches, one of two predeploy obligations unobserved · high confidence.
+
+**Authority.** Generated Operations and Railway readiness wording. **Cost.** defect, ambiguity.
+
+Rule violation, defect/ambiguity, high from static source. G/templates/predeploy.sh.j2:51–70 runs migrate plus createcachetable when Redis unset. G/templates/project_name/settings/production.py.j2:253–282 selects that DatabaseCache table. G/templates/project_name/urls.py.j2:43–61 checks database connection/migration plan only. OPERATIONS.md.j2:107–111 and docs/deployment/railway-config-as-code.md:187–189 say skipping predeploy prevents promotion; narrower URL docstring limits to outdated schema. A Redis-to-DB-cache switch with current migrations can answer ready after omitted bootstrap when cache table absent. No claim Railway skipped predeploy in production. Can align full readiness with configured prerequisite or narrow promise and verify successful predeploy in deploy orchestration. Existing runtime probe should exercise current migrations and missing cache table, accept Redis without DB cache or healthy database table, preserve DB-free liveness. Existing projects own urls.py so adoption required rather than overwrite. Technical hand-off.
+
+The narrower source result is that readiness checks the same predicates across both cache configurations. Managed Railway predeploy failure aborts before readiness. The mismatch concerns skipped bootstrap or a configuration change with migrations already current.
+
+**Conformance rule.** A readiness probe described as a bootstrap backstop must account for mandatory initialization in the effective configuration. Process liveness remains independent.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="generated-package-tests-namespace"></a>
+
+### Item 7 — Validate explicit package names against the output namespace
+
+`generated-package-tests-namespace` · rule-violation · open · [generated / A](#generated-a) · 2/3 package naming paths · high confidence.
+
+**Authority.** Generator destination ownership and reserved stems. **Cost.** collision, defect.
+
+Drift, collision and defect, high. quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py:94–136 and quickscale_core/src/quickscale_core/schema/config_schema.py:141–178,220–245 accept valid Python identifier tests. Derived slug reserves it (core utils/file_utils.py:7–19,31–41). CLI _generation.py:44–54 forwards explicit package. G/generator.py:199–205 validates slug only. Emission mapping prepends the actual Python package and passes through root test path (G/emission_mapping.py:168–195); project_name/__init__.py.j2 and tests/__init__.py.j2 both claim tests/__init__.py. Same-priority duplicate raises (120–132,212–227), G/generator.py:220–240 wraps and cleans temp scaffold. User manual supports distinct package around lines 14–22. Norm: consistently reserve generated Python package destinations across plan, YAML validation and public generation before writes. Existing config/generator tests can reject tests and allow valid distinct package. Tech hand-off.
+
+**Conformance rule.** Every accepted package input must claim a distinct output namespace. Plan and apply must agree before generation starts.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="billing-dashboard-subscription-actions"></a>
+
+### Item 8 — Connect visible subscription controls to their actions
+
+`billing-dashboard-subscription-actions` · drift · open · [ui / P](#ui-p) · 2/3 subscription-card actions · high confidence.
+
+**Authority.** Interactive Billing dashboard workflow. **Cost.** defect.
+
+The subscribed dashboard renders two enabled controls without a link, submitting form or shipped listener. Their data attributes have no other shipped application references. The no-subscription card's View plans link already resolves, and server endpoints exist for the separately documented operations.
+
+See billing `templates/quickscale_billing/dashboard.html:103–123`, `views.py:265–317`, kit `templatetags/_controls.py:31–78` and `templates/qs_ui/button.html`. Reverified after reading the prior standalone lead.
+
+Visible Billing actions must invoke the declared operation for the supported viewer/state. Wire accessible controls to the supported server operations or remove the controls until that flow exists. Behavioral acceptance exercises a subscribed owner's legitimate actions, insufficient-role handling and the existing no-subscription link. Keep the same endpoint/compatibility and confirmation contracts. Responsibility lies with Billing maintainers.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="starter-auth-links-by-route"></a>
+
+### Item 9 — Resolve optional auth navigation by its active routes
+
+`starter-auth-links-by-route` · rule-violation · open · [ui / P](#ui-p) · 6/6 optional links · high confidence.
+
+**Authority.** Module Conventions rule 41. **Cost.** defect, tax.
+
+All 6/6 links on generated Profile hardcode auth module paths and render in a supported project with no auth. Rule 41 (module_conventions.md:848-881) prohibits module path literals in templates. Normal entry Starter urls.py.j2:64-81 + views.py.j2:13-18 + theme templates/profile.html.j2:16-74. Auth URLs enter only via manifest :100-108. CLI tests/test_plan_command.py:196-211 describes no-module selection. Billing comparator is a conditional route-name resolver, runtime/urls.py:119-174, but there are no shipped callers of modules.billing.url. Avoid claiming it provides a shipped working Billing link. Helper how-to is usable; actual base includes no module link and dashboard only lists badges. Reverified test_react_theme_integration.py:1110-1161 requires the offending literal strings without resolver checks. Rule/acceptance: emit an optional destination only when the declared route resolves and module capability exists. Replace assertions with embedded-auth and no-auth render/resolver matrix; preserve public paths, reverse four allauth names and two QuickScale names; existing generated Profile is user-owned and requires adoption. Responsibility generator maintainer.
+
+**Conformance rule.** Starter navigation may expose an optional module action only when a declared named route resolves in the enabled project.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="api-nested-note-object-validation"></a>
+
+### Item 10 — Validate nested note input before applying parent context
+
+`api-nested-note-object-validation` · rule-violation · open · [http / H](#http-h) · 2 nested note write handlers · high confidence.
+
+**Authority.** Module Conventions rule 9. **Cost.** defect.
+
+Four same-role note-create adapters across ContactNote and DealNote (two standalone collection routes, two nested note routes). Nested actions both unpack parsed data before validating (CRM views.py:364-383,442-461); standalone note ModelViewSets (views.py:531-556) give data directly to standard serializers. Mapped invalid data keeps shared 400 (Core runtime/conventions.py:725-749), whereas a structurally valid non-object JSON body on either nested route raises an undeclared TypeError before serializer validation, leaving Django's generic error path. This is ordinary API validation, not an authorization or infrastructure issue. Source evidence for valid nested creation in crm/tests/test_views.py:732-752,896-915; independent object-shape controls for Blog (tests/test_api.py:391-404), Listings (tests/test_api.py:268-283), Forms (tests/test_views.py:679-694). Existing Rule 9 gate inspects structure and response construction; no runtime behavior guarantee. Acceptance: per-note-route contract control requires shaped 400 before any write for a non-object while a valid note object creates one attached note. Existing responses/URL/data compatible. Module maintainer; technical handoff.
+
+**Conformance rule.** JSON write adapters must validate parsed data shape before mapping operations and report object-shape errors through the shared handler.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="billing-webhook-retry-error-class"></a>
+
+### Item 11 — Preserve transient failure classification at webhook ingress
+
+`billing-webhook-retry-error-class` · rule-violation · open · [http / H](#http-h) · 1/2 signed webhook adapters · high confidence.
+
+**Authority.** Module Conventions rule 26. **Cost.** defect, ambiguity.
+
+Signed webhooks billing/notifications (2). Signature or payload failure 400 is common Rule 26. Billing's valid Stripe subscription receipt encountering a provider retrieval failure catches all Stripe SDK errors and explicitly anticipates retry (_subscription_events.py:290-319, _stripe_client.py:445-458); _webhooks.py:127-140 stores receipt error and rethrows BillingWebhookError, which exceptions.py:110-114 defines as 400 webhook_payload_invalid. Notifications uses that code for invalid JSON/type/required delivery fields (_webhooks.py:158-195,214-240) and unmapped infrastructure errors retain server failure. The same client error thus has two outcomes/root causes. Do not claim actual provider retry failure: behavior/monitoring unverified. Keep stored retryable state and distinguish typed retryable infrastructure failure from malformed inbound content. Existing test billing/tests/test_views.py:1879-1902 covers missing invoice ID, not a dependency outage. Acceptance: signed validated event with unavailable dependency retains not-processed record and shared retryable server classification, malformed required field retains 400. Module maintainer; technical handoff.
+
+**Conformance rule.** A verified inbound delivery whose required provider read fails transiently must preserve a retryable server-failure classification through its stored receipt and response.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="coverage-policy-context-parity"></a>
+
+### Item 12 — Apply the documented coverage floor throughout required CI
+
+`coverage-policy-context-parity` · rule-violation · open · [validation / N](#validation-n) · 2/4 full validation contexts · high confidence.
+
+**Authority.** Validation Policy, coverage thresholds. **Cost.** defect, ambiguity.
+
+Validation policy :207–215 says CI fails below 90% equal-weight mean or any individual file below 80% and documents combined Core+CLI+UI on required backups exercise. Local serial and parallel share required combined check (check_ci_locally.sh:914–928; Makefile:692–834). Hosted main and tag publish each run make test-unit and module integration only (ci.yml:853–880; publish.yml:247–271). Core has per-package 90% pytest gate (core/pyproject.toml:51–64); CLI has direct --cov-fail-under=90 (Makefile:216–219), UI records XML with no runtime 90% threshold (Makefile:219,572–576; UI pyproject :58–66). There is no hosted non-module 80% floor or equal-weight combined calculation. Codecov nonblocking in each, and non-module floor is not supplied by the separate module integration. Thus a passing suite with 79% in one file and enough overall coverage can receive different gate outcomes. Applies to 4 contexts, 2 deficient. Require same effective scope and dual policy for full CI and tag testing, using equivalent provisioned evidence. Proposed control checks the policy, not command spelling: complete coverage reports over threshold pass, test-green file below floor fails. Preserve focused-run exception. Test closeout maintainer/CI owner.
+
+**Conformance rule.** Every full CI and publish lane must require the same declared aggregate and source-file coverage rule.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="rendered-frontend-lint-publish-parity"></a>
+
+### Item 13 — Require rendered frontend lint in tag validation
+
+`rendered-frontend-lint-publish-parity` · rule-violation · open · [validation / N](#validation-n) · 1/4 full validation contexts when tools are present · high confidence.
+
+**Authority.** Release Gates Policy, full publish coverage. **Cost.** defect.
+
+Full publish coverage and no silent narrowing are settled (release_gates_policy.md:99–117). Local serial/parallel use lint-frontend given Node + pnpm (check_ci_locally.sh:441–451,663–665,826–827); hosted sets up tools and runs make lint-frontend (.github/workflows/ci.yml:17–65). Tag publish sets up same tools but runs frontend-proof only (publish.yml:83–91,186–188). frontend_proof.sh:80–89 installs, type-checks and builds. lint_frontend.sh:144–161,240–257 runs separate ESLint plus TypeScript on both rendered variants. A lint-only failure can survive tag preflight. 3/4 validate when tools present, publish lacks ESLint parity, and neither rendered lint itself nor a declared exception is in 26-entry registry. Schema/projection validates only declared gates. Amend existing registered proof or route by effective lint guarantee, respecting gate budget and documented missing-tool local behavior. Reject a lint-only violation which type-checks/builds and accept clean generated variants. CI owner, technical hand-off.
+
+**Conformance rule.** Tag validation must require the same rendered frontend lint rule it promises in full release coverage.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="scoped-module-test-profile"></a>
+
+### Item 14 — Use the owned test profile for scoped module integration
+
+`scoped-module-test-profile` · rule-violation · open · [validation / M](#validation-m) · 1/3 entry point contexts for 12 module suites · high source; medium outcomes confidence.
+
+**Authority.** Validation Policy module integration criteria. **Cost.** defect, ambiguity.
+
+Validation testing standards :194–202 calls module integration a restricted owned PG18 gate, contributor testing :64–67 and development.md:275–277 tell users to scope make test to modules. General unscoped make test delegates to make test-integration (Makefile:493–501); direct test-integration, even when MODULE scoped, provisions/uses the restricted profile and applies runner's per-file policy (602–615; scripts/test_integration.sh:209–228,298–332,393–431). Scoped make test with modules uses an inline pytest loop with neither PG lease acquisition nor coverage policy (Makefile:520–548; clears default addopts). Same selected module on stock development checkout can fail to connect in scoped make test while make test-integration provisions the database. A manually available PG role does not repair the gate semantic difference. All 12 have eligible suite layout and scoped loop, while per-module runtime results unexecuted. Route module suite component through owned integration runner with existing focused and single-module semantics, or if intentionally kept as diagnostic document and label different command semantics. Existing rule favors delegation. Control rejects omitted restricted-profile dispatch, accepts hosted provisioned equivalent and deliberately focused run.
+
+**Conformance rule.** Scoped module integration must retain its owned database profile and coverage policy. Named focused diagnostics may use their documented scope.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="cli-apply-docker-migration-phase"></a>
+
+### Item 15 — Run Docker migrations at the apply migration checkpoint
+
+`cli-apply-docker-migration-phase` · rule-violation · open · [cli / J](#cli-j) · 1/2 apply runtime paths · high confidence.
+
+**Authority.** Apply startup and migration step contract. **Cost.** defect, ambiguity.
+
+Apply docs separate startup at 12 and migrations at 13 (apply_command.py:277–282, implementation_contract.md:57 and docker_workflows.md:96–99). Step 12 dispatches standalone up via _runtime.py:210–249, which migrates before returning (development_commands.py:406–424). Step 13 repeats manage migration after fresh start (_steps.py:526–535, _runtime.py:72–79); resume from step 12 leaves docker_started None (_steps.py:471–484) and can record step 13 without dispatch. Native apply migrates once at step 13. Existing checkpoint 12 implies earlier migration succeeded. Tax/ambiguity and initial migration failure classified as startup failure. Preserve standalone up convenience, isolate apply-specific startup and reconcile old checkpoints. Test fresh exactly once, failure ownership checkpoint and resume.
+
+**Conformance rule.** Apply startup and migration must own their separate checkpoints. Standalone up retains its convenience migration behavior.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical, architectural.
+
+<a id="dynamic-island-output-ownership"></a>
+
+### Item 16 — Account for generated island shims during migration
+
+`dynamic-island-output-ownership` · rule-violation · open · [generated / L](#generated-l) · 1/3 dynamic output classes · high confidence.
+
+**Authority.** Generated File Ownership inventory. **Cost.** defect, ambiguity.
+
+Rule violation, ambiguity, high. docs/technical/generated_file_ownership.md:50–64,151–157 requires explicit coverage. G/emission_mapping.py:310–318 lists lock and registry but no shim. Only blog declares an island (quickscale_modules/blog/module.yml:101ff), G/generator.py:384–412 calls sync after map loop, G/island_entries.py:134–165 emits shim, core project_state_hashes.py:124–127,156 treats shims as managed. D/constants.py:185–199 has protected registry only. D/classification.py:167–185,206–227 falls through to recognized frontend root, reporting generated donor shim as project-owned; preflight 424–435 accepts it through that broad fallback. No explicit shim path found in migration source. quickscale_cli/tests/test_website_migration_ownership_conformance.py:328ff iterates same map. No claim migration copies shim. Norm: classify emitted dynamic path family as managed, with genuine project islands still project-owned; existing ownership check can reject a generated shim assigned project-owned, accept independent project island and projects with no declarations. Architectural hand-off on shared ownership inventory.
+
+**Conformance rule.** Every generated artifact including manifest-derived paths must resolve to its declared owner in the migration inventory.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical, architectural.
+
+<a id="public-page-seo-head"></a>
+
+### Item 17 — Apply the metadata contract to each classified public page family
+
+`public-page-seo-head` · rule-violation · open · [ui / P](#ui-p) · 5/7 page families on inspected representatives · high scoped confidence.
+
+**Authority.** Design System, Pages and SEO. **Cost.** defect, ambiguity.
+
+Design System :143-150 requires public SEO context, noindex for logged-in, and fail-loud in debug/tests. Design plan :166-174 explicitly names home/landing, pricing, Blog, Listings, Social pages, public forms and auth. Families 2/7 supply metadata on audited routes (Blog views.py:305-319, :377-382, :450-455, :485-492, :522-529; Listings views.py:228-233, :324-331); 5/7 omit on inspected route representatives (starter Home views.py.j2:16; auth public allauth templates via auth/module.yml:100-108; billing Pricing views.py:443-476; forms FormPage views.py:505-534; both active social pages views.py:46-67 and inactive runtime/urls.py:60-89). Host base.html.j2:13-23 calls qs_head only if seo exists, so qs_head missing-context exception (_head.py:31-54) never runs on unclassified pages, yielding title-only shell. Full-page rendered snapshot tests inject SEO where checking it; helper present, route-wide gate absent. Trigger is normal public GET; canonicals/descriptions and missing-contract diagnostics differ. Proposed rule encode page classification and route render checks; every documented public SEO page supplies seo; explicit noindex classification remains possible (auth may choose title with noindex). Reject missing seo on required routes, accept intentional errors and noindex auth. Preserve paths, hand off to tech for metadata behavior. Check starter migration applicability project-owned shell.
+Pending separate logged-in noindex audit: source search finds only Blog/Listings noindex use, though helper exists. No exhaustive logged-in route or third-party header census, so no all-route claim.
+
+**Conformance rule.** Every classified public page must supply the shared metadata context. Deliberate noindex remains a separately expressed classification.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="forms-configurable-fields-accessible-feedback"></a>
+
+### Item 18 — Link configurable field feedback to its controls
+
+`forms-configurable-fields-accessible-feedback` · rule-violation · open · [ui / P](#ui-p) · 10/10 lack explicit association, one type omits help · high confidence.
+
+**Authority.** Design System accessibility. **Cost.** defect.
+
+Population 10 visible FormField kinds; 8 (6 inputs, select, textarea) pass row.invalid to aria-invalid. Radio + checkbox (2) don't. 9 show help when configured (all except radio); 0 use aria-describedby to link feedback and descriptions to controls or group. Evidence form_page.html:28-94, form field common shared attrs models.py:104-113, kit tag implementation _controls.py:190-384. Django-backed auth and orgs forms use common FORM_RENDERER and its linked IDs, proof tests quickscale_ui/tests/test_forms.py:56-85; these automatic render paths cannot fix manually rendered Forms fields. User-facing radio help omission reachable when configured, and control focus omits the available field explanation. Rule design_system.md:37-39, :177-179 expects accessible interactive widgets; maintain service validation and current Django adapters, add accessible error/help relationships for every configurable visible field. Hidden excluded. New render tests should reject a visual-only error and accept named group-level descriptions; existing template scan checks accessible names separately and can't decide relationship. Technical handoff radio help text.
+
+**Conformance rule.** Each visible configured field must associate help and errors with its control or named group and communicate applicable invalid state.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="blog-taxonomy-navigation-head"></a>
+
+### Item 19 — Keep enhanced Blog navigation in sync with page identity
+
+`blog-taxonomy-navigation-head` · drift · open · [ui / P](#ui-p) · 1/2 taxonomy link roles · high source confidence.
+
+**Authority.** Shared Design System and view metadata. **Cost.** defect, ambiguity.
+
+Taxonomy navigation link pair on same post-card interaction: category uses ordinary anchor, tag anchor includes hx-get + hx-push-url (blog/_post_card.html:12-24). All three list templates target their content-only #blog-root, and tag view computes a new SEO identity :522-528. Full URLs render head + body via base; htmx tag sends only results via BlogResultsFragmentMixin views.py:325-350, so existing head title/description/canonical remain while URL and H1 update. Post detail category/tag both ordinary anchors. docs/planning/shared-design-system.md:635-637 explicitly wants tag filter htmx, while design_system.md:167-169 ordinary navigation says page changes load normally; existing test_views.py:1032-1054 knowingly expects htmx tag. Recommend preserve htmx for intended tag-filter enhancement and make title/canonical equivalent to direct page visit (or ask what scope team intends before changing behavior). Proposed generated Playwright comparison category/tag title/canonical, back and direct reload; accept partial results where head stays semantically unchanged. Verify live browser was not executed.
+
+**Conformance rule.** Partial navigation that changes page identity must make its document metadata agree with a direct load.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="analytics-request-policy-conformance"></a>
+
+### Item 20 — Apply documented analytics policy throughout request adapters
+
+`analytics-request-policy-conformance` · rule-violation · open · [http / K](#http-k) · restricted · medium confidence.
+
+**Authority.** Documented request analytics policy. **Cost.** defect.
+
+A request adapter can supply context that prevents the documented analytics policy from taking effect. Identifying evidence and proposed controls are in the restricted companion. No deployment observation is asserted.
+
+Every applicable request adapter must preserve the context needed to enforce the documented analytics policy. State any intentional exception and its data-handling expectations. Owning maintainers should agree on intended context and verify both opt-out and opt-in behavior.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="extension-example-registration-idempotence"></a>
+
+### Item 21 — Make the documented extension registration idempotent
+
+`extension-example-registration-idempotence` · rule-violation · open · [host-example / O](#host-example-o) · 1/1 under reusable registration contract · high confidence.
+
+**Authority.** Project extension example registration instructions. **Cost.** defect.
+
+The example hook is advertised as idempotent and reused by the documented `ready()` path. It creates a new receiver on every call and connects it strongly without a stable identity. Repeated startup registration can therefore handle one user-created event more than once. An unused alternative config points to an implementation absent from the example.
+
+See `examples/client_extensions/README.md:7–17`, `apps.py:4–23`, `backend_extensions.py:11–42` and `docs/technical/module-extension.md:45–64`. Generation does not install this optional example.
+
+A project-owned example registration hook must leave a single subscription for each logical receiver after repeated registration. A proposed control calls the hook twice and observes one event handling. An example with no subscribers is also valid. Provide a stable receiver identity and remove the unused alternative config. Existing adopters who copied the example have to update their own app if affected.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="auth-single-allauth-mount"></a>
+
+### Item 22 — Mount each account path once
+
+`auth-single-allauth-mount` · rule-violation · open · [ui / A](#ui-a) · 2 branches claim the same paths · high core, unknown downstream use confidence.
+
+**Authority.** Module Conventions rule 41. **Cost.** collision, tax.
+
+Auth module.yml:100-108 orders direct allauth then namespaced auth URLconf under accounts/. Auth's urls.py:13-19 includes allauth again at empty inner prefix. Thus two resolver entries reach same request paths in same generated URLconf scope; first dispatch masks second and reverse namespaces differ. Shared manifest validator sees two different same-owner targets, which is allowed, and does not resolve overlapping nested URL declarations. Rule 41 :858-871 expressly permits same prefix for distinct targets and forbids two routes resolving one path. README standalone :180-195 and auth manifest tests mirror the same double mount. Auth templates call global allauth names and auth-specific namespaced keys; search authored sources and tests found no namespaced allauth consumer. Downstream callers unknown. Proposed resolver check e.g. global account_login resolves once plus namespaced QuickScale profile remains valid (accept distinct routes sharing prefix; reject same match nested). Keep global allauth resolution and QuickScale namespace, remove the repeated inner include only after checking documented compatibility obligations. One module with explicit reusable route ownership contract. No different permission behavior established.
+
+**Conformance rule.** Each effective account path must have one route owner. Keep supported names through explicit compatibility where required.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="release-testpypi-promotion"></a>
+
+### Item 23 — Align release instructions with the production upload order
+
+`release-testpypi-promotion` · rule-violation · open · [release / U](#release-u) · 1/2 staged publish paths · high confidence.
+
+**Authority.** Publish Procedure phase 6. **Cost.** ambiguity, tax.
+
+Rule violation, ambiguity/tax, high from static source. docs/technical/publish_procedure.md:497–504 says tag publishes to TestPyPI then PyPI. .github/workflows/publish.yml:370–415 shows both depend directly on build; TestPyPI upload error ignored. Out-of-band scripts/publish.sh:706–719 manual full actually waits for verification before PyPI, and production-only cmd is an explicit separate operation. Maintainer expecting staging ahead of irreversible tag publication cannot use it that way. Apply recorded staging order to normal publish unless governance explicitly recognizes advisory parallel TestPyPI; preserve separate out-of-band command. Existing workflow graph check could reject independent normal publication and accept an explicit manual production route. No workflow execution. Architectural hand-off only if sequencing changes by policy.
+
+**Conformance rule.** The hosted stage ordering must match the recorded normal publication procedure. An out-of-band route keeps its separately documented policy.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** architectural.
+
+<a id="workspace-static-roster-scope"></a>
+
+### Item 24 — Drive full lint and typing scope from the workspace roster
+
+`workspace-static-roster-scope` · rule-violation · open · [validation / N](#validation-n) · 3/4 contexts omit one eligible package, all inherit fixed dispatch · high confidence.
+
+**Authority.** Gate registry and workspace package scope. **Cost.** ambiguity, tax.
+
+All five workspace entries enable lint/typecheck. Hosted main uses defaults (ci.yml:835–851); local serial, local parallel and tag publish explicitly select core/CLI/UI/devtools/modules, omitting the eligible metapackage (check_ci_locally.sh:623,636,810,819; publish.yml:235–245). The metapackage currently has only an empty initializer, so do not imply a known source lint error. Even the hosted defaults only choose branches already present in Makefile (Makefile:243–269,874–900,980–1001); a new registered eligible section produces generated variables but no iteration dispatch. Quiet make check has another dispatch copy (:1396–1476). Roster checker ensures filesystem membership and rendered text (workspace_packages.py:330–389). Guard scripts/test_workspace_packages.py:248–256 asserts bare hosted command and the presence of known roster names, not execution dispatch. Normative scope is registry description (gate_registry.json:11–12; workspace_packages.py:3–16). Derive eligible roots and apply them in full contexts, keeping named exceptions and scoped selectors. Control fixture with added valid package expected to appear in command dispatch plus named exclusion accepted. Maintainer tooling owner. Merge narrow omission and add-peer dispatch in one rule.
+
+**Conformance rule.** Full static validation must select every workspace root eligible in the registry while retaining declared exclusions and focused selectors.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** architectural.
+
+<a id="core-module-name-references"></a>
+
+### Item 25 — Apply the settled naming rule to state-directory segments
+
+`core-module-name-references` · rule-violation · decided · [modules / C](#modules-c) · 3 unlisted / 13 prior scoped sites · high confidence.
+
+**Authority.** Module Conventions rule 37 and roadmap decision. **Cost.** ambiguity, tax.
+
+Three core state-directory references remain in the prior scoped 13-site census. They cover a legacy lease fallback, a legacy-record reader and a retained journal default. The supported journal import supplies its directory explicitly. The journal helper is at the core package root, which corrects the older report's location. The prior move of restore gate and purge predicate ownership remains in effect.
+
+See `docs/technical/roadmap.md:91,418–440,547`, `docs/technical/module_conventions.md:738–775`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py:162`, `quickscale_core/src/quickscale_core/_purge_authority_journal.py:61–65` and `quickscale_core/src/quickscale_core/purge_records.py:68–69`.
+
+Apply the recorded SA474 decision: recognize path-segment references and list the retained cases as temporary exceptions. Reject an unlisted module-named path and accept core-owned and listed legacy paths. The parked checkpoint reports focused gate evidence on another branch and is outside audited HEAD. SA478 owns the later migration to core-owned storage with compatibility for existing records. Core and tooling maintainers own the recorded steps.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** architectural.
+
+<a id="module-enabled-switch"></a>
+
+### Item 26 — Account for provider-dependent settings on the off path
+
+`module-enabled-switch` · rule-violation · open · [modules / B](#modules-b) · 1/12 adapter families, configured profile · medium confidence.
+
+**Authority.** Module Conventions rule 1. **Cost.** ambiguity.
+
+Rule 1 adopts keep settings installed on off (module_conventions.md:41–49). The existing generic off-switch comparison explicitly checks that off emits every on setting key, but calls two adapters with only enabled changed and defaults for all other options (quickscale_core/tests/test_module_off_switch_parity.py:26–53,62–84). Notification adapter live selection depends on enabled and nonblank resend_domain plus validated option set (notifications/adapter.py:37–61). Its post-hook claims stable settings while off but outputs ANYMAIL only on the live backend path (117–163). tests/test_adapter.py:55–75 verifies a valid live setting combination supplies ANYMAIL, then 78–89 checks only default disabled options without that key. Manifest 28–75 admits a real sender and domain over matching enabled states. No competing declaration of ANYMAIL in generated project templates or other module adapters found. Other 11 adapters do not drop configuration-dependent keys on the enable flag in inspected post-hooks: analytics, blog, crm, forms, listings, orgs, billing return spec.settings; backups uses generic spec; auth projects the same authentication settings and toggles account includes; social writes the provider context independent of switch; storage keys follow backend type, with the off branch preserving settings. Default scenarios have parity across the 12 based on source (existing suite unrun), plus this affected enabled-dependent live profile.
+
+Cost ambiguity: a project integrating the installed Anymail app may have active consumers while the QuickScale sending service is disabled, and a one-flag reapply removes the vendor setting the retention test purports to preserve. No observed concrete downstream custom project, and console runtime-backend selection is separately justified/explicitly tested. Recommended compliance: preserve the vendor projection keys when configured and leave delivery/backend gating independent, or if deliberate obtain a listed provider-setting exception that narrows the documented invariant. Add a valid live-setting on/off test where secondary module options and mode are identical, preserving setting-name coverage and proving a disabled sender still refuses. Controls may use placeholder env names only. Confidence high in source key difference, medium on whether maintainers intended rule coverage of vendor-only maps. Do not frame fallback-to-console as a confirmed security issue or claim deployment behavior.
+
+This reopens the older enable-switch scope. The provider projection behaved this way before the prior ownership move, so there is no demonstrated regression. The older default-profile fixes still hold.
+
+**Conformance rule.** Disabling a module must retain its settings projection unless the authority declares a specific derived-provider exception.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="cli-compose-target-identity"></a>
+
+### Item 27 — Resolve the same backend after direct Compose and CLI startup
+
+`cli-compose-target-identity` · drift · open · [cli / A](#cli-a) · 1/2 startup routes in that context · medium confidence.
+
+**Authority.** Documented Docker development workflows. **Cost.** defect, ambiguity.
+
+Direct Compose uses generated slug in explicit container names without override (docker-compose.yml.j2:4,30,73; generator.py:307–310). QuickScale up injects directory-derived prefix or explicit env (utils/docker_utils.py:174–185,312–325,620–634; development_commands.py:165–177). Shell/manage and local DR use directory-derived lookup by default (utils/project_manager.py:63–90, development_commands.py:563,618,622, _dr_adapter.py:38,178). Operator can start documented direct Compose (docker_workflows.md:18–27, generator README.md.j2:81–101) in checkout with a different basename, then CLI wrappers cannot find the same backend. CLI-only up injects matching prefix. Ambiguity/defect, medium given checkout compatibility assumption and no runtime evidence. Effective Compose project+service resolution proposal with legacy and verifier exceptions. Shared-host ownership interactions outside this card.
+
+**Conformance rule.** Supported backend wrappers must resolve the service from effective Compose identity or declare and enforce a narrower launch contract.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** technical.
+
+<a id="module-json-action-input-policy"></a>
+
+### Item 28 — Apply the shared JSON media-type policy to bodyless actions
+
+`module-json-action-input-policy` · rule-violation · open · [http / H](#http-h) · 2 actions compared with body-consuming peers · high confidence.
+
+**Authority.** Module Conventions rule 9. **Cost.** ambiguity.
+
+Scope two mounted explicit bodyless Org JSON actions, other Org POSTs and Billing's cancel/portal action peers provide controls. Rule 9 promises a form-posting client 415. Member remove and invitation revoke use URL identifiers only (_api_views.py:225-281) and never read request.data; base initial handles auth/negotiation, not parser validation (_api_views.py:84-112). DRF Request data parse is lazy (local 3.18.3 request.py:215-226,286-305,330-361), so the calls can commit while an unsupported nonempty form body goes unexamined. Member role/settings and invite parse; Billing cancel and portal call the object helper even though these may not need payload fields (views.py:84-89,262-309). Historical bodyless canonical calls are valid and should remain supported (orgs tests/test_views.py:2494-2535,2608-2642). Option apply Rule 9 to supplied content and allow empty body, or record an explicit bodyless-action contract exception if the team intends to disregard supplied content. Proposed behavior contract check for empty body success, unsupported supplied media 415 with no mutation, malformed JSON shared 400. Existing gate static structure only. Technical handoff if classified as live defect.
+
+**Conformance rule.** A JSON-only action must enforce the shared media-type policy for a supplied body. Bodyless calls and enumerated upload exceptions retain their own semantics.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="cli-development-child-exit-contract"></a>
+
+### Item 29 — Disambiguate child failure from wrapper usage errors
+
+`cli-development-child-exit-contract` · rule-violation · open · [cli / J](#cli-j) · 2/6 development wrappers · high confidence.
+
+**Authority.** Implementation Contract, exit codes. **Cost.** ambiguity.
+
+Six wrappers, four normalize failure to 1 (up/down/logs/ps), two pass raw status (shell/manage including manage help). development_commands.py:421–426,496–505,581–594,633–642,678–706; cli_help.py:193–205. test_development_commands_extended.py:1088–1110 asserts operational child exit 2, implementation_contract.md:155–157 defines 2 as usage. Pass-through arguments deliberate with no declared child-status exception. Ambiguity for CI. Preserve raw status separately in diagnostics if normalizing, or explicitly scope pass-through if compatibility calls for existing behavior. Test statuses 0, operational 2, invalid wrapper usage. High, technical hand-off. Signals separately pending: up/down/manage 130, shell/logs 0, ps framework. Interactive session/follow may legitimately end normally, one-shot -c and logs inherit the behavior without that justification.
+
+**Conformance rule.** CLI exit status must distinguish operational failure from wrapper usage. Any deliberate raw child status pass-through must be declared.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="cli-container-failure-diagnostics"></a>
+
+### Item 30 — Preserve useful captured child diagnostics
+
+`cli-container-failure-diagnostics` · drift · open · [cli / K](#cli-k) · 2/4 captured backend command contexts · high confidence.
+
+**Authority.** Shared operator workflow. **Cost.** ambiguity, tax.
+
+Four captured non-TTY backend contexts. Up prints child stderr (_development_up_errors.py:110–123), DR adapter sanitizes and emits child diagnostics (_dr_adapter.py:45–65). Shell -c and manage capture and check=True but ignore captured failed child output (development_commands.py:508–551,565–591,621–642). TTY streams. Manage generic message for 1 and absent message otherwise, shell calls child return 1 container not running. Tax/ambiguity. Preserve sanitized helpful stderr on failed child without duplicates on streamed path and distinguish actual stopped container.
+
+**Conformance rule.** A captured child failure must preserve useful redacted diagnostics. Already streamed TTY output should not repeat.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="cli-remove-keep-data-option-contract"></a>
+
+### Item 31 — Describe what module removal does with retained data
+
+`cli-remove-keep-data-option-contract` · rule-violation · open · [cli / O](#cli-o) · 1/2 help variants · high confidence.
+
+**Authority.** Implementation Contract module removal. **Cost.** ambiguity, tax.
+
+Reusable CLI help contract; two variants of one command. --keep-data promises skip reverse migrations (remove_command.py:629–632); flag only affects presentation (704,737 and remove_output.py:30–56,74–84); mutations identical (549–618 and 732). Long help and user_manual.md:675–679 say tables always remain. Ambiguity, false assurance of deleting data under default and removal of code needed for migration. Preserve safe behavior, clarify presentation effect or alias deprecation, document sequencing.
+
+**Conformance rule.** Removal guidance must accurately state the data-retention effect of every accepted flag and the default.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="starter-rendering-guides-current"></a>
+
+### Item 32 — Describe the shipped Django starter in current instructions
+
+`starter-rendering-guides-current` · drift · open · [ui / O](#ui-o) · current-facing instructions and discovery copy · high confidence.
+
+**Authority.** Frontend Rendering Decisions. **Cost.** ambiguity, tax.
+
+Repo no longer ships SPA and generated first entry is Django TemplateView; frontend.md:21-37, :64-96, views.py.j2:13-18 and root urls.py.j2:64-81 agree. Contradictory current authoring/operator entry points: user_manual.md:25-35 and :361-365 promise SPA/React API-page exercise, generator README.md.j2:41-74 tells new users to build SPA JS and describes React shell, implementation_contract.md:129 still says current theme is React SPA with migration later despite final release. frontend.md:251-252 itself calls manifest unused while :123-129 and shipped Blog posts :57 use django-vite entry; optional billing link claim as above. Forms manifest :8 still says React renderer. Noncurrent upgrade archival content can remain clearly scoped to old output, including transition history. Cost: users follow update checks for deleted pages and look for the wrong code seam. Tests projected :1110-1161 further fossilize one legacy link convention (covered separately). One current-rule wording: current/starter instructions describe Django ownership and declare only actual islands/programmatic API consumers, and explicitly date legacy upgrade steps. Proposed negative explicit retired shell assertion in current starter docs/examples; accept migration text clearly labeled old transition. Reuse written anchor from frontend.md and current release's opening. Existing generated README snapshots remain adopter-owned.
+
+The CRM README at lines 104–107 also attributes current dashboard totals to a shipped React consumer. The server view computes the current template totals in `crm/views.py:101–113`. The separately supported stats endpoint and project-owned clients retain their own contracts.
+
+**Conformance rule.** Current instructions must describe the actual Django rendering and island boundaries. Date and scope migration instructions for legacy React clients.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="forms-required-control-semantics"></a>
+
+### Item 33 — Expose required state consistently for scalar fields
+
+`forms-required-control-semantics` · drift · open · [ui / P](#ui-p) · 3/9 comparable visible scalar controls · high confidence.
+
+**Authority.** Shared FormField required setting. **Cost.** ambiguity, tax.
+
+Of 10 visible field kinds 6 standard inputs explicitly pass required=row.field.required, while select/radio/checkbox/textarea (4) don't. Both select/textarea and radio tag accept required; field model default required=True. Checkbox boolean semantics differ by design (false is a valid scalar even when the field must be present, services.py:474-489, :525-541), and option-backed checkbox needs its own single-choice decision before guard. Three select/radio/textarea siblings can share native required directly. Web users encounter pre-submit prevention for standard inputs versus 422 after POST for equivalent missing required rows of those other types, creating extra submits. Propose a stable native or accessible required contract by control cardinality, preserve server validation, and accept optional controls/boolean semantics. A browser/focus or rendered DOM matrix over dynamic types can reject text/select inconsistency. No known compatibility change to stored data. Could merge with accessible feedback only if the recommended rule treats required state as accessibility metadata; controls differ enough to remain a separate compact card.
+
+**Conformance rule.** Equivalent required scalar controls must expose required state at the browser and enforce it at the service.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="module-snapshot-scalar-coercion"></a>
+
+### Item 34 — Keep snapshots as direct typed settings reads
+
+`module-snapshot-scalar-coercion` · rule-violation · open · [modules / B](#modules-b) · 4/5 snapshot producers · high source, medium cost confidence.
+
+**Authority.** Module Conventions rules 3 and 42. **Cost.** tax.
+
+Rules 3 and 42 require direct settings reads, no coercion, and the private default-free snapshot seam (docs/technical/module_conventions.md:86–108,883–889). Census of module source `class .*Snapshot|def from_settings|build_.*settings` yields five snapshot producers. Four apply scalar constructors (analytics/_settings.py:31–46; backups/_settings.py:18–41; billing/_settings.py:109–122; notifications/_settings.py:72–96). Social/_settings.py:30–47 reads scalars directly. Social and notifications also normalize owned validated list settings to an immutable tuple, which is meaning-preserving copying and should be an exception for frozen snapshots if the rule is enforced. Remaining seven modules do not have this snapshot pattern. Backups has a private free function producing the core-owned frozen BackupPolicySnapshot port value supplied to the registered persistence provider (backups/persistence.py:609–619,651–673 and quickscale_core/dr_engine/primitives.py:115–130), rather than a module-local classmethod. Retain this type-ownership constraint, e.g. make scalar read rule independent of factory shape, or make the provider boundary an explicit exception in separate review if warranted.
+
+newcomer copying older snapshot source gets a general coercion pattern disallowed by the written convention, duplicate scalar typing declarations have to be maintained and callers examining a factory have to trace whether it validates, coerces or just snapshots. No defaulted or live wrong-type deployed input shown. startup rejects wrong declared values without coercion (quickscale_core/runtime/conventions.py:512–517,579–588) before normal reads. Guard _settings_snapshots.py:34–69 explicitly recognizes wrapped coercions as candidate shapes but checks only location/export at lines 139–168. Contract-based proposed guard: direct scalar setting reads only in snapshot factory arguments, immutable copies of validated list fields permitted and proof cases for both, reject scalar bool/int/string direct wrapping. Owners module maintainers + conformance. Migrate private factories without changing settings schema or the DR port. Confidence high for behavior/guard, medium for demonstrated tax rather than a runtime defect.
+
+**Conformance rule.** A private snapshot must read already validated scalar settings directly without defaults or conversions. Meaning-preserving immutable sequence copies require explicit scope.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="coordinated-release-build-roster"></a>
+
+### Item 35 — Use the release roster in the documented full build
+
+`coordinated-release-build-roster` · rule-violation · open · [release / U](#release-u) · 1/6 build entry points · high confidence.
+
+**Authority.** Gate registry coordinates membership and order. **Cost.** tax.
+
+One roster is supposed to own coordinated package membership and release order (gate_registry.json:11–12,13–76; workspace_packages.py:190–208). The documented Make build for all distributions (development.md:503–509) is the only enumerating build entry in this census (Makefile:1583–1593), and uses a different order. Five other build routes use roster as above. Normal add-one-release-package makes a maintainer edit Make separately, or make build remains green while omitting it. Current four members are still built; don't claim production publishing misses one. Eight known-station AST/text tests leave Make out (test_workspace_packages.py:15–27,218–256); core route guard checks only core routing, leaving literal non-core membership untouched. Require roster for full source builds, retaining the shared core materialization step and purpose-specific local vs release dependency preparation. Reject an omitted newly registered release package, accept maintainer package excluded by null release_order. Build owner.
+
+**Conformance rule.** A full coordinated build must consume the release roster while applying its purpose-specific preparation.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="release-wheel-dependency-rewrite-parity"></a>
+
+### Item 36 — Apply one coordinated dependency rule across wheel builders
+
+`release-wheel-dependency-rewrite-parity` · drift · open · [release / U](#release-u) · 5 stations, four effective strategy groups · high confidence.
+
+**Authority.** Shared release roster and package dependency policy. **Cost.** tax.
+
+Drift, tax, high. Gate registry/workspace_packages.py shared roster; standalone stations differ in valid input and rewrites: tag .github/workflows/publish.yml:329–339 targets package and dependency names; hosted E2E .github/workflows/e2e.yml:198–216 and install_global.sh:251–256,340ff use broad sibling regex; scripts/_installed_wheel_venv.sh:378–395 matches core only; scripts/publish.sh:433–452 delegates parsed helper, scripts/prepare_publish.py:83–111,185–209,236–273, with named dependency/path mapping. Current CLI core path fits all and meta already carries caret pins. A new coordinated package or a new existing-package sibling dependency makes maintainer inspect and modify multiple selectors beyond roster. Norm: every release-wheel builder applies the same declared coordinated-peer dependency rewrite policy and verifies resulting parsed metadata. Reusable preparation loader or common artifact conformance are alternatives; acceptance rejects coordinated sibling path in releasable metadata, preserves compatible caret pins and unrelated paths according to policy. Confirm metadata parity before rollout. Architectural hand-off.
+
+**Conformance rule.** Every equivalent wheel builder must verify the same coordinated dependency invariant against the metadata its clients receive.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+**Hand-off.** architectural.
+
+<a id="generated-lockstep-floor-release-patch"></a>
+
+### Item 37 — Use the same released core floor in generation and publication
+
+`generated-lockstep-floor-release-patch` · rule-violation · open · [generated / R](#generated-r) · 1/2 derivations under a nonzero patch · high source confidence.
+
+**Authority.** Publish Procedure version integrity. **Cost.** ambiguity, tax.
+
+Rule violation/allowed hazard, ambiguity and tax, high on formula. docs/technical/publish_procedure.md:36–41 says generated core minimum is full released VERSION; scripts/check_release_published.py:108–111,119–128 uses full version. G/runtime_pins.py:41–53 truncates min to major.minor.0 for rendered core and UI. Current floor 0.90.0 matches. Local release tags include 0.74.2 and accepted release vocabulary has three components. A future nonzero patch admits an older same-minor core at generation while verification reasons over full release min. Not a live 0.90.0 defect and explicit owner formula names core. Reuse full-version bound rule in generation and verification or record intentionally broader supported range as new decision. Existing pin conformance check should compare representative .0 and incremental patch; reject an earlier patch under published floor. Existing user lockfiles need no automatic edit.
+
+**Conformance rule.** The generated core dependency must use the current full release floor and its existing next-minor upper bound.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="root-poetry-venv-scope"></a>
+
+### Item 38 — Apply root-only environment guidance across the workspace
+
+`root-poetry-venv-scope` · rule-violation · open · [validation / N](#validation-n) · 2/17 package manifests · high source, medium cost confidence.
+
+**Authority.** Development guide root environment policy. **Cost.** ambiguity, tax.
+
+Development guide :327–342 tells author to remove all stale nested environments and promises CI will flag a nested venv, with creation disabled by poetry.toml for independently invoked peers.15/17 manifests (three top-level legacy packages and 12 modules) have package poetry.toml and are named through hardcoded cleanup/CI scopes, 2/17 (UI/devtools) have neither. CI scans only quickscale{,_core,_cli} and quickscale_modules to depth 2 (ci.yml:820–833); UI and devtools are real root registrations, UI built by Make :1591 and devtools is explicitly independently buildable (prepare_publish.py:38–45). Evidence is supported drift/discoverability, not a claim a stale env is currently deployed. Derive stale-environment check and cleanup documentation for all monorepo Poetry members, record any intentional devtools out-of-band override. Positive control only root venv allowed, negative test fictitious newly registered package containing nested venv. Contributor tooling owner. Could demote to coverage gap if root judges lack of concrete current onboarding exposure.
+
+**Conformance rule.** Root-only Poetry environment controls must discover all workspace members and honor explicit isolation exceptions.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="orgs-view-as-kit-controls"></a>
+
+### Item 39 — Render the shared VIEW-AS controls through the kit
+
+`orgs-view-as-kit-controls` · rule-violation · open · [ui / P](#ui-p) · 1/9 normal page families · high confidence.
+
+**Authority.** Design System template and style policy. **Cost.** tax.
+
+Of 9 normal project-shell module UI families scanned, 1 uses inline style attributes on shipped project shell module markup (orgs VIEW-AS). Three inline styles and raw button in quickscale_orgs/_debug_banner.html:1-17. quickscale_ui/_shell.py:71-93 and base.html.j2:37 prove host normal shell renders it whenever optional orgs debug session active. Django Admin override also has inline style; software-owned Admin and email excluded from normal shell assessment. Design System :85-95 and :167-176 require kit controls and prohibit style attributes; policy permits style-inline for Radix runtime, which does not establish an exception for this DTL. Cost separate custom hardcoded palette/typography/button maintenance for a shared shell interaction. Adopt qs_alert/qs_button and approved layout techniques; retain conspicuous warning and exit POST. Check should discover shell-owned included module template, reject style attr/raw component, accept admin/mail exclusions. Existing component/name/landmark guard covers related properties but not these.
+
+**Conformance rule.** Normal project shell components must use the kit and approved styling while retaining the existing opt-in scope.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+
+<a id="forms-admin-anonymous-status-documentation"></a>
+
+### Item 40 — Document the Forms admin challenge consistently
+
+`forms-admin-anonymous-status-documentation` · rule-violation · open · [modules / O](#modules-o) · 1/3 compared module access guides · high confidence.
+
+**Authority.** Module Conventions rule 9. **Cost.** ambiguity, tax.
+
+Rule 9 defines shared QuickscaleSessionAuthentication semantics (docs/technical/module_conventions.md:231–239). Forms README:125–140 explicitly claims 403 for an anonymous client in its access matrix. Forms/views.py:69–88 configures QuickscaleSessionAuthentication and IsAuthenticated across its four admin endpoints (URLs:35–55). Forms tests/test_views.py:1107–1111 and :1994–2000 expect and assert 401 for anonymous on list and CSV, including the latter's stream endpoint. Orgs README:122–125 and billing README:130 distinguish anonymous 401 from authenticated rejection. Cost ambiguity: a client integrating org-gated forms admin routes may treat an absent session as permission denied instead of logging in. This is a current documentation defect with the runtime conforming; no implementation/ticket on authentication bypass. Correct matrix, retaining disabled API 404 and authenticated insufficient-role 403; use representative auth outcome matrix in docs review, with valid HTML redirects and signature webhooks allowed where applicable. Checker _docs_readme.py:18–29,68–92 checks presence of a role statement, not response semantics. Confidence high. Counts: forms 1 inaccurate + orgs/billing 2 explicitly correct challenge for the source-cited subgroup. The number of endpoint-oriented peer READMEs with no explicit status-by-actor table remains unassessed.
+
+**Conformance rule.** Documented admin access matrices must distinguish the anonymous challenge, denied privilege and disabled surface as specified by the shared handler.
+
+**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
 
 ## 6. Proposed rules
 
-The rules below are proposals made at the audit basis; Items 3–5 and 8's checks are delivered, Item 10's stable-paging rule is adopted as rule 9 with its check delivered, and the others remain unrecorded decisions.
+The item wording applies existing authority where it is settled. The following rules are proposals for observed drift.
 
-1. **Guarded backup connection (new invariant, extends `module_architecture.md:149-151`).** Every non-dry-run DR operation that runs a tool against the resolved privileged connection applies the privilege guard and the identity guard first. A post-restore step reuses the guarded connection. The only relaxation is the documented host-alias opt-out, and it never relaxes the database name.
-2. **Module names in core and kit (sharpens rules 5/35/37).** Core and kit source names a module's package, app label, setting, environment variable, or template path only at a site rule 37 lists with its reason. Any other module input arrives through that module's policy, request, adapter, or declared capability. The restore gate's authority is stated once.
+- [`forms-option-checkbox-single-value`](#forms-option-checkbox-single-value) · A field backed by a scalar answer must offer exclusive selection and must reject an over-cardinality submission. Boolean fields retain their current scalar behavior.
 
-3. **CLI documentation authority (Item 3).** User-facing documents state CLI flags and module lists from the Click declarations and the module catalog; examples name only declared options. SA460 implements the command and option check.
-4. **Shell owns the page landmark (Item 4).** Module templates never emit `<main>`; SA461 implements the template scan.
-5. **Accessible names for kit controls (Item 5).** Every kit form control a module renders has an associated label or an `aria-label`; SA461 implements the template scan and the optional `qs_select` argument.
-6. **One template source per emitted path (Item 8).** A root template may not duplicate a `common/` fallback's emitted path; an intentional theme-specific override is separate and takes precedence. A constant naming a shared fallback says so, while an assertion about the effective winner applies the theme-then-common precedence.
-7. **Stable paging (Item 10; adopted as rule 9).** Every paged collection's effective ordering ends on a unique key; SA465 delivers the check.
-8. **Post/redirect/get (Item 11).** A successful HTML POST redirects.
+- [`blog-taxonomy-navigation-head`](#blog-taxonomy-navigation-head) · Partial navigation that changes page identity must make its document metadata agree with a direct load.
 
-**Compliance work under settled rules:**
-- Item 6: SA463 reissues `sa373b` as the package step `sa373b-scheduled-enabled-setting-v2` plus four `sa373b-scheduled-enabled-setting-<module>-v2` manual steps, and the gate refuses `informational` for core or shipped-module runtime changes.
-- Item 7: SA466 records forms as the exception and adds the sender contract test with its behavioural controls.
-- Item 9: SA464 drops the blog and social rule 3 coercion and fallbacks and adds the gap-52 detector.
-- Item 10: SA465 adds core's stable ordering filter and the collection ordering contract test.
+- [`cli-compose-target-identity`](#cli-compose-target-identity) · Supported backend wrappers must resolve the service from effective Compose identity or declare and enforce a narrower launch contract.
+
+- [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics) · A captured child failure must preserve useful redacted diagnostics. Already streamed TTY output should not repeat.
+
+- [`starter-rendering-guides-current`](#starter-rendering-guides-current) · Current instructions must describe the actual Django rendering and island boundaries. Date and scope migration instructions for legacy React clients.
+
+- [`forms-required-control-semantics`](#forms-required-control-semantics) · Equivalent required scalar controls must expose required state at the browser and enforce it at the service.
+
+- [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity) · Every equivalent wheel builder must verify the same coordinated dependency invariant against the metadata its clients receive.
 
 ## 7. Enforcement gaps
 
-Three gaps are open (59–61); gaps 44, 47–58 are closed. Each is counted once per rule.
+Each gap counts once. Underlying controls are source-observed. The proposed positive and negative cases have no current run result. Roadmap reports parked controls for gaps 60–61 outside audited HEAD.
 
-| Gap ID | State | Evidence and proposed control | Linked item |
-|---|---|---|---|
-| 44 | closed (source) | `spa_routes` refused at load (`loader_derivation_rules.py:57-66`). The negative control `test_manifest_loader.py:2727-2736` is observed in source and was not run | `manifest-declared-surface` |
-| 47 | closed (source) | SA435's `test_dr_engine_connection_guards.py` discovers every resolver call in `dr_engine/`; the pre-fix restore form is the rejecting control, and capture and dry-run restore are accepting controls | `dr-backup-connection-guard-pairing` |
-| 48 | closed (source) | SA440's rule 37 scan reads core and the kit for module package names, app labels, stem paths and `QS_<MODULE>_` names in string constants, including `getattr`, `os.getenv`, `import_module` and `is_installed` arguments; `test_identity.py` holds the pre-SA438 restore-gate and purge-predicate rejecting controls and the `runtime/urls.py`/`module_options.py` accepting controls | `core-module-name-references` |
-| 49 | closed (source) | SA432 replaces the presence-only `sa413-log-redaction` check with `sa413-log-redaction-v2`: each settings target's module-level `LOGGING` dict is parsed, every handler's literal `filters` list must name `redaction`, and an indirect or extended block fails closed. `test_contract_adoption_checks.py` holds the rejecting `mail_admins` control and the accepting templates control, and `test_templates.py` pins the same coverage on the generated output | none: the three blocks agree today |
-| 51 | closed (source and run) | SA456 lists the site in `RULE_37_ALLOWED_STRING_SITES`; `poetry run python scripts/check_module_conventions.py` exits 0 on the live tree. Rejecting control: the same `_cross_database.py` source without the entry fails; accepting control: `_connection.py`'s listed site passes | `core-module-name-references` |
-| 52 | closed (source and run) | SA464 adds rule 3's coercion clause and conditional-default clause; `test_settings.py` holds the rejecting pre-fix shapes and the accepting raw-read and explicit-null controls, and `check_module_conventions.py` exits 0 on the live tree | `settings-reader-coercion-defaults` |
-| 53 | closed (source and run) | SA466's `test_post_commit_sender_contract.py` reads every shipped module's declared notification workflow (the rule 4 `notification_templates` key, covering orgs' injected sender) and requires a recorded policy with behavioural tests that assert their outcome; a second workflow in an existing module is a new key and fails until recorded. The forms failure tests pin the recorded exception (submission kept, `queued` status, address-free warning for a raised error and a persisted provider failure) and the retained orgs HTML and JSON invitation checks pin the failed status. Rejecting control: a synthetic second key; accepting controls: the shipped registry and the orgs checks | `post-commit-send-failure-status` |
-| 54 | closed (source and run) | SA463 watches `quickscale_modules/<name>/src/` and refuses `informational` for core or shipped-module runtime changes; a core runtime step is `package` or `manual`, a shipped-module runtime step is `manual` and must bind every changed module with a `modules/<name>/` target. The pre-fix `informational` and core-pin-only shapes are the rejecting controls; the lockfile-only `informational` step, the `package` core-runtime step and the bound `manual` module step are the accepting controls; the focused gate suite and the live gate pass | `contract-step-class-runtime-only` |
-| 55 | closed (source and run) | SA462's `test_themes.py` `_shadowed_root_templates` scan rejects a root template whose emitted path a `common/` copy claims; the pre-fix root admin pair is the rejecting control, and an unshadowed root template plus a theme-specific override are accepting controls | `generator-shadowed-admin-templates` |
-| 56 | closed (source and run) | SA461's `quickscale_core/tests/test_module_page_style_contract.py` scans every module template for a `<main>` start tag and every module `qs_select`/`qs_input`/`qs_textarea` call for `aria_label` or an `id` bound to a kit/native label; the pre-fix analytics dashboard and orgs members select are the rejecting controls, and crm's base plus the listings/forms controls are accepting controls | `module-page-main-landmark`, `kit-select-accessible-name` |
-| 57 | closed (source and run) | SA460's `quickscale_cli/tests/test_docs_command_parity.py` resolves every fenced `quickscale` span through the Click tree and every `manage.py` span through Django's installed commands plus the shipped module commands; the pre-fix `--overwrite` and `backups_create` lines are the rejecting controls, and `--output` plus the placeholder forms are accepting controls. Required-env and list claims stay review-held | `user-manual-plan-section` |
-| 58 | closed (source and run) | SA465 adds `quickscale_core/tests/test_collection_ordering_contract.py`: it discovers every `pagination_class` collection and every direct `paginate_queryset` call, requires a unique final ordering term or a documented unique key, and requires core's `StableOrderingFilter` instead of DRF's raw `OrderingFilter`. Rejecting controls: a two-name contact ordering and an unordered nested note query; accepting controls: orgs my-orgs, CRM tags and the shipped tree | `paged-collection-stable-order` |
-| 59 | open (cross-module only) | SA467 guards both successful Forms POST paths and rejects the pre-fix 200 response; no cross-module discovery check | `post-redirect-get` |
-| 60 | open (proposed) | Rule 17's destructive-command check (`scripts/module_conventions/_package_commands.py:333-380`) keys on the name of the operation a command calls. `quickscale_orgs_reconcile_restore` deletes the replay marker through `reconcile_restore(clear=True)`, so the check does not classify it as destructive. Proposed: classify a command by the service's declared effect, or require `--dry-run` on any flag that selects a write mode. Rejecting control: a flag-selected delete. Accepting control: a read-only default whose report equals the preview (see question 12) | none (question 12) |
-| 61 | open (proposed) | Rule 37's detector reads package names, labels, stem paths and `QS_<M>_` names, but not bare module names used as path segments. Three core constants place DR state under `.quickscale/backups/`. Proposed: add path-segment literals to the vocabulary scan. Rejecting control: `_DR_STATE_DIRECTORY_NAME = "backups"`. Accepting control: a core-owned directory name | `core-module-name-references` |
-| 50 | closed (source) | SA440 adds `quickscale_ui` to rule 37's corpus; `_shell.py`'s orgs entries are listed with reason, revisit trigger (SA447) and conforming fix, and a kit string naming an unlisted module fails the check | `core-module-name-references` |
-
-Prior gaps 21–43 and 45–46 retain their recorded closures. No broad waiver is inferred. Actual required branch statuses remain unknown.
+| Gap | Check | Observed gap and acceptance | Related ID |
+| --- | --- | --- | --- |
+| 59 | Cross-module post-redirect-get discovery | Forms has focused controls. General discovery of successful HTML POST paths remains missing. | post-redirect-get |
+| 60 | Flag-selected write preview | Rule 17 detects called names instead of effects. SA474 would recognize a read-only default that previews the clear operation and reject unsupported write modes. | — |
+| 61 | Rule 37 path-segment names | Current detection misses bare path segments. Preserve the recorded compatibility exceptions under SA474. | [`core-module-name-references`](#core-module-name-references) |
+| 62 | Coverage thresholds across CI | Hosted and tag validation omit the combined per-file control. Exercise an aggregate pass containing a file below its floor. | [`coverage-policy-context-parity`](#coverage-policy-context-parity) |
+| 63 | Rendered lint in tag validation | Build/typecheck does not reject a rendered ESLint-only issue. Require the hosted check or an equivalent. | [`rendered-frontend-lint-publish-parity`](#rendered-frontend-lint-publish-parity) |
+| 64 | Workspace static scope | Registry validation checks eligible names but actual dispatch is fixed. Add a workspace member and a valid explicit exclusion. | [`workspace-static-roster-scope`](#workspace-static-roster-scope) |
+| 65 | Coordinated build roster | Known-station tests omit Make. Compare full-build entries when a package joins the release roster. | [`coordinated-release-build-roster`](#coordinated-release-build-roster) |
+| 66 | Scoped module test profile | A documented entry bypasses the restricted database/coverage runner. Check equivalent dispatch and explicit focused mode. | [`scoped-module-test-profile`](#scoped-module-test-profile) |
+| 67 | Off-switch profiles | Existing parity compares defaults. Exercise non-default provider projections and any approved exception. | [`module-enabled-switch`](#module-enabled-switch) |
+| 68 | Scalar settings snapshot conversions | The checker recognizes wrapped reads to locate snapshots but does not reject scalar casts in that scope. | [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) |
+| 69 | Command rollback | The structural command check does not establish atomicity in called support. Check a failure after a successful earlier write. | [`orgs-promotion-atomicity`](#orgs-promotion-atomicity) |
+| 70 | Optional starter route availability | A template test asserts hardcoded Profile links. Add route checks with auth present and absent. | [`starter-auth-links-by-route`](#starter-auth-links-by-route) |
+| 71 | Nested route ownership | Manifest comparisons stop at declared targets. Discover nested route paths alongside supported reverse names. | [`auth-single-allauth-mount`](#auth-single-allauth-mount) |
+| 72 | Public metadata presence | Shell fallback bypasses metadata guard. Cover applicable routes and deliberate noindex. | [`public-page-seo-head`](#public-page-seo-head) |
+| 73 | Visible field relationships | Accessible-name checks omit help/error relationships and required-state semantics. Exercise all visible field kinds. | [`forms-configurable-fields-accessible-feedback`](#forms-configurable-fields-accessible-feedback) |
+| 74 | Staged operational exit status | Both DR modes allow success after a selected failure. Verify status with persisted receipt and all-success behavior. | [`cli-dr-execute-failure-exit`](#cli-dr-execute-failure-exit) |
+| 75 | Update journal timing | Apply/deploy tests start with a pending journal. Remove also covers a journal appearing after preflight. | [`cli-update-journal-check-at-operation`](#cli-update-journal-check-at-operation) |
+| 76 | Dynamic generator ownership | Migration uses a mapping that misses a generated output class. Independently compare behavior with declared output ownership. | [`dynamic-island-output-ownership`](#dynamic-island-output-ownership) |
+| 77 | Nested collection envelopes | Shape scans pin twelve class-backed views. The ordering check separately sees two additional CRM router actions. Both conform at source. | http-api-shape |
+| 78 | Root-only environments | Hosted scan omits two workspace members. Discover all roots and accept an approved isolation exception. | [`root-poetry-venv-scope`](#root-poetry-venv-scope) |
+| 79 | Readiness and bootstrap parity | Existing readiness controls miss a mandatory step in one effective production cache configuration. | [`production-readiness-predeploy-cache`](#production-readiness-predeploy-cache) |
 
 ## 8. Consistent by design
 
-All prior entries hold. This run adds the following:
-
-- **Retired-name exclusion copied into 11 `*_env_var` patterns** (SA454). There are eleven copies of one regex across five manifests. `test_env_retirement_contract.py` discovers every shipped manifest and option and checks each pattern against the guard's refused names, so a new option or a changed guard fails the test. Revisit if the manifest schema gains a shared pattern reference.
-- **Explicit SDK clients without explicit timeouts** (4 modules, uniform). With no declared rule and no divergence, this is a technical lead, not drift (§9).
-- **Webhook reply bodies** (billing `accepted`, notifications `ignored`). No consumer reads the body; rule 26 records the response difference.
-- **Missing-org handling in blog's API.** blog falls back to the personal and then the System org (`blog/views.py:74-89`), while crm and listings refuse with 403 (`listings/views.py:90-92`). Rule 23's "never a resolved System" clause binds `services.py` signatures, not view helpers, and the decision assigns published-public content to the System org. The audit therefore does not call it drift; §11 asks whether the range is intended.
-- **Logger presence.** crm, social and storage have no module logger, but every `except` site re-raises. Backups now has one (correction to the prior K table).
-- **Module service failure contract (crm, orgs, backups).** All 116 exports raise on failure. Validators return an empty value for "valid" (crm's `*_errors` dicts, orgs' `str | None` error helpers, backups' issue lists), which is a lookup result, not rule 23's banned failure signal.
-- **Outbound budgets differ per vendor.** The effective timeouts and retries differ in ways each vendor and role can justify; the missing declared policy is a technical lead (§9), not drift.
-- **Contract `minimum` values.** About nine 0.90 steps (`sa334a/b`, `sa334-5`, `sa339*`, `sa404`) say 0.89.0 while `sa365` onward say 0.90.0. Code reads only the maximum and display, so no cost is shown; §11 asks.
-
-- **`register_purge_history_table()` registration** (arch lead). Orgs registers its database purge-history table through one core registrar, and the DR engine excludes and replays it without naming the module. The file-journal consumer registrar this section once listed is retired with the journal.
-- **Three generated `LOGGING` blocks** (arch lead). `local` and `production` legitimately differ from `base`:
-  - `local` has no file handler and logs at DEBUG;
-  - `production` adds `mail_admins` through `RedactingAdminEmailHandler` and `require_debug_false`, and writes process and thread fields.
-
-  The redaction and correlation filters agree in all three. The copies impose a tax (SA413 needed a three-file manual adoption step), but there is no divergence today. SA432's step now proves every handler in all three lists the filter (gap 49 closed). Revisit if a logging policy change lands in fewer than three blocks.
-- **`frontend_resources`.** The compatibility exception still holds: it stays "until the naming release removes it" (`plan-apply-system.md:170-175`). It is parsed by `loader_frontend.py` and declared by five manifests, with no consumer. Revisit trigger: the naming release.
-- **Historical contract step `sa235-module-shell-routes-v2`** cites `spa_routes` (`project_contract.yml:377`). This is dated adoption text for a 0.89.0 minimum, and `sa390-spa-retirement` supersedes it.
-- **DataError attribution** (tech lead). Listings maps `DataError` to a price-field error (`listings/services.py:190-196`). Blog maps `DatabaseError` generically. No other module catches `DataError`. This is one defect in one member, owned by the technical audit (`listing-dataerror-misattributed-to-price`). It is not a sibling convention: the payloads differ, and no shared write-error contract exists to drift from.
-- **`_lock.py` docstring** (tech lead). The stale "beside the durable purge-authority journal" sentence is no longer present; the current docstring names the target database, and SA444b retired the journal it referred to.
+- Django auth and orgs install together under the recorded closure. Code imports remain layered. The editor mount has its own declared storage owner.
+- Signed webhooks, a multipart file upload, admin and email templates, and ordinary JSON or pages carry different capabilities. Current exceptions retain their declared scope.
+- Railway liveness is process-only. The managed predeploy failure is handled before serving, while readiness applies a separate service decision.
+- The November 19 rule 17 decision accepts a write-free default report as the preview of a named write action. The restore report may still return zero when its report says deployment is blocked. The corresponding checker change stays pending.
+- The November 19 public-list tie-break decision defers HTML Blog and Listings ordering changes until a seed or import writes equal timestamps. The fourteen JSON collection identities already have unique effective ordering.
+- Public Forms notifications keep the recorded best-effort outcome. Org invitation status follows its documented distinct behavior.
+- Retired frontend_resources remains limited compatibility metadata until the naming release.
+- Older user-owned SPA files and explicit emergency publication follow their documented compatibility and operational policies.
 
 ## 9. Hand-offs
 
-### To the technical audit: linked defects (resolved)
+### To the technical audit
 
-- **`dr-backup-connection-guard-pairing`** ↔ `dr-restore-target-identity-unchecked` (F12). Both are resolved by SA435, which also binds the post-restore target that F12 did not list.
+[`cli-update-journal-check-at-operation`](#cli-update-journal-check-at-operation), [`cli-dr-execute-failure-exit`](#cli-dr-execute-failure-exit), [`forms-option-checkbox-single-value`](#forms-option-checkbox-single-value), [`cli-local-schema-migration-role`](#cli-local-schema-migration-role), [`orgs-promotion-atomicity`](#orgs-promotion-atomicity), [`production-readiness-predeploy-cache`](#production-readiness-predeploy-cache), [`generated-package-tests-namespace`](#generated-package-tests-namespace), [`billing-dashboard-subscription-actions`](#billing-dashboard-subscription-actions), [`starter-auth-links-by-route`](#starter-auth-links-by-route), [`api-nested-note-object-validation`](#api-nested-note-object-validation), [`billing-webhook-retry-error-class`](#billing-webhook-retry-error-class), [`coverage-policy-context-parity`](#coverage-policy-context-parity), [`rendered-frontend-lint-publish-parity`](#rendered-frontend-lint-publish-parity), [`scoped-module-test-profile`](#scoped-module-test-profile), [`cli-apply-docker-migration-phase`](#cli-apply-docker-migration-phase), [`dynamic-island-output-ownership`](#dynamic-island-output-ownership), [`public-page-seo-head`](#public-page-seo-head), [`forms-configurable-fields-accessible-feedback`](#forms-configurable-fields-accessible-feedback), [`blog-taxonomy-navigation-head`](#blog-taxonomy-navigation-head), [`analytics-request-policy-conformance`](#analytics-request-policy-conformance), [`extension-example-registration-idempotence`](#extension-example-registration-idempotence), [`cli-compose-target-identity`](#cli-compose-target-identity)
 
-### To the technical audit: new leads (2026-11-18)
+Standalone technical leads include outbound deadlines and shutdown ownership, delivery callback timing before a receipt is linked to the provider identifier, child process lifecycle and post-commit delivery recovery. Source comparisons alone do not establish operational exposure. The earlier Billing dashboard lead now has a qualifying coherence item. The public list tie-break is governed by the recorded team decision.
 
-- **Linked:** `user-manual-plan-section` (resolved by SA460) and `kit-select-accessible-name` (resolved by SA461; the general kit-tag lead below remains).
-- **Standalone:**
-  - No direct vendor client sets an explicit timeout or retry policy (analytics, billing, backups, storage); SDK defaults are untraced.
-  - backups starts create and prune child processes with no dispatch-time claim, while restore claims atomically; it also discards the process handles.
-  - analytics' async PostHog client has no explicit exit flush.
-  - forms and orgs call `send_notification` inside their `on_commit` callback, so a crash after commit loses the stored message.
-  - social's `invalidate_social_cache` (`services.py:194`) is outside `__all__` with no caller.
-  - Kit tags `qs_select`, `qs_input` and `qs_textarea` do not require an accessible name; `qs_main` has no default id and the shell has no skip link.
-  - backups' `contract_vintage` prose cites a nonexistent `decisions.md` §Backups-Contract; the rule lives at `module_architecture.md:133`.
-  - Pass 4: the billing dashboard's "Manage via Stripe portal" and "Cancel subscription" buttons have no form, href or bound JS (`billing/templates/…/dashboard.html:105-107`).
-  - Pass 4: backups asymmetry. Restore is claimed with a 30-minute stale reset. A create writes its snapshot `pending` (`dr_engine/_capture.py:622`) and is refused only in the child, after the admin is told "dispatched", so a killed child leaves a pending row with no reset. Prune takes no lock, and no Popen handle is reaped.
-  - Pass 4: effective outbound defaults, with no module override: stripe 80 s and 2 retries, posthog 15 s, anymail/Resend 30 s and no retry, botocore 60 s/60 s and 5 legacy attempts. billing and storage block the request path, and no budget policy is declared.
-  - Pass 4: PostHog's atexit `join` does not flush its queue; analytics' best-effort exception covers the loss but does not say so.
-  - Pass 4: orgs `acting_membership` returns None both for a platform operator and for a non-member (`orgs/services.py:376-391`); its siblings raise not-found.
-  - Pass 4: no form disables itself on submit and the kit has no submit lock; org creation has no dedupe.
+### To the architectural audit
 
-### To the architectural audit: structural roots and standalone leads
+[`cli-update-journal-check-at-operation`](#cli-update-journal-check-at-operation), [`cli-apply-docker-migration-phase`](#cli-apply-docker-migration-phase), [`dynamic-island-output-ownership`](#dynamic-island-output-ownership), [`release-testpypi-promotion`](#release-testpypi-promotion), [`workspace-static-roster-scope`](#workspace-static-roster-scope), [`core-module-name-references`](#core-module-name-references), [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity)
 
-- **`core-module-name-references`** widens `core-holds-module-vocabulary`:
-  - `dr_engine` reads backups' environment and imports storage by name;
-  - the purge predicate (SA439) and the restore-gate contradiction (SA438) are retired.
-- **Standalone lead: `kit-shell-fragment-registration`.** The kit tag names orgs' label and template path. A second module needing a shell fragment would copy the pattern. Registration owned by the module would keep the kit module-agnostic. This is not a coherence item while only one member exists.
+Standalone structural leads are optional kit shell fragment ownership, external deployment snapshot boundaries, and recovery of downstream personal-data copies. The Vite proxy lead remains pending because the supported primary Django route was not shown to depend on its route table. Media sync and restore history scopes differ by documented verified-target and available-source authority. End-to-end recovery evidence remains partial.
 
-### Companion leads triaged (seven)
+### Disposition of remaining prior leads
 
-| Lead | Disposition |
-|---|---|
-| Backup identity check on 1 of 3 consumers | Item 1 |
-| DataError attribution | Consistent by design (single-member defect, technical) |
-| Lease docstring | Rejected: single text, technical |
-| `frontend_resources` / contract-step citation | Consistent by design (recorded exception; dated step) |
-| `register_purge_history_table()` registration | Consistent by design (shared registrar); SA444b retired the journal consumer declaration |
-| Kit shell tag names orgs | Item 2 (gap 50) plus the architectural lead |
-| LOGGING copies | Consistent by design; SA432 checks every handler lists the shared filter (gap 49 closed) |
+- A post-embed ledger checkpoint failure still warns and continues in `quickscale_cli/src/quickscale_cli/commands/_steps.py:619–642`. Git checkpoint commit failures have explicit hard-stop tests. The ledger-write and Git-commit roles differ, so the common-owner and replay-impact checks remain a technical lead.
+- The private generator React method is still an uncalled no-op despite its compatibility docstring (`quickscale_core/src/quickscale_core/generator/generator.py:414–432)). The search found no shipped consumer or comparable live extension contract. Retain as cleanup context.
+- Social's cache invalidation helper still has no shipped caller. Its omission from the public exports is intentional (`quickscale_modules/social/src/quickscale_modules_social/services.py:192,562`). The caller-free observation stays outside the active count.
+- The runtime purge-record docstring describes a legacy read surface while pointing to the older authority for new records. Current policy and historical reader compatibility need separate documentation. A single stale narrative is a companion documentation lead. (`quickscale_core/src/quickscale_core/runtime/purge_records.py:1–9`)
+- Previously reported vendor defaults, subscriber recovery and role-specific service returns remain in the source/history record. Their current affected runtime contexts or effect policies require further evidence before promotion to a coherence item.
 
 ## 10. Catalogue additions and residual work
 
-No new aspect letter is needed.
+No new aspect was needed. This run has 6 complete scoped pairs, 40 partial pairs, 1 pending pair and 3 inert pairs. The final counterchecks and reconciliation concluded the independent pass for the scopes above. Complete peer behavior, runtime trust and artifacts need the work below. No sampled pair was carried forward as a substitute for source review.
 
-**Add-one-more probe (paper):**
-- A new DR operation author now finds one guarded entry point and an AST check that refuses a bare resolver call (Item 1, resolved).
-- A new module that records purge history registers its table through core's registry; a new shell fragment still edits the kit tag (Item 2).
-
-The rest of the prior probe holds. A new wiring field must join `_WIRING_FIELDS`, and a retired field is refused by name.
-
-**Change/failure probes:**
-- **Upgrade/rollback:** SA423 turns a stale `spa_routes` declaration into a load-time refusal that names its replacement. The upgrade path for an SPA-era project is the arch audit's SA395 walk. That walk was not repeated, and this audit records no divergence on it.
-- **Permission/config change:** pointing `QS_BACKUPS_DB_URL` at another database is refused by capture and by restore (Item 1, resolved).
-
-The other scenarios are carried from the prior run.
-
-**Pending candidates (excluded from totals):** the hard-coded "QuickScale" brand in module page titles, badges and email headers versus the theme's `{{ project_name }}`. It needs a declared branding rule or a demonstrated consumer cost before it is an item. All eight prior leads also carry, unchanged by the delta: module-template-i18n-tags, theme-social-card-class, authoring-checklist-ui-contract, orgs-select-vs-detail-route, public-page-list-discovery, notifications-validation-status, analytics initialization recovery, and runtime dependency set equality. The former `purge-consumer-capability` lead is resolved by SA439.
-
-**Remaining coverage:**
-- `packages/U` is partial (artifacts not built).
-- §3c.3 is met: the 24 formerly sampled pairs were censused in full. After pass 4, two remain `partial` on named limits: `modules/D` (export bodies of blog, billing, forms, listings, notifications and storage) and `docs-content/O` (railway runbook prose and `module_architecture.md` MUST-rules).
-- `packages/U` stays partial. The only local artifacts are untracked 0.89.0 cli/core dists, and the latest hosted CI run (2026-11-01, `e6e82153`) predates both deltas.
-- All test execution and deployment evidence remains unassessed.
-
-A continuation should close those two partial pairs; `packages/U` needs supplied 0.90 build or CI evidence.
+| Remaining pair | Continuation |
+| --- | --- |
+| modules / B | Full derived-option, override and runtime boot matrix pending. |
+| modules / C | Full dynamic reference and extension dependency census pending. |
+| modules / D | Full downstream distribution and failure cases pending. |
+| modules / G | Complete relationship and migration semantics remain. |
+| modules / M | Full rule-by-rule control acceptance and branch requirement evidence remain. |
+| modules / O | Full authoring and maintained prose claims remain. |
+| modules / R | Full installation/version/removal matrix remains. |
+| modules / S | Review effective retries, queues and cancellation. |
+| modules / T | Complete client and process lifetime census remains. |
+| modules / V | Derived copies, restore, export and downstream policy remain. |
+| cli / D | Full schema, subprocess stream and long-running failures remain. |
+| cli / E | Full vendor trust and operator privilege contexts remain. |
+| cli / J | Remaining exceptional exits and cancellation/signal handling. |
+| cli / K | Broader vendor and log consumers remain. |
+| cli / O | Emitted and maintained docs beyond verified examples remain. |
+| cli / R | Complete prior-project recovery matrix remains. |
+| cli / T | Full timeout, overlap and historical checkpoint behavior remains. |
+| django-commands / J | Full error and dry-run effects across the broader set remain. |
+| http / E | Full role/path matrix, downstream overrides and sensitive policy leads remain. |
+| http / F | Full rollback/failure evidence pending. |
+| http / H | Full protocol/version/error matrix remains. |
+| http / I | Complete budget and actual upstream delivery behavior remain. |
+| http / K | Full log fields, label and redaction coverage remain. |
+| http / S | Real provider redelivery and ordering remain unknown. |
+| http / T | Complete capacity, deadlines and callback recovery remain. |
+| http / V | Full lifecycle across stores, restore and provider copies remains. |
+| ui / A | Downstream reverse use and whole generated resolver remain. |
+| ui / M | Actual browser checks and future usage discovery remain. |
+| ui / O | All historical/downstream copies remain. |
+| ui / P | Exhaustive routes, noindex and browser/assistive evidence remain. |
+| ui / Q | Complete locale and page format census remains. |
+| ui / R | Donor and mixed-release behavior remains. |
+| generated / L | Emitted combinations and historical actual output remain. |
+| generated / O | Remaining instructions and adopters. |
+| generated / R | Older consumers and lockfile combinations pending. |
+| generated / U | Built 0.90 wheel contents and emitted artifact bytes unavailable. |
+| deployment / B | Full deployment overrides and rollback remain. |
+| validation / M | Effective execution and full policy controls unavailable. |
+| validation / N | Actual required checks and undeclared control discovery remain. |
+| release / U | Remote approval, artifact bytes and provenance remain. |
+| adoption / R | Individual manual acceptance and old project state replay remain. |
 
 ## 11. Questions that would change a rule
 
-11. **Billing cancel in capture mode.** `cancel_current_subscription` returns `None` when `capture_transition=True` finds no subscription (`_subscription_mutations.py:177-180`), but raises `BillingValidationError` for the same case by default (`:301-302`). The only capture-mode caller is billing's own account-deletion hook (`apps.py:383`), where `None` means "nothing to cancel", so this is not an item. Should rule 23 name idempotent no-op returns explicitly? It is the only `None`-typed return among the 96 exports of the six modules.
-12. **Read-only default as the `--dry-run` equivalent.** `quickscale_orgs_reconcile_restore` has no `--dry-run`. Its default run is read-only and reports what `--clear` would remove. Rule 17 says a deleting command takes `--dry-run`. Does a read-only default report satisfy the rule? The command also exits 0 when it reports "Deployment blocked", so a script cannot detect that state from the exit code.
-5. **Post-commit sender policy (Item 7).** Answered 2026-11-19: `decisions.md:687-693` binds every post-commit sender and records the public forms exception; SA466 implements the wording and the sender contract test closes gap 53.
-6. **Missing-org write policy for APIs.** One of four org-scoped write APIs (blog) falls back to the personal or System org; three refuse (crm, listings, billing's `org_selection_required`). Is that spread intended? A caller must learn which behaviour each API has.
-7. **Snapshot casts versus "no coercion".** analytics, backups, billing and notifications wrap validated snapshot reads in `bool()`, `str()` or `int()`, while social reads raw, and rule 42's docstrings say "no coercion". Is a no-op cast within the rule?
-8. **Contract `minimum` meaning.** The header says `minimum` is the release that introduced a step, yet about nine 0.90 steps say 0.89.0. Should `minimum` mean "introduced in", or "earliest release the step applies to"?
-10. **Confirmation for destructive orgs actions.** Removing a member and revoking an invitation are single-click POSTs, while auth asks `confirm()` and backups restore needs a typed confirmation. Is the range intended? A user learns a different safety level per module.
-9. **Template translation stance.** `{% translate %}` appears in 4 generator/theme templates and 2 module templates; the shell, the kit and the rest hard-code English. The English-only rule (`module_conventions.md:432-434`) names only `gettext`. Should it cover template tags too?
-
-1. Answered 2026-11-17 for 0.90: option (c), the explicit `allow_restore` request parameter, with the backups module owning the environment read (SA438). The purge predicate was replaced by a consumer declaration (SA439); the open-world detector is delivered (SA440).
-2. Answered for 0.90: the identity check binds restore as well as capture; `module_architecture.md` now states it, and the post-restore target reuses the guarded connection (SA435).
-3. Should shell fragments in the kit be registered by their owning module, or is orgs' VIEW-AS banner a permanent, listed exception? This affects gap 50. Answered for 0.90 (SA440): a listed temporary exception; orgs' fragment registration is SA447, whose trigger is a second module needing a shell fragment.
-4. Prior question 2 (whether `quickscale-ui` is a project-level kit dependency) was answered by SA422: it is per-module, under rule 39. Prior question 3 (`spa_routes`) was answered by SA423: refused now. Prior question 5 (the notifications template surface) was answered on 2026-11-17: it is a project override surface.
+1. Must hosted TestPyPI succeed before production upload? The staged manual path waits, while hosted runs the two uploads from the build.
+2. Should shell and manage preserve raw child status as an explicit exception? Two of six wrappers preserve it and automation has to interpret exit 2 differently.
+3. Is the auxiliary Notifications provider map intentionally volatile on disable? A supported non-default profile loses that setting and the default-only check does not encounter it.
+4. Does the public metadata rule classify anonymous auth as noindex? Five of seven audited public page families lack metadata on inspected representatives.
 
 ## 12. Reconciliation log
+
+Earlier dated entries are retained in the pre-write Git snapshot at `90fb85ef:docs/others/coherence-audit.md`. This table records the current disposition of every prior ID. Previously reported runs keep their dated basis. Closure does not imply this audit executed a check.
+
+| Date and prior ID | Disposition | Current evidence or limit |
+| --- | --- | --- |
+| 2026-11-20 · `user-manual-plan-section` | resolved in original scope | Resolved in original seven cells. user_manual.md:380–398 has real --output and interactive overwrite with noninteractive default No, 12-module list, 436–440 real backup commands, 700–711 required production runtime environment, 35/198/200/256/335 managed island registry and shims, 151/192 recovery journal guidance, module_architecture.md:515 12 adapters. Source guard test_docs_command_parity.py:33–56,94–114,232–256,259–315 remains. Guard checks tracked current docs and declared names/flags only. New local migration role mistake at user_manual.md:696 is a distinct existing migration policy across CLI, template and docs, covered by new cli-local-schema-migration-role without reopening these accepted cells. No affected source delta. |
+| 2026-11-20 · `paged-collection-stable-order` | resolved in original scope | resolved, confirmed \| Runtime core runtime/drf.py:129-143 appends pk for alternate order; forms views.py:194-284 explicitly terminates in pk; seven CRM viewsets and two nested notes use stable ordering (crm/views.py:298-419,442-452,531-556); billing explicit plan/transaction order views.py:185-197,335-344; orgs services.py:293-301 terminates in organization_id within one user's memberships. Core tests/test_collection_ordering_contract.py:512-549,552-627,728-769 checks class-level declarations and direct paginate calls, including a rejecting unordered nested-note control. Actual census 14 routed collection GET identities, with 12 class-backed and 2 nested router actions. The previous inventory called the twelve “every”; each static baseline asserts a subset of names, and nested list ordering is covered independently by direct-call scan at :500-508. Historical supplied evidence says focused contract and CRM/forms PostgreSQL suites ran on 2026-11-19; no fresh execution. |
+| 2026-11-20 · `post-redirect-get` | resolved in original scope | Keep resolved for the former Forms 200-on-success path. forms/views.py:555-575 re-renders invalid 422, returns configured redirect or 303 with distinct browser confirmation; forms/tests/test_views.py:69-117 checks both statuses, actual GET, one persisted submission, unchanged outbox and confirmation removal on repeated GET. :120-179 adds overlap coverage. Prior entry :264 and :1494-1500 record Forms PostgreSQL acceptance on SA467, around prior 2026-11-19 run. Shared discovery across six historical HTML-POST modules remains proposed (gap 59). |
+| 2026-11-20 · `module-page-main-landmark` | resolved in original scope | Keep resolved. Current analytics/dashboard.html tabulates in a div, no other module HTML templates use a main or qs_main start tag in source scan, generated base's qs_main at :49 is the shell landmark. test_module_page_style_contract.py:310-322, :422-431 supply rejecting pre-fix analytics and accepting CRM markup plus discovered-module scan. Prior says SA461 source and run 2026-11-19, report :1696 and gap 56 row :1557. |
+| 2026-11-20 · `kit-select-accessible-name` | resolved in original scope | Keep resolved for the prior missing name and stated module scan. orgs/members.html:83-101 names the visible select per member, _controls.py:277-304 and templates/qs_ui/select.html:1 propagate aria-label, orgs/tests/test_views.py:602-621 asserts it per rendered membership. test_module_page_style_contract.py:286-307, :323-419, :433-444 performs branch-aware name check and has both controls. Prior says SA461 source and run 2026-11-19, report :1696 and :1557. Field help/errors and required signaling are independent from the accessible-name scope; no new regression against the archived rule. |
+| 2026-11-20 · `contract-step-class-runtime-only` | resolved in original scope | SA463 reissues the helper as the package step sa373b-scheduled-enabled-setting-v2 and adds four per-module manual steps (sa373b-scheduled-enabled-setting-{analytics,crm,forms,storage}-v2) plus the runtime-adoption clause: a new step for changed core or shipped-module runtime code cannot be informational; a core runtime change is package with its package_minimum or manual, while a shipped-module runtime change is manual and binds each changed module through a non-optional modules/<name>/ content target. The clause applies from runtime_adoption_since and rejects the pre-fix informational and core-pin-only module classifications. |
+| 2026-11-20 · `post-commit-send-failure-status` | resolved in original scope | resolved, confirmed \| Settled exception docs/technical/decisions.md:687-693. Orgs raises unknown errors, catches NotificationsError or detects failed persisted delivery, reports status/warning (orgs/services.py:123-166, views.py:284-307,397-422). Forms keeps queued in both later failures and logs (forms/_email.py:43-79,114-161, forms/services.py:251-268). Public confirmation says submission was saved and no resend or email wait is needed (templates/quickscale_forms/form_page.html:16-19), README distinguishes public values and recipient role. Same two sender declarations. Guard core/tests/test_post_commit_sender_contract.py:57-98,184-243,246-267 covers decision binding, both declared workflows and an unregistered same-module workflow. Forms acceptance controls forms/tests/test_views.py:340-416; Orgs tests retain HTML/JSON paths. Historical supplied Forms/Core suite result 2026-11-19 with retained Orgs controls. Separate callback durability lead remains, with external delivery limits unknown. |
+| 2026-11-20 · `generator-shadowed-admin-templates` | resolved in original scope | SA462 deletes the shadowed root templates/admin pair, keeps common/templates/admin as the shared fallback and the winning source when no theme override exists, points REACT_THEME_SHARED_DJANGO_TEMPLATES and test_themes.py at that source, and adds a structural scan that rejects a root template shadowed by a common/ copy; an intentional theme-specific override still takes precedence. |
+| 2026-11-20 · `settings-reader-coercion-defaults` | resolved in original scope | The two historic ordinary-reader sites remain fixed. Snapshot casts are a distinct Rule 42 factory concern. |
+| 2026-11-20 · `dr-backup-connection-guard-pairing` | resolved in original scope | All six discovered current calls remain guarded in source. The subsequent retry/finalization delta retains the shared boundary. |
+| 2026-11-20 · `module-runtime-step-help-text` | superseded by scope evidence | SA468 (5253f791) is an ancestor of the exact SA463 activation commit (0fe8823a) and predates it by committer time. scripts/_vintage_adoption.py:102–119 deliberately exempts it. SA464 is similarly exempt. Governed SA467 and SA470 have scoped manual witnesses. The apparent runtime-adoption violation and possible gate bypass are withdrawn. SA475 may still align old help where useful. |
+| 2026-11-20 · `core-module-name-references` | decided, changes remain | Roadmap lines 91,418–440,547 settle interim detection and exceptions in SA474 and later migration in SA478. The three current references survive. The parked guard is outside audited HEAD. |
+| 2026-11-20 · `view-as-banner-coverage` | resolved in original scope | Keep resolved for scoped behavior. Theme base.html.j2:37 renders qs_shell_banner once; quickscale_ui/templatetags/_shell.py:71-93 returns inert when orgs absent, with shared predicate in orgs/_debug_banner.html:1-3. No module page-base include remains; only admin/change_list.html:17 opts into same partial separately and has no standard shell. orgs/tests/test_debug.py:817-906 checks exactly once and resolver discovers its OrgRoleMixin route corpus; conditional, harness-limited. Prior report :414, :1707 attests Nov 17 focused orgs/kit suites. Keep distinct current VIEW-AS kit markup/styling card; its conditions can remain intact while style changes. |
+| 2026-11-20 · `orgs-ui-kit-dependency` | resolved in original scope | **Still resolved.** Seven templates-loading consumers in census: auth, billing, blog, crm, forms, listings, orgs. All seven declare quickscale-ui in manifests and package metadata; orgs module.yml:68 and pyproject.toml:21. scripts/module_conventions/_dependencies_manifests.py:111–159 scans actual templates for qs_ui, then checks declaration and usable spec; scripts/tests_module_conventions/test_dependencies.py:107–136 reject missing and cover multiple libraries. Prior focused-suite/live-tree run 2026-11-17. The presence of quickscale-ui in social dependency metadata does not make social a qs_ui module-template loader. |
+| 2026-11-20 · `manifest-declared-surface` | unverified, last-known lifecycle retained | Loader source and its unexecuted negative control still reject the retired declaration. Bound acceptance evidence remains unavailable. |
+| 2026-11-20 · `spa-retirement-residue` | resolved in original scope | Keep resolved in historical exact identifier/reference scope. docs/module-extension.md:784, :839 uses current _TEMPLATE_MODULE_URLS and explicitly retires old seam; module_conventions.md:662-667 marks rule 31 retired; module_architecture.md:244 marks frontend_resources retired; five installed declarations remain compatibility-only; blog README and shipped theme omit live SPA references in the original bounded role. scripts/module_conventions/_docs_references.py:1-13, :25-36, :78-86 checks current authoritative documents for four exact identifiers and citations. scripts/tests_module_conventions/test_docs_references.py:54, :97, :128-146 includes reject/accept controls. Prior :460, :1798 attest Nov 17 focused suite/live-tree check. New docs finding concerns general current end-user/producer descriptions and an emitted README, outside the exact syntax rule and historical targets. However the authoritative implementation_contract contains related migration-state wording; cross-reference this overlap as an old-guard scope gap without reopening retired identifiers. |
+| 2026-11-20 · `notifications-template-extension-answer` | resolved in original scope | **Still resolved.** Notifications README:142–153 identifies module override/presentation path, agreeing with notifications module.yml:5–8. scripts/module_conventions/rules_extensions.py:152–187 and tests/test_extension_surfaces.py:223–262 enforce an acceptable current path/phrase and reject sender-only wording or wrong module's path. Prior focused suite run 2026-11-17. |
+| 2026-11-20 · `deploy-cancellation-exit-code` | resolved in original scope | Still resolved for operator declines of proceed gates. interaction.py:83–103 abort, _deploy_steps.py:28–31,66–69,92–109,165–168 and _module_push.py:116–121 route through it. Current source behavioral controls tests/test_cli_terminal_cancellation.py:485–602 cover six workflows including deploy. Prior dated focused-run evidence 2026-11-06 retained. Independent child-status and SIGINT findings cover different interactions. No CLI source delta. |
+| 2026-11-20 · `command-failure-exit-contract` | resolved in original scope | resolved, confirmed \| Billing command accumulates provider/reconciliation errors, continues later rows/orgs, emits summary, then raises CommandError (billing/.../management/commands/quickscale_billing_reconcile_checkouts.py:68-101,122-176). Active/pending reservations without provider failure are reported blockers but successful command outcomes (same service; billing/tests/test_management_commands.py:189-221,262-298). Tests pin provider failure plus continued progress, dry-run failure and no-op accepted (test_management_commands.py:365-504,539-547). Authority module_conventions.md:453-480 and roadmap.md:72. Prior focused run 2026-11-06 retained. This item covers actual reconciliation failures. |
+| 2026-11-20 · `publish-context-conformance` | resolved in original scope | All 20 registered local+hosted gates also include tag publish. Current source includes both original projected commands. New omitted controls are a separate scope. |
+| 2026-11-20 · `http-api-shape` | resolved in original scope | Original orgs plain pagination still holds. The current route census adds two conforming nested collections to the 12 class-backed peers. Gap 77 records incomplete shape harness discovery. |
+| 2026-11-20 · `saas-workspace-selection-policy` | resolved in original scope | resolved, confirmed for reviewed original ordinary selection \| orgs/_view_org_management.py:327-380,400-432 and templates/quickscale_orgs/org_list.html. No additional ordinary switcher. Membership list document navigation delegates to role-checked selection/dashboard and the session is the sole active-org authority before flat content. Controls core/tests/test_runtime_urls.py:152, orgs/tests/test_middleware.py:1273-1325,1354-1499. Prior 2026-11-06 evidence retained; other prior SPA entry points are retired. |
+| 2026-11-20 · `saas-organization-creation-cardinality` | resolved in original scope | resolved, confirmed \| 2/2 ordinary creation transports orgs/views.py:222-241,340-372 route through orgs/forms.py:48-59 and orgs/services.py:238-281; common transaction locks the user row, checks existing membership, and creates org+owner together. Existing membership storage remains future-capable. Authorized invitation and admin additions are separate entry types. Authority decisions.md:172-188, organizations.md:145-155, roadmap.md:69. Controls orgs/tests/test_org_creation_policy.py:45-168,170-247, test_services.py:160-198 and test_views.py:39-68,2049-2093. Earlier focused run reported 2026-11-06. |
+| 2026-11-20 · `module-manifest-absence-guidance` | resolved in original scope | **Still resolved.** docs/technical/module_architecture.md:241 describes mandatory file/adapter and only absent-directory fallback; docs/technical/module-extension.md:871–882 documents authorized four-case review plus malformed content. manifest/loader.py:577–624 distinguishes strict/non-strict absence and fails both modes if incomplete; old-content manifests opt out of the vintage-id requirement only. Core tests/test_manifest_loader.py:755–778 and tests/test_manifest_entry_point.py:1083–1120 are sourced controls. Prior 2026-11-06 doc acceptance and review record, implementation commit bde76937. |
+| 2026-11-20 · `core-cli-module-knowledge` | accepted, revisit trigger unchanged | There are still 12 modules and no new module-named apply step. Recorded revisit trigger remains unchanged. |
+| 2026-11-20 · `theme-retired-error-shapes` | superseded by scope evidence | Keep superseded by SA390. No generated useApi.ts, src/pages or shared React client-hook tree. Source theme/src registers per-page islands; source project/views.py.j2:13-18 serves TemplateView pages. Legacy donor migration that preserves an old user's project artifacts is separate supported scope, frontend.md:247-249. Prior first-source supersession 2026-11-15, no newer run reported. |
+| 2026-11-20 · `theme-request-paths` | superseded by scope evidence | Keep superseded by SA390. Fresh project urls.py.j2:64-82 serves shell routes and includes the governed module URLconf, no wildcard SPA fallback; path probe in integration tests checks emitted view/route seam rather than retired client adapters. Compatibility parameters runtime/urls.py:93-116 explicitly allow an old generated URLconf import, excluded from fresh starter scope. Prior :1745 supersedes Nov 15, no new run reported. The separate current Profile item addresses hardcoded server template navigation and no-auth behavior. |
+| 2026-11-20 · `planning-naming-doc-unindexed` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-04. |
+| 2026-11-20 · `generated-module-branches` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `notifications-anymail-wiring-split` | unverified, last-known lifecycle retained | Notifications remains the sole projection owner. Conditional off-state retention is a separate current issue. Bound run evidence unavailable. |
+| 2026-11-20 · `billing-feature-gate` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `billing-admin-org-filter` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `forms-tenant-isolation-evidence` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `tenant-suite-default-role` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `crm-null-org-legacy` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `public-read-marker-mixins` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `listings-publish-org-fallback` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `stale-isolation-narratives` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `orgs-invitation-notification-failure` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `readonly-admin-computed-fields` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `webhook-unmatched-event-policy` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `cli-module-name-branches` | unverified, last-known lifecycle retained | Historical scoped fixes and generic hooks remain visible. Bound run evidence unavailable. |
+| 2026-11-20 · `startup-presence-guard-copies` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `throttle-rate-merge-copies` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `readme-flag-coverage` | unverified, last-known lifecycle retained | Five command documentation groups, 19 public commands and 46 literal option declarations rechecked. Historical acceptance unavailable. |
+| 2026-11-20 · `api-renderer-parser-pinning` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `superuser-escape-spelling` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `adapter-restates-manifest-validation` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `command-off-refusal-and-atomic` | unverified, last-known lifecycle retained | Historical scheduled and atomic placement fixes remain in source. Promotion lacked a containing transaction at the historical fix commit. No evidence of a new regression here. |
+| 2026-11-20 · `test-ticket-ids-in-identifiers` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `test-harness-parity` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-10-16. |
+| 2026-11-20 · `pyproject-residue` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `manifest-option-residue` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-11-03. |
+| 2026-11-20 · `structured-log-fields` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified 2026-10-16. |
+| 2026-11-20 · `module-enabled-switch` | reopened | Reopened after a supported provider-dependent settings case was inspected. The difference predates the older wiring move. Prior default-profile conformity holds in its original scope and there is no evidenced regression. |
+| 2026-11-20 · `markdownx-shared-mount` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `tenant-authorization` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `option-schema-and-validation` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `unauthenticated-status-code` | unverified, last-known lifecycle retained | Forms and peer source retain the current shared challenge. Stale Forms documentation is a separate all-source check. Bound historical acceptance unavailable. |
+| 2026-11-20 · `module-error-http-mapping` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `startup-checks-and-errors` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `upward-name-references` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `throttle-attachment` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `optional-sender-guard` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `module-dependency-direction` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `capability-collection` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `command-flag-conventions` | unverified, last-known lifecycle retained | All 19 public commands were read for flags. Seven use JSON, three choose manual trigger, and both original confirmation paths retain their selectors. Bound historical acceptance unavailable. |
+| 2026-11-20 · `dependency-spec-sources` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `secret-env-var-names` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `session-and-host-names` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `model-basics` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `template-folder-depth` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `test-file-names` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `ticket-ids-in-shipped-source` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `constraint-purpose-tokens` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+| 2026-11-20 · `contract-vintage-identity` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
+
+<details>
+<summary>Earlier reconciliation entries through 2026-11-19</summary>
+
+Historical record. Its dates, counts and interim classifications apply to the bases cited there. The current index and reconciliation above govern this run.
 
 **2026-11-17 — current pass (basis `68d55acb`).** All 64 prior IDs are accounted for, and two new IDs were added (66 total).
 
@@ -1828,3 +2034,5 @@ Counts: one open item, one open enforcement gap, and 24 pairs at `runs_sampled: 
 - The two superseded IDs: unchanged.
 
 Counts: two open items, three open enforcement gaps (59–61), one partial pair (`packages/U`).
+
+</details>

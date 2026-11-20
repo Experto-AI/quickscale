@@ -1,375 +1,776 @@
-Audited: f7b918cc (v90) · 2026-11-19 · working tree dirty (only the companion `docs/others/arch-audit.md` and this audit's own deliverable) · repository public · prompt: deep-technical-audit v9 · run: complete
+Audited: 90fb85ef98f6159b0ba2729963b44a95ae33d25c (v90) · 2026-11-20 · working tree dirty · repository public · prompt: deep-technical-audit v9 · run: complete
 
-Source snapshot: HEAD `f7b918cc`. The staged diff is empty. Excluding both audit deliverables, the unstaged source diff is empty, and there are no untracked inputs. The snapshot did not drift during the pass. No private companion was needed, because neither open finding is an exploitable security defect.
+Source snapshot: tracked index fingerprint `dbd86813de5325f80e01b3eb1d9b81f39a0d1f58`; HEAD-to-worktree binary diff fingerprint excluding this audit `d48d8cb9fb67d5040cc6d4a710545d06284235d2`. The only pre-existing worktree modification was the coherence companion. It was consulted in reconciliation. No uncommitted production changes were present.
 
-## Orientation summary
+## Orientation
 
-**What QuickScale is.** A Python 3.14 / Django 6 code generator with a CLI, a runtime library (including `dr_engine`), a first-party UI kit and twelve embedded Django modules. The archetype is unchanged.
+QuickScale ships a local Click/Jinja scaffolder, a generated Django application with a React/TypeScript theme, twelve optional first-party Django modules, a published UI kit and repository-only developer and release tools. Generated projects run on Python 3.14, Django 6.0 and PostgreSQL 18, with Compose for local development and Docker/Railway for production. Operational modes include solo and SaaS tenancy, PostgreSQL runtime/elevated roles, Redis/database cache, local/cloud media, optional modules, CLI source checkout/installed wheel, and hosted/manual release. Entry points include anonymous and authenticated pages, tenant controllers, provider webhooks, Django admin, cron and management commands, local operator commands and GitHub Actions. The most sensitive assets are tenant and account records, credentials, Stripe business state, recoverable PostgreSQL and media history, module provenance, and distributable packages. GitHub labels the upstream repository public. No repository SECURITY.md was found. [GitHub repository](https://github.com/Experto-AI/quickscale)
 
-**Deployment realities.** Unchanged:
-- (a) the developer CLI and the maintainer release toolchain;
-- (b) the generated applications: Django, PostgreSQL 18 with FORCE RLS, multi-tenant orgs, Railway in production and Docker in development.
+### Declared invariants and guarantees
 
-**Visibility.** The repository is public, and there is no `SECURITY.md`.
-
-**New entry points this pass:**
-- `quickscale_orgs_reconcile_restore`, read-only by default, with `--clear --attempt-id` (SA470);
-- the dump-excluded `OrganizationRestoreAttempt` table (migration 0005), written by every restore;
-- the public form page's POST, which now answers with a 303 to `?receipt=<hex>` and sets a signed, per-receipt confirmation cookie (SA467).
-
-**Crown jewels.** Unchanged. The purge history now also carries the restore-attempt chain and the commit probe.
-
-**Configuration axes, new this pass:**
-- a target at migration 0004 vs 0005 (with or without the evidence table);
-- an archive TOC that does or does not carry a schema-qualified `django_migrations` table definition;
-- a prior attempt that is rolled back, committed, unknown or unfinished.
-
-**Declared oracles checked:**
-- The marker is cleared only after a complete re-apply; an unproved outcome keeps deploys blocked (SA452, SA469, `decisions.md` §Interrupted restore recovery).
-- A clear needs a proved-rollback chain, a surviving probe, unchanged history and a clear E006, all under the lease (SA470).
-- Paged collections order on a unique key (SA465's ordering contract).
-- Public form acceptance redirects and never carries submitted values in a URL (SA467).
-
-**Data sensitivity.** Unchanged. The attempt rows hold UUIDs, timestamps, an outcome and a bounded error detail. The confirmation cookie holds only a form primary key.
-
-**Guarantees and platforms.** Unchanged: Django 6.0.x and PostgreSQL 18, with `pg_restore --clean --if-exists --single-transaction`.
-
-**Rerun delta.** `c0fbb0d5..f7b918cc` has 22 non-merge commits and 10 merges, touching 119 files (+13.5k/−1.7k). About 4.8k lines of that are production code.
-- Behavioural commits: SA460–SA470. All are review-tracked (roadmap entry plus CHANGELOG).
-- Housekeeping: seven roadmap rebalances and `6f6a50e1`.
-- The merges only integrate track branches.
-- SA469 and SA470 edited this deliverable under the old `c0fbb0d5` header to mark F16 resolved. This pass treated that as a claim and verified it in code.
-- No unreviewed behavioural commit was found.
+- Plan/apply converges safely, treats applied state as authoritative, and refuses mutation while interrupted update recovery is pending. Managed file ownership and immutable embed provenance survive upgrades. [Plan and apply](../technical/plan-apply-system.md), [generated file ownership](../technical/generated_file_ownership.md)
+- Tenant access follows role and org membership, with scoped managers and PostgreSQL policy where applicable. Billing keys stay environment-only, and the Stripe webhook event record gates replays. [Organizations](../technical/organizations.md), [implementation contract](../technical/implementation_contract.md)
+- Rollback pins and recovery claims protect coherent snapshots. A PostgreSQL dump plus applicable media and sidecars is a full recovery point; a valid dump can survive failed sidecar capture. Production restore uses guarded database identity, checksum and migration history. [Backup contract](../../quickscale_modules/backups/README.md)
+- Auth sessions and recovery tokens, organization membership, contact/form submissions, media and backups, Stripe references and delivery metadata cross DB, cache, object storage, operator exports and provider/log boundaries. Runtime retention/edge policy and actual deployment settings were unavailable.
+- Production publishes from a verified tag, with per-package locks and a release-gate contract. Generated browser reporting is bounded and redacted, and htmx fragment and page histories have distinct representations. [Release policy](../technical/release_gates_policy.md), [design system](../technical/design_system.md)
+- Primary semantics used in judgment include [Django 6.0 transactions](https://docs.djangoproject.com/en/6.0/topics/db/transactions/), [model field-limited writes](https://docs.djangoproject.com/en/6.0/ref/models/instances/#specifying-which-fields-to-save), [email backends](https://docs.djangoproject.com/en/6.0/topics/email/#defining-a-custom-email-backend), [cache increments](https://docs.djangoproject.com/en/6.0/topics/cache/#django.core.cache.cache.incr), [PostgreSQL 18 isolation](https://www.postgresql.org/docs/18/transaction-iso.html), [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html), [CPython 3.14 copying](https://raw.githubusercontent.com/python/cpython/3.14/Lib/shutil.py), [Docker Compose naming](https://docs.docker.com/compose/how-tos/project-name/), [Compose teardown](https://docs.docker.com/reference/cli/docker/compose/down/), [Docker build context](https://docs.docker.com/build/concepts/context/#dockerignore-files), [Gunicorn access format](https://gunicorn.org/reference/settings/#access-log-format), [CSP image sources](https://www.w3.org/TR/CSP3/#directive-img-src), [HTTP cache selection](https://www.rfc-editor.org/rfc/rfc9111.html), [Poetry 2.4.1 uploader](https://github.com/python-poetry/poetry/blob/2.4.1/src/poetry/publishing/uploader.py#L67-L91), and [PyPI file digests](https://docs.pypi.org/api/json/).
 
 ### Coverage and residual risk
 
-- **Delegation.** Two workers ran on the same model.
-  - Unit `sa470`: the restore-attempt evidence, the reconcile command, and the dr_engine and purge-authority deltas.
-  - Unit `rest`: SA461–SA466, the SA463 vintage gate and its CI wiring, and the DR metadata, report and adapter deltas.
-  - The main agent read the forms `FormPageView` diff and re-read every card it kept at its anchors.
-  - The ledger is in the session scratchpad.
-- **Read in full:**
-  - `_reconciliation_clear.py`, migration 0005, and the production diffs of `_restore.py`, `_purge_replay.py`, `primitives.py`, `_lifecycle.py` and forms `views.py`;
-  - `_vintage_module_runtime.py` and `_vintage_adoption.py`;
-  - `_purge_history.py:262-365`, read by the main agent.
-- **Read in large part:** `_restore_reconciliation.py:182-805` and the reconcile command.
-- **Sampled:**
-  - `purge_authority.py`, `_purge_authority_registration.py` and `_recorded_purge_registry.py` (registration wrappers);
-  - the blog, listings, billing and orgs list views;
-  - all test diffs.
-- **Skipped:**
-  - modules with no production delta;
-  - the `_cross_database.py` delta, apart from its registration call sites;
-  - live PostgreSQL, Railway, CI and CVE feeds.
-- **Tools.** No scanner was re-run. The pipeline delta is a gate rename in `ci.yml` and a pre-commit `always_run`.
-- **Empirical checks:**
-  - `test_dr_engine_primitives.py`: 82 passed.
-  - `generator/test_themes.py`: 27 passed.
-  - `test_restore_reconciliation.py` was not run, because it needs PostgreSQL and no scratch server was available. F17 therefore rests on a paper trace.
-- **Category activation:** `active: I–X · inert: X mobile/desktop, GraphQL/RPC, data-stream, ML/LLM, firmware, native/FFI · archetypes: generator, CLI, library, service, multi-tenant, deploy-config · produced: I, VI`.
-- **Sibling sweep:**
-  - SA465's unique-order rule was checked across every paged list view. The DRF views are covered; the template-paged public blog and listings lists are not (F18).
-  - Every writer of the new attempt table was checked: begin, finish and complete in `_restore_reconciliation.py`, and the retire/delete in `_purge_history.py`.
-- **Variant analysis.**
-  - F16's pattern is "durable blocking state with no sanctioned clear for one reachable outcome". Applied to the attempt chain SA470 introduced, it produced F17.
-  - SA465's pattern produced F18.
-- **Fix-regression pass:**
-  - SA470 is verified (see the reconciliation log), but it produced F17. Before SA470 a successful retry cleared the marker; now a committed, unknown or unfinished earlier attempt blocks that retry.
-  - SA465, SA466 and SA467 add no new failure mode.
-- **Test-diff pass:**
-  - In `test_dr_engine_restore_purge_replay.py`, one `assert_called_once_with(())` became an argument-only check, so the call count is no longer asserted. No behaviour change hides behind it.
-  - One path-depth relaxation (`> 3` to `>= 3`) is justified by the new `modules/<name>/` target.
-  - The new real-archive test skips without `pg_dump`.
-  - No `xfail` was added and no assertion was inverted.
-- **Chains.** F17 combined with `dr-advisory-lock-zombie-session` is the same deploy wedge as before. No pairing raises the severity.
-- **Failure scenarios (§3b):**
-  - Interrupted between steps:
-    - a death inside `pg_restore` leaves a `started` attempt that the reconcile command refuses and a retry cannot retire (F17);
-    - a failure after commit leaves a `committed` attempt with the same result (F17);
-    - a proved rollback is clearable, verified on paper.
-  - Committed, reply lost: the probe disambiguates it. The probe name is a fresh uuid4 and is never in the archive. Verified.
-  - Versions differ: a target at 0004 keeps the SA452 path (the evidence table is optional). Verified.
-  - Live interleavings were not run.
-- **What this silence does not license.** No claim about live `pg_restore` behaviour on Railway, about the PostgreSQL-only reconciliation tests (not run this pass), about the unread `_cross_database.py` delta, or about dependency advisories.
+Independent enumeration ran first and covered source and live entry-point signatures across each first-party subsystem. A second phase opened and reconciled the previous report. Depth focused on crown-jewel paths. Auth profile/account actions, tenant invitation and permission flows, Stripe event/credit flows, report parsing and caching, backup capture/prune/restore/media/reporting paths, CLI apply/remove and release artifact lifecycle were traced from entry point to the decisive guards/writes. Catalog/module wiring, generated app startup, each module’s routes, web/deployment settings, frontend tags/scripts, tests, lint/gate definitions and developer tools received additional source reads and targeted sampling. Generated output, vendored build artifacts, ignored local data and external deployment settings were outside first-party source coverage. Existing local dependency implementations were inspected only for relevant platform semantics.
+
+- Active I–X. X web, CLI, Django/library, browser UI, database, jobs/backup, packaging/pipeline and generator blocks apply. Firmware/native memory safety, mobile/desktop platform behavior, ML/agentic pipelines and native/FFI host code were inapplicable to tracked first-party sources. Subprocess boundaries were reviewed. All twelve siblings received signature sweeps for route/auth scope, model mutations, cache/query usage, error handling and I/O. Focused checks followed the strongest lead into its caller, defaults, tests and sibling implementations.
+- History measurements used nonmerge commits, a 30-file bulk cutoff and excluded docs/Markdown, build/vendor/generated paths and locks. Twelve months contained 4,265 nonmerge commits, 2,925 after filtering, 580 matched the fix terminology filter. Generator contract enforcement, apply orchestration and manifest entry logic were concentrated hotspots. Fix variants were read against current siblings, including E2E artifact inventory, log redaction, build context, cache/tenant isolation and restore state. Reporting counts durable source findings only.
+- Read-only checks used Git 2.43.0 and ripgrep 15.2.0. Gitleaks 8.30.1 yielded zero current tracked-tree records and 50 historical metadata matches, all matched to unexpired recorded fixture/documentation suppressions. Reports and ignored local data were excluded. Zizmor 1.30.1 had zero results under the gate-matched medium/medium floor across four root workflows. Its lower-band leads were reviewed by class. Python 3.14.6 parsed 1,374 tracked Python files with zero errors and Bash 5.2.21 parsed 26 tracked scripts without diagnostics. A scratch-only symlink failure model confirmed the activation gap. A scratch Git model using the generated ignore rules verified that broad checkpoint staging includes the recovery ledger and that its unlink leaves a tracked deletion. No project deployment, migration, workflow, restore or security vulnerability reproduction was run.
+- **Committed, reply lost.** Stripe transport and business replay checks were verified in source. Notifications delivery has unresolved provider-outcome ambiguity. Release upload and retry verification can disagree with the indexed artifact set.
+- **Interrupted between steps.** Disk failure during media copying and report append, interrupted CLI removal, install activation, and migration recipient promotion were traced. Backup capture can preserve a valid dump while its snapshot fails and still exit successfully.
+- **Old work resumes.** Restore finalization checks its original lease session. Validation can overwrite a newer restore claim, retention can delete a newly pinned point, and resumed apply may lose its first-start guard.
+- **Authority or data withdrawn.** Reviewed account deactivation/session scrub, invitation revoke, tenant read scope and social cache invalidation. External CDN purge/retention and provider session revocation remain unverified.
+- **Dependency slow or unavailable.** Package-index network errors escape retry. Backup runner connection timeout covers only connection establishment. End-to-end deployed worker/API deadlines and capacity were unavailable. Notification delivery under a write transaction remains a structural issue.
+- **Versions or environments differ.** Traced packaged manifest inputs, import-name collision, cache configurations, optional storage, resumed update and restore into an advanced PostgreSQL schema. Verified source identity guards where present. Mixed-version deployment behavior and restore tests against a live scratch DB were outside empirical coverage.
+- Threat model and chain pass considered account mutation, provider delivery, archive availability, reconfiguration and publication. Manual stale artifacts can feed hosted index/attachment divergence. A resumed apply missing first-start volume checks and a mismatched Compose project identity are related gaps with distinct fixes. Retention fencing also protects a point already selected for restore. Detailed public-security failure material stays with restricted defensive triage.
+
+### Delta and prior-artifact reconciliation
+
+The prior audit covered `f7b918cc`. This delta has 16 nonmerge commits and one merge with documentation changes only in the combined view. Ticketed behavior: SA479 `d697d8c5` and SA473 `2b21ad31`, `e3429de0`, `3d51efd6`, `d2d3ef32`, `e0c04f73`, `6450e53b`, `5f96d1ad`. Ticketed contract/test witness: `3825103e`, `589641ab`. Documentation/roadmap: `9edef603`, `a6270202`, `48fced77`, `6671ffb2`, `b6f86aaa`, `90fb85ef`. The source delta spans 25 files (+2,300/−252), excluding audit artifacts. No unreviewed behavioral commit was identified. All seven changed test files were checked for removed or weakened behavior. The retry eligibility assertions changed with the declared policy and retained the manual-clear refusal. PostgreSQL drill coverage was strengthened in source. Runtime acceptance was not executed. No old audit findings or unit states were used before the independent candidate list was recorded.
 
 ## Machine-readable index
 
 ```yaml
 schema: tech-audit/v7
-audited: f7b918cc
+audited: 90fb85ef98f6159b0ba2729963b44a95ae33d25c
 run: complete
 continuation:
   units:
-    - {id: I-correctness, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: II-concurrency, state: complete, runs_sampled: 0, last_basis: f7b918cc, note: "attempt chain vs lease and marker generation"}
-    - {id: III-security, state: complete, runs_sampled: 0, last_basis: f7b918cc, note: "form receipt cookie and redirect"}
-    - {id: IV-resources, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: V-performance, state: sampled, runs_sampled: 5, last_basis: f7b918cc, note: "justified: delta adds no hot path; the attempt-chain read is once per restore"}
-    - {id: VI-error-handling, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: VII-dependencies-pipeline, state: sampled, runs_sampled: 5, last_basis: f7b918cc, note: "justified: pipeline delta is a gate rename and pre-commit always_run; no CVE feed offline"}
-    - {id: VIII-tests, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: IX-data-handling, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: X-archetypes, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: matrix, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: variant-analysis, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: closure-reconciliation, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: fix-regression, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: test-diff, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: watchlist-evaluation, state: complete, runs_sampled: 0, last_basis: f7b918cc}
-    - {id: failure-scenarios, state: sampled, runs_sampled: 5, last_basis: f7b918cc, note: "justified: paper traces cover every attempt outcome; a live interruption needs a scratch PostgreSQL drill"}
+    - {"id": "I-correctness", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Entry points and independent validated defects"}
+    - {"id": "II-concurrency", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Focused protection, transactions and interleavings"}
+    - {"id": "III-security", "state": "sampled", "runs_sampled": 1, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Focused live trust paths and scanner evidence; host role and deployment controls unavailable"}
+    - {"id": "IV-resources-io", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Failure boundaries and cross-subsystem signature sweep"}
+    - {"id": "V-performance", "state": "sampled", "runs_sampled": 1, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Focused public cache, bulk forms, long-running jobs; production profiles unavailable"}
+    - {"id": "VI-operability", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Entry point failure status, boot, logs and recovery"}
+    - {"id": "VII-dependencies-pipeline", "state": "sampled", "runs_sampled": 1, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Artifact verification and policy read; no full package advisory census"}
+    - {"id": "VIII-tests", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Relevant gates, legacy regressions and complete changed-test review"}
+    - {"id": "IX-data-handling", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Sampled retention/export and focused persistent artifact, form and session paths"}
+    - {"id": "X-archetypes", "state": "sampled", "runs_sampled": 1, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Active tool, web, runtime, browser, database, generator and operator parts checked; host extensions sampled"}
+    - {"id": "matrix", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Applicable columns populated with inherited/default, finding or unverified evidence"}
+    - {"id": "measurements", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Filtered history and hotspot inventory"}
+    - {"id": "variant-analysis", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "17 fix-derived sibling scans plus current restore and received candidates"}
+    - {"id": "failure-scenarios", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Six paper traces; runtime verification limits above"}
+    - {"id": "fix-regression", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "SA473 and SA479 source and scope"}
+    - {"id": "test-diff", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Seven changed test files"}
+    - {"id": "closure-reconciliation", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Both prior open IDs and 43 prior watchlist decisions evaluated"}
 items:
-  - {id: restore-retry-cannot-clear-after-unresolved-attempt, status: open, severity: S3, category: VI,
-     title: "A committed, unknown or unfinished restore attempt blocks every later clear, including a successful retry",
-     effort: Small, confidence: Medium, reality: generated-app,
-     anchors: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py],
-     fix_files: [quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py, quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py, quickscale_modules/orgs/README.md],
-     depends_on: [], chain: [], first_seen: 2026-11-19, last_verified: 2026-11-19}
-  - {id: public-list-pagination-non-unique-order, status: open, severity: S4, category: I,
-     title: "Public blog and listings pages order on timestamps with no pk tie-break",
-     effort: Trivial, confidence: High, reality: generated-app,
-     anchors: [quickscale_modules/blog/src/quickscale_modules_blog/models.py, quickscale_modules/listings/src/quickscale_modules_listings/models.py],
-     depends_on: [], chain: [], first_seen: 2026-11-19, last_verified: 2026-11-19}
-  - {id: apply-yes-auto-confirms-destructive-remote, status: watchlist, last_verified: 2026-11-19}
-  - {id: orgs-role-mixin-checks-request-org, status: watchlist, last_verified: 2026-11-19}
-  - {id: backups-upload-restore-by-model-permission, status: watchlist, last_verified: 2026-11-19}
-  - {id: single-sync-worker-vendor-calls, status: watchlist, last_verified: 2026-11-19}
-  - {id: social-config-error-served-200, status: watchlist, last_verified: 2026-11-19}
-  - {id: account-deletion-hook-exception-text, status: watchlist, last_verified: 2026-11-19}
-  - {id: deploy-existing-settings-module-never-corrected, status: watchlist, last_verified: 2026-11-19}
-  - {id: orgs-provider-id-check-blocks-migrate, status: watchlist, last_verified: 2026-11-19}
-  - {id: crm-stage-seed-lost-on-commit-failure, status: watchlist, last_verified: 2026-11-19}
-  - {id: development-workflow-intermittent-root-500, status: watchlist, last_verified: 2026-11-19}
-  - {id: core-e2e-poetry-cache-install-candidates, status: watchlist, last_verified: 2026-11-19}
-  - {id: orgs-personal-membership-not-owner, status: watchlist, last_verified: 2026-11-19}
-  - {id: orgs-purge-unclassified-models, status: watchlist, last_verified: 2026-11-19}
-  - {id: tenant-admin-org-selector, status: watchlist, last_verified: 2026-11-19}
-  - {id: billing-webhook-payload-retention, status: watchlist, last_verified: 2026-11-19}
-  - {id: billing-provider-erasure, status: watchlist, last_verified: 2026-11-19}
-  - {id: billing-refunds-disputes, status: watchlist, last_verified: 2026-11-19}
-  - {id: auth-email-verification-none, status: watchlist, last_verified: 2026-11-19}
-  - {id: auth-account-deletion-no-reauth, status: watchlist, last_verified: 2026-11-19}
-  - {id: notifications-pre-signature-db-read, status: watchlist, last_verified: 2026-11-19}
-  - {id: media-storage-orphans, status: watchlist, last_verified: 2026-11-19}
-  - {id: backups-artifact-path-trust, status: watchlist, last_verified: 2026-11-19}
-  - {id: media-sync-secrets-on-argv, status: watchlist, last_verified: 2026-11-19}
-  - {id: restore-lock-tmp-predictable, status: watchlist, last_verified: 2026-11-19}
-  - {id: log-redaction-email-regex-quadratic, status: watchlist, last_verified: 2026-11-19}
-  - {id: update-resume-records-disk-not-writes, status: watchlist, last_verified: 2026-11-19}
-  - {id: update-resume-fail-closed-wedges, status: watchlist, last_verified: 2026-11-19}
-  - {id: kit-csrf-meta-render-time-decision, status: watchlist, last_verified: 2026-11-19}
-  - {id: tenant-m2m-mixed-through-unclassified, status: watchlist, last_verified: 2026-11-19}
-  - {id: gate-recipes-not-roster-derived, status: watchlist, last_verified: 2026-11-19}
-  - {id: purge-authority-check-blocks-manage-commands, status: watchlist, last_verified: 2026-11-19}
-  - {id: session-advisory-lock-pooling, status: watchlist, last_verified: 2026-11-19}
-  - {id: dr-advisory-lock-loss-unfenced, status: watchlist, last_verified: 2026-11-19}
-  - {id: dr-advisory-lock-zombie-session, status: watchlist, last_verified: 2026-11-19}
-  - {id: dr-routed-media-sync-target-url-fallback, status: watchlist, last_verified: 2026-11-19}
-  - {id: journal-import-legacy-reader-untested, status: watchlist, last_verified: 2026-11-19}
-  - {id: replay-tombstone-restore-time, status: watchlist, last_verified: 2026-11-19}
-  - {id: bandit-file-keyed-suppression-absorbs-new-findings, status: watchlist, last_verified: 2026-11-19}
-  - {id: rule37-string-site-allowlist-file-wide, status: watchlist, last_verified: 2026-11-19}
-  - {id: logging-redaction-gate-shape-only, status: watchlist, last_verified: 2026-11-19}
-  - {id: source-lost-name-only-confirmation, status: watchlist, last_verified: 2026-11-19}
-  - {id: post-restore-failure-replays-on-old-schema, status: watchlist, last_verified: 2026-11-19}
-  - {id: reconcile-probe-target-name-only, status: watchlist, last_verified: 2026-11-19}
+  - {"id": "apply-no-modules-wires-desired-set", "status": "open", "severity": "S2", "category": "I", "title": "Apply with --no-modules still wires modules it skipped", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_context.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "apply-update-journal-recheck", "status": "open", "severity": "S2", "category": "II", "title": "Apply can start while an interrupted update requires recovery", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/apply_command.py", "quickscale_cli/src/quickscale_cli/commands/_context_contract.py", "quickscale_cli/src/quickscale_cli/commands/_context.py", "quickscale_cli/src/quickscale_cli/commands/_steps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-forward-restore-leaves-target-only-tables", "status": "open", "severity": "S2", "category": "I", "title": "Forward restore can fail after replacing the target database", "effort": "Medium", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/primitives.py", "quickscale_core/src/quickscale_core/dr_engine/_restore.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "fix_files": ["quickscale_core/src/quickscale_core/dr_engine/_restore.py", "quickscale_core/src/quickscale_core/dr_engine/primitives.py"]}
+  - {"id": "backup-incomplete-capture-exits-success", "status": "open", "severity": "S2", "category": "VI", "title": "Scheduled backup reports success after a full snapshot fails", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_capture.py", "quickscale_core/src/quickscale_core/dr_engine/_sidecar.py", "quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "cli-dr-execute-failure-exit", "status": "open", "severity": "S2", "category": "VI", "title": "DR execute can exit successfully after a selected surface fails", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/dr_commands.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "generated-gunicorn-logs-sensitive-urls", "status": "open", "severity": "S2", "category": "III", "title": "Gunicorn access output bypasses generated URL redaction", "effort": "Small", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/start.sh.j2", "quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2", "quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "generated-project-package-import-collision", "status": "open", "severity": "S2", "category": "I", "title": "Explicit project package names can break generation or boot", "effort": "Small", "confidence": "High", "reality": "generator", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/manage.py.j2", "quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py", "quickscale_core/src/quickscale_core/schema/config_schema.py", "quickscale_core/src/quickscale_core/generator/emission_mapping.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "fix_files": ["quickscale_core/src/quickscale_core/utils/file_utils.py", "quickscale_core/src/quickscale_core/schema/config_schema.py", "quickscale_core/src/quickscale_core/generator/generator.py", "quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py"]}
+  - {"id": "remove-interrupt-skips-rollback", "status": "open", "severity": "S2", "category": "IV", "title": "Interrupting module removal bypasses rollback", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/remove_command.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "update-resume-fail-closed-wedges", "status": "open", "severity": "S2", "category": "IV", "title": "Interrupted module update can block its own recovery", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_module_update.py", "quickscale_cli/src/quickscale_cli/commands/_module_update_ownership.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-19", "last_verified": "2026-11-20"}
+  - {"id": "apply-resume-skips-fresh-volume-guard", "status": "open", "severity": "S2", "category": "II", "title": "Resumed first apply can attach stale Docker volumes", "effort": "Medium", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_steps.py", "quickscale_cli/src/quickscale_cli/commands/_context.py", "quickscale_cli/src/quickscale_cli/commands/_runtime.py"], "depends_on": [], "chain": ["stale-volume-uses-directory-not-compose-project"], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "auth-profile-stale-user-write", "status": "open", "severity": "S2", "category": "III", "title": "Profile saves can overwrite concurrent account security changes", "effort": "Small", "confidence": "High", "reality": "generated-auth", "anchors": ["quickscale_modules/auth/src/quickscale_modules_auth/_profile_views.py", "quickscale_modules/auth/src/quickscale_modules_auth/forms.py", "quickscale_modules/auth/src/quickscale_modules_auth/_anonymization.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-local-media-copy-clobbers-destination", "status": "open", "severity": "S2", "category": "IV", "title": "Local media restore can truncate an existing file on copy failure", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_media.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-prune-races-rollback-pin", "status": "open", "severity": "S2", "category": "II", "title": "Retention can delete a newly pinned rollback point", "effort": "Medium", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_prune.py", "quickscale_core/src/quickscale_core/dr_engine/_report.py", "quickscale_modules/backups/src/quickscale_modules_backups/persistence.py"], "depends_on": [], "chain": ["backup-validation-overwrites-restore-claim"], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "manual-publish-stale-dist", "status": "open", "severity": "S2", "category": "VII", "title": "Manual production publishing can upload stale build artifacts", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "depends_on": [], "chain": ["publish-artifact-index-divergence"], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "stale-volume-uses-directory-not-compose-project", "status": "open", "severity": "S2", "category": "IV", "title": "Stale-volume cleanup checks a different Docker project from startup", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/utils/docker_utils.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "website-migration-compose-project-collision", "status": "open", "severity": "S2", "category": "IV", "title": "Website-migration verification can delete another checkout’s Compose volumes", "effort": "Medium", "confidence": "High", "reality": "maintainer", "anchors": ["quickscale_devtools/src/quickscale_devtools/website_migration/services.py", "quickscale_devtools/src/quickscale_devtools/website_migration/constants.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "generated-build-includes-decouple-settings", "status": "open", "severity": "S2", "category": "III", "title": "Generated container builds can include local credential configuration", "effort": "Small", "confidence": "Medium", "reality": "generated-container", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2", "quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "fix_files": ["quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2", "quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2"]}
+  - {"id": "publish-artifact-index-divergence", "status": "open", "severity": "S2", "category": "VII", "title": "A release retry can report success for different package-index bytes", "effort": "Small", "confidence": "Medium", "reality": "hosted-release", "anchors": [".github/workflows/publish.yml", "scripts/check_release_published.py", "scripts/publish.sh"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "analytics-request-policy-conformance", "status": "open", "severity": "S3", "category": "III", "title": "A Forms adapter can bypass configured analytics exclusions", "effort": "Small", "confidence": "High", "reality": "embedded-forms-API", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/views.py", "quickscale_modules/forms/src/quickscale_modules_forms/services.py", "quickscale_modules/analytics/src/quickscale_modules_analytics/services.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "api-nested-note-object-validation", "status": "open", "severity": "S3", "category": "I", "title": "CRM nested note actions return server errors for non-object input", "effort": "Small", "confidence": "High", "reality": "embedded-CRM", "anchors": ["quickscale_modules/crm/src/quickscale_modules_crm/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "apply-commits-transient-recovery-ledger", "status": "open", "severity": "S3", "category": "VI", "title": "Module embedding commits the transient apply recovery ledger", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_apply_intent.py", "quickscale_cli/src/quickscale_cli/commands/_embedding.py", "quickscale_cli/src/quickscale_cli/commands/_git_ops.py", "quickscale_cli/src/quickscale_cli/commands/_state.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-verification-report-rewrite-truncates-sidecar", "status": "open", "severity": "S3", "category": "IV", "title": "Verification append can erase prior report evidence", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_report.py", "quickscale_core/src/quickscale_core/dr_engine/_sidecar.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "billing-dashboard-subscription-actions", "status": "open", "severity": "S3", "category": "I", "title": "Billing dashboard subscription controls have no action", "effort": "Small", "confidence": "High", "reality": "embedded-billing", "anchors": ["quickscale_modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/dashboard.html", "quickscale_modules/billing/src/quickscale_modules_billing/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "blog-upload-orphan-on-row-save", "status": "open", "severity": "S3", "category": "IV", "title": "Failed blog-media inserts can leave uploaded objects behind", "effort": "Small", "confidence": "High", "reality": "embedded-blog", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/services.py", "quickscale_modules/blog/src/quickscale_modules_blog/models.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "cli-compose-target-identity", "status": "open", "severity": "S3", "category": "I", "title": "CLI wrappers can miss a backend started by direct Compose", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/utils/project_manager.py", "quickscale_cli/src/quickscale_cli/utils/docker_utils.py", "quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "compose-port-dotenv-ignored", "status": "open", "severity": "S3", "category": "I", "title": "Docker port preflight ignores the project’s .env PORT", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/utils/docker_utils.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "coverage-policy-context-parity", "status": "open", "severity": "S3", "category": "VIII", "title": "Hosted coverage gates miss part of the local coverage policy", "effort": "Small", "confidence": "High", "reality": "hosted-CI", "anchors": ["docs/technical/validation_policy.md", ".github/workflows/ci.yml", ".github/workflows/publish.yml", "Makefile"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "desired-config-truncate-on-write-failure", "status": "open", "severity": "S3", "category": "IV", "title": "Saving desired config can destroy the previous file on a write failure", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py", "quickscale_cli/src/quickscale_cli/commands/_plan_add.py", "quickscale_cli/src/quickscale_cli/commands/_plan_reconfigure.py", "quickscale_cli/src/quickscale_cli/commands/_config.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "e2e-wheel-transitive-input-trigger-gap", "status": "open", "severity": "S3", "category": "VIII", "title": "Wheel E2E trigger omits inputs consumed by the build", "effort": "Small", "confidence": "High", "reality": "hosted-CI", "anchors": [".github/workflows/e2e.yml", "scripts/check_gate_parity.py", "scripts/build_core_wheel.sh", "scripts/sync_module_manifests.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "forms-configurable-fields-accessible-feedback", "status": "open", "severity": "S3", "category": "I", "title": "Configured form help and errors are unavailable from control focus", "effort": "Small", "confidence": "High", "reality": "embedded-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html", "quickscale_ui/src/quickscale_ui/templatetags/_controls.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "forms-option-checkbox-single-value", "status": "open", "severity": "S3", "category": "I", "title": "Forms presents multiple checkbox answers but saves only the first", "effort": "Small", "confidence": "High", "reality": "embedded-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html", "quickscale_modules/forms/src/quickscale_modules_forms/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "generated-csp-blocks-cloud-media", "status": "open", "severity": "S3", "category": "VI", "title": "Generated CSP blocks documented cloud media images", "effort": "Small", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2", "quickscale_modules/storage/src/quickscale_modules_storage/services.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "global-install-activation-loses-previous", "status": "open", "severity": "S3", "category": "IV", "title": "Failed install activation can break the previously installed command", "effort": "Small", "confidence": "High", "reality": "maintainer", "anchors": ["scripts/install_global.sh"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "notifications-zero-send-marked-sent", "status": "open", "severity": "S3", "category": "I", "title": "A notification can be marked sent when the backend sends zero messages", "effort": "Trivial", "confidence": "High", "reality": "embedded-notifications", "anchors": ["quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py", "quickscale_modules/notifications/src/quickscale_modules_notifications/services.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "publish-index-retries-skip-outages", "status": "open", "severity": "S3", "category": "VI", "title": "Release verification skips retries during transient index failures", "effort": "Small", "confidence": "High", "reality": "hosted-release", "anchors": ["scripts/check_release_published.py", ".github/workflows/publish.yml"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "rendered-frontend-lint-publish-parity", "status": "open", "severity": "S3", "category": "VIII", "title": "Publish proof omits rendered frontend lint", "effort": "Small", "confidence": "High", "reality": "hosted-release", "anchors": [".github/workflows/ci.yml", ".github/workflows/publish.yml", "scripts/frontend_proof.sh"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "scoped-module-test-profile", "status": "open", "severity": "S3", "category": "VIII", "title": "Documented scoped module test skips owned database provisioning", "effort": "Small", "confidence": "High", "reality": "maintainer", "anchors": ["Makefile", "quickscale_core/src/quickscale_core/testing/settings.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "social-cache-stale-refill-after-unpublish", "status": "open", "severity": "S3", "category": "II", "title": "A stale result can repopulate the social cache after unpublication", "effort": "Small", "confidence": "High", "reality": "embedded-social", "anchors": ["quickscale_modules/social/src/quickscale_modules_social/services.py", "quickscale_modules/social/src/quickscale_modules_social/models.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "starter-auth-links-by-route", "status": "open", "severity": "S3", "category": "I", "title": "Generated Profile links to Auth routes when Auth is absent", "effort": "Small", "confidence": "High", "reality": "generated-app", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/profile.html.j2", "quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2", "quickscale_modules/auth/module.yml"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "ui-client-report-json-depth", "status": "open", "severity": "S3", "category": "VI", "title": "Malformed browser reports can bypass bad-input error handling", "effort": "Trivial", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_ui/src/quickscale_ui/reporting.py", "quickscale_ui/src/quickscale_ui/urls.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "ui-database-cache-throttle-count-race", "status": "open", "severity": "S3", "category": "II", "title": "Database-cache fallback can lose client-report throttle counts", "effort": "Small", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_ui/src/quickscale_ui/reporting.py", "quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "website-iterate-replace-gap", "status": "open", "severity": "S3", "category": "IV", "title": "Failed migration promotion can destroy the prior recipient", "effort": "Small", "confidence": "High", "reality": "maintainer", "anchors": ["quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py", "quickscale_devtools/src/quickscale_devtools/website_migration/execution.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "forms-retention-unbounded-pk-materialization", "status": "open", "severity": "S3", "category": "V", "title": "Form retention materializes its entire backlog twice", "effort": "Small", "confidence": "Medium", "reality": "embedded-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/management/commands/_retention.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "apply-drops-partial-embed-provenance", "status": "open", "severity": "S3", "category": "I", "title": "Partial apply can lose the known immutable embed provenance", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_embedding.py", "quickscale_cli/src/quickscale_cli/commands/_context.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-restore-dry-run-mutates-claim", "status": "open", "severity": "S3", "category": "I", "title": "Restore dry-run can change an active restore’s lifecycle state", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "backup-validation-overwrites-restore-claim", "status": "open", "severity": "S3", "category": "II", "title": "Validation can overwrite a concurrent restore claim", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_report.py", "quickscale_modules/backups/src/quickscale_modules_backups/services.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "cli-local-schema-migration-role", "status": "open", "severity": "S3", "category": "VI", "title": "Native CLI migrations bypass the required privileged schema context", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_runtime.py", "quickscale_cli/src/quickscale_cli/commands/development_commands.py", "quickscale_modules/orgs/src/quickscale_modules_orgs/checks.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "forms-reserved-honeypot-collides-with-field", "status": "open", "severity": "S3", "category": "IX", "title": "A configurable form field can be mistaken for the honeypot", "effort": "Small", "confidence": "High", "reality": "embedded-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/models.py", "quickscale_modules/forms/src/quickscale_modules_forms/services.py", "quickscale_modules/forms/src/quickscale_modules_forms/serializers.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "forms-submit-typed-field-validation", "status": "open", "severity": "S3", "category": "I", "title": "Forms JSON submission accepts invalid values for typed fields", "effort": "Small", "confidence": "High", "reality": "embedded-forms-API", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/models.py", "quickscale_modules/forms/src/quickscale_modules_forms/services.py", "quickscale_modules/forms/src/quickscale_modules_forms/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "generated-docker-python-lock-optional", "status": "open", "severity": "S3", "category": "VII", "title": "Generated production image can resolve dependencies without a lock", "effort": "Small", "confidence": "High", "reality": "generated-container", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2", "quickscale_core/src/quickscale_core/generator/generator.py", "quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "orgs-invite-revoke-accept-race", "status": "open", "severity": "S3", "category": "II", "title": "Concurrent invitation acceptance can survive a successful revoke", "effort": "Small", "confidence": "High", "reality": "generated-SaaS", "anchors": ["quickscale_modules/orgs/src/quickscale_modules_orgs/services.py", "quickscale_modules/orgs/src/quickscale_modules_orgs/_api_views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "orgs-promotion-atomicity", "status": "open", "severity": "S3", "category": "IV", "title": "Org promotion can leave a partially promoted set", "effort": "Small", "confidence": "High", "reality": "embedded-orgs", "anchors": ["quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_promote_to_saas.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "production-readiness-predeploy-cache", "status": "open", "severity": "S3", "category": "VI", "title": "Readiness can pass before database-cache bootstrap completes", "effort": "Small", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2", "quickscale_core/src/quickscale_core/generator/templates/predeploy.sh.j2", "quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "restore-retry-cannot-clear-after-unresolved-attempt", "status": "open", "severity": "S3", "category": "VI", "title": "Unfinished or unresolved cross-database attempts block all recovery entries", "effort": "Medium", "confidence": "High", "reality": "backups", "anchors": ["quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_lease.py", "quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py", "quickscale_core/src/quickscale_core/dr_engine/_restore.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-19", "last_verified": "2026-11-20"}
+  - {"id": "backup-restore-overwrites-catalog-pk-collision", "status": "open", "severity": "S3", "category": "I", "title": "Cross-database restore can overwrite an unrelated backup catalog row", "effort": "Medium", "confidence": "Medium", "reality": "backups", "anchors": ["quickscale_modules/backups/src/quickscale_modules_backups/persistence.py", "quickscale_core/src/quickscale_core/dr_engine/_restore.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "public-page-seo-head", "status": "open", "severity": "S4", "category": "I", "title": "Several public routes bypass the declared SEO context check", "effort": "Small", "confidence": "High", "reality": "generated-app", "anchors": ["quickscale_core/src/quickscale_core/generator/templates/project_name/views.py.j2", "quickscale_modules/billing/src/quickscale_modules_billing/views.py", "quickscale_modules/forms/src/quickscale_modules_forms/views.py", "quickscale_modules/social/src/quickscale_modules_social/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "billing-webhook-retry-error-class", "status": "open", "severity": "S4", "category": "VI", "title": "Billing classifies provider outages as invalid webhook payloads", "effort": "Small", "confidence": "High", "reality": "embedded-billing", "anchors": ["quickscale_modules/billing/src/quickscale_modules_billing/_subscription_events.py", "quickscale_modules/billing/src/quickscale_modules_billing/_webhooks.py", "quickscale_modules/billing/src/quickscale_modules_billing/exceptions.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "blog-taxonomy-navigation-head", "status": "open", "severity": "S4", "category": "I", "title": "Enhanced Blog taxonomy navigation leaves old document metadata", "effort": "Small", "confidence": "High", "reality": "embedded-blog", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html", "quickscale_modules/blog/src/quickscale_modules_blog/views.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "cli-apply-docker-migration-phase", "status": "open", "severity": "S4", "category": "VI", "title": "Apply runs migrations again after its Docker startup step migrated", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_runtime.py", "quickscale_cli/src/quickscale_cli/commands/development_commands.py", "quickscale_cli/src/quickscale_cli/commands/_steps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "plan-custom-config-next-command", "status": "open", "severity": "S4", "category": "IX", "title": "Plan can print an apply command pointing at the wrong config", "effort": "Trivial", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "ui-report-normalizes-dropped-entries", "status": "open", "severity": "S4", "category": "V", "title": "Browser reporter sanitizes each report it discards", "effort": "Trivial", "confidence": "High", "reality": "generated-production", "anchors": ["quickscale_ui/src/quickscale_ui/reporting.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "extension-example-registration-idempotence", "status": "open", "severity": "S4", "category": "I", "title": "Documented extension registration can subscribe one logical receiver twice", "effort": "Trivial", "confidence": "High", "reality": "host-extension", "anchors": ["examples/client_extensions/backend_extensions.py", "examples/client_extensions/apps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "secret-scan-acquisition-temp-leak", "status": "open", "severity": "S4", "category": "IV", "title": "Secret scanner retains its temporary download and executable", "effort": "Small", "confidence": "High", "reality": "maintainer", "anchors": ["scripts/check_secret_scanning.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "ui-htmx-history-vary", "status": "open", "severity": "S4", "category": "I", "title": "Fragment helper omits history restore from the cache key", "effort": "Trivial", "confidence": "High", "reality": "embedded-UI", "anchors": ["quickscale_ui/src/quickscale_ui/htmx.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "ui-public-cache-overwrites-no-cache", "status": "open", "severity": "S4", "category": "I", "title": "Public cache helper replaces a view’s revalidation requirement", "effort": "Trivial", "confidence": "High", "reality": "embedded-UI", "anchors": ["quickscale_ui/src/quickscale_ui/cache.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "account-deletion-hook-exception-text", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "apply-yes-auto-confirms-destructive-remote", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "auth-account-deletion-no-reauth", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "auth-email-verification-none", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "backup-restore-dead-runner-fencing", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "backups-artifact-path-trust", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "backups-upload-restore-by-model-permission", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "bandit-file-keyed-suppression-absorbs-new-findings", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "billing-provider-erasure", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "billing-refunds-disputes", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "billing-webhook-payload-retention", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "core-e2e-poetry-cache-install-candidates", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "crm-stage-seed-lost-on-commit-failure", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "deploy-existing-settings-module-never-corrected", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "development-workflow-intermittent-root-500", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "dr-advisory-lock-loss-unfenced", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "dr-advisory-lock-zombie-session", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "dr-routed-media-sync-target-url-fallback", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "gate-recipes-not-roster-derived", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "journal-import-legacy-reader-untested", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "kit-csrf-meta-render-time-decision", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "log-redaction-email-regex-quadratic", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "logging-redaction-gate-shape-only", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "media-storage-orphans", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "media-sync-secrets-on-argv", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "notifications-pre-signature-db-read", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "orgs-personal-membership-not-owner", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "orgs-provider-id-check-blocks-migrate", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "orgs-purge-unclassified-models", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "orgs-role-mixin-checks-request-org", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "post-restore-failure-replays-on-old-schema", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "public-list-pagination-non-unique-order", "status": "accepted", "last_verified": "2026-11-20"}
+  - {"id": "purge-authority-check-blocks-manage-commands", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "reconcile-probe-target-name-only", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "replay-tombstone-restore-time", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "restore-lock-tmp-predictable", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "rule37-string-site-allowlist-file-wide", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "same-base-manifest-cache-stale", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "session-advisory-lock-pooling", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "single-sync-worker-vendor-calls", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "social-config-error-served-200", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "source-lost-name-only-confirmation", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "tenant-admin-org-selector", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "tenant-m2m-mixed-through-unclassified", "status": "watchlist", "last_verified": "2026-11-20"}
+  - {"id": "update-resume-records-disk-not-writes", "status": "watchlist", "last_verified": "2026-11-20"}
 ```
 
 ## Summary table
 
-Open: **S1 0 · S2 0 · S3 1 · S4 1**. The watchlist has **43** entries, and there are no accepted items.
+Open **S1 0 · S2 18 · S3 37 · S4 10**. Watchlist **44**. Accepted **1**.
 
-| ID | Sev | Cat | Title | Effort | Conf | Since |
-|---|---|---|---|---|---|---|
-| `restore-retry-cannot-clear-after-unresolved-attempt` | S3 | VI | A committed, unknown or unfinished attempt blocks every later clear, including a successful retry | Small | Medium | new |
-| `public-list-pagination-non-unique-order` | S4 | I | Public blog and listings pages order on timestamps with no pk tie-break | Trivial | High | new |
+| ID | Severity | Category | Title | Effort | Confidence | Since |
+| --- | --- | --- | --- | --- | --- | --- |
+| `apply-no-modules-wires-desired-set` | S2 | I | Apply with --no-modules still wires modules it skipped | Small | High | new |
+| `apply-update-journal-recheck` | S2 | II | Apply can start while an interrupted update requires recovery | Small | High | new |
+| `backup-forward-restore-leaves-target-only-tables` | S2 | I | Forward restore can fail after replacing the target database | Medium | High | new |
+| `backup-incomplete-capture-exits-success` | S2 | VI | Scheduled backup reports success after a full snapshot fails | Small | High | new |
+| `cli-dr-execute-failure-exit` | S2 | VI | DR execute can exit successfully after a selected surface fails | Small | High | new |
+| `generated-gunicorn-logs-sensitive-urls` | S2 | III | Gunicorn access output bypasses generated URL redaction | Small | High | new |
+| `generated-project-package-import-collision` | S2 | I | Explicit project package names can break generation or boot | Small | High | new |
+| `remove-interrupt-skips-rollback` | S2 | IV | Interrupting module removal bypasses rollback | Small | High | new |
+| `update-resume-fail-closed-wedges` | S2 | IV | Interrupted module update can block its own recovery | Small | High | new |
+| `apply-resume-skips-fresh-volume-guard` | S2 | II | Resumed first apply can attach stale Docker volumes | Medium | High | new |
+| `auth-profile-stale-user-write` | S2 | III | Profile saves can overwrite concurrent account security changes | Small | High | new |
+| `backup-local-media-copy-clobbers-destination` | S2 | IV | Local media restore can truncate an existing file on copy failure | Small | High | new |
+| `backup-prune-races-rollback-pin` | S2 | II | Retention can delete a newly pinned rollback point | Medium | High | new |
+| `manual-publish-stale-dist` | S2 | VII | Manual production publishing can upload stale build artifacts | Small | High | new |
+| `stale-volume-uses-directory-not-compose-project` | S2 | IV | Stale-volume cleanup checks a different Docker project from startup | Small | High | new |
+| `website-migration-compose-project-collision` | S2 | IV | Website-migration verification can delete another checkout’s Compose volumes | Medium | High | new |
+| `generated-build-includes-decouple-settings` | S2 | III | Generated container builds can include local credential configuration | Small | Medium | new |
+| `publish-artifact-index-divergence` | S2 | VII | A release retry can report success for different package-index bytes | Small | Medium | new |
+| `analytics-request-policy-conformance` | S3 | III | A Forms adapter can bypass configured analytics exclusions | Small | High | new |
+| `api-nested-note-object-validation` | S3 | I | CRM nested note actions return server errors for non-object input | Small | High | new |
+| `apply-commits-transient-recovery-ledger` | S3 | VI | Module embedding commits the transient apply recovery ledger | Small | High | new |
+| `backup-verification-report-rewrite-truncates-sidecar` | S3 | IV | Verification append can erase prior report evidence | Small | High | new |
+| `billing-dashboard-subscription-actions` | S3 | I | Billing dashboard subscription controls have no action | Small | High | new |
+| `blog-upload-orphan-on-row-save` | S3 | IV | Failed blog-media inserts can leave uploaded objects behind | Small | High | new |
+| `cli-compose-target-identity` | S3 | I | CLI wrappers can miss a backend started by direct Compose | Small | High | new |
+| `compose-port-dotenv-ignored` | S3 | I | Docker port preflight ignores the project’s .env PORT | Small | High | new |
+| `coverage-policy-context-parity` | S3 | VIII | Hosted coverage gates miss part of the local coverage policy | Small | High | new |
+| `desired-config-truncate-on-write-failure` | S3 | IV | Saving desired config can destroy the previous file on a write failure | Small | High | new |
+| `e2e-wheel-transitive-input-trigger-gap` | S3 | VIII | Wheel E2E trigger omits inputs consumed by the build | Small | High | new |
+| `forms-configurable-fields-accessible-feedback` | S3 | I | Configured form help and errors are unavailable from control focus | Small | High | new |
+| `forms-option-checkbox-single-value` | S3 | I | Forms presents multiple checkbox answers but saves only the first | Small | High | new |
+| `generated-csp-blocks-cloud-media` | S3 | VI | Generated CSP blocks documented cloud media images | Small | High | new |
+| `global-install-activation-loses-previous` | S3 | IV | Failed install activation can break the previously installed command | Small | High | new |
+| `notifications-zero-send-marked-sent` | S3 | I | A notification can be marked sent when the backend sends zero messages | Trivial ⚡ | High | new |
+| `publish-index-retries-skip-outages` | S3 | VI | Release verification skips retries during transient index failures | Small | High | new |
+| `rendered-frontend-lint-publish-parity` | S3 | VIII | Publish proof omits rendered frontend lint | Small | High | new |
+| `scoped-module-test-profile` | S3 | VIII | Documented scoped module test skips owned database provisioning | Small | High | new |
+| `social-cache-stale-refill-after-unpublish` | S3 | II | A stale result can repopulate the social cache after unpublication | Small | High | new |
+| `starter-auth-links-by-route` | S3 | I | Generated Profile links to Auth routes when Auth is absent | Small | High | new |
+| `ui-client-report-json-depth` | S3 | VI | Malformed browser reports can bypass bad-input error handling | Trivial ⚡ | High | new |
+| `ui-database-cache-throttle-count-race` | S3 | II | Database-cache fallback can lose client-report throttle counts | Small | High | new |
+| `website-iterate-replace-gap` | S3 | IV | Failed migration promotion can destroy the prior recipient | Small | High | new |
+| `forms-retention-unbounded-pk-materialization` | S3 | V | Form retention materializes its entire backlog twice | Small | Medium | new |
+| `apply-drops-partial-embed-provenance` | S3 | I | Partial apply can lose the known immutable embed provenance | Small | High | new |
+| `backup-restore-dry-run-mutates-claim` | S3 | I | Restore dry-run can change an active restore’s lifecycle state | Small | High | new |
+| `backup-validation-overwrites-restore-claim` | S3 | II | Validation can overwrite a concurrent restore claim | Small | High | new |
+| `cli-local-schema-migration-role` | S3 | VI | Native CLI migrations bypass the required privileged schema context | Small | High | new |
+| `forms-reserved-honeypot-collides-with-field` | S3 | IX | A configurable form field can be mistaken for the honeypot | Small | High | new |
+| `forms-submit-typed-field-validation` | S3 | I | Forms JSON submission accepts invalid values for typed fields | Small | High | new |
+| `generated-docker-python-lock-optional` | S3 | VII | Generated production image can resolve dependencies without a lock | Small | High | new |
+| `orgs-invite-revoke-accept-race` | S3 | II | Concurrent invitation acceptance can survive a successful revoke | Small | High | new |
+| `orgs-promotion-atomicity` | S3 | IV | Org promotion can leave a partially promoted set | Small | High | new |
+| `production-readiness-predeploy-cache` | S3 | VI | Readiness can pass before database-cache bootstrap completes | Small | High | new |
+| `restore-retry-cannot-clear-after-unresolved-attempt` | S3 | VI | Unfinished or unresolved cross-database attempts block all recovery entries | Medium | High | carried |
+| `backup-restore-overwrites-catalog-pk-collision` | S3 | I | Cross-database restore can overwrite an unrelated backup catalog row | Medium | Medium | new |
+| `public-page-seo-head` | S4 | I | Several public routes bypass the declared SEO context check | Small | High | new |
+| `billing-webhook-retry-error-class` | S4 | VI | Billing classifies provider outages as invalid webhook payloads | Small | High | new |
+| `blog-taxonomy-navigation-head` | S4 | I | Enhanced Blog taxonomy navigation leaves old document metadata | Small | High | new |
+| `cli-apply-docker-migration-phase` | S4 | VI | Apply runs migrations again after its Docker startup step migrated | Small | High | new |
+| `plan-custom-config-next-command` | S4 | IX | Plan can print an apply command pointing at the wrong config | Trivial | High | new |
+| `ui-report-normalizes-dropped-entries` | S4 | V | Browser reporter sanitizes each report it discards | Trivial | High | new |
+| `extension-example-registration-idempotence` | S4 | I | Documented extension registration can subscribe one logical receiver twice | Trivial | High | new |
+| `secret-scan-acquisition-temp-leak` | S4 | IV | Secret scanner retains its temporary download and executable | Small | High | new |
+| `ui-htmx-history-vary` | S4 | I | Fragment helper omits history restore from the cache key | Trivial | High | new |
+| `ui-public-cache-overwrites-no-cache` | S4 | I | Public cache helper replaces a view’s revalidation requirement | Trivial | High | new |
 
 ## Findings
 
-Finding numbers 1–16 are retired and stay reserved. F16 was resolved by SA470 and verified this pass (see the reconciliation log). Numbering continues at 17.
+### S1
 
-### Finding 17 — `restore-retry-cannot-clear-after-unresolved-attempt` (S3)
+No open findings.
 
-- **Severity:** S3.
-  - Rubric cell: High × Rare. Deploys are wedged with no sanctioned remedy.
-  - Trigger: a restore attempt ends in one of three states:
-    - `committed`: `pg_restore` committed, then the replay, the forward migration or the clear failed;
-    - `unknown`: the probe is unsupported or unreadable;
-    - unfinished (`finished_at` null): the process died inside the restore.
-  - Reality: the generated app.
-  - Oracle: it contradicts SA452's "the restore command … is exempt so a retry can clear the marker" and the orgs README promise that a retry heals an interrupted restore. It also leaves the recovery that `decisions.md` §Interrupted restore recovery requires unreachable.
-- **Category:** VI (failure-path default), with a §4.I partial-failure angle.
-- **Confidence:** Medium. The code path was read end to end. The PostgreSQL-backed acceptance suite was not run this pass.
-- **Location.**
-  - `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py:326-342`: the clear refuses on an unfinished or unresolved earlier attempt.
-  - `_restore_reconciliation.py:280-292`: the finisher records `committed` or `unknown`, and nothing ever moves those to a resolved state.
-  - `_restore_reconciliation.py:566-600`: the reconcile command's outcome and chain blockers.
-  - `dr_engine/_purge_replay.py:180-188`: the error text tells the operator to "keep the deploy blocked and escalate".
-- **Defect.**
-  - Only `rolled_back`, `completed` and `not_started` count as resolved, and `complete_restore_attempt` marks only the *current* attempt `completed`.
-  - An earlier attempt that committed, ended unknown or died mid-run therefore stays unresolved forever. The table is dump-excluded, so a later `pg_restore --clean` does not drop it.
-  - Every later clear refuses, whether from a fully successful retry restore or from `quickscale_orgs_reconcile_restore --clear`.
-  - The marker therefore stays, and E005 blocks `manage.py check` and the pre-deploy `migrate` indefinitely.
-  - A successful retry has already replaced the database and re-applied the full known history under the lease, so it discharges the earlier attempt's obligation. Refusing it protects no invariant.
-- **Failure scenario (paper).**
-  1. An operator runs `quickscale_backups_restore <id> --execute`. `pg_restore` commits, and then the forward migration fails. The fallback replay runs and the command fails. The finisher records the attempt as `committed`, and the marker stays.
-  2. The operator fixes the migration and re-runs the same restore. `pg_restore`, the migration and the replay all succeed. The command calls `complete_restore_attempt(current)`, then `clear_replay_pending`.
-  3. `_purge_history.py:333` sees the earlier `committed` row and raises "An earlier restore attempt has an unresolved outcome".
-  4. The command reports a `BackupError` even though the database is correct.
-  - Result: the marker is still set, `--clear` refuses on the same chain blocker (`test_reconcile_restore_refuses_a_retry_chain_after_a_committed_attempt` pins that refusal), and every deploy fails with `quickscale_orgs.E005` until someone deletes rows by hand.
-  - A process death mid-restore (the original SA452 case) is worse: the unfinished row trips the "overlapping attempt" branch at `:327`, and an overlap is impossible while the retry holds the lease.
-- **Evidence.**
-  ```python
-  if any(row[2] is None for row in prior):
-      raise PurgeAuthorityError("An overlapping restore attempt has not completed; ...")
-  if any(row[3] not in ("rolled_back", "completed", "not_started") for row in prior):
-      raise PurgeAuthorityError("An earlier restore attempt has an unresolved outcome; ...")
-  ```
-- **Refutation.**
-  - *"Keeping a committed attempt unresolved is deliberate fail-closed."* It is deliberate (the `_purge_replay.py` error text). But fail-closed must still leave a sanctioned exit, and the justification does not hold once a later restore under the same lease has replaced the database and replayed every record: that attempt *is* the positive proof the obligation is met.
-  - *"The overlap branch guards against a concurrent restore."* The lifecycle lease already excludes one. Inside the lease, an unfinished row can only be a dead attempt.
-  - No test asserts that a successful retry after a committed attempt clears the marker. The nearest test, `test_interrupted_restore_marker_blocks_the_check_until_a_retry_clears_it`, has no attempt rows.
-- **Fix.**
-  - In the successful-restore clear, which already holds the lease and runs after a complete replay, retire the earlier attempts that started before the current one. Do this for unresolved outcomes too (for example, record them as `superseded` by the completing attempt id) instead of refusing.
-  - Keep the refusal in `quickscale_orgs_reconcile_restore --clear`, where no restore has proved the state.
-  - Update the README and the `_purge_replay.py` message.
+### S2
 
-  **Effort:** Small.
-- **Fix files.** `_purge_history.py`, `_restore_reconciliation.py` (a `superseded` outcome and the resolved set), the orgs README and `dr_engine/_purge_replay.py` (message).
-- **Verification.** Acceptance tests that run a `committed` (and separately an unfinished) attempt, then a successful retry, and assert:
-  - the marker is cleared;
-  - E005 is clear;
-  - the earlier attempt is recorded as superseded.
+#### Finding 19 · Apply with --no-modules still wires modules it skipped
 
-  Keep the reconcile-command refusal test unchanged.
-- **Fix risk.** A restore that superseded an attempt it should not have would hide that attempt. Bind the supersede to `started_at` earlier than the completing attempt's and to the held lease generation, so a skewed late row keeps its evidence, as `:322-324` already does.
-- **Detection signal.** The restore command ends with "the replay-pending marker could not be cleared: An earlier restore attempt has an unresolved outcome", followed by E005 on deploy.
-- **Deliberate?** Partly: the error text names the outcome. Age: SA470 `978f6625` (this delta). It is a regression of the SA452 retry path.
+- **ID** `apply-no-modules-wires-desired-set`.
+- **Severity** S2. High × Common. Supported flag with a nonempty desired module set. Deployment reality is CLI.
+- **Category** I.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/_context.py:326-351](../../quickscale_cli/src/quickscale_cli/commands/_context.py#L326).
+- **Defect and evidence** The skip flag bypasses embedding; later configuration still receives the desired set and resolves adapters or writes imports for modules never installed.
+- **Failure scenario** Paper trace a new project requesting auth with --no-modules through installed-wheel entry points. Validation knows the manifest, embedding skips it, and wiring cannot find an on-disk adapter.
+- **Refutation** The checkout test checks embed calls only. A checkout adapter can mask the immediate failure but still leaves imports for an absent module.
+- **Fix** Drive wiring from the embedded set when embedding is skipped and keep skipped modules out of applied state. **Effort** Small.
+- **Verification** Test installed-wheel and source-checkout behaviors with a desired module and --no-modules. Confirm generated output boots and state excludes it.
+- **Fix risk** Preserve existing modules when the flag is used against a configured project.
+- **Detection signal** Adapter discovery failure or a missing module import after apply.
+- **Deliberate behavior and age** The flag is documented to skip embedding.
+- **Depends on** None.
+
+#### Finding 20 · Apply can start while an interrupted update requires recovery
+
+- **ID** `apply-update-journal-recheck`.
+- **Severity** S2. High × Common. Applies to an interactive apply overlapping a failed update. Deployment reality is CLI.
+- **Category** II.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/apply_command.py:290-297,386-407](../../quickscale_cli/src/quickscale_cli/commands/apply_command.py#L290), [quickscale_cli/src/quickscale_cli/commands/_context_contract.py:32-47](../../quickscale_cli/src/quickscale_cli/commands/_context_contract.py#L32), [quickscale_cli/src/quickscale_cli/commands/_context.py:714-743](../../quickscale_cli/src/quickscale_cli/commands/_context.py#L714), [quickscale_cli/src/quickscale_cli/commands/_steps.py:78-117](../../quickscale_cli/src/quickscale_cli/commands/_steps.py#L78).
+- **Defect and evidence** The recovery guard runs before confirmation. Apply rechecks other state under lock but can record adoption while interrupted update recovery remains pending.
+- **Failure scenario** Paper trace an adoption-only apply paused at confirmation. Update takes the shared lock, fails and leaves its journal, then releases. Apply acquires it and can record adoption over the unfinished update.
+- **Refutation** The lock prevents simultaneous mutation. It does not reject the persisted journal left after release. Remove already rechecks this guard after locking.
+- **Fix** Recheck the update journal under the lock before any apply writes, for both mutation entries. **Effort** Small.
+- **Verification** Pause after preflight, create the journal through a test stub, and verify apply refuses without writing.
+- **Fix risk** Normal reconciliation must still resume through update.
+- **Detection signal** Changes staged while update-journal.yml is pending.
+- **Deliberate behavior and age** No justification found.
+- **Depends on** None.
+
+#### Finding 21 · Forward restore can fail after replacing the target database
+
+- **ID** `backup-forward-restore-leaves-target-only-tables`.
+- **Severity** S2. High × Common. Supported forward restore into a database already running newer migrations. Deployment reality is backups.
+- **Category** I.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/dr_engine/primitives.py:395-415](../../quickscale_core/src/quickscale_core/dr_engine/primitives.py#L395), [quickscale_core/src/quickscale_core/dr_engine/_restore.py:804-869](../../quickscale_core/src/quickscale_core/dr_engine/_restore.py#L804).
+- **Defect and evidence** pg_restore --clean removes objects in the archive. A target-only relation may remain while its migration recorder entry is replaced with the older archive data.
+- **Failure scenario** Paper trace a newer migration that creates a table, present on target and absent from the archive. Restore commits, then forward migration attempts to create the retained table and errors.
+- **Refutation** Single-transaction pg_restore protects its own changes. Forward migration runs afterward. Existing drills introduce a migration on disk without first applying it to the target.
+- **Fix** Reject this incompatible target before restore, with a precise remediation path, until target-only schema cleanup is intentionally supported. **Effort** Medium.
+- **Verification** Use scratch fixture topology with a newer already-applied CREATE TABLE and verify refusal before the runner. Keep valid forward restore working.
+- **Fix risk** The guard will reject a subset of in-place restore that appeared supported. Define supported schema namespaces.
+- **Detection signal** Duplicate-table migration failure following a committed restore.
+- **Deliberate behavior and age** Current drill misses an already-advanced migration recorder.
+- **Fix files** `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/primitives.py`.
+- **Depends on** None.
+
+#### Finding 22 · Scheduled backup reports success after a full snapshot fails
+
+- **ID** `backup-incomplete-capture-exits-success`.
+- **Severity** S2. High × Common. Sidecar dependencies can fail during scheduled capture. Deployment reality is backups.
+- **Category** VI.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/dr_engine/_capture.py:143-168,194-200](../../quickscale_core/src/quickscale_core/dr_engine/_capture.py#L143), [quickscale_core/src/quickscale_core/dr_engine/_sidecar.py:483-557](../../quickscale_core/src/quickscale_core/dr_engine/_sidecar.py#L483), [quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py:20-46,76-96](../../quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py#L20), [quickscale_cli/src/quickscale_cli/commands/dr_commands.py:97-106](../../quickscale_cli/src/quickscale_cli/commands/dr_commands.py#L97).
+- **Defect and evidence** Sidecar failure marks the snapshot FAILED but create returns success and prints Created backup. Exit-only monitoring reads a missed full recovery point as green.
+- **Failure scenario** On paper, let the PostgreSQL dump finish and the required media capture fail. Inspect the persisted snapshot status, command output and process exit path.
+- **Refutation** The warning and structured snapshot status allow an attentive consumer to notice. Standard exit monitoring still receives zero. Saving the valid dump is deliberate.
+- **Fix** Preserve the dump and report details, then return failure when the requested full capture is failed. **Effort** Small.
+- **Verification** Command test with injected sidecar failure. Verify nonzero and retained recovery identifiers. Assert success on a READY snapshot.
+- **Fix risk** Callers using success only may need to handle incomplete state explicitly.
+- **Detection signal** FAILED snapshot despite zero scheduler exit and Created backup output.
+- **Deliberate behavior and age** Dump-first capture is deliberate.
+- **Depends on** None.
+
+#### Finding 23 · DR execute can exit successfully after a selected surface fails
+
+- **ID** `cli-dr-execute-failure-exit`.
+- **Severity** S2. High × Common. A required selected operation can fail during a supported DR execute. Deployment reality is CLI.
+- **Category** VI.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/dr_commands.py:290-312,496-519](../../quickscale_cli/src/quickscale_cli/commands/dr_commands.py#L290), [quickscale_cli/tests/commands/test_dr_commands.py:415-483](../../quickscale_cli/tests/commands/test_dr_commands.py#L415).
+- **Defect and evidence** The surface runner records failures and returns a failure flag. The caller ignores the flag, persists the partial payload and exits zero in both output modes.
+- **Failure scenario** On paper, let the selected database runner raise an ordinary operation error. The CLI stores the failure and prints a partial report but its exit status signals success.
+- **Refutation** The durable report is intentionally useful after partial execution and the existing test actually expects zero. An operator or scheduler relying on exit status has no equivalent signal.
+- **Fix** Emit and persist the same result, then return failure when a selected required surface failed. Keep intentional skips and manual steps on their declared exit behavior. **Effort** Small.
+- **Verification** Inject one selected failure and assert durable partial payload, consistent human/JSON output and nonzero process status. Verify authorized skip behavior.
+- **Fix risk** Automation that treated partial results as success will need to handle the new status.
+- **Detection signal** Zero command exit with a stored selected surface marked failed.
+- **Deliberate behavior and age** Current tests deliberately pin the return status. Coherence hand-off.
+- **Depends on** None.
+
+#### Finding 24 · Gunicorn access output bypasses generated URL redaction
+
+- **ID** `generated-gunicorn-logs-sensitive-urls`.
+- **Severity** S2. High × Common. Standard production launcher and routine traffic. Deployment reality is generated-production.
+- **Category** III.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/generator/templates/start.sh.j2:141-150](../../quickscale_core/src/quickscale_core/generator/templates/start.sh.j2#L141), [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2:130-135](../../quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2#L130), [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2:320-369](../../quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2#L320).
+- **Fix** Configure safe Gunicorn access fields or bind an appropriate redacting logger at the Gunicorn layer. **Effort** Small.
+- Failure scenario, evidence, refutation and chain details are held in the private companion.
+- **Depends on** None.
+
+#### Finding 25 · Explicit project package names can break generation or boot
+
+- **ID** `generated-project-package-import-collision`.
+- **Severity** S2. High × Common. Common valid Python identifiers can collide with dependencies. Deployment reality is generator.
+- **Category** I.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/generator/templates/manage.py.j2:27-28,54](../../quickscale_core/src/quickscale_core/generator/templates/manage.py.j2#L27), [quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py:94-127](../../quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py#L94), [quickscale_core/src/quickscale_core/schema/config_schema.py:236-243](../../quickscale_core/src/quickscale_core/schema/config_schema.py#L236), [quickscale_core/src/quickscale_core/generator/emission_mapping.py:120-132,168-195](../../quickscale_core/src/quickscale_core/generator/emission_mapping.py#L120).
+- **Defect and evidence** Explicit project package validation accepts names reserved by the slug validator. The generated package can shadow a dependency such as django, preventing boot. An accepted name can also collide with scaffold-owned tests output and stop generation.
+- **Failure scenario** On paper, supply the ordinary package name django along with a distinct valid project slug. Generation succeeds. Manage.py resolves the project directory before the framework package and cannot load the framework management import. The output mapper detects its own file collision late, after plan has accepted the package.
+- **Refutation** The safe slug does not constrain an explicit package override. Both YAML and direct generation take independently validated package values. The mapping resolver detects file collision only after plan has already accepted the name.
+- **Fix** Apply the appropriate reserved-import check wherever explicit package names enter, reusing the existing reserved-name policy where possible. **Effort** Small.
+- **Verification** Assert plan and apply reject the colliding package early and continue accepting legitimate distinct import names.
+- **Fix risk** Existing broken projects need a rename or regenerated scaffold. Distinguish slug-only exclusions from real import collisions.
+- **Detection signal** Django management import failure on newly generated output.
+- **Deliberate behavior and age** No deliberate override for framework import collisions found.
+- **Fix files** `quickscale_core/src/quickscale_core/utils/file_utils.py`, `quickscale_core/src/quickscale_core/schema/config_schema.py`, `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py`.
+- **Depends on** None.
+
+#### Finding 26 · Interrupting module removal bypasses rollback
+
+- **ID** `remove-interrupt-skips-rollback`.
+- **Severity** S2. High × Common. An operator can interrupt the slow dependency refresh in normal use. Deployment reality is CLI.
+- **Category** IV.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/remove_command.py:558-618,721-734](../../quickscale_cli/src/quickscale_cli/commands/remove_command.py#L558).
+- **Defect and evidence** Mutations run after backup, before dependency refresh, and only `Exception` triggers rollback. A keyboard interrupt bypasses that branch and temporary snapshots are cleaned up.
+- **Failure scenario** Paper trace Ctrl-C while Poetry refreshes after module/state writes. KeyboardInterrupt unwinds the temporary directory and releases the lock with partial generated wiring.
+- **Refutation** The outer finally releases only the lock. Earlier backups only help while still accessible.
+- **Fix** Run the same rollback for KeyboardInterrupt and preserve exit 130 or existing aborted semantics. **Effort** Small.
+- **Verification** Inject KeyboardInterrupt at dependency refresh. Compare all managed files and module tree with the initial state.
+- **Fix risk** Preserve original errors and report separately if rollback itself fails.
+- **Detection signal** Partial module configuration or missing paths after an aborted remove.
+- **Deliberate behavior and age** No justification found.
+- **Depends on** None.
+
+#### Finding 27 · Interrupted module update can block its own recovery
+
+- **ID** `update-resume-fail-closed-wedges`.
+- **Severity** S2. High × Common. Interrupted update during a normal state commit. Deployment reality is CLI.
+- **Category** IV.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/_module_update.py:502-515,639-640](../../quickscale_cli/src/quickscale_cli/commands/_module_update.py#L502), [quickscale_cli/src/quickscale_cli/commands/_module_update_ownership.py:512-542](../../quickscale_cli/src/quickscale_cli/commands/_module_update_ownership.py#L512).
+- **Defect and evidence** The new authoritative state is saved before the journal records its output digest. Recovery treats those new bytes as unowned if interruption occurs in between.
+- **Failure scenario** Paper trace a successful state save, a process stop before the corresponding journal write, then the documented resume. The state digest is neither the before digest nor any permitted after digest.
+- **Refutation** Rejecting user edits is intentional. Applying that refusal to the update’s own expected state prevents its documented recovery.
+- **Fix** Record and verify the exact planned state digest while the lock is held before publishing state. Keep refusing genuinely unowned bytes. **Effort** Small.
+- **Verification** Interrupt between state publication and digest journaling. Resume the recorded operation and reject a control with an unrelated user edit.
+- **Fix risk** Retain treatment of older journals that lack the planned digest, and avoid authorizing arbitrary changed state.
+- **Detection signal** Resume refuses an unrecognized state hash immediately after an aborted update.
+- **Deliberate behavior and age** Promoted from prior watchlist after identifying a concrete write boundary.
+- **Depends on** None.
+
+#### Finding 28 · Resumed first apply can attach stale Docker volumes
+
+- **ID** `apply-resume-skips-fresh-volume-guard`.
+- **Severity** S2. Critical × Rare. The project has pending initial deployment and same-name volumes already exist. Deployment reality is CLI.
+- **Category** II.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/commands/_steps.py:485-491,658-686,743-764](../../quickscale_cli/src/quickscale_cli/commands/_steps.py#L485), [quickscale_cli/src/quickscale_cli/commands/_context.py:313-322,469-475](../../quickscale_cli/src/quickscale_cli/commands/_context.py#L313), [quickscale_cli/src/quickscale_cli/commands/_runtime.py:118-127](../../quickscale_cli/src/quickscale_cli/commands/_runtime.py#L118).
+- **Defect and evidence** Apply persists its embedded snapshot before Docker starts. Retrying interprets it as prior installation and skips the documented first-start stale-volume guard. The same reclassification can enable local migrations on a no-Docker retry even though the initial run would skip them.
+- **Failure scenario** Paper trace a first apply interrupted before late Docker approval and then rerun with old same-name Docker volumes present. The second run skips the first-start census.
+- **Refutation** Existing tests simulate resume with a manually false prior-state flag. Real snapshots make it true on reload.
+- **Fix** Persist first-provision intent until Docker initialization is confirmed. Retain the guard through a resume. **Effort** Medium.
+- **Verification** Interrupt after snapshot write and assert retry checks stale volumes before any Compose up.
+- **Fix risk** Prevent freshly created volumes during a legitimate resume from being classified as foreign.
+- **Detection signal** Unexpected existing DB/media content on an initial startup.
+- **Deliberate behavior and age** The runtime helper explicitly calls for protection on resume.
+- **Related chain** `stale-volume-uses-directory-not-compose-project`. For prerequisites and effect see Fix order and batching.
+- **Depends on** None.
+
+#### Finding 29 · Profile saves can overwrite concurrent account security changes
+
+- **ID** `auth-profile-stale-user-write`.
+- **Severity** S2. Critical × Rare. Requires a concurrent security-sensitive account update after the profile request loaded its user. Deployment reality is generated-auth.
+- **Category** III.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_modules/auth/src/quickscale_modules_auth/_profile_views.py:36-57](../../quickscale_modules/auth/src/quickscale_modules_auth/_profile_views.py#L36), [quickscale_modules/auth/src/quickscale_modules_auth/forms.py:44-60](../../quickscale_modules/auth/src/quickscale_modules_auth/forms.py#L44), [quickscale_modules/auth/src/quickscale_modules_auth/_anonymization.py:44-63](../../quickscale_modules/auth/src/quickscale_modules_auth/_anonymization.py#L44).
+- **Fix** Constrain the SQL write to the permitted profile fields and recheck active account state at the write boundary. **Effort** Small.
+- Failure scenario, evidence, refutation and chain details are held in the private companion.
+- **Depends on** None.
+
+#### Finding 30 · Local media restore can truncate an existing file on copy failure
+
+- **ID** `backup-local-media-copy-clobbers-destination`.
+- **Severity** S2. Critical × Rare. Local-to-local restore must fail after opening an existing target for overwrite. Deployment reality is backups.
+- **Category** IV.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/dr_engine/_media.py:435-465,475-514,657-693,800-813](../../quickscale_core/src/quickscale_core/dr_engine/_media.py#L435).
+- **Defect and evidence** The local branch copies directly to the live destination. The existing file is opened for writes before the full copy succeeds.
+- **Failure scenario** Paper trace a local snapshot media file replacing an existing file, with storage returning a short/failing copy after the target opens. The original file is lost or truncated.
+- **Refutation** The restore lease controls concurrent work and the checksum validates the source. Neither makes that write atomic. The remote-to-local branch already stages and replaces.
+- **Fix** Apply the same-directory staged replacement to local files and preserve the established permission behavior. **Effort** Small.
+- **Verification** Inject a normal I/O failure after writing partial staged bytes. The destination is byte-identical and staging is cleaned up.
+- **Fix risk** Preserve permissions and any legitimate metadata; consider free space during staging.
+- **Detection signal** A sync error coincides with a broken formerly readable media file.
+- **Deliberate behavior and age** c42f6574a introduced the path and 840c0d8f6 adjusted permission handling.
+- **Depends on** None.
+
+#### Finding 31 · Retention can delete a newly pinned rollback point
+
+- **ID** `backup-prune-races-rollback-pin`.
+- **Severity** S2. Critical × Rare. The snapshot must be an expired, eligible non-newest point and the two operations must overlap. Deployment reality is backups.
+- **Category** II.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/dr_engine/_prune.py:119-172](../../quickscale_core/src/quickscale_core/dr_engine/_prune.py#L119), [quickscale_core/src/quickscale_core/dr_engine/_report.py:718-752](../../quickscale_core/src/quickscale_core/dr_engine/_report.py#L718), [quickscale_modules/backups/src/quickscale_modules_backups/persistence.py:514-528](../../quickscale_modules/backups/src/quickscale_modules_backups/persistence.py#L514).
+- **Defect and evidence** Prune loads pin state into memory then deletes against that stale state. A successful pin can occur between the check and deletion. Active restores also lack a fence on this path.
+- **Failure scenario** Paper trace an expired unpinned snapshot through prune’s check, persist a pin, then resume the original prune. The row is marked deleted and the files are removed despite the pin confirmation.
+- **Refutation** The newest-point guard applies only to other rows in this trace. Existing sequential pin tests do not coordinate the writer and prune. Restore’s advisory lock does not wrap prune.
+- **Fix** Serialize pin, restore-source claims and deletion per snapshot, recheck eligibility under coordination, and refuse pins once deletion begins. **Effort** Medium.
+- **Verification** Synchronize prune after its initial read and race pin or restore claim. Assert the winner determines the final eligibility.
+- **Fix risk** Remote delete failure and retry must release or preserve the claim consistently.
+- **Detection signal** A successful pin is followed by a DELETED row or absent archive.
+- **Deliberate behavior and age** Introduced in 04d896d83 and c42f6574a.
+- **Related chain** `backup-validation-overwrites-restore-claim`. For prerequisites and effect see Fix order and batching.
+- **Depends on** None.
+
+#### Finding 32 · Manual production publishing can upload stale build artifacts
+
+- **ID** `manual-publish-stale-dist`.
+- **Severity** S2. Critical × Rare. The supported manual release path and stale populated dist directories are required. Deployment reality is maintainer-release.
+- **Category** VII.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [scripts/publish.sh:489-533,606-629,680-703](../../scripts/publish.sh#L489).
+- **Defect and evidence** The production flow uses nonempty directories as the only evidence of artifact freshness and skips build/testing.
+- **Failure scenario** Paper trace a prior build followed by a version or source change. The source-only version check passes and the publish command still receives the old distribution directory.
+- **Refutation** A clean tracked tree and consistent source versions say nothing about ignored existing distribution artifacts. Package index checks happen after upload.
+- **Fix** Build and test each production artifact into fresh staging, or require a checked manifest binding it to the exact commit and version. **Effort** Small.
+- **Verification** Fake the publish runner with old files and changed source. Confirm the upload receives only fresh exact-version artifacts.
+- **Fix risk** Manual retry support may need verified artifact reuse.
+- **Detection signal** Incorrect distribution version or contents at the package index.
+- **Deliberate behavior and age** Long-standing reuse behavior.
+- **Related chain** `publish-artifact-index-divergence`. For prerequisites and effect see Fix order and batching.
+- **Depends on** None.
+
+#### Finding 33 · Stale-volume cleanup checks a different Docker project from startup
+
+- **ID** `stale-volume-uses-directory-not-compose-project`.
+- **Severity** S2. Critical × Rare. Explicit Compose project override, existing volumes, and ordinary operator confirmation before deletion. Deployment reality is CLI.
+- **Category** IV.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_cli/src/quickscale_cli/utils/docker_utils.py:695-714](../../quickscale_cli/src/quickscale_cli/utils/docker_utils.py#L695).
+- **Defect and evidence** Stale volume detection uses normalized directory name, while Compose itself honors its explicit project identity.
+- **Failure scenario** Paper trace a documented explicit Compose project name and a separate stack named from the directory’s basename. Startup selects the intended project but the stale-volume dialog selects volumes under the other name.
+- **Refutation** Operator consent lists candidate volumes but does not establish that the namespace belongs to this project. Volume labels are inspected using the wrong project identity.
+- **Fix** Resolve effective project name once and use it for census, ownership validation and startup. **Effort** Small.
+- **Verification** Mock Compose and volumes for two distinct namespaces and confirm cleanup only inspects its own namespace.
+- **Fix risk** Preserve project customizations and historical volume recovery options.
+- **Detection signal** Unexpected old data at startup or a deletion prompt for a separate project.
+- **Deliberate behavior and age** No justification found.
+- **Depends on** None.
+
+#### Finding 34 · Website-migration verification can delete another checkout’s Compose volumes
+
+- **ID** `website-migration-compose-project-collision`.
+- **Severity** S2. Critical × Rare. A separate checkout on the same daemon with the same effective project name is required. Deployment reality is maintainer.
+- **Category** IV.
+- **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_devtools/src/quickscale_devtools/website_migration/services.py:26-54,251-286,320-335](../../quickscale_devtools/src/quickscale_devtools/website_migration/services.py#L26), [quickscale_devtools/src/quickscale_devtools/website_migration/constants.py:482-484](../../quickscale_devtools/src/quickscale_devtools/website_migration/constants.py#L482).
+- **Defect and evidence** Both pre-start and cleanup use the caller’s Compose namespace and remove its volumes. Distinct checkout paths can resolve to the same namespace.
+- **Failure scenario** On a paper walk of two separate same-basename checkouts, migration verification selects the existing project name and schedules cleanup for its database and media volumes.
+- **Refutation** Filesystem path, existing-recipient, and Git checks all pass for distinct directories. The generated resource prefix changes labels and explicit names. Compose resolves its project namespace independently.
+- **Fix** Use a unique tool-owned Compose project per run with the same effective identity in startup, inspection and cleanup. Verify ownership before destructive cleanup. **Effort** Medium.
+- **Verification** Fake Compose runner with two same-basename paths and inherited project override. Assert distinct namespaces and tool-owned cleanup.
+- **Fix risk** Define how interrupted runs identify resources for recovery. Existing local stacks may have custom prefixes.
+- **Detection signal** An unrelated checkout stops or starts with newly initialized volumes.
+- **Deliberate behavior and age** Namespace handling predates the implementation split.
+- **Depends on** None.
+
+#### Finding 35 · Generated container builds can include local credential configuration
+
+- **ID** `generated-build-includes-decouple-settings`.
+- **Severity** S2. Critical × Rare. The documented alternate config is present and a built artifact crosses the local trust boundary. The latter is unverified. Deployment reality is generated-container.
+- **Category** III.
+- **Confidence** Medium. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2:33-37](../../quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2#L33), [quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2:46,82,168](../../quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2#L46).
+- **Fix** Exclude recognized local secret configuration from generated build and source staging. Test artifact membership using dummy files. **Effort** Small.
+- Failure scenario, evidence, refutation and chain details are held in the private companion.
+- **Fix files** `quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2`, `quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2`.
+- **Depends on** None.
+
+#### Finding 36 · A release retry can report success for different package-index bytes
+
+- **ID** `publish-artifact-index-divergence`.
+- **Severity** S2. Critical × Rare. Same filename and version must already exist with differing bytes, an unverified deployment condition. Deployment reality is hosted-release.
+- **Category** VII.
+- **Confidence** Medium. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.
+- **Location** [.github/workflows/publish.yml:394-435,447-480](../../.github/workflows/publish.yml#L394), [scripts/check_release_published.py:55-71,170-209](../../scripts/check_release_published.py#L55), [scripts/publish.sh:528-533](../../scripts/publish.sh#L528).
+- **Defect and evidence** Skip-existing can retain earlier files, and the index check only requires some file for each version. GitHub attaches the current bundle without comparing bytes. The manual fallback also treats a first duplicate file as package success even if Poetry did not reach the remaining file.
+- **Failure scenario** On paper, start with a partial upload with alternate built bytes under the same version and filenames. The retry skips those files and reports index presence, then attaches its own bundle.
+- **Refutation** Tag provenance and artifact transfer protect the bytes within the current run. They do not prove already-indexed contents. Identical retries are legitimate.
+- **Fix** Compare all expected filenames and SHA-256 before attaching a release, failing closed on mismatched pre-existing files. **Effort** Small.
+- **Verification** Verify absent artifact and digest mismatch with stub package-index metadata. Keep exact-byte retries working.
+- **Fix risk** Existing mismatches may require a new package version.
+- **Detection signal** The GitHub asset digest differs from the index digest for the same filename.
+- **Deliberate behavior and age** Skip-existing was added deliberately in 5d32a3ed.
+- **Depends on** None.
+
+
+### S3
+
+- `analytics-request-policy-conformance` · A Forms adapter can bypass configured analytics exclusions · III · embedded-forms-API · Moderate × Common. Opt-in Forms API, analytics and an excluded actor class are configured. [quickscale_modules/forms/src/quickscale_modules_forms/views.py:133-145](../../quickscale_modules/forms/src/quickscale_modules_forms/views.py#L133), [quickscale_modules/forms/src/quickscale_modules_forms/services.py:406-436](../../quickscale_modules/forms/src/quickscale_modules_forms/services.py#L406), [quickscale_modules/analytics/src/quickscale_modules_analytics/services.py:225-238](../../quickscale_modules/analytics/src/quickscale_modules_analytics/services.py#L225). Preserve the minimal analytics policy context when adapting the request while preserving the public endpoint’s permission semantics. Coherence hand-off. **Small, High confidence.**
+- `api-nested-note-object-validation` · CRM nested note actions return server errors for non-object input · I · embedded-CRM · Moderate × Common. Scoped API caller supplies a parsed body of the wrong shape. [quickscale_modules/crm/src/quickscale_modules_crm/views.py:376-382,454-460](../../quickscale_modules/crm/src/quickscale_modules_crm/views.py#L376). Both nested note actions unpack the parsed body before serializer checks. Validate object shape before adding parent context and reuse the normal validation-error response. Coherence hand-off. **Small, High confidence.**
+- `apply-commits-transient-recovery-ledger` · Module embedding commits the transient apply recovery ledger · VI · CLI · Moderate × Common. Ordinary generated module apply. [quickscale_cli/src/quickscale_cli/commands/_apply_intent.py:266-279](../../quickscale_cli/src/quickscale_cli/commands/_apply_intent.py#L266), [quickscale_cli/src/quickscale_cli/commands/_embedding.py:112-119](../../quickscale_cli/src/quickscale_cli/commands/_embedding.py#L112), [quickscale_cli/src/quickscale_cli/commands/_git_ops.py:194-202](../../quickscale_cli/src/quickscale_cli/commands/_git_ops.py#L194), [quickscale_cli/src/quickscale_cli/commands/_state.py:530-539](../../quickscale_cli/src/quickscale_cli/commands/_state.py#L530). Recovery ledger exists before git add -A and is deleted only from the worktree on success. Exclude it from checkpoint staging and address already tracked journals. **Small, High confidence.**
+- `backup-verification-report-rewrite-truncates-sidecar` · Verification append can erase prior report evidence · IV · backups · Moderate × Common. Interrupted writes or overlapping report appends. [quickscale_core/src/quickscale_core/dr_engine/_report.py:629-681](../../quickscale_core/src/quickscale_core/dr_engine/_report.py#L629), [quickscale_core/src/quickscale_core/dr_engine/_sidecar.py:281-301,324-349,387-389](../../quickscale_core/src/quickscale_core/dr_engine/_sidecar.py#L281). Appending rewrites canonical JSON in place and can restart from empty after a failed read. Stage then replace, serialize append and distinguish malformed from absent. **Small, High confidence.**
+- `billing-dashboard-subscription-actions` · Billing dashboard subscription controls have no action · I · embedded-billing · Moderate × Common. A subscribed customer uses dashboard controls. [quickscale_modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/dashboard.html:103-123](../../quickscale_modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/dashboard.html#L103), [quickscale_modules/billing/src/quickscale_modules_billing/views.py:262-309](../../quickscale_modules/billing/src/quickscale_modules_billing/views.py#L262). Enabled controls have no link, form or listener. Wire them to authorized endpoint flows with existing CSRF and confirmation semantics. Coherence hand-off. **Small, High confidence.**
+- `blog-upload-orphan-on-row-save` · Failed blog-media inserts can leave uploaded objects behind · IV · embedded-blog · Moderate × Common. Storage succeeds before a database write fails. [quickscale_modules/blog/src/quickscale_modules_blog/services.py:203-247](../../quickscale_modules/blog/src/quickscale_modules_blog/services.py#L203), [quickscale_modules/blog/src/quickscale_modules_blog/models.py:115-134,392-422](../../quickscale_modules/blog/src/quickscale_modules_blog/models.py#L115). FileField writes before SQL, while the outer handler only translates the exception. Compensate using the allocated storage name when insertion definitely failed. **Small, High confidence.**
+- `cli-compose-target-identity` · CLI wrappers can miss a backend started by direct Compose · I · CLI · Moderate × Common. Direct Compose from a renamed generated checkout. [quickscale_cli/src/quickscale_cli/utils/project_manager.py:63-90](../../quickscale_cli/src/quickscale_cli/utils/project_manager.py#L63), [quickscale_cli/src/quickscale_cli/utils/docker_utils.py:174-185,312-325](../../quickscale_cli/src/quickscale_cli/utils/docker_utils.py#L174), [quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2:4,30,73](../../quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2#L4). Direct startup derives explicit container names from the generated slug, while CLI lookup derives them from the current basename. Resolve the actual Compose service identity. Coherence hand-off. **Small, High confidence.**
+- `compose-port-dotenv-ignored` · Docker port preflight ignores the project’s .env PORT · I · CLI · Moderate × Common. Documented .env override while fallback port is busy. [quickscale_cli/src/quickscale_cli/utils/docker_utils.py:591-606](../../quickscale_cli/src/quickscale_cli/utils/docker_utils.py#L591). The generated Compose and CLI port checks resolve different inputs. Reuse the effective Compose environment and validate the port before probing. **Small, High confidence.**
+- `coverage-policy-context-parity` · Hosted coverage gates miss part of the local coverage policy · VIII · hosted-CI · Moderate × Common. Coverage regressions can pass the actual hosted release path. [docs/technical/validation_policy.md:207-215](../../docs/technical/validation_policy.md#L207), [.github/workflows/ci.yml:853-880](../../.github/workflows/ci.yml#L853), [.github/workflows/publish.yml:247-271](../../.github/workflows/publish.yml#L247), [Makefile:552-576,795-834](../../Makefile#L552). Hosted flows generate reports and enforce a smaller floor than mandatory local coverage. Enforce the shared dual-floor policy before publication. Coherence hand-off. **Small, High confidence.**
+- `desired-config-truncate-on-write-failure` · Saving desired config can destroy the previous file on a write failure · IV · CLI · Moderate × Common. Existing desired config and ordinary disk/write interruption. [quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py:166-177](../../quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py#L166), [quickscale_cli/src/quickscale_cli/commands/_plan_add.py:279-282](../../quickscale_cli/src/quickscale_cli/commands/_plan_add.py#L279), [quickscale_cli/src/quickscale_cli/commands/_plan_reconfigure.py:205-215](../../quickscale_cli/src/quickscale_cli/commands/_plan_reconfigure.py#L205), [quickscale_cli/src/quickscale_cli/commands/_config.py:273-297](../../quickscale_cli/src/quickscale_cli/commands/_config.py#L273). Callers write existing desired YAML directly. Use same-directory staging, preserve permissions, and confirm prior bytes survive a failed replacement. **Small, High confidence.**
+- `e2e-wheel-transitive-input-trigger-gap` · Wheel E2E trigger omits inputs consumed by the build · VIII · hosted-CI · Moderate × Common. A manifest, README or packaging helper changes by itself. [.github/workflows/e2e.yml:17-76,184-218](../../.github/workflows/e2e.yml#L17), [scripts/check_gate_parity.py:154-200](../../scripts/check_gate_parity.py#L154), [scripts/build_core_wheel.sh:67-80](../../scripts/build_core_wheel.sh#L67), [scripts/sync_module_manifests.py:126-146](../../scripts/sync_module_manifests.py#L126). PR path filters and parity census omit transitive inputs. Derive trigger inventory from the actual build and test single-file changes. **Small, High confidence.**
+- `forms-configurable-fields-accessible-feedback` · Configured form help and errors are unavailable from control focus · I · embedded-forms · Moderate × Common. Configured help/errors and a keyboard or assistive-technology consumer. [quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html:28-94](../../quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html#L28), [quickscale_ui/src/quickscale_ui/templatetags/_controls.py:187-384](../../quickscale_ui/src/quickscale_ui/templatetags/_controls.py#L187). Manual form rendering omits assistance/error associations and the radio branch omits help text. Bind stable IDs and applicable invalid state. Coherence hand-off. **Small, High confidence.**
+- `forms-option-checkbox-single-value` · Forms presents multiple checkbox answers but saves only the first · I · embedded-forms · Moderate × Common. A configurable checkbox has multiple choices and the submitter selects more than one. [quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html:31-39](../../quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html#L31), [quickscale_modules/forms/src/quickscale_modules_forms/views.py:431-447](../../quickscale_modules/forms/src/quickscale_modules_forms/views.py#L431). Independent checked values are presented but scalar normalization selects one silently. Match controls to scalar storage or reject multiple submitted values with clear feedback. Coherence hand-off. **Small, High confidence.**
+- `generated-csp-blocks-cloud-media` · Generated CSP blocks documented cloud media images · VI · generated-production · Moderate × Common. Generated default CSP with supported external storage. [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2:95-110,152-157](../../quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2#L95), [quickscale_modules/storage/src/quickscale_modules_storage/services.py:84](../../quickscale_modules/storage/src/quickscale_modules_storage/services.py#L84). Project CSP allows self/data for images while storage generates external public URLs. Bind the exact configured media origin or require and document its explicit setting when enabling storage. **Small, High confidence.**
+- `global-install-activation-loses-previous` · Failed install activation can break the previously installed command · IV · maintainer · Moderate × Common. Install base writable but shim update fails. [scripts/install_global.sh:228-240,270-286,323-330,356-365](../../scripts/install_global.sh#L228). The current symlink moves before shim update. Exit cleanup removes the pending venv leaving a dangling current link. Prepare shim first or roll back current. **Small, High confidence.**
+- `notifications-zero-send-marked-sent` · A notification can be marked sent when the backend sends zero messages · I · embedded-notifications · Moderate × Common. A supported configured backend returns zero without throwing. [quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py:83-121](../../quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py#L83), [quickscale_modules/notifications/src/quickscale_modules_notifications/services.py:212-237](../../quickscale_modules/notifications/src/quickscale_modules_notifications/services.py#L212). The Django mailer ignores send count so dispatch persists SENT. Treat zero as delivery failure without requiring a provider ID from successful backends. **Trivial, High confidence.**
+- `publish-index-retries-skip-outages` · Release verification skips retries during transient index failures · VI · hosted-release · Moderate × Common. A dependency outage or timeout after upload. [scripts/check_release_published.py:55-66,154-167,238-249](../../scripts/check_release_published.py#L55), [.github/workflows/publish.yml:417-440](../../.github/workflows/publish.yml#L417). Explicit retry handles missing versions but lets transport errors exit immediately. Classify transient errors and include them in the same bounded retry budget. **Small, High confidence.**
+- `rendered-frontend-lint-publish-parity` · Publish proof omits rendered frontend lint · VIII · hosted-release · Moderate × Common. Valid TS/build output can still fail mandatory React lint rules. [.github/workflows/ci.yml:17-65](../../.github/workflows/ci.yml#L17), [.github/workflows/publish.yml:186-188](../../.github/workflows/publish.yml#L186), [scripts/frontend_proof.sh:80-89](../../scripts/frontend_proof.sh#L80). Release proof runs type/build and skips the rendered ESLint phase used by hosted CI. Reuse the emitted frontend lint proof on publish. Coherence hand-off. **Small, High confidence.**
+- `scoped-module-test-profile` · Documented scoped module test skips owned database provisioning · VIII · maintainer · Moderate × Common. A developer uses scoped make test without an ambient PostgreSQL instance. [Makefile:520-548,591-615](../../Makefile#L520), [quickscale_core/src/quickscale_core/testing/settings.py:70-77](../../quickscale_core/src/quickscale_core/testing/settings.py#L70). The selected test branch bypasses the supported owned PostgreSQL lease. Delegate DB-backed module scopes to integration provisioning while keeping pure focused tests lightweight. Coherence hand-off. **Small, High confidence.**
+- `social-cache-stale-refill-after-unpublish` · A stale result can repopulate the social cache after unpublication · II · embedded-social · Moderate × Common. A read crosses the invalidation boundary during normal concurrency. [quickscale_modules/social/src/quickscale_modules_social/services.py:370-463](../../quickscale_modules/social/src/quickscale_modules_social/services.py#L370), [quickscale_modules/social/src/quickscale_modules_social/models.py:157-176](../../quickscale_modules/social/src/quickscale_modules_social/models.py#L157). The scoped cache can be filled from an old query after on-commit invalidation. Bind fills to the generation observed before querying. **Small, High confidence.**
+- `starter-auth-links-by-route` · Generated Profile links to Auth routes when Auth is absent · I · generated-app · Moderate × Common. Supported projects without optional auth browse the starter Profile. [quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/profile.html.j2:16-74](../../quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/templates/profile.html.j2#L16), [quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2:64-82](../../quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2#L64), [quickscale_modules/auth/module.yml:100-108](../../quickscale_modules/auth/module.yml#L100). Six rendered controls hard-code optional routes. Gate named route resolution on enabled capability and verify both generator variants. Coherence hand-off. **Small, High confidence.**
+- `ui-client-report-json-depth` · Malformed browser reports can bypass bad-input error handling · VI · generated-production · Moderate × Common. Public report parsing handles ordinary invalid JSON but not every decoder failure. [quickscale_ui/src/quickscale_ui/reporting.py:134-174](../../quickscale_ui/src/quickscale_ui/reporting.py#L134), [quickscale_ui/src/quickscale_ui/urls.py:12](../../quickscale_ui/src/quickscale_ui/urls.py#L12). Handle bounded parser failures as client errors and enforce supported JSON structure before logging. **Trivial, High confidence.**
+- `ui-database-cache-throttle-count-race` · Database-cache fallback can lose client-report throttle counts · II · generated-production · Moderate × Common. Supported no-Redis fallback with concurrent requests. [quickscale_ui/src/quickscale_ui/reporting.py:354-364](../../quickscale_ui/src/quickscale_ui/reporting.py#L354), [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2:253-282](../../quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2#L253). Use an atomic counter for the shipped fallback or enforce a backend providing the required increment semantics. Django documents that cache increments are atomic only on supporting backends. **Small, High confidence.**
+- `website-iterate-replace-gap` · Failed migration promotion can destroy the prior recipient · IV · maintainer · Moderate × Common. Recipient is documented as throwaway, but promotion can fail as normal I/O. [quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py:381-409](../../quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py#L381), [quickscale_devtools/src/quickscale_devtools/website_migration/execution.py:662-669](../../quickscale_devtools/src/quickscale_devtools/website_migration/execution.py#L662). Old recipient is removed in a separate step before promotion. Move it aside until same-parent staged promotion succeeds and recover it on errors. **Small, High confidence.**
+- `forms-retention-unbounded-pk-materialization` · Form retention materializes its entire backlog twice · V · embedded-forms · Moderate × Common. Job impact depends on eligible backlog size. [quickscale_modules/forms/src/quickscale_modules_forms/management/commands/_retention.py:41-101](../../quickscale_modules/forms/src/quickscale_modules_forms/management/commands/_retention.py#L41). Both dry run and actual job load every matching PK into memory. Actual update sends the same list back. Count or update the original scoped predicate, or use bounded batches. **Small, Medium confidence.**
+- `apply-drops-partial-embed-provenance` · Partial apply can lose the known immutable embed provenance · I · CLI · High × Rare. A later module fails after an earlier success and tracking is later repaired. [quickscale_cli/src/quickscale_cli/commands/_embedding.py:130-139](../../quickscale_cli/src/quickscale_cli/commands/_embedding.py#L130), [quickscale_cli/src/quickscale_cli/commands/_context.py:119-145](../../quickscale_cli/src/quickscale_cli/commands/_context.py#L119). The failure adapter drops provenance the core recorded. Later repair can substitute the mutable branch tip. Forward the partial provenance and recover old incomplete state only from verified local evidence. **Small, High confidence.**
+- `backup-restore-dry-run-mutates-claim` · Restore dry-run can change an active restore’s lifecycle state · I · backups · High × Rare. A dry-run must select an already claimed artifact. [quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py:69-120,202-231](../../quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py#L69). Command start and failure hooks run even when core returns before destructive work. Gate both lifecycle hooks on dispatch ownership and exclude dry-run. **Small, High confidence.**
+- `backup-validation-overwrites-restore-claim` · Validation can overwrite a concurrent restore claim · II · backups · High × Rare. Operator validation and restore dispatch must overlap. [quickscale_core/src/quickscale_core/dr_engine/_report.py:689-714](../../quickscale_core/src/quickscale_core/dr_engine/_report.py#L689), [quickscale_modules/backups/src/quickscale_modules_backups/services.py:290-319](../../quickscale_modules/backups/src/quickscale_modules_backups/services.py#L290). Validation performs a delayed unconditional state write. The database lease serializes restore execution but cannot preserve admin dispatch ownership. Use a conditional lifecycle write and check its result. **Small, High confidence.**
+- `cli-local-schema-migration-role` · Native CLI migrations bypass the required privileged schema context · VI · CLI · High × Rare. Supported local orgs deployment with the split runtime role and native migration path. [quickscale_cli/src/quickscale_cli/commands/_runtime.py:62-69](../../quickscale_cli/src/quickscale_cli/commands/_runtime.py#L62), [quickscale_cli/src/quickscale_cli/commands/development_commands.py:528-539](../../quickscale_cli/src/quickscale_cli/commands/development_commands.py#L528), [quickscale_modules/orgs/src/quickscale_modules_orgs/checks.py:148-181,218-249](../../quickscale_modules/orgs/src/quickscale_modules_orgs/checks.py#L148). Native migrations inherit the runtime connection and can hit eager guard or DDL permission failure. Reuse the existing scoped privileged context. Coherence hand-off. **Small, High confidence.**
+- `forms-reserved-honeypot-collides-with-field` · A configurable form field can be mistaken for the honeypot · IX · embedded-forms · High × Rare. Spam protection must be enabled and an author chooses a conflicting name. [quickscale_modules/forms/src/quickscale_modules_forms/models.py:104-132](../../quickscale_modules/forms/src/quickscale_modules_forms/models.py#L104), [quickscale_modules/forms/src/quickscale_modules_forms/services.py:192-245](../../quickscale_modules/forms/src/quickscale_modules_forms/services.py#L192), [quickscale_modules/forms/src/quickscale_modules_forms/serializers.py:54-79](../../quickscale_modules/forms/src/quickscale_modules_forms/serializers.py#L54). Admin permits this field name but legitimate populated submissions are silently marked as spam. Reserve the internal field name and handle existing definitions. **Small, High confidence.**
+- `forms-submit-typed-field-validation` · Forms JSON submission accepts invalid values for typed fields · I · embedded-forms-API · High × Rare. The generated project must enable the opt-in JSON API and define typed fields. [quickscale_modules/forms/src/quickscale_modules_forms/models.py:86-97](../../quickscale_modules/forms/src/quickscale_modules_forms/models.py#L86), [quickscale_modules/forms/src/quickscale_modules_forms/services.py:180-199,501-541](../../quickscale_modules/forms/src/quickscale_modules_forms/services.py#L180), [quickscale_modules/forms/src/quickscale_modules_forms/views.py:133-183](../../quickscale_modules/forms/src/quickscale_modules_forms/views.py#L133). The server checks choices and email but leaves number, date and URL to browser controls. Add type-specific checks to the common service and preserve stored string representation. **Small, High confidence.**
+- `generated-docker-python-lock-optional` · Generated production image can resolve dependencies without a lock · VII · generated-container · High × Rare. A supported direct build uses a checkout without poetry.lock. [quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2:75-101](../../quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2#L75), [quickscale_core/src/quickscale_core/generator/generator.py:469-502](../../quickscale_core/src/quickscale_core/generator/generator.py#L469), [quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py:75-110](../../quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py#L75). The Dockerfile allows missing lock and Poetry resolves at build time; normal apply lock creation only covers that path. Require the lock for production builds. Architecture red-flag hand-off. **Small, High confidence.**
+- `orgs-invite-revoke-accept-race` · Concurrent invitation acceptance can survive a successful revoke · II · generated-SaaS · High × Rare. Two different roles act on the same invitation concurrently. [quickscale_modules/orgs/src/quickscale_modules_orgs/services.py:599-611,625-662](../../quickscale_modules/orgs/src/quickscale_modules_orgs/services.py#L599), [quickscale_modules/orgs/src/quickscale_modules_orgs/_api_views.py:262-281](../../quickscale_modules/orgs/src/quickscale_modules_orgs/_api_views.py#L262). Revoke reads pending status before issuing a primary-key delete; acceptance locks and commits the membership meanwhile. Lock and recheck the same invitation in revoke. **Small, High confidence.**
+- `orgs-promotion-atomicity` · Org promotion can leave a partially promoted set · IV · embedded-orgs · High × Rare. A later organization hits a data constraint or ordinary I/O failure after earlier writes. [quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_promote_to_saas.py:123-157](../../quickscale_modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_promote_to_saas.py#L123). The command saves each slug in autocommit before validating or writing later objects. Use a bounded transaction for the set and test a late failure. Coherence hand-off. **Small, High confidence.**
+- `production-readiness-predeploy-cache` · Readiness can pass before database-cache bootstrap completes · VI · generated-production · High × Rare. Current migrations, Redis unset and skipped cache bootstrap are required. [quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2:43-61](../../quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2#L43), [quickscale_core/src/quickscale_core/generator/templates/predeploy.sh.j2:51-70](../../quickscale_core/src/quickscale_core/generator/templates/predeploy.sh.j2#L51), [quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2:253-282](../../quickscale_core/src/quickscale_core/generator/templates/project_name/settings/production.py.j2#L253). Ready probes migrations even when required DatabaseCache storage is absent. Managed predeploy failure blocks normal Railway promotion. Check the effective backend’s bootstrap condition in readiness. Coherence hand-off. **Small, High confidence.**
+- `restore-retry-cannot-clear-after-unresolved-attempt` · Unfinished or unresolved cross-database attempts block all recovery entries · VI · backups · High × Rare. A process dies mid-restore or a cross-database attempt finishes unresolved. [quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_lease.py:89-131,230-267](../../quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_lease.py#L89), [quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py:193-235,644-699](../../quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py#L193), [quickscale_core/src/quickscale_core/dr_engine/_restore.py:734-751](../../quickscale_core/src/quickscale_core/dr_engine/_restore.py#L734). SA473 closes the finished in-place retry. If the prior process dies or a cross-database verification fails after commit, neither a retry nor the reconciliation clear can unblock serving. The current cross-database error still directs operators to retry. Preserve fail-closed behavior, give accurate operator guidance immediately and add a verified resolution path using evidence of stopped runners and source history. A generalized source-binding protocol belongs in the architectural follow-up. **Medium, High confidence.**
+- `backup-restore-overwrites-catalog-pk-collision` · Cross-database restore can overwrite an unrelated backup catalog row · I · backups · Critical × Unlikely. Requires artifact-backed cross-database restoration and a divergent/rekeyed catalog overlap; standard file-backed restore bypasses this path. [quickscale_modules/backups/src/quickscale_modules_backups/persistence.py:309-325,353-445](../../quickscale_modules/backups/src/quickscale_modules_backups/persistence.py#L309), [quickscale_core/src/quickscale_core/dr_engine/_restore.py:605-611,804-815](../../quickscale_core/src/quickscale_core/dr_engine/_restore.py#L605). Post-restore catalog reconstruction selects solely by primary key and rewrites the matching row. Restored databases can contain a different row with that ID. A linked collision can instead roll back metadata reconstruction after data restore has committed. Match stable provenance and allocate a new ID on mismatch. **Medium, Medium confidence.**
 
 ### S4
 
-- `public-list-pagination-non-unique-order` — `blog/models.py:482` and `listings/models.py:152` (`ordering = ["-published_at", "-created_at"]`), paged by the template views at `blog/views.py:363` and `listings/views.py:179`. Equal timestamps (a bulk import or seed) let PostgreSQL order a page boundary differently on each request, so `/blog/?page=N` can repeat one post and skip another. SA465 fixed the same flaw for the DRF collections only. **Fix:** append `"-pk"` to both `Meta.ordering` values (or to the view querysets), and add both views to the ordering-contract test.
+- `public-page-seo-head` · Several public routes bypass the declared SEO context check · I · generated-app · Low × Direct. Ordinary renders on documented public routes. [quickscale_core/src/quickscale_core/generator/templates/project_name/views.py.j2:13-18](../../quickscale_core/src/quickscale_core/generator/templates/project_name/views.py.j2#L13), [quickscale_modules/billing/src/quickscale_modules_billing/views.py:443-476](../../quickscale_modules/billing/src/quickscale_modules_billing/views.py#L443), [quickscale_modules/forms/src/quickscale_modules_forms/views.py:505-534](../../quickscale_modules/forms/src/quickscale_modules_forms/views.py#L505), [quickscale_modules/social/src/quickscale_modules_social/views.py:46-67](../../quickscale_modules/social/src/quickscale_modules_social/views.py#L46). When route context omits seo, the shell bypasses the helper and its debug guard. Supply explicit route metadata or noindex classification. Coherence hand-off. **Small, High confidence.**
+- `billing-webhook-retry-error-class` · Billing classifies provider outages as invalid webhook payloads · VI · embedded-billing · Low × Common. Valid event processing hits an ordinary provider lookup error. [quickscale_modules/billing/src/quickscale_modules_billing/_subscription_events.py:311-319](../../quickscale_modules/billing/src/quickscale_modules_billing/_subscription_events.py#L311), [quickscale_modules/billing/src/quickscale_modules_billing/_webhooks.py:127-140](../../quickscale_modules/billing/src/quickscale_modules_billing/_webhooks.py#L127), [quickscale_modules/billing/src/quickscale_modules_billing/exceptions.py:110-114](../../quickscale_modules/billing/src/quickscale_modules_billing/exceptions.py#L110). Distinguish retryable processing errors from malformed input. Stripe still retries unsuccessful deliveries, so the verified consequence is incorrect failure classification. Coherence hand-off. **Small, High confidence.**
+- `blog-taxonomy-navigation-head` · Enhanced Blog taxonomy navigation leaves old document metadata · I · embedded-blog · Low × Common. Ordinary htmx tag navigation. [quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html:12-24](../../quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html#L12), [quickscale_modules/blog/src/quickscale_modules_blog/views.py:325-350,522-528](../../quickscale_modules/blog/src/quickscale_modules_blog/views.py#L325). Tag navigation pushes URL and updates results without updating title/canonical. Synchronize document metadata or use native navigation where page identity changes. Coherence hand-off. **Small, High confidence.**
+- `cli-apply-docker-migration-phase` · Apply runs migrations again after its Docker startup step migrated · VI · CLI · Low × Common. Docker-enabled apply takes both steps. [quickscale_cli/src/quickscale_cli/commands/_runtime.py:210-249](../../quickscale_cli/src/quickscale_cli/commands/_runtime.py#L210), [quickscale_cli/src/quickscale_cli/commands/development_commands.py:406-424](../../quickscale_cli/src/quickscale_cli/commands/development_commands.py#L406), [quickscale_cli/src/quickscale_cli/commands/_steps.py:526-535](../../quickscale_cli/src/quickscale_cli/commands/_steps.py#L526). Apply invokes standalone startup and then explicit migration. Isolate the apply startup path or checkpoint the completed migration once. Coherence hand-off. **Small, High confidence.**
+- `plan-custom-config-next-command` · Plan can print an apply command pointing at the wrong config · IX · CLI · Low × Common. [quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py:139-143,174-177,285-290](../../quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py#L139). The success branch compares only the parent basename. Produce instructions using the actual saved path and quote it. **Trivial, High confidence.**
+- `ui-report-normalizes-dropped-entries` · Browser reporter sanitizes each report it discards · V · generated-production · Low × Common. Request-byte and report-count ceilings already limit impact. [quickscale_ui/src/quickscale_ui/reporting.py:170-183,198-206](../../quickscale_ui/src/quickscale_ui/reporting.py#L170). Validate batch shape and count dropped entries without allocating normalized output above the log cap. **Trivial, High confidence.**
+- `extension-example-registration-idempotence` · Documented extension registration can subscribe one logical receiver twice · I · host-extension · Low × Rare. A host uses the optional example and calls registration again. [examples/client_extensions/backend_extensions.py:23-36](../../examples/client_extensions/backend_extensions.py#L23), [examples/client_extensions/apps.py:4-23](../../examples/client_extensions/apps.py#L4). Each registration creates a new receiver. Use a stable dispatch UID. Coherence hand-off. **Trivial, High confidence.**
+- `secret-scan-acquisition-temp-leak` · Secret scanner retains its temporary download and executable · IV · maintainer · Moderate × Rare. Local acquisition fallback without managed system cleanup. [scripts/check_secret_scanning.py:158-185,401-436](../../scripts/check_secret_scanning.py#L158). A roughly 30 MB temporary directory survives each acquisition path. Use caller-owned cleanup around acquisition and both scans. **Small, High confidence.**
+- `ui-htmx-history-vary` · Fragment helper omits history restore from the cache key · I · embedded-UI · Moderate × Rare. A host using the exported helper must also cache htmx responses. [quickscale_ui/src/quickscale_ui/htmx.py:61-90](../../quickscale_ui/src/quickscale_ui/htmx.py#L61). Full page and fragment can share HX-Request. Include HX-History-Restore-Request in Vary for responses using this branch. **Trivial, High confidence.**
+- `ui-public-cache-overwrites-no-cache` · Public cache helper replaces a view’s revalidation requirement · I · embedded-UI · Moderate × Rare. Opt-in host use and explicit revalidation header are required. [quickscale_ui/src/quickscale_ui/cache.py:139-165](../../quickscale_ui/src/quickscale_ui/cache.py#L139). Preserve an explicit no-cache policy before adding default freshness and stale-serving directives. **Trivial, High confidence.**
 
 ## Safeguard matrix
 
-V = verified at the named layer; U = unverified (the missing evidence is named); N/A = inapplicable. Rows the delta did not touch keep their earlier basis.
+“Unverified” identifies evidence outside the source reviewed. “N/A” identifies a control that does not apply to that path.
 
-| Population | Auth / scope | Input / authority | Exclusion / resource | Atomicity / errors |
-|---|---|---|---|---|
-| DR restore, in place | V privileged role (SA435) | V target history, retained reports (SA451); V attempt evidence before marker (SA470) | V advisory lock (SA442); watch unfenced loss | V marker plus re-apply (SA452); V proved-rollback clear (SA470); **F17** a successful retry cannot retire an unresolved earlier attempt |
-| DR restore, cross-db | V read-only source session | V source, retained reports, `--source-lost` (SA450) | V lock on target only | V cross-db attempts refused by the clear (SA470) |
-| Reconcile command (new) | V operator-run management command | V attempt id must match the latest attempt; watch: target matched by database name only | V lifecycle lease on `--clear`; read-only default | V one transaction conditional on the marker generation |
-| DR capture | V identity (SA407/SA443a) | V attempt table excluded via `--exclude-table` | V creation lock | V migration identity |
-| Media sync | V privileged role | V destination history | V lock; watch routed fallback | V effects proof required |
-| Orgs purge | V exact confirmation | V database history sole authority | V advisory lock | V heal keeps completion time |
-| Public form page POST | V public by design (rule 19) | V service validation; V redirect to own path with `escape_leading_slashes` | V existing throttle and honeypot | V signed per-receipt cookie, 120 s, HttpOnly, Lax |
-| Paged collections | N/A | V DRF ordering filter appends pk (SA465); **F18** template-paged blog and listings lack it | N/A | N/A |
-| Startup env guard | N/A | V manifests, decouple search path, deploy preflight (SA454) | N/A | V names only |
-| Gates / CI / publish | V roster fails closed | V vintage gate fails closed (SA463); U Bandit file-scope suppressions (watch) | N/A | V pre-commit `always_run` |
+| Population | Identity and scope | Validation, encoding and resource caps | Atomicity, replay and lifecycle | Failure reporting and external controls |
+| --- | --- | --- | --- | --- |
+| Generated public UI and content | Anonymous routes, published filters, tenant-scoped managers where required, marked public-cache defaults exclude session-bearing requests | Framework escaping, htmx header representation, application CSP and file guards. `ui-htmx-history-vary`, `ui-public-cache-overwrites-no-cache`, `generated-csp-blocks-cloud-media` | Read-only pages, N/A idempotency. Social post-commit cache invalidation still vulnerable to stale refill | Global browser error handler. CDN/edge limits and purge settings unverified |
+| Generated report endpoint | Intentionally anonymous, per-user/IP key, CSRF exemption for browser reports | Accepted types, byte cap, field allowlist and output redaction. `ui-client-report-json-depth`, `ui-database-cache-throttle-count-race` | No persisted business mutation, N/A transaction. Cache counter semantics depend on backend | 204/no-store, 400/413/415/429, bounded warning count. Edge firewall/log retention unverified |
+| Auth, orgs and scoped module pages/API | Django auth/allauth, session membership and view/API role checks. Scope managers/RLS where present | Framework forms/serializers and CSRF middleware for cookie writes, `forms-submit-typed-field-validation` | Row locks on invitation accept and tenant mutations, `orgs-invite-revoke-accept-race`, `auth-profile-stale-user-write`. Revocation uses account disable/password scrub and session cleanup | User-visible responses and operator logs; host-specific sessions, audit retention, upstream rate limits unverified |
+| Billing and notification webhooks | State-changing calls authenticate provider via raw-body signature, notification provider verifies timestamp | Signature before processing and scoped object resolution. Host body/rate limits unverified | Stripe event key, event lock and business guards. Notification event uniqueness and status ranking | Provider-specific success/error mapping sampled. Secret injection and production provider guarantees unverified |
+| Outbound Stripe, email, storage & release | App configuration/credentials; HTTPS where endpoint takes provider default. Custom endpoints or CA policy unverified | TTLs/config/transport settings examined where relevant; overall deadlines unverified for backup/provider | Stripe domain keys in reviewed paths. Notification dispatch outcome remains uncertain, `publish-index-retries-skip-outages` | Provider structured responses and release outputs. External availability, retries and TLS policy unverified |
+| Backup/restore and retention jobs | Staff/admin permissions or command operator, source and target identity and role guards | Format, checksum, path/symlink, migration and archive checks. Allocated storage job capacity unverified | Capture lock, restore/purge advisory lease and finalizer session checks. `backup-prune-races-rollback-pin`, `backup-validation-overwrites-restore-claim`, `backup-restore-overwrites-catalog-pk-collision`, `backup-local-media-copy-clobbers-destination` | `backup-incomplete-capture-exits-success`, `cli-dr-execute-failure-exit`; logs and durable attempt markers. Key custody and recovery objective unverified |
+| Module install, apply/remove/update and devtools | Local operator and project directory guards, advisory lock and journal, module ref identities | Manifest and path checks, generated ownership, scoped reads/writes sampled; `stale-volume-uses-directory-not-compose-project`, `generated-project-package-import-collision` | Update recovery and checkpoint logic. Apply, interruption, provenance and migration promotion gaps | Confirmation/plan modes and exit errors. Host Git/Docker state and hard-kill recovery unverified |
+| Build and release | Tag-selected checkout, least job-token permissions, PyPI OIDC, Git remote/seal checks | Gates, package formats and input census. `publish-artifact-index-divergence`, `manual-publish-stale-dist` | Tag immutability and skip-existing by workflow; agreed index/attachment bytes unverified | Codecov/TestPyPI advisory by policy. Repository and environment protection settings unverified |
+| Sensitive copies and exports | Django scoped export/admin controls, backup permissions; potentially sensitive build and log sinks | Form export formula neutralization, template redaction. See public security titles | Sampled auth physical purge, org deletion and restore barriers. Legal/organizational retention commitments unverified | App log policy in source. Operator logging, encryption/key access, object versioning and archive purge unverified |
 
 ## Fix order and batching
 
-The two findings are independent and can land in parallel:
-- **F17** is an orgs restore-path change. It reuses the SA470 acceptance harness.
-- **F18** is a two-line model ordering change plus the ordering-contract test.
+1. Address destructive namespace and recovery hazards first. CLI and website migration should share verified Compose identity semantics. Sequence retention fencing before expanding restore/prune concurrency. Validate in-place schema eligibility before making forward restore changes.
+2. Ship local durability repairs with their failure-path tests. Backup media replacement and report publication share staging semantics but have separate metadata boundaries. Apply journal, retry classification, checkpoint provenance and removal rollback touch overlapping orchestration and should be sequenced.
+3. Land exact artifact version/filename/digest verification before enlarging manual or hosted retry behavior. E2E input controls and transient index retries can proceed independently.
+4. Apply the security fixes as scoped defensive patches. Public generated settings and output exclusions can proceed independently of account mutation scoping. Verify emitted output plus installed-wheel behavior after generator and CLI changes.
+5. Address the remaining bounded module/UI correctness and operator-observability findings independently unless they touch a shared file.
 
 ## Per-subsystem verdicts
 
-- **DR engine and orgs reconciliation:** F16 is resolved (SA470). The fix-regression pass produced F17.
-- **Forms (SA466, SA467):** clean.
-- **Blog, listings and CRM paging (SA465):** produced F18.
-- **Social and blog settings (SA464):** clean. The startup check refuses a non-boolean value before the URLconf loads.
-- **Generator admin templates (SA462):** clean. The theme tests pass, and `REACT_THEME_SHARED_DJANGO_TEMPLATES` is now referenced only by tests.
-- **UI kit and module landmarks (SA461):** clean. Values are autoescaped and no `mark_safe` was added.
-- **Vintage gate and CI (SA463):** clean. It fails closed on every parse and read error.
-- **Billing, auth, notifications, storage and the CLI outside docs:** no production delta.
+- **CLI and module wiring.** Entry commands and authoritative state, locks, recovery and runtime preflight traced. Findings cover update journal, resume, remove, provenance, Docker identity and install behavior.
+- **Generator and generated runtime.** Output emission, startup, settings, Compose/Docker, Railway and frontend shell traced. Findings cover package identity, telemetry, document/build policy and media configuration.
+- **Django modules.** All sibling routes and runtime configuration signatures sampled. Deeper reads in auth, orgs, billing, notifications, forms, blog and social support module and tenant lifecycle findings. Analytics, CRM, listings and storage had targeted checks and no independently qualified standalone defect in the sampled paths.
+- **Backups and core recovery.** Capture, validation, retention, restore, report/sidecars and media replacements produced recovery consistency findings.
+- **UI kit.** Entry routes, report sink, htmx/CSRF, cache/markup and JS behavior were traced and sampled. Findings cover cache semantics and bounded reporting.
+- **CI/releases/devtools.** Tagged publish and manual build selection, artifact-index verification, wheel build input coverage, migration workspace/Compose verification and activation produced findings. Full conformance-tool internals and dependency advisory applicability remain sampled.
 
 ## Clean sweeps and rejected candidates
 
-- **The probe row is restored from the archive, which would fake a commit:** killed. Each probe name is a fresh uuid4 written after capture.
-- **A data-only or wrong-schema TOC entry is accepted as a probe-capable archive:** killed. A schema-qualified table definition is required.
-- **The clear races a concurrent restore:** killed. The clear runs under the lease and re-checks the marker generation in its transaction.
-- **The attempt table is captured and restored:** killed. `pg_dump --exclude-table` covers it.
-- **The begin-evidence write fails open:** killed. When the table exists, a write failure refuses before `pg_restore`.
-- **The read-only reconcile report exits 0 when the marker cannot be cleared:** rejected. It is an inspection command, and `--clear` refusals exit 1.
-- **Form receipt cookie forgery or open redirect:** killed. The cookie is signed with `SECRET_KEY`, and the redirect is the request's own path with leading slashes escaped. The pre-existing `redirect_url` is an admin-set model field.
-- **Vintage gate committer-date exemption (`_vintage_adoption.py:104-119`):** rejected. A backdated side-branch commit skips the adoption requirement, but the gate is a maintainer-honesty check in a trusted repository, and the exemption is deliberate.
-- **The `assert_called_once_with` relaxation hides a double call:** rejected. The call site is single and unconditional.
+- Stock auth login validates the return target. The HTMX helper adds it as a query value rather than making it the redirect destination.
+- Template attribute values are escaped after name validation. JSON-LD escapes markup delimiters and frontend failure labels use textContent.
+- Multi-org invitation admission is deliberate independently of self-service org creation policy. The invitation row’s inviter relation is non-null, refuting a suspected nullable JOIN lock issue.
+- Stripe reconciliation uses provider pagination. Scoped credit operations use row locking and Stripe transport replay checks. Forms CSV neutralizes spreadsheet formula prefixes.
+- Backup direct dry-run stops core execution before destructive steps. Its command-level lifecycle writes are the distinct defect. Restore finalizer lease-session validation survived source tracing.
+- Explicitly marked htmx public-cache helper paths stay private. History restore cache-key finding applies to a host that caches other fragment-helper responses.
+- Root Zizmor scanner results below enforced thresholds did not establish a lower-privilege path to release context. GitHub tag executor controls remained outside local evidence. Gitleaks reported no unexplained candidate on the defined scan scope.
 
 ## Structural smells
 
-- **Restore is a multi-step, non-atomic sequence over a served database.** Carried. SA470 adds per-attempt evidence, and restore-then-swap remains the structural option.
-- **The gate roster drives section lists but not recipes or path rewrites.** Carried.
+- Account deletion decodes all unexpired DB sessions inside its mutation boundary. Direct per-user deletion needs a documented indexed ownership representation or a change to the timing guarantee.
+- Notification dispatch may roll back persisted status after an external provider accepts mail. Durable same-recipient exactly-once delivery needs agreement with the provider on operation identity and recovery.
 
 ## Tooling gaps
 
-- **A retry-after-unresolved-attempt acceptance test.** It would have caught F17.
-- **The ordering-contract test covers only DRF views.** Extending it to the template-paged `ListView`s would have caught F18.
-- **A fresh-database, source-offline end-to-end DR drill.** Carried.
-- **A Bandit suppression `max_count` or line-hash key.** Carried.
-
-## Watchlist and accepted trade-offs
-
-No team-accepted items. "Not fired" means the mechanism remains and no trigger evidence was found in the `c0fbb0d5..f7b918cc` delta, which touched the DR restore path, orgs reconciliation, forms, blog, social, CRM paging, the UI kit, the generator admin templates and the vintage gate.
-
-| ID | Concern / why not a finding | Trigger | This pass |
-|---|---|---|---|
-| `apply-yes-auto-confirms-destructive-remote` | `--yes` takes destructive defaults | automation expecting only non-destructive prompts | not fired (no CLI delta) |
-| `orgs-role-mixin-checks-request-org` | the mixin checks the request org, not the URL slug | a path that sets `request.org` for a non-superuser | not fired |
-| `backups-upload-restore-by-model-permission` | upload restore by model permission plus env gate | permission granted to non-superuser staff | not fired |
-| `single-sync-worker-vendor-calls` | one sync worker plus vendor latency | evidenced capacity exhaustion | not fired |
-| `social-config-error-served-200` | config errors served as 200 | a new raise site | not fired |
-| `account-deletion-hook-exception-text` | hook exception text is flashed | a documented host hook | not fired |
-| `deploy-existing-settings-module-never-corrected` | deploy keeps an existing settings module | an old service fails to boot | not fired |
-| `orgs-provider-id-check-blocks-migrate` | a conformance ERROR blocks migrate | a step not listing it | not fired |
-| `crm-stage-seed-lost-on-commit-failure` | the stage seed is lost if `on_commit` fails | an org without stages | not fired |
-| `development-workflow-intermittent-root-500` | unreproduced root 500 | recurrence with a traceback | not fired |
-| `core-e2e-poetry-cache-install-candidates` | Poetry install-candidates failure | recurrence | not fired (cache step unchanged) |
-| `orgs-personal-membership-not-owner` | any membership in a personal org is treated as personal | an invitee in a personal org | not fired |
-| `orgs-purge-unclassified-models` | a plain `organization_id` model survives purge | a project adds one | not fired |
-| `tenant-admin-org-selector` | the admin trusts a POST/GET org UUID | non-superuser staff | not fired |
-| `billing-webhook-payload-retention` | full PII in webhook payloads | a retention policy | not fired |
-| `billing-provider-erasure` | no provider-side erasure | a policy requires it | not fired |
-| `billing-refunds-disputes` | refund and dispute events ignored | they enter the contract | not fired |
-| `auth-email-verification-none` | no email verification | a capability granted on an email match | not fired |
-| `auth-account-deletion-no-reauth` | deletion needs no re-authentication | the threat model requires it | not fired |
-| `notifications-pre-signature-db-read` | settings read before the signature check | sustained abusive traffic | not fired |
-| `media-storage-orphans` | direct row deletion orphans objects; a re-apply for orgs the archive already omits runs no media pass | an erasure obligation | not fired; surface noted |
-| `backups-artifact-path-trust` | trusts a restored row's paths; `source_purge_history` in an artifact row now drives the re-apply, and malformed capture keys on the report path degrade to legacy in-place | a crafted row reaches the admin | not fired; surface grew again: a restored artifact's `metadata_json` now also receives `source_lost_acknowledgement`, and every retained report's `metadata_json` now feeds the restore union (SA451) |
-| `media-sync-secrets-on-argv` | cloud secrets on argv; the bridge's `--dry-run` also prints its kwargs | a shared host or CI runner | not fired |
-| `restore-lock-tmp-predictable` | an unconfigured process falls back to a `/tmp` lease | a supported run without project state | not fired |
-| `log-redaction-email-regex-quadratic` | quadratic redaction (re-measured, unchanged); SA432 added no log site | tens of KB of request-controlled text logged | not fired |
-| `update-resume-records-disk-not-writes` | the resume records disk digests, not written bytes | lost-edit report | not fired (no CLI delta) |
-| `update-resume-fail-closed-wedges` | fail-closed resume wedges | users hit it | not fired |
-| `kit-csrf-meta-render-time-decision` | the CSRF meta is decided at render time (fails safe) | a marked view with an htmx action outside a form | not fired |
-| `tenant-m2m-mixed-through-unclassified` | a mixed M2M has no org column | a module adds one | not fired |
-| `gate-recipes-not-roster-derived` | Make keeps one recipe block per section, unchecked against the roster; SA429/SA430 did not close it | a sixth workspace package | not fired (five sections) |
-| `purge-authority-check-blocks-manage-commands` | the retired-name refusal now blocks every Django process, including the import (documented in the step) | an operator who cannot remove a platform-injected variable | carried; SA454 widened the refusal to the decouple search path and the Railway deploy preflight, which refuses before any remote mutation |
-| `session-advisory-lock-pooling` | a transaction-mode pooler cannot hold a session lock; pooling is unsupported today (team answer, 2026-11-18) | pooler or PgBouncer support is added | not fired; it was missing from the prior index |
-| `dr-advisory-lock-loss-unfenced` | the lock session can drop while `pg_restore` or replay writes on other connections continue | a connection drop mid-restore while a purge starts | still watched outside marker creation and finalization, which verify and write on the original lock session (SA479) |
-| `dr-advisory-lock-zombie-session` | a dead holder keeps the lock until the server's TCP timeout; no keepalive or diagnostics | a host loss during an operation | not fired; no keepalive added |
-| `dr-routed-media-sync-target-url-fallback` | with no target URL, a routed media sync uses the source's lock and history (documented refusal on Railway's private URL) | a supported route with no target URL | not fired (no media-sync delta) |
-| `journal-import-legacy-reader-untested` | SA444b deleted the reader's fail-closed tests; an empty journal directory imports 0 and reports success | any install with a pre-release v90 journal | not fired (carried; no delta on its anchors) |
-| `replay-tombstone-restore-time` | a tombstone recreated on re-apply gets the restore time; history keeps the true time | the tombstone time is used for a decision | not fired; the SA452 fallback replay recreates tombstones the same way |
-| `bandit-file-keyed-suppression-absorbs-new-findings` | a file-scope suppression absorbs every future hit of its test ID in six kit files | a new `mark_safe` in a suppressed file | not fired (carried; no delta on its anchors) |
-| `rule37-string-site-allowlist-file-wide` | SA440 allowlist entries are file-wide, with no orphan check | a second string-form identity in an allowed file | not fired (carried; no delta on its anchors) |
-| `logging-redaction-gate-shape-only` | the SA432 check proves a filter *named* "redaction" and passes a no-op class or `from .x import LOGGING`; a `local.py` that inherits `LOGGING` reads as missing (a fail-closed wedge) | a project handler defined in an unprovable form | not fired (carried; no delta on its anchors) |
-| `source-lost-name-only-confirmation` | the `--source-lost` acknowledgement compares only the recorded database `name`; on Railway every PostgreSQL database is named `railway`, so the typed value adds friction but no discrimination. The identity check has already proved the source is a different database, so nothing wrong is restored | a second lost-source mode that skips the identity comparison, or an automation that types the name | not fired (no delta on its anchors) |
-| `post-restore-failure-replays-on-old-schema` | when `post_restore` (the forward migration) fails, the SA452 fallback re-applies the known purges against the recovery point's older schema, which the in-lease guard otherwise refuses; each org's re-apply is one transaction, so a mismatch rolls back and the marker stays set, and the migration error is demoted to a note on the replay error | a purge re-applier that is not atomic per organization, or a schema change that makes a partial purge commit | not fired (no delta on its anchors) |
-| `reconcile-probe-target-name-only` | the reconcile check compares only the recorded database name with the target, and passes when the recorded name is empty (`_restore_reconciliation.py:536-546`); the probe is read on the default alias while `pg_restore` runs on the privileged backup connection, so a false proof needs two same-named databases behind the two connections | a supported configuration whose default and backup connections reach different databases | **new** |
+- Generate E2E watched paths from the complete first-party wheel input inventory and add one negative parity fixture per input group. See `e2e-wheel-transitive-input-trigger-gap`.
+- Add a scratch fault matrix for backup and CLI interruption at every write and dispatch boundary, including retained-state assertions for media, report output, journal and first-start state.
+- Exercise fallback and optional settings in rendered-project checks with fake dependencies. Include no-Redis cache, external media origin, alternate credential config and strict access-log fields.
+- Compare exact distribution files and SHA-256 across the staged bundle, package index and GitHub release. Filename/version presence alone cannot establish publication consistency.
 
 ## Questions that would change severity
 
-1. After a restore attempt commits and a later step fails, does a fully successful retry under the lease discharge the earlier attempt's obligation? **Answered yes by the team (2026-11-19).** F17 stays S3, and its fix (supersede earlier attempts on a successful retry, while keeping the reconcile-command refusal) is the sanctioned one.
+1. Do operators run the manual PyPI fallback or upload builds before rerunning the tag workflow? Usage and retained workspaces affect the two release artifact findings.
+2. Can images built with supported local settings files cross the developer host boundary, and what log retention or access governs production access output? These affect generated secret configuration and access log severity.
+3. Is the standard target for forward restore a previously migrated database, and are existing data/media volumes disposable in the migration workspace? These affect forward restore and Compose collision severity.
+4. What production report rate limits, ordinary worker capacity and Redis coverage are deployed? These affect fallback counter and malformed-report impact.
 
-The prior pass's question 1 was resolved by SA470.
+## Watchlist and accepted trade-offs
+
+| ID | Status | Concern | Revisit trigger | This pass |
+| --- | --- | --- | --- | --- |
+| `account-deletion-hook-exception-text` | watchlist | Raw extension failure text can reach the deletion status. A relevant host hook is supported. No concrete sensitive error from that host was supplied. | A documented hook sends a sensitive blocking message to the user-facing path. | Carried, trigger not established. The documented extension mechanism is present and blocking exception text can reach HTML. Concrete sensitive host error content remains unverified. |
+| `apply-yes-auto-confirms-destructive-remote` | watchlist | `--yes` takes destructive defaults | automation expecting only non-destructive prompts | Carried, trigger not established. CLI finalization and runtime approval defaults remain documented. No benign-only automation was observed. |
+| `auth-account-deletion-no-reauth` | watchlist | deletion needs no re-authentication | the threat model requires it | Carried, trigger not established. Stock auth requires logged-in POST and CSRF. No changed reauthentication policy. |
+| `auth-email-verification-none` | watchlist | no email verification | a capability granted on an email match | Carried, trigger not established. Default remains none. Invitation also depends on mailed token and account removal uses separately verified recipient identity. |
+| `backup-restore-dead-runner-fencing` | watchlist | A dead and a live disconnected runner can both be represented by an unfinished attempt. `_restore_reconciliation.py:193–235` leaves them blocked. | A supported fenced runner or externally provable process-termination step establishes safe resolution. | New watchlist. Reconciliation refuses unfinished rows while the runner lacks fencing. Promote on a documented safe proof of termination or supported fencing control. |
+| `backups-artifact-path-trust` | watchlist | trusts a restored row's paths; `source_purge_history` in an artifact row now drives the re-apply, and malformed capture keys on the report path degrade to legacy in-place | a crafted row reaches the admin | Carried, trigger not established. Trusted matching upload gate remains. No lower-privilege path to persisted paths demonstrated. |
+| `backups-upload-restore-by-model-permission` | watchlist | upload restore by model permission plus env gate | permission granted to non-superuser staff | Carried, trigger not established. Backup admin still requires model permission, an enabled gate and matching trusted archive. No delegation evidence. |
+| `bandit-file-keyed-suppression-absorbs-new-findings` | watchlist | a file-scope suppression absorbs every future hit of its test ID in six kit files | a new `mark_safe` in a suppressed file | Carried, trigger not established. File-scoped adjudication remains. No new suppressible site in the delta. |
+| `billing-provider-erasure` | watchlist | no provider-side erasure | a policy requires it | Carried, trigger not established. Billing handles provider cancellation and local scrub. No recorded policy requires provider-side deletion. |
+| `billing-refunds-disputes` | watchlist | refund and dispute events ignored | they enter the contract | Carried, trigger not established. Billing dispatch still excludes these events. No declared new refund/dispute contract. |
+| `billing-webhook-payload-retention` | watchlist | full PII in webhook payloads | a retention policy | Carried, trigger not established. Billing stores verified payload and can scrub selected fields. No retention policy requiring a shorter window surfaced. |
+| `core-e2e-poetry-cache-install-candidates` | watchlist | Poetry install-candidates failure | recurrence | Carried, trigger not established. Hosted cache and worker isolation controls remain. No renewed candidate-resolution failure. |
+| `crm-stage-seed-lost-on-commit-failure` | watchlist | the stage seed is lost if `on_commit` fails | an org without stages | Carried, trigger not established. Stage bootstrap is still an idempotent on-commit callback. No stage-less organization was observed. |
+| `deploy-existing-settings-module-never-corrected` | watchlist | deploy keeps an existing settings module | an old service fails to boot | Carried, trigger not established. Railway service config deliberately preserves the existing value and validates presence only. No affected service boot failure supplied. |
+| `development-workflow-intermittent-root-500` | watchlist | unreproduced root 500 | recurrence with a traceback | Carried, trigger not established. No recurrence with traceback. Existing development workflow test remains in scope. |
+| `dr-advisory-lock-loss-unfenced` | watchlist | the lock session can drop while `pg_restore` or replay writes on other connections continue | a connection drop mid-restore while a purge starts | Carried, trigger not established. SA479 fences marker/finalization. External runner/replay boundaries are separate sessions; no observed overlap after lease loss. |
+| `dr-advisory-lock-zombie-session` | watchlist | a dead holder keeps the lock until the server's TCP timeout; no keepalive or diagnostics | a host loss during an operation | Carried, trigger not established. Configured direct connection still lacks a dedicated operator deadline. No observed host-loss hold. |
+| `dr-routed-media-sync-target-url-fallback` | watchlist | with no target URL, a routed media sync uses the source's lock and history (documented refusal on Railway's private URL) | a supported route with no target URL | Carried, trigger not established. Source fallback survives if recognized target DB vars are all absent. Audited serving-only configuration has plausible runtime path, but supported routed deployment/backup credentials contract and reachable target DB remain unverified. |
+| `gate-recipes-not-roster-derived` | watchlist | Make keeps one recipe block per section, unchecked against the roster; SA429/SA430 did not close it | a sixth workspace package | Carried, trigger not established. Five workspace sections remain. No additional supported package introduced. |
+| `journal-import-legacy-reader-untested` | watchlist | SA444b deleted the reader's fail-closed tests; an empty journal directory imports 0 and reports success | any install with a pre-release v90 journal | Carried, trigger not established. Legacy import compatibility remains. No supported pre-release journal installation was evidenced. |
+| `kit-csrf-meta-render-time-decision` | watchlist | the CSRF meta is decided at render time (fails safe) | a marked view with an htmx action outside a form | Carried, trigger not established. Shell suppresses the CSRF meta when a marked response may be public. No shipped marked out-of-form unsafe interaction found. |
+| `log-redaction-email-regex-quadratic` | watchlist | quadratic redaction (re-measured, unchanged); SA432 added no log site | tens of KB of request-controlled text logged | Carried, trigger not established. Bounded browser reporting remains. No newly verified generated request-controlled log call satisfying this watchlist trigger. |
+| `logging-redaction-gate-shape-only` | watchlist | the SA432 check proves a filter *named* "redaction" and passes a no-op class or `from .x import LOGGING`; a `local.py` that inherits `LOGGING` reads as missing (a fail-closed wedge) | a project handler defined in an unprovable form | Carried, trigger not established. Adoption checker still uses static shapes. No concrete project with unprovable effective handler in current evidence. Gunicorn sink is a separate finding. |
+| `media-storage-orphans` | watchlist | direct row deletion orphans objects; a re-apply for orgs the archive already omits runs no media pass | an erasure obligation | Carried, trigger not established. Deletion/replay path and policy unchanged. Upload compensation has a different trigger and is reported separately. |
+| `media-sync-secrets-on-argv` | watchlist | Low-level deprecated bridge and preview expose arguments more broadly than the routed stdin call. | Shared host or runner invokes deprecated direct bridge or persists preview. | Carried, trigger not established. Standard routed CLI uses stdin. Deprecated direct bridge and its preview remain; shared-host use unverified. |
+| `notifications-pre-signature-db-read` | watchlist | settings read before the signature check | sustained abusive traffic | Carried, trigger not established. Settings load can still precede signature verification. No sustained abusive load evidenced. |
+| `orgs-personal-membership-not-owner` | watchlist | any membership in a personal org is treated as personal | an invitee in a personal org | Carried, trigger not established. Promotion can retain personal status, but the suspect selection is on Solo paths and acceptance is SaaS-only. No supported return to this Solo state demonstrated. |
+| `orgs-provider-id-check-blocks-migrate` | watchlist | a conformance ERROR blocks migrate | a step not listing it | Carried, trigger not established. Orgs provider classification checks remain. No project provider that omitted the check was identified. |
+| `orgs-purge-unclassified-models` | watchlist | a plain `organization_id` model survives purge | a project adds one | Carried, trigger not established. Orgs model checks and marker enumeration remain. No first-party unclassified model in the delta. |
+| `orgs-role-mixin-checks-request-org` | watchlist | the mixin checks the request org, not the URL slug | a path that sets `request.org` for a non-superuser | Carried, trigger not established. Org middleware bypasses management paths and debug selection is superuser-only. JSON resolves against the URL org separately. |
+| `post-restore-failure-replays-on-old-schema` | watchlist | when `post_restore` (the forward migration) fails, the SA452 fallback re-applies the known purges against the recovery point's older schema, which the in-lease guard otherwise refuses; each org's re-apply is one transaction, so a mismatch rolls back and the marker stays set, and the migration error is demoted to a note on the replay error | a purge re-applier that is not atomic per organization, or a schema change that makes a partial purge commit | Carried, trigger not established. Fallback replay stays per-organization transactional. No proved partial purge commit. |
+| `public-list-pagination-non-unique-order` | accepted | Blog and Listings HTML page ordering lacks a stable key. The team accepted this given sub-second publish timestamps. | A seed or bulk import writes tied timestamps across a page boundary. | Accepted by the recorded 2026-11-19 user decision in docs/technical/roadmap.md:89. Trigger did not fire. No seed or import showing ties was found. |
+| `purge-authority-check-blocks-manage-commands` | watchlist | the retired-name refusal now blocks every Django process, including the import (documented in the step) | an operator who cannot remove a platform-injected variable | Carried, trigger not established. Guard and deployment preflight remain. No operator unable to unset a retired variable identified. |
+| `reconcile-probe-target-name-only` | watchlist | the reconcile check compares only the recorded database name with the target, and passes when the recorded name is empty (`_restore_reconciliation.py:536-546`); the probe is read on the default alias while `pg_restore` runs on the privileged backup connection, so a false proof needs two same-named databases behind the two connections | a supported configuration whose default and backup connections reach different databases | Carried, trigger not established. Name-only comparison remains. Default/privileged identity checks reject divergence unless host alias is knowingly allowed. No differing supported targets demonstrated. |
+| `replay-tombstone-restore-time` | watchlist | a tombstone recreated on re-apply gets the restore time; history keeps the true time | the tombstone time is used for a decision | Carried, trigger not established. Authoritative history keeps original event time. No decision based on rewritten tombstone timestamp under supported history. |
+| `restore-lock-tmp-predictable` | watchlist | an unconfigured process falls back to a `/tmp` lease | a supported run without project state | Carried, trigger not established. Compatibility fallback remains with missing BASE_DIR. Generated apps supply BASE_DIR. |
+| `rule37-string-site-allowlist-file-wide` | watchlist | SA440 allowlist entries are file-wide, with no orphan check | a second string-form identity in an allowed file | Carried, trigger not established. Exemption remains keyed by tree/file/module name. No new covered string occurrence in the delta. |
+| `same-base-manifest-cache-stale` | watchlist | In-process module manifest cache can survive a file replacement at the same path. Entry-point keys memoize the path, and the normal CLI starts a new process. `manifest/entry_point.py:57–89,192–228`. | A supported long-running caller updates and reloads module manifests from the same path. | New watchlist. Normal CLI starts a fresh process; reused module loading path has not been demonstrated in an existing official caller. |
+| `session-advisory-lock-pooling` | watchlist | a transaction-mode pooler cannot hold a session lock; pooling is unsupported today (team answer, 2026-11-18) | pooler or PgBouncer support is added | Carried, trigger not established. Lifecycle lease still requires a direct session and the recorded support restriction holds. |
+| `single-sync-worker-vendor-calls` | watchlist | one sync worker plus vendor latency | evidenced capacity exhaustion | Carried, trigger not established. Launcher still defaults to one sync worker and vendor calls remain. No measured capacity exhaustion. |
+| `social-config-error-served-200` | watchlist | config errors served as 200 | a new raise site | Carried, trigger not established. Both Social configuration catches still render a disabled/error payload. No new raising configuration path. |
+| `source-lost-name-only-confirmation` | watchlist | the `--source-lost` acknowledgement compares only the recorded database `name`; on Railway every PostgreSQL database is named `railway`, so the typed value adds friction but no discrimination. The identity check has already proved the source is a different database, so nothing wrong is restored | a second lost-source mode that skips the identity comparison, or an automation that types the name | Carried, trigger not established. Checks still establish source/target identity before name confirmation. No identity-free path found. |
+| `tenant-admin-org-selector` | watchlist | the admin trusts a POST/GET org UUID | non-superuser staff | Carried, trigger not established. Admin still requires staff and model permission. No contrary staff grant seen. Roadmap records platform-owner-only admin and a committed follow-up. |
+| `tenant-m2m-mixed-through-unclassified` | watchlist | a mixed M2M has no org column | a module adds one | Carried, trigger not established. Marker classification unchanged. No new mixed through relationship in the delta. |
+| `update-resume-records-disk-not-writes` | watchlist | the resume records disk digests, not written bytes | lost-edit report | Carried, trigger not established. Ownership journaling still hashes observed disk. No overlapping edit overwrite evidenced; the separate state-write interruption is promoted. |
 
 ## Coherence hand-offs
 
-- Carried: the path-dependency rewrite differs across `publish.yml`, `e2e.yml`, `install_global.sh`, `_installed_wheel_venv.sh` and `prepare_publish.py`.
-- Carried: media sync reads the destination's tombstones, and restore does not read the source's.
-- New: paged collections order on a unique key through the DRF filter, while the template-paged `ListView`s rely on model `Meta.ordering`. F18 is the defect half; the divergence of mechanism is the coherence half.
+- Dynamic island shim ownership falls through to general frontend classification. No downstream copy or delete effect survived the technical gate. Keep it with the ownership review.
+- Scoped workflow checks and dependency rewrite ownership vary by host. Publish, E2E, and source install differ without a common proven technical defect for every difference. The concrete release paths are reported above.
+- Public media access is an intentional supported profile in current source. Whether private business content should use the same surface remains an architecture/policy question.
+- The temporary backup resolver can select source-only authority if no recognized remote target DB variables exist. Keep the prior watchlist until supported target configuration is evidenced. The companion Vite proxy route coverage was not shown to affect a supported Django-first route.
 
 ## Reconciliation log
+
+- 2026-11-20 — `restore-retry-cannot-clear-after-unresolved-attempt` · **Still open, narrowed.** SA473 closes earlier finished in-place attempts under the verified lease. Unfinished and unresolved cross-database predecessors still block before the runner. No unfenced clear is proposed. See the current finding.
+- 2026-11-20 — `public-list-pagination-non-unique-order` · **Accepted.** Recorded 2026-11-19 user decision at `docs/technical/roadmap.md:89`. No seed or bulk import with tied timestamps surfaced; removed from the open table and retained with its trigger.
+- 2026-11-20 — `account-deletion-hook-exception-text` · Carried, trigger not established. The documented extension mechanism is present and blocking exception text can reach HTML. Concrete sensitive host error content remains unverified.
+- 2026-11-20 — `apply-yes-auto-confirms-destructive-remote` · Carried, trigger not established. CLI finalization and runtime approval defaults remain documented. No benign-only automation was observed.
+- 2026-11-20 — `auth-account-deletion-no-reauth` · Carried, trigger not established. Stock auth requires logged-in POST and CSRF. No changed reauthentication policy.
+- 2026-11-20 — `auth-email-verification-none` · Carried, trigger not established. Default remains none. Invitation also depends on mailed token and account removal uses separately verified recipient identity.
+- 2026-11-20 — `backup-restore-dead-runner-fencing` · New watchlist. Reconciliation refuses unfinished rows while the runner lacks fencing. Promote on a documented safe proof of termination or supported fencing control.
+- 2026-11-20 — `backups-artifact-path-trust` · Carried, trigger not established. Trusted matching upload gate remains. No lower-privilege path to persisted paths demonstrated.
+- 2026-11-20 — `backups-upload-restore-by-model-permission` · Carried, trigger not established. Backup admin still requires model permission, an enabled gate and matching trusted archive. No delegation evidence.
+- 2026-11-20 — `bandit-file-keyed-suppression-absorbs-new-findings` · Carried, trigger not established. File-scoped adjudication remains. No new suppressible site in the delta.
+- 2026-11-20 — `billing-provider-erasure` · Carried, trigger not established. Billing handles provider cancellation and local scrub. No recorded policy requires provider-side deletion.
+- 2026-11-20 — `billing-refunds-disputes` · Carried, trigger not established. Billing dispatch still excludes these events. No declared new refund/dispute contract.
+- 2026-11-20 — `billing-webhook-payload-retention` · Carried, trigger not established. Billing stores verified payload and can scrub selected fields. No retention policy requiring a shorter window surfaced.
+- 2026-11-20 — `core-e2e-poetry-cache-install-candidates` · Carried, trigger not established. Hosted cache and worker isolation controls remain. No renewed candidate-resolution failure.
+- 2026-11-20 — `crm-stage-seed-lost-on-commit-failure` · Carried, trigger not established. Stage bootstrap is still an idempotent on-commit callback. No stage-less organization was observed.
+- 2026-11-20 — `deploy-existing-settings-module-never-corrected` · Carried, trigger not established. Railway service config deliberately preserves the existing value and validates presence only. No affected service boot failure supplied.
+- 2026-11-20 — `development-workflow-intermittent-root-500` · Carried, trigger not established. No recurrence with traceback. Existing development workflow test remains in scope.
+- 2026-11-20 — `dr-advisory-lock-loss-unfenced` · Carried, trigger not established. SA479 fences marker/finalization. External runner/replay boundaries are separate sessions; no observed overlap after lease loss.
+- 2026-11-20 — `dr-advisory-lock-zombie-session` · Carried, trigger not established. Configured direct connection still lacks a dedicated operator deadline. No observed host-loss hold.
+- 2026-11-20 — `dr-routed-media-sync-target-url-fallback` · Carried, trigger not established. Source fallback survives if recognized target DB vars are all absent. Audited serving-only configuration has plausible runtime path, but supported routed deployment/backup credentials contract and reachable target DB remain unverified.
+- 2026-11-20 — `gate-recipes-not-roster-derived` · Carried, trigger not established. Five workspace sections remain. No additional supported package introduced.
+- 2026-11-20 — `journal-import-legacy-reader-untested` · Carried, trigger not established. Legacy import compatibility remains. No supported pre-release journal installation was evidenced.
+- 2026-11-20 — `kit-csrf-meta-render-time-decision` · Carried, trigger not established. Shell suppresses the CSRF meta when a marked response may be public. No shipped marked out-of-form unsafe interaction found.
+- 2026-11-20 — `log-redaction-email-regex-quadratic` · Carried, trigger not established. Bounded browser reporting remains. No newly verified generated request-controlled log call satisfying this watchlist trigger.
+- 2026-11-20 — `logging-redaction-gate-shape-only` · Carried, trigger not established. Adoption checker still uses static shapes. No concrete project with unprovable effective handler in current evidence. Gunicorn sink is a separate finding.
+- 2026-11-20 — `media-storage-orphans` · Carried, trigger not established. Deletion/replay path and policy unchanged. Upload compensation has a different trigger and is reported separately.
+- 2026-11-20 — `media-sync-secrets-on-argv` · Carried, trigger not established. Standard routed CLI uses stdin. Deprecated direct bridge and its preview remain; shared-host use unverified.
+- 2026-11-20 — `notifications-pre-signature-db-read` · Carried, trigger not established. Settings load can still precede signature verification. No sustained abusive load evidenced.
+- 2026-11-20 — `orgs-personal-membership-not-owner` · Carried, trigger not established. Promotion can retain personal status, but the suspect selection is on Solo paths and acceptance is SaaS-only. No supported return to this Solo state demonstrated.
+- 2026-11-20 — `orgs-provider-id-check-blocks-migrate` · Carried, trigger not established. Orgs provider classification checks remain. No project provider that omitted the check was identified.
+- 2026-11-20 — `orgs-purge-unclassified-models` · Carried, trigger not established. Orgs model checks and marker enumeration remain. No first-party unclassified model in the delta.
+- 2026-11-20 — `orgs-role-mixin-checks-request-org` · Carried, trigger not established. Org middleware bypasses management paths and debug selection is superuser-only. JSON resolves against the URL org separately.
+- 2026-11-20 — `post-restore-failure-replays-on-old-schema` · Carried, trigger not established. Fallback replay stays per-organization transactional. No proved partial purge commit.
+- 2026-11-20 — `purge-authority-check-blocks-manage-commands` · Carried, trigger not established. Guard and deployment preflight remain. No operator unable to unset a retired variable identified.
+- 2026-11-20 — `reconcile-probe-target-name-only` · Carried, trigger not established. Name-only comparison remains. Default/privileged identity checks reject divergence unless host alias is knowingly allowed. No differing supported targets demonstrated.
+- 2026-11-20 — `replay-tombstone-restore-time` · Carried, trigger not established. Authoritative history keeps original event time. No decision based on rewritten tombstone timestamp under supported history.
+- 2026-11-20 — `restore-lock-tmp-predictable` · Carried, trigger not established. Compatibility fallback remains with missing BASE_DIR. Generated apps supply BASE_DIR.
+- 2026-11-20 — `rule37-string-site-allowlist-file-wide` · Carried, trigger not established. Exemption remains keyed by tree/file/module name. No new covered string occurrence in the delta.
+- 2026-11-20 — `same-base-manifest-cache-stale` · New watchlist. Normal CLI starts a fresh process; reused module loading path has not been demonstrated in an existing official caller.
+- 2026-11-20 — `session-advisory-lock-pooling` · Carried, trigger not established. Lifecycle lease still requires a direct session and the recorded support restriction holds.
+- 2026-11-20 — `single-sync-worker-vendor-calls` · Carried, trigger not established. Launcher still defaults to one sync worker and vendor calls remain. No measured capacity exhaustion.
+- 2026-11-20 — `social-config-error-served-200` · Carried, trigger not established. Both Social configuration catches still render a disabled/error payload. No new raising configuration path.
+- 2026-11-20 — `source-lost-name-only-confirmation` · Carried, trigger not established. Checks still establish source/target identity before name confirmation. No identity-free path found.
+- 2026-11-20 — `tenant-admin-org-selector` · Carried, trigger not established. Admin still requires staff and model permission. No contrary staff grant seen. Roadmap records platform-owner-only admin and a committed follow-up.
+- 2026-11-20 — `tenant-m2m-mixed-through-unclassified` · Carried, trigger not established. Marker classification unchanged. No new mixed through relationship in the delta.
+- 2026-11-20 — `update-resume-fail-closed-wedges` · promoted after identifying a deterministic gap between the state write and recorded output digest. See finding.
+- 2026-11-20 — `update-resume-records-disk-not-writes` · Carried, trigger not established. Ownership journaling still hashes observed disk. No overlapping edit overwrite evidenced; the separate state-write interruption is promoted.
+- 2026-11-20 — new open (63). Promoted from watchlist (1). S1 0 · S2 18 · S3 37 · S4 10 open. Watchlist 44, accepted 1.
+
+### Earlier reconciliation entries
 
 The `c0fbb0d5` pass's log is preserved verbatim below this pass's entries. Earlier entries remain in git history.
 
