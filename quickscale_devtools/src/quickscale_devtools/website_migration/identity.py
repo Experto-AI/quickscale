@@ -101,6 +101,12 @@ def _replace_identity_text(
 _IDENTITY_LINE_RULES: dict[
     str, tuple[tuple[re.Pattern[str], tuple[IdentityValueKind, ...]], ...]
 ] = {
+    ".dockerignore": (
+        (
+            re.compile(r"^[A-Za-z0-9_-]+/(?:settings/)?(?:settings\.ini|\.env)$"),
+            ("package",),
+        ),
+    ),
     ".env": ((re.compile(r"^\s*DATABASE_URL="), ("package",)),),
     ".env.example": (
         (
