@@ -525,7 +525,6 @@ These inherited watches remain visible to preserve their individual evidence and
 
 ## Red flags
 
-- **Generated Python builds can proceed without a lockfile.** Generation warns and the Docker build permits an absent lockfile, then runs dependency installation. SA480 remains pending despite the roadmap decision summary saying fixed. `quickscale_core/src/quickscale_core/generator/generator.py:434–503`, `generator/templates/Dockerfile.j2:75–109`.
 - **Default object-storage URL generation permits unsigned links.** Actual anonymous access depends on bucket/CDN policy. Confirm the policy before placing private uploads on this path. `quickscale_modules/storage/module.yml:83–94`, `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py:663–698`.
 - **The generated access log can emit sensitive request targets outside Django redaction.** Shared app handlers sanitize records. Default Gunicorn access records still include the raw request target and referrer, and shipped invitation routes carry sensitive URL material. Remote retention and deployment-side overrides are unknown. `quickscale_core/src/quickscale_core/generator/templates/start.sh.j2:141–150`, `project_name/settings/production.py.j2:304–370`, `quickscale_modules/orgs/src/quickscale_modules_orgs/urls.py:37–42`.
 
@@ -825,7 +824,7 @@ The entries below supersede the parallel pass's statuses where they differ.
 - 2026-11-20 — `upgrade-path-manual-ledger`: **partially advanced** (SA487). The Vite dev-proxy table is now the managed `frontend/src/quickscaleRoutes.ts`, rendered from each installed module's declared URL mount; the user-owned `frontend/vite.config.ts` imports it and keeps only the core prefixes, and rule 7 rejects a module mount written as a proxy literal. Residual: the user-owned config still carries the import plus the core prefixes, and the launcher and env-reader stations remain.
 - 2026-11-20 — `apply-state-dual-owner` and `apply-resume-unbound-intent` — resolved mechanisms remain verified. Two new recovery risks concern admission and effect prerequisites.
 - 2026-11-20 — `preserved-table-migration-state-hand-coded` — superseded status retained. SA473 adds an exhaustive list-membership control, leaving runtime lists in the parent finding.
-- 2026-11-20 — red flag `generated-lockfile-optional` — still-present (SA480 queued).
+- 2026-11-20 — red flag `generated-lockfile-optional` — resolved after this pass (SA480): generation requires `poetry.lock` and the emitted Dockerfile copies it without a wildcard.
 - 2026-11-20 — red flag `unsigned-default-media-urls` — still-present (bucket/CDN policy determines access).
 - 2026-11-20 — red flag `generated-access-log-sensitive-targets` — new source-supported flag. Covered structurally by the reopened logging watch.
 - 2026-11-20 — ranked reconciliation: 4 still open in rank, 0 resolved, 1 historical issue reopened below the cut, 2 new ranked and 1 promoted from watch. Three prior ranked roots moved below the cut. Both accepted commitments carried.

@@ -2,11 +2,10 @@
 
 > Related docs: [Architecture audit](../others/arch-audit.md) | [Technical audit](../others/tech-audit.md) | [Coherence audit](../others/coherence-audit.md) | [Architecture](module_architecture.md) | [Technical guide](development.md) | [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
 >
-> Findings basis: architecture and technical independent passes of `90fb85ef` (2026-11-20)
-> and coherence's scoped source pass on the same basis. The earlier wave-E/F decisions remain
-> recorded below. The schedule applies the confirmed update cutoff in D1.
+> Findings basis: the audits of `90fb85ef` (2026-11-20) — deep-architectural-audit v12
+> (`arch-audit/v12`, run: complete), deep-technical-audit v9 (`tech-audit/v7`, run: complete),
+> deep-coherence-audit v4 (`coherence-audit/v3`, run: partial). The schedule applies the D1 update cutoff.
 >
-
 > Open work only. Closed work is one line in the CHANGELOG; evidence for each finding lives in the audits.
 
 ## Goal and finish line
@@ -14,7 +13,6 @@
 1. The env-var rename ships; naming slices N2+ stay out of scope.
 2. Complete the migration-bound work, its verification and both site migrations. The release-only
    lane can proceed in parallel and joins at SA397. Update-deliverable work follows v0.90.
-
 3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
    requires a recovery decision.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
@@ -83,14 +81,13 @@ references identify source findings, not evidence that their proposed checks hav
 | Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged; the remainder is tracked under Deferred and monitored. |
 | Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. SA339 still covers media identity and retention authority. |
 | Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus captures after completed organization purges. |
-| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | SA470 added operator-run diagnostics and reconciliation for proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | Operator-run diagnostics reconcile proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
 | Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. The page says the submission was saved and whether the submitter needs to act. |
 | Restore retry discharge (2026-11-19, team answer) | tech `restore-retry-cannot-clear-after-unresolved-attempt` | A fully successful restore under the lease discharges earlier unresolved attempts: it records them `superseded`, bound to an earlier `started_at` and the held lease generation. `quickscale_orgs_reconcile_restore --clear` keeps refusing them. |
 | Restore-attempt outcome vocabulary (2026-11-19, user decision) | arch watch `restore-attempt-outcome-untyped`, arch hand-off | One outcome constant in code; the column stays a plain `CharField` with no migration. Typed choices wait for MIG. |
 | Public list tie-break (2026-11-19, user decision) | tech `public-list-pagination-non-unique-order`, tech hand-off | Not fixed: publish timestamps carry sub-second precision. Revisit if a seed or bulk import writes equal timestamps; then add `-pk` in the two page views (no migration). |
 | Rule 17 preview (2026-11-19, user decision) | coherence gap 60, question 12 | A read-only default run that reports what the write flag would remove satisfies rule 17; the checker flags a flag-selected write mode with neither a read-only default nor `--dry-run`. The report keeps exit 0. |
 | DR state directory name (2026-11-19, user decision) | coherence `core-module-name-references`, gap 61 | Now: rule 37 reads path-segment literals and lists the three `.quickscale/backups/` sites as exceptions. Later: move DR state to a core-owned directory (SA478, Out of scope). |
-| Wave F timing (2026-11-19, user decision) | arch audit `48fced77` | Superseded by D1. Foundation and generated-file work needed by the site migrations land before migration. Compatible package, module and managed-output fixes use the post-release update path. |
 | Recovery lifecycle (2026-11-19, user decision) | arch `recovery-lifecycle-protocol-unowned` option 3 + first step | No erasure obligation is recorded. Delete the legacy lease branches and retired journal write API and freeze the hook set by guard. D10 settles the account case: restores use the backup’s account data and keep organization-purge replay. SA575 documents that boundary and tests it; the former SA483 per-account report returns only on a concrete requirement. |
 | Operator access (2026-11-19, user decision) | arch `operator-authority-multi-path` option 2 + option 3 | Only the platform owner uses `/admin`. Scope activation requires the existing owner authorization in SaaS; outside that owner-only mode, any existing permitted staff path also requires membership. Each switch is audited; the SaaS staff check fails on non-superuser staff. D10 confirms owner-only access for both sites. The `operator_scope` seam is a watch. |
 | Background work (2026-11-19, user decision) | arch `async-work-has-no-owner` option 3 | Accept the single service. Serve a maintenance 503 while the replay marker is set. D4 uses exclusive CLI or one-off-job restores with traffic drained for M5. The application maintenance response lands after release. Django 6 Tasks (DB backend) is the watch's promotion path. |
@@ -160,7 +157,7 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA572 | Verify maintenance credentials stay outside the serving service | 2 | — | Required |
+| SA572 | Verify maintenance credentials stay outside the serving service | 1 | — | Required |
 | SA485 | Remove maintenance authority from generated web serving | 1 | SA572 | Required |
 | SA486 | Read launcher environment policy from the package | 1 | SA485 | Required |
 | SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
@@ -173,7 +170,7 @@ operation or failed release proof that requires early delivery.
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
 | SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
@@ -204,7 +201,7 @@ operation or failed release proof that requires early delivery.
 | SA548 | Use shared prep in developer wheel consumers | 2 | SA543, SA547, SA397 | Optional |
 | SA549 | Derive the generated core floor from the released version | 1 | SA397 | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | SA397 | Optional |
-| SA556 | Document the Forms admin challenge consistently | 2 | SA397 | Optional |
+| SA556 | Document the Forms admin challenge consistently | 4 | SA397 | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 3 | SA516, SA509, SA397 | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507, SA397 | Optional |
 | SA560 | Describe the shipped starter and migration boundaries | 1 | SA397 | Optional |
@@ -222,39 +219,39 @@ operation or failed release proof that requires early delivery.
 | SA525 | Publish verification reports without losing history | 3 | SA522, SA573, SA397 | Optional |
 | SA528 | Serialize invitation revoke and acceptance | 2 | SA573, SA397 | Optional |
 | SA529 | Make organization slug promotion atomic | 2 | SA528, SA397 | Optional |
-| SA530 | Validate Forms answers through the scalar field contract | 2 | SA397, SA573 | Optional |
-| SA531 | Render Forms field feedback and required state through the kit | 2 | SA530, SA397 | Optional |
-| SA532 | Bound Forms retention work by batch | 2 | SA530, SA573, SA397 | Optional |
-| SA533 | Preserve analytics request policy in Forms adapters | 2 | SA530, SA397 | Optional |
-| SA534 | Validate CRM nested notes before merging parent context | 2 | SA397, SA573 | Optional |
-| SA535 | Classify the public Billing pricing page through the kit | 2 | SA501, SA573, SA397 | Optional |
-| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 2 | SA535, SA397, SA573 | Optional |
-| SA538 | Preserve Billing provider failure classification | 2 | SA537, SA397 | Optional |
-| SA539 | Protect media writes when a Blog insert fails | 2 | SA397, SA573 | Optional |
-| SA540 | Bind Social cache fill to publication generation | 2 | SA397, SA573 | Optional |
-| SA541 | Prove disabled provider projections on a configured profile | 2 | SA397, SA573 | Optional |
+| SA530 | Validate Forms answers through the scalar field contract | 4 | SA397, SA573 | Optional |
+| SA531 | Render Forms field feedback and required state through the kit | 4 | SA530, SA397 | Optional |
+| SA532 | Bound Forms retention work by batch | 4 | SA530, SA573, SA397 | Optional |
+| SA533 | Preserve analytics request policy in Forms adapters | 4 | SA530, SA397 | Optional |
+| SA534 | Validate CRM nested notes before merging parent context | 4 | SA397, SA573 | Optional |
+| SA535 | Classify the public Billing pricing page through the kit | 4 | SA501, SA573, SA397 | Optional |
+| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535, SA397, SA573 | Optional |
+| SA538 | Preserve Billing provider failure classification | 4 | SA537, SA397 | Optional |
+| SA539 | Protect media writes when a Blog insert fails | 4 | SA397, SA573 | Optional |
+| SA540 | Bind Social cache fill to publication generation | 4 | SA397, SA573 | Optional |
+| SA541 | Prove disabled provider projections on a configured profile | 4 | SA397, SA573 | Optional |
 | SA551 | Cache full-page and fragment responses by their actual variants | 1 | SA573, SA397 | Optional |
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | SA495, SA573, SA397 | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552, SA397 | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | SA539, SA551, SA397 | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551, SA397 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 2 | SA531, SA397 | Optional |
-| SA567 | Classify Social public pages in both runtime modes | 2 | SA501, SA397, SA573 | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531, SA397, SA581 | Optional |
+| SA567 | Classify Social public pages in both runtime modes | 4 | SA501, SA397, SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573, SA397 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568, SA397 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568, SA397 | Optional |
-| SA569 | Retain provider configuration through module disable | 2 | SA541, SA397 | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 2 | SA569, SA397 | Optional |
+| SA569 | Retain provider configuration through module disable | 4 | SA541, SA397 | Optional |
+| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569, SA397, SA581 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488, SA397 | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570, SA397 | Optional |
-| SA574 | Verify a backend’s zero-send result is a delivery failure | 2 | SA569, SA397 | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 2 | SA397, SA501, SA573 | Optional |
+| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
+| SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
-`../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each track;
-an unmet prerequisite frees that slot for another ready task. Validate
+`../quickscale-wt-trackN` and integrates into `v90`. Select the earliest ready task in either active lane on each
+track; an unmet prerequisite frees that slot for another ready task. Validate
 publication work against a stable fixture revision while migration work changes product files. Prepare
 separate databases, Compose projects, ports and build output paths. Shared validation runs after
 a join and reads the merged files.
@@ -263,35 +260,49 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | SA572 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
+| 1 | SA572 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA499 → SA500 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505 → SA582 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 4 | — | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
-The first parallel batch can start with SA572 or SA502 on Track 2 and SA505 or SA509 on Track 3; Track 1's SA499 starts once SA509 lands. SA505 and SA582 are one combined delivery: SA582 is chained directly after SA505 and the two close together, while the other Track 3 tasks that depend only on SA505 remain after them. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (9, 1 and 13 tasks before SA579): Track 2's ready pre-migration slice SA572 and its publication lane SA502 can run in either order, and the publication lane has slack until SA577; Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
-Track 1 is idle until SA509 lands for SA499 or SA572 lands for SA485; its remaining slices share those prerequisites or one another, so no reorder, split or cross-track move is safe.
-The publication-only dependencies join the site migrations at SA397. Coordinate checks that
-consume the same workflows or generated outputs on the merged revision. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial to carry the smaller site's
-findings into the larger site's rollout.
+```text
+         Before migration                Before publication     After release
+Track 1: SA572 → SA485 … SA396 ────────► SA577 → SA397 ───────► SA490 … SA571
+Track 2: — ─────────────────────────────► SA502 … SA547 ───────► SA581 … SA536
+Track 3: SA505+SA582 → SA509 … SA575 ───► — ───────────────────► SA475 … SA578
+Track 4: — ─────────────────────────────► — ───────────────────► SA556 … SA576
+Next ready work: SA572 (Track 1), SA502 (Track 2); Track 3 is delivering SA505+SA582
+```
+
+| Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
+|---|---|---|---|---|---|---|
+| 1 | SA572 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | SA502 | yes: no open dependency | yes | release tier (shared CI) | after review, serialized queue | — |
+| 3 | SA505+SA582 | in progress in `wt-track3` | — | one clean combined review | after that review | — |
+| 4 | SA556 | no: after release | yes | task tier | — | SA397 |
+
+SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
+with it, so SA509 stays queued behind it on Track 3 and Track 1's SA499 waits for SA509. SA564 and
+SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
+joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
+the integrated candidate. Site migrations stay serial.
 
 ### Audit integration and sizing
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | A1 · Recovery lifecycle | A writer must retain operation authority through its commit. SA515/SA517/SA526 bound M5 to compatible targets and isolated maintenance with proved writer termination. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
-| A2 · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485–SA487 and SA498, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
-| A3 · Privileged database roles | SA484 landed the privilege decision. SA572 and SA485 keep both credential resolution and generated serving on the restricted path, with provisioning and maintenance in explicitly scoped jobs. |
+| A2 · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485 and SA486, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
+| A3 · Privileged database roles | SA572 and SA485 keep both credential resolution and generated serving on the restricted path, with provisioning and maintenance in explicitly scoped jobs. |
 | A4 · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | A5 · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
 | A6 · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
-| A7 · Tenant operator authority | SA481 applies one authorized selector to explicit and retained admin scope under the owner-only policy. Delegated operator authority stays on the watchlist until a site needs it. |
 
-Task references use stable architecture IDs or the November 20 ranks A1–A7, technical IDs or
-numbers T19–T36, coherence items C1–C40 and coherence gaps G59–G79. A named adjacent finding
-can share the same task when it has the same owner and proof. G77 observed two conforming
-consumers and stays a coverage watch. C25 and G60–61 close with SA474; SA478 keeps the three rule 37
-exception retirements. SA475 carries the historical module help witness. The current audit
-updates coverage only when owning verification runs.
+A7 (`restore-source-evidence-unbound`) is a watch under Deferred and monitored. Task references
+use stable architecture IDs or the November 20 ranks A1–A7, technical IDs or numbers T19–T36,
+coherence items C1–C40 and coherence gaps G59–G79. A named adjacent finding can share the same
+task when it has the same owner and proof. G77 stays a coverage watch. SA478 keeps the three rule
+37 exception retirements. SA475 carries the historical module help witness.
 
 Tier 2-full covers bounded caller discovery, integration or state planning. Tier 2-fast
 entries have known targets and focused acceptance. Each task owns tests and contract/adoption
@@ -303,21 +314,22 @@ separate proofs. Artifact deletion claims and delegation changes require further
 production activation. An implementation task whose deployment would still have high-risk
 failure modes must return to the sizing and risk rules before any live transition.
 
-Retain SA471's public-list ordering decision and the two recorded naming decisions. The active
-Forms accessibility renderer finding consumes the fired architecture watch under SA531.
-The remaining architecture and technical watches follow their recorded triggers. Coherence gaps
+SA531 consumes the fired `kit-form-markup-two-sources` watch and SA570 the fired
+`ui-contract-not-kit-surface-bound` watch. Other watches follow their recorded triggers. Coherence gaps
 without a demonstrated defect, unverified historical IDs, and source-only package concerns
 remain verification scope with SA476 or SA580 as applicable.
 
 ### Ownership and merge coordination
 
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
-  tooling, and milestone/roadmap closeout. Track 2 owns embedded module behavior, conventions,
-  release/CI proof and, for v0.90, the generator emission slice SA498. Track 3 owns
-  project operation admission, CLI workflow and DR internals, including the SA575 restore policy.
-- Cross-track files follow explicit edges. SA572 and SA485 follow the landed SA481 role-check selector and the SA484 privilege owner.
-  SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
-  SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
+  tooling, the SA572 credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
+  module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
+  workflow and DR internals, including the SA575 restore policy. Track 4 owns Forms, CRM, Billing,
+  Blog, Social and Notifications module behavior after release.
+- Cross-track files follow explicit edges. SA572 precedes SA485 on the credential contract and SA517
+  on maintenance authority; its DR resolver and backups admin files are Track 3's, untouched by
+  the in-flight SA505+SA582. SA509 precedes
+  SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
   SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
   adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
@@ -355,7 +367,10 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `scripts/check_project_contract_vintage.py` (`make check-project-contract-vintage`). The
   generated-project lane renders a fresh project and runs its checks. To probe one offline, see
   `QS_SKIP_POETRY_LOCK=1` in [development.md](development.md).
-- **Why.** The **Why** line on each task is the reason it is scheduled, not extra scope.
+- **Compact entries.** **Ownership** names the Files and **Audit** is the `why →` line. With no
+  **Gate** line, the gate is task tier plus the generated-project lane for templates, the vintage
+  gate for contract steps, and release tier for shared CI/build/test infrastructure. `why →` is
+  the reason a task is scheduled, not extra scope.
 - **Paths.** From the repo root; recheck them with `git ls-files` before editing.
 
 ### Track 1 — Generated frontend, guidance and org API
@@ -366,13 +381,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [x] **SA461 — Fix module landmarks and name the orgs role selectors.**
 - [x] **SA462 — Keep one source for the generated admin templates.**
 - [x] **SA463 — Require adoption evidence for scheduled-command behavior.**
-
 - [x] **SA471 — Re-run the architecture, technical and coherence audits after wave D.**
 - [x] **SA472 — Schedule the SA471 findings.**
-
 - [x] **SA480 — Require a lockfile in generated projects.**
-
 - [x] **SA484 — Give privilege mode one owner in `runtime`.**
+- [x] **SA487 — Derive the dev-proxy routes from module manifests.**
+
+- [ ] **SA572 — Verify maintenance credentials stay outside the serving service. Tier 2-full, Track 1.**
+  Before migration. **Ownership** DR credential resolver, backups admin dispatch and generated
+  deployment profile. **Scope and acceptance** Restrict the DR resolver and admin dispatch to the
+  established credential boundary. Adopt package-compatible credential validation before the
+  launcher change. Prove a serving worker cannot discover maintenance credentials through inherited
+  settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
+  owner-only access. **Decision** D4, D10.
+  **Audit** A3 D4 D10. **Dependencies** —.
 
 - [ ] **SA485 — Keep the superuser credential out of the web process. Tier 2-full, Track 1.**
   Before migration. **Scope** Role sync moves from `start.sh.j2` to `predeploy.sh.j2`; `start.sh.j2` starts the server
@@ -395,8 +417,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `QS_RUNTIME_DB_URL`; renaming it in a scratch branch touches no template (paper probe recorded in
   the task). **Dependencies** SA485. **Sizing** Launchers plus one runtime module. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
-
-- [x] **SA487 — Derive the dev-proxy routes from module manifests.**
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
   Before migration. **Scope** Check current audit IDs and changed seams on the integrated migration candidate.
@@ -474,7 +494,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, move that slice before migration or choose a
   supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
   site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 A2 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506.
+  **Audit** D1 A2 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
 
 #### Publication proof
 
@@ -502,11 +522,10 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Dependencies** SA475, SA573, SA397. **Gate** Task tier and the vintage gate.
   why → arch `upgrade-path-manual-ledger`
 
-- [ ] **SA490 — Clean up the gates wave F made redundant. Tier 2-full, Track 1.**
+- [ ] **SA490 — Retire redundant gate literals and expired tooling. Tier 2-full, Track 1.**
   After release. **Scope** Delete the SA117 scope-guard tooling and its Makefile lines (or give it
-  an owner and an
-  expiry); replace `EXPECTED_GATE_COUNT` with the count derived from `gate_registry.json`; delete
-  parity tests wave F replaced with derivation. **Files** the SA117 scripts, `Makefile`, the gate
+  an owner and an expiry); replace `EXPECTED_GATE_COUNT` with the count derived from
+  `gate_registry.json`; delete parity tests that derivation replaced. **Files** the SA117 scripts, `Makefile`, the gate
   registry tooling and generated CI. **Acceptance** Every remaining gate is in the registry; no
   hand-pinned gate count; the deleted tooling has no caller. **Dependencies** SA547, SA397. Consume the final promotion gate layout. **Sizing**
   Deletions plus one derived count. **Gate** Release tier (shared build and CI).
@@ -571,9 +590,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
   Keep IDs and evidence history stable. Use the active window and behavior witnesses to replace
-  overlapping finalizer text checks without admitting a stale release. Exercise older installed
-  fixtures and idempotent status.
-  **Audit** A2. **Dependencies** SA488, SA397.
+  overlapping finalizer text checks without admitting a stale release, including the kit step that
+  witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
+  **Audit** A2 A ui-contract-not-kit-surface-bound. **Dependencies** SA488, SA397.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -590,7 +609,7 @@ code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, 
 deletion is operator-gated.
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** as SA394: after SA477 and any migration-required follow-up have merged, run `make ci-e2e`, then `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same
+  **Scope:** after SA477 and any migration-required follow-up have merged, run `make ci-e2e`, then `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same
   bytes. Generate a project from the candidate with every module and walk its public and logged-in
   pages JS-off and JS-on. Drill in-place, cross-database and source-lost restores, using a genuinely
   empty replacement database for the last case. Fix migration blockers in QuickScale with their tests and rerun until both the gates and the base project pass (a fix past Tier 2 splits into
@@ -636,26 +655,11 @@ deletion is operator-gated.
 - [x] **SA464 — Read blog and social settings without coercion or copied defaults.**
 - [x] **SA465 — Keep pagination stable when sort values tie.**
 - [x] **SA466 — Clarify form confirmation and notification status.**
-
 - [x] **SA467 — Redirect after successful public form submissions.**
-
+- [x] **SA474 — Accept a read-only preview under rule 17 and detect module names in core path segments.**
 - [x] **SA481 — Gate admin org selection and make "staff implies superuser" executable.**
-
-#### Migration-bound audit work
-
-- [ ] **SA572 — Verify maintenance credentials stay outside the serving service. Tier 2-full, Track 2.**
-  Before migration. **Ownership** DR credential resolver, backups admin dispatch and generated
-  deployment profile. **Scope and acceptance** Restrict the DR resolver and admin dispatch to the
-  established credential boundary. Adopt package-compatible credential validation before the
-  launcher change. Prove a serving worker cannot discover maintenance credentials through inherited
-  settings or dotenv, and an explicitly scoped operator job can still capture. Bounded to existing
-  owner-only access. **Decision** D4, D10.
-  **Audit** A3 D4 D10. **Dependencies** —.
-
 - [x] **SA492 — Reject generated package names that collide with imports or scaffold paths.**
-
 - [x] **SA494 — Keep local configuration outside image builds.**
-
 - [x] **SA498 — Use one owner map for dynamic island outputs.**
 
 #### Publication proof
@@ -723,8 +727,6 @@ deletion is operator-gated.
 
 #### Post-release audit work
 
-- [x] **SA474 — Accept a read-only preview under rule 17 and detect module names in core path segments.**
-
 - [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
   After release. **Ownership** `scripts/tests_module_conventions/*_parity.py` and the top-level
   `scripts/test_*_split_parity.py` / `*_parity.py` controls that name SA267. **Scope and
@@ -733,11 +735,11 @@ deletion is operator-gated.
   controls once every diagnostic they pin is asserted by the rule's own behavior tests; move any
   uncovered case into those tests first. Keep live parity checks and give each kept file a
   one-line reason. The rules' own tests and the module-conventions suite pass unchanged; per-rule
-  branch coverage does not drop; `git grep SA267 -- scripts` returns only kept, justified files;
-  the removed line count is recorded in the task. **Sizing** Test-only deletions across about 21
+  branch coverage does not drop; `git grep SA267 -- scripts` returns only kept, justified files.
+  **Sizing** Test-only deletions across about 21
   files (~8.4k lines), no production change; dispatch in two slices (module conventions, then
-  top-level gates) if review load needs it. **Dependencies** SA490 (SA117 scope-guard tooling
-  deletion). **Gate** Task tier with the module-conventions suite
+  top-level gates) if review load needs it. **Dependencies** SA490, SA397.
+  **Gate** Task tier with the module-conventions suite
   and the gate-registry checks.
   why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
 
@@ -771,12 +773,6 @@ deletion is operator-gated.
   touching user-provided binaries.
   **Audit** T secret-scan-acquisition-temp-leak. **Dependencies** SA397.
 
-- [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 2.**
-  After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
-  the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
-  views against direct serving.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA397, SA573.
-
 - [ ] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
   After release. **Ownership** orgs invitation state transition. **Scope and acceptance** Use one
   locked invitation-state transition for both writers and keep authorization semantics and mail
@@ -788,97 +784,6 @@ deletion is operator-gated.
   Keep preview read-only and apply the entire database set in one transaction. Inject failure after
   an earlier successful write and prove rollback and normal complete promotion.
   **Audit** T orgs-promotion-atomicity C5 G69. **Dependencies** SA528, SA397.
-
-- [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
-  and acceptance** Make choice controls exclusive and reject multiple values, invalid typed values
-  and internal-name collisions at their owner. Preserve boolean and legacy string payload shape.
-  Exercise valid values through both entry points.
-  **Audit** T
-  forms-option-checkbox-single-value,forms-reserved-honeypot-collides-with-field,forms-submit-typed-field-validation
-  C3. **Dependencies** SA397, SA573.
-
-- [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms field template and kit control attributes. **Scope and
-  acceptance** Share the help, error and required attributes with kit rendering. Exercise all
-  configurable controls with keyboard, grouping and browser/server validation.
-  **Audit** T forms-configurable-fields-accessible-feedback C18 C33 G73 A
-  kit-form-markup-two-sources. **Dependencies** SA530, SA397.
-
-- [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 2.**
-  After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
-  scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
-  boundaries and unchanged protected records.
-  **Audit** T forms-retention-unbounded-pk-materialization. **Dependencies** SA530, SA573, SA397.
-
-- [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
-  acceptance** Preserve only policy inputs the analytics owner requires. Test excluded and eligible
-  actors on both request paths while retaining public endpoint permission semantics.
-  **Audit** T analytics-request-policy-conformance C20. **Dependencies** SA530, SA397.
-
-- [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 2.**
-  After release. **Ownership** CRM nested note actions and existing serializer boundary. **Scope and
-  acceptance** Check both parsed bodies are objects before applying authoritative parent context.
-  Reuse the normal validation response and verify authoritative parent and tenant scope are
-  preserved.
-  **Audit** T api-nested-note-object-validation C10. **Dependencies** SA397, SA573.
-
-- [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 2.**
-  After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
-  acceptance** Supply canonical metadata to public pricing and prove the pageload and
-  missing-context checks.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA573, SA397.
-
-- [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 2.**
-  After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
-  the portal control to the existing organization-scoped portal endpoint and the cancellation
-  control to the existing cancellation flow with confirmation. Reuse permission, POST and CSRF
-  behavior. Test both actions as a subscribed owner, denied roles and the unsubscribed view.
-  **Decision** D9.
-  **Audit** T billing-dashboard-subscription-actions C8. **Dependencies** SA535, SA397, SA573.
-
-- [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-fast, Track 2.**
-  After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
-  error boundary. Test invalid input, transient provider failure and valid retry without changing
-  signature handling or event idempotence.
-  **Audit** T billing-webhook-retry-error-class C11. **Dependencies** SA537, SA397.
-
-- [ ] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 2.**
-  After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
-  acceptance** Use the generated object identity and compensate only a definitely failed insertion.
-  Prove concurrent or pre-existing objects survive and retry remains safe.
-  **Audit** T blog-upload-orphan-on-row-save. **Dependencies** SA397, SA573.
-
-- [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 2.**
-  After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
-  acceptance** Capture the cache generation before querying and reject an older generation after
-  withdrawal. Exercise controlled concurrent fill and publication without changing authorization.
-  **Audit** T social-cache-stale-refill-after-unpublish. **Dependencies** SA397, SA573.
-
-- [ ] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 2.**
-  After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
-  acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
-  behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
-  **Audit** C26 G67 D11. **Dependencies** SA397, SA573.
-
-- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 2.**
-  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
-  navigation where current partial swaps cannot update the complete head through the shared
-  contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T blog-taxonomy-navigation-head C19. **Dependencies** SA539, SA551, SA397.
-
-- [ ] **SA556 — Document the Forms admin challenge consistently. Tier 2-fast, Track 2.**
-  After release. **Ownership** Forms README and access contract checks. **Scope and acceptance**
-  Derive the documented status from the supported unauthenticated admin behavior and keep API policy
-  distinct.
-  **Audit** C40. **Dependencies** SA397.
-
-- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
-  After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
-  acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
-  after success and retain deliberate error responses.
-  **Audit** G59. **Dependencies** SA531, SA397.
 
 - [ ] **SA566 — Validate supplied content on bodyless JSON actions. Tier 2-full, Track 2.**
   After release. **Ownership** orgs member removal and invitation revoke, and the shared JSON action
@@ -906,30 +811,6 @@ deletion is operator-gated.
   navigation. **Decision** D7.
   **Audit** C17 G72. **Dependencies** SA568, SA397.
 
-- [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 2.**
-  After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
-  acceptance** Preserve configured provider settings when the module is disabled. Verify the
-  live-provider configuration survives the switch and prove the disabled module refuses sending.
-  **Decision** D11.
-  **Audit** C26 G67 D11. **Dependencies** SA541, SA397.
-
-- [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 2.**
-  After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
-  acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
-  annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** C34 G68. **Dependencies** SA569, SA397.
-
-- [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-fast, Track 2.**
-  After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
-  acceptance** Propagate failure through the existing state owner. Test zero, positive without a
-  provider identifier and disabled service.
-  **Audit** T notifications-zero-send-marked-sent. **Dependencies** SA569, SA397.
-
-- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
-  metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA397, SA501, SA573.
-
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 - [x] **SA450 — Add an explicit source-lost override to the cross-database restore.**
@@ -938,12 +819,9 @@ deletion is operator-gated.
 - [x] **SA456 — List the source-history env site under rule 37 and fix the probe trigger.**
 - [x] **SA468 — Document lost-source recovery and post-purge backups.**
 - [x] **SA469 — Prove which interrupted restore outcomes can be reconciled.**
-
 - [x] **SA470 — Give operators a safe way to reconcile a replay marker.**
-
-- [x] **SA479 — Verify the restore lease when clearing the replay marker.**
-
 - [x] **SA473 — Let a successful retry supersede unresolved restore attempts, and gate every preserved table's migrations.**
+- [x] **SA479 — Verify the restore lease when clearing the replay marker.**
 
 #### Migration-bound audit work
 
@@ -953,42 +831,9 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Handoff (2026-11-20, merged into v90; SA505 stays open)** Saved work is the `wt-track3`
-  commit `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`); it is merged into
-  `v90`, and the round-5 fixes are unreviewed. The full earlier rewrite is parked on
-  `wt-track3-generation` at `bd22f4ac`; SA505 and SA582 are one combined delivery and close
-  together, and SA582's entry carries the combined-delivery boundary. The narrowed delta adds
-  `_operation_admission.py`
-  (confirmed-absence check via `lstat`, refuses non-regular and malformed records, owner resume),
-  with wiring in `_config.py`, `_context.py`, `_delta_gate.py`, `_steps.py`, `_steps_lock.py`,
-  `_apply_intent.py`, `_git_ops.py`, `apply_command.py` and `_module_update*.py`. The shared
-  `LedgerManager.load`, the legacy snapshot read and the update-journal loader open non-blocking,
-  refuse a final-component symlink, a non-regular or unreadable owner record, and a record that
-  disappears after inspection, all with the record path; the update preflight inspects presence
-  with `lstat` and a locked refresh translates ledger errors into a path-specific CLI refusal.
-  The checkpoint read refuses a failed ledger read instead of restarting at step 1. It also adds
-  `test_operation_admission.py`. Existing targets follow read-only load, lock, admission, source
-  reread, intent check, persist. A confirmed fresh target normalizes only after generation proves
-  its prerequisites and before the initial commit, with no amend; a declined or pre-generation
-  refusal leaves the desired YAML untouched.
-  F-001, F-004, F-005, F-006, F-007 and F-010 are resolved. F-002 (fresh-target lock ordering)
-  stays SA582 scope. The later owner-reader and ordering gaps raised by review were addressed
-  through the update-journal presence/write checks, the single-read legacy parser, the moved-target
-  and vanished-state refusals, and the provenance write moved after the desired-source write. The
-  last cycle-2 round-5 corrections are applied but no review round read them.
-  Validation: `make lint` green; CLI mypy green (86 files); focused apply/admission/update suites
-  757 passed; `make test-unit -- --cli` 2903 passed; `make test-unit -- --core` 4884 passed with
-  one pre-existing `test_manifest_loader.py::test_packaged_declaration_loads` failure whose files
-  this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
-  findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
-  16 quality findings that match BASE.
-  **Status: merged into `v90`; SA505 stays open.** The cycle-2 round-5 fixes for F-025, F-028,
-  F-029 and F-030 are unreviewed. SA505 closes only together with SA582, after one combined fresh
-  review is clean.
-  **Next session** Start a new worktree from `v90` (which holds the SA505 delta). Port the SA582
-  parts of `bd22f4ac` on top of it, using that commit as a source and not as a base. Acceptance is
-  the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. One fresh
-  review of the combined SA505+SA582 delta must be clean; then close SA505 and SA582 together.
+  **Status** The SA505 delta is merged into `v90`; its round-5 fixes (F-025, F-028–F-030) are
+  unreviewed. The SA582 port is in progress in `wt-track3`. Acceptance adds F-002, F-025 and
+  F-028–F-030. Close SA505 and SA582 together after one clean review of the combined delta.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -1092,12 +937,9 @@ deletion is operator-gated.
   under the lock before the staged move; preserve a competing owner's files and byte-identical
   recovery data on refusal; clean only apply-owned staging on cancellation. Public tests cover a
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
-  lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; its commit
-  message says SA581, which is Track 2's ID on v90; use it as a source, not as a base).
-  **Dependencies** SA505. **Combined delivery** SA505 is merged into `v90`; start a new worktree
-  from `v90` and port the SA582 parts of `bd22f4ac` on top of it. SA505 and SA582 close only
-  together, after one combined fresh review is clean. The two IDs remain separate for tracking.
-  **Gate** Task tier.
+  lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
+  port from it, never base on it). **Dependencies** SA505; delivered and closed with it (see
+  SA505 **Status**). **Gate** Task tier.
 
 #### Post-release audit work
 
@@ -1130,8 +972,7 @@ deletion is operator-gated.
 - [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
   After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
   (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
-  admin; record the single-service acceptance in `decisions.md`. **Files** an orgs middleware module,
-  its registration, tests, the backups runbook, `decisions.md`. **Acceptance** Marker set → pages
+  admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Marker set → pages
   503 and health check reports it; marker cleared → serving resumes; no extra query when no restore
   ever ran beyond one cheap read. **Dependencies** SA482 and SA397. Prove the maintenance response against an already-running process. M5 uses traffic isolation under SA517. **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
@@ -1253,6 +1094,131 @@ deletion is operator-gated.
   return to the risk stop rule. **Decision** D4.
   **Audit** A1 D4. **Dependencies** SA518, SA397.
 
+### Track 4 — Embedded module behavior after release
+
+#### Post-release audit work
+
+- [ ] **SA556 — Document the Forms admin challenge consistently. Tier 2-fast, Track 4.**
+  After release. **Ownership** Forms README and access contract checks. **Scope and acceptance**
+  Derive the documented status from the supported unauthenticated admin behavior and keep API policy
+  distinct.
+  **Audit** C40. **Dependencies** SA397.
+
+- [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
+  After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
+  and acceptance** Make choice controls exclusive and reject multiple values, invalid typed values
+  and internal-name collisions at their owner. Preserve boolean and legacy string payload shape.
+  Exercise valid values through both entry points.
+  **Audit** T
+  forms-option-checkbox-single-value,forms-reserved-honeypot-collides-with-field,forms-submit-typed-field-validation
+  C3. **Dependencies** SA397, SA573.
+
+- [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
+  After release. **Ownership** Forms field template and kit control attributes. **Scope and
+  acceptance** Share the help, error and required attributes with kit rendering. Exercise all
+  configurable controls with keyboard, grouping and browser/server validation.
+  **Audit** T forms-configurable-fields-accessible-feedback C18 C33 G73 A
+  kit-form-markup-two-sources. **Dependencies** SA530, SA397.
+
+- [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
+  After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
+  scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
+  boundaries and unchanged protected records.
+  **Audit** T forms-retention-unbounded-pk-materialization. **Dependencies** SA530, SA573, SA397.
+
+- [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
+  After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
+  acceptance** Preserve only policy inputs the analytics owner requires. Test excluded and eligible
+  actors on both request paths while retaining public endpoint permission semantics.
+  **Audit** T analytics-request-policy-conformance C20. **Dependencies** SA530, SA397.
+
+- [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
+  After release. **Ownership** CRM nested note actions and existing serializer boundary. **Scope and
+  acceptance** Check both parsed bodies are objects before applying authoritative parent context.
+  Reuse the normal validation response and verify authoritative parent and tenant scope are
+  preserved.
+  **Audit** T api-nested-note-object-validation C10. **Dependencies** SA397, SA573.
+
+- [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
+  After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
+  acceptance** Supply canonical metadata to public pricing and prove the pageload and
+  missing-context checks.
+  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA573, SA397.
+
+- [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
+  After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
+  the portal control to the existing organization-scoped portal endpoint and the cancellation
+  control to the existing cancellation flow with confirmation. Reuse permission, POST and CSRF
+  behavior. Test both actions as a subscribed owner, denied roles and the unsubscribed view.
+  **Decision** D9.
+  **Audit** T billing-dashboard-subscription-actions C8. **Dependencies** SA535, SA397, SA573.
+
+- [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-fast, Track 4.**
+  After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
+  error boundary. Test invalid input, transient provider failure and valid retry without changing
+  signature handling or event idempotence.
+  **Audit** T billing-webhook-retry-error-class C11. **Dependencies** SA537, SA397.
+
+- [ ] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
+  After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
+  acceptance** Use the generated object identity and compensate only a definitely failed insertion.
+  Prove concurrent or pre-existing objects survive and retry remains safe.
+  **Audit** T blog-upload-orphan-on-row-save. **Dependencies** SA397, SA573.
+
+- [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
+  After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
+  acceptance** Capture the cache generation before querying and reject an older generation after
+  withdrawal. Exercise controlled concurrent fill and publication without changing authorization.
+  **Audit** T social-cache-stale-refill-after-unpublish. **Dependencies** SA397, SA573.
+
+- [ ] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
+  After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
+  acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
+  behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
+  **Audit** C26 G67 D11. **Dependencies** SA397, SA573.
+
+- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 4.**
+  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
+  navigation where current partial swaps cannot update the complete head through the shared
+  contract. Prove JS-on, JS-off and history loads agree with direct load.
+  **Audit** T blog-taxonomy-navigation-head C19. **Dependencies** SA539, SA551, SA397.
+
+- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
+  After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
+  acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
+  after success and retain deliberate error responses.
+  **Audit** G59. **Dependencies** SA531, SA397, SA581.
+
+- [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
+  After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
+  the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
+  views against direct serving.
+  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA397, SA573.
+
+- [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
+  After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
+  acceptance** Preserve configured provider settings when the module is disabled. Verify the
+  live-provider configuration survives the switch and prove the disabled module refuses sending.
+  **Decision** D11.
+  **Audit** C26 G67 D11. **Dependencies** SA541, SA397.
+
+- [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
+  After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
+  acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
+  annotated reads, invalid inputs and a rejecting wrapped-read control.
+  **Audit** C34 G68. **Dependencies** SA569, SA397, SA581.
+
+- [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-fast, Track 4.**
+  After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
+  acceptance** Propagate failure through the existing state owner. Test zero, positive without a
+  provider identifier and disabled service.
+  **Audit** T notifications-zero-send-marked-sent. **Dependencies** SA569, SA397.
+
+- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 4.**
+  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
+  metadata contract and prove canonical and missing-context behavior on declared public routes.
+  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA397, SA501, SA573.
+
 ## Out of scope for this release
 
 <a id="out-of-scope"></a>
@@ -1312,6 +1278,7 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. SA575 verifies the accepted backup behavior. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
 | Operator authority seam (arch `operator-authority-multi-path` option 1) | 2 | A support, agency or client staff requirement (anyone besides the platform owner in `/admin`), or the orgs extension migration. One `operator_scope(actor, org, mode, reason)` for admin, VIEW-AS, non-member superuser pages and `operator_access`, one org-precedence resolver, one audit record per entry. Any delegated role needs an approved replacement for the owner-only check and isolated membership, authority and audit tests. |
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
+| Saved-report restore source (arch `restore-source-evidence-unbound`, A7) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). |
 
@@ -1327,10 +1294,12 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447 and
 SA457 above.
 
-**Coverage limits.** Coherence is scoped and partial on the November 20 basis. SA476 runs the restore-reconciliation
-suite and checks the changed migration seams. SA580 covers `packages/U` on the actual candidate.
-The audit's remaining population pairs retain their recorded boundaries. Hosted/deployed behavior
-and both site configurations require same-basis evidence.
+**Coverage limits.** Units not `complete`: arch `operability-cost-and-capacity`,
+`frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules
+B C D G M O R S(pending) T V, cli D E J K O R T, django-commands J, http E F H I K S T V, ui A M O P
+Q R, generated L O R U, deployment B, validation M N, release U, adoption R. Continuation run: none
+scheduled; SA476 covers the changed migration seams and SA580 `packages/U` on the actual candidate.
+Hosted behavior and both site configurations need same-basis evidence.
 
 ## References
 
