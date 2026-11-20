@@ -1914,3 +1914,17 @@ steps:
     title: "Adopt the authorized admin organization selector"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the tenant-admin selector authorizes explicit and retained organization scope (SaaS: platform owner only; outside SaaS: membership), records each switch and denial with actor, organization and path, and refuses a denied add before the database write. A non-superuser account carrying `is_staff` in SaaS mode fails `manage.py check` and the pre-deploy `migrate` with `quickscale_orgs.E007`; clear `is_staff` from every tenant account before the next deploy. The check reads the shipped admin selector, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: sa487-manifest-dev-proxy
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: "frontend/vite.config.ts"
+          contains: "QS_DEV_PROXY_ROUTES"
+        - path: "frontend/src/quickscaleRoutes.ts"
+          contains: "export const QS_DEV_PROXY_ROUTES"
+    title: "Adopt the manifest-derived Vite dev-proxy route list"
+    adoption_steps:
+      - "Compare and adopt the current frontend/vite.config.ts: import `QS_DEV_PROXY_ROUTES` from `./src/quickscaleRoutes`, remove every hand-listed module proxy entry (`/accounts`, `/blog`, `/listings`, `/crm`, `/social`, `/markdownx` and any other module mount), and spread the managed list into `server.proxy`; keep the project-owned core entries (`/admin`, `/healthcheck`, `/_quickscale`, and the `/static` exception) beside it. A module mount added or removed by `quickscale apply` then needs no edit here."
+      - "Run `quickscale apply` (or `quickscale update` when the modules are embedded) from a clean tree to write `frontend/src/quickscaleRoutes.ts`, then run `pnpm dev` and open an installed module's page to confirm the proxy forwards it; run `pnpm build` before serving built assets. The managed file is hash-tracked, so `quickscale status` reports a local edit as drift; `quickscale apply --confirm-contract-adoption` regenerates and records it when the configuration is otherwise unchanged."

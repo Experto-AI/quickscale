@@ -24,6 +24,10 @@ from quickscale_core.generator.ci_environment import (
     render_ci_environment,
     seed_local_environment,
 )
+from quickscale_core.generator.dev_proxy_routes import (
+    DEV_PROXY_ROUTES_RELATIVE_PATH,
+    render_dev_proxy_routes,
+)
 from quickscale_core.generator.island_entries import (
     island_sources,
     load_declared_islands,
@@ -371,6 +375,22 @@ def _write_island_files(project_path: Path, module_names: list[str]) -> None:
     sync_island_files(project_path, load_declared_islands(module_names))
 
 
+def _write_dev_proxy_routes(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed Vite dev-proxy route list (SA487).
+
+    The list names each installed module's manifest-declared URL mount, so the
+    Vite dev server forwards a module page with no hand-written proxy entry.
+    Apply, embed, update, and remove regenerate it from the embedded module
+    set alongside the managed wiring files.
+    """
+    frontend_dir = project_path / "frontend"
+    if not frontend_dir.is_dir():
+        return
+    target_path = project_path / DEV_PROXY_ROUTES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render_dev_proxy_routes(module_names))
+
+
 def _write_kit_styles(project_path: Path) -> None:
     """Write the managed QuickScale UI kit stylesheet (SA367).
 
@@ -401,6 +421,7 @@ def _write_wiring_files(
         write_managed_wiring(package_dir, specs)
         _write_tailwind_sources(project_path, sorted(specs))
         _write_island_files(project_path, sorted(specs))
+        _write_dev_proxy_routes(project_path, sorted(specs))
         _write_kit_styles(project_path)
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)

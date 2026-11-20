@@ -715,7 +715,11 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
     assert "server.middlewares.use" in vite_config
     assert "prependListener(" in vite_config
     assert "return requestHost === frontendOrigin.host" in vite_config
-    assert "'^/static(?:$|/(?!frontend(?:/|$)))':" in vite_config
+    assert (
+        "QS_STATIC_DEV_PROXY_PATTERN = "
+        "'^/static(?:$|/(?!frontend(?:/|$)))'" in vite_config
+    )
+    assert "proxy: quickscaleDevProxy()" in vite_config
     assert "'/static':" not in vite_config
 
 

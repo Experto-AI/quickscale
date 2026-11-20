@@ -295,6 +295,13 @@ class ProjectGenerator:
             sync_island_files,
         )
 
+        # The managed dev-proxy route list (SA487) renders from each selected
+        # module's declared URL mount; apply/update/remove regenerate the same
+        # content from the embedded module set.
+        from quickscale_core.generator.dev_proxy_routes import (
+            render_dev_proxy_routes,
+        )
+
         island_entries = load_declared_islands(self.selected_modules)
 
         # The generated project's user-owned root files carry module-declared
@@ -348,6 +355,10 @@ class ProjectGenerator:
             "tailwind_sources": render_tailwind_sources(
                 self.selected_modules, island_sources(island_entries)
             ),
+            # Managed Vite dev-proxy route list (SA487): each selected
+            # module's manifest-declared URL mount, read by the theme's
+            # user-owned vite.config.ts.
+            "dev_proxy_routes": render_dev_proxy_routes(self.selected_modules),
             # Managed UI kit component classes (SA367), stamped with the
             # rendering version and guarded like every managed theme file.
             "kit_styles": render_kit_styles(),

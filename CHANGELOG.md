@@ -49,6 +49,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     island bundle; a production image ships the built Vite manifest the loader reads. The kit
     React components under `frontend/src/components/kit/` render on the same `qs-` classes as the
     Django partials, and the blog post page ships the documented reading-progress example island.
+  - **The Vite dev proxy follows the module manifests.** A fresh `showcase_react` project emits
+    the managed `frontend/src/quickscaleRoutes.ts` from every installed module's declared URL
+    mount, and the user-owned `frontend/vite.config.ts` imports it for the module prefixes while
+    keeping only the core Django routes; a module mount written as a Vite proxy literal fails the
+    module-conventions gate.
   - **The generated shell renders on the kit.** A fresh `showcase_react` project's
     `templates/base.html` renders its header, main region, flash messages and footer through the
     `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`

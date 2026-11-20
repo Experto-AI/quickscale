@@ -208,7 +208,8 @@ class TestStarterThemeGeneration:
         assert "analytics: path.resolve(__dirname, 'src/analytics.ts')" in vite_config
         assert "index.html" not in vite_config
         assert "'/_quickscale'" in vite_config
-        assert "'/social'" in vite_config
+        assert "QS_DEV_PROXY_ROUTES" in vite_config
+        assert "'/social'" not in vite_config
 
     def test_react_theme_tailwind4_design_layer(self, tmp_path):
         """The design layer is the Tailwind 4 entry with oklch tokens (SA365)."""

@@ -177,6 +177,23 @@ recipient's copy and never writes donor content over it, and
 from the embedded module set under the managed-file hash guard, so a module
 that joins or leaves the project changes only this managed file.
 
+### Managed dev-proxy route list
+
+``frontend/src/quickscaleRoutes.ts`` is the generated project's managed Vite
+dev-proxy route list.  It names every installed module's manifest-declared URL
+mount (``url_includes`` and ``pre_home_url_includes``, normalized to one
+leading slash and no trailing slash), and the user-owned
+``frontend/vite.config.ts`` imports ``QS_DEV_PROXY_ROUTES`` and spreads it
+into ``server.proxy``; the config keeps only the project-owned core prefixes
+(``/admin``, ``/healthcheck``, ``/_quickscale`` and the Django ``/static``
+exception).  Rule 7 rejects a module mount written as a proxy literal in the
+theme config.  It is classified as a recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the embedded module set under the managed-file hash guard, so a module
+that joins or leaves the project changes only this managed file.
+
 ### Managed UI kit stylesheet
 
 ``frontend/src/quickscaleUi.css`` is the generated project's managed QuickScale
@@ -342,7 +359,10 @@ workflow keeps the recipient's copies exactly as generated. The generated
 project refreshes it with its own ``pnpm install`` and the image fails closed
 without it. ``frontend/package.json``
 is not in this category: it is part of the fresh-first identity seam and is
-classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
+classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead. The generated
+``frontend/vite.config.ts`` imports the managed
+``frontend/src/quickscaleRoutes.ts`` for its module proxy prefixes; only the
+core prefixes stay in the user-owned config (SA487).
 
 ### Category U7 — Frontend user-owned source files
  ``frontend/src/index.css``,

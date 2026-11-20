@@ -86,7 +86,8 @@
       "sa402": "Regenerated 2026-11-14 \u2014 the generated pytest suite gains the public-caching acceptance checks: tests/test_public_caching.py requests the cache-safe public pages with QS_PUBLIC_CACHING on and off, checks the anonymous public header and the absence of Set-Cookie, and checks that an authenticated visitor, a session cookie, a CSRF-form page and an unmarked page never get the public header; testproject/settings/base.py gains the off-by-default QS_PUBLIC_CACHING setting. 1 new path and 1 re-hashed path in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
       "sa401b": "Regenerated 2026-11-14 \u2014 the generated workflow gains a warning-only Lighthouse lane over the theme's step-5 public pages, three runs per URL, with the CLI pinned in the step and the reports uploaded as an artifact; the generated frontend emits frontend/e2e/lighthouse-pages.mjs and frontend/e2e/lighthouserc.cjs (SA401 slice b). 2 fixture hashes updated per variant: .github/workflows/ci.yml and frontend/e2e/lighthouserc.cjs; 3 new paths in all three variants: frontend/e2e/lighthouse-pages.mjs, frontend/e2e/lighthouserc.cjs and frontend/e2e/lighthouse-ttfb.cjs. All unrelated paths, hashes, and modes remain authoritative.",
       "sa413-log-redaction": "Regenerated 2026-11-15 \u2014 generated settings wire the shared log redaction filter in base/local/production and production's mail_admins handler uses the redacting error-mail handler (SA413). testproject/settings/{base,local,production}.py hashes updated in all three variants. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa480": "Regenerated 2026-11-20 \u2014 the generated Dockerfile copies poetry.lock as a required build input instead of an optional glob, matching generation's new fail-closed lock requirement (SA480). 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative."
+      "sa480": "Regenerated 2026-11-20 \u2014 the generated Dockerfile copies poetry.lock as a required build input instead of an optional glob, matching generation's new fail-closed lock requirement (SA480). 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa487": "Regenerated 2026-11-20 \u2014 the generated theme emits the managed frontend/src/quickscaleRoutes.ts dev-proxy route list from each installed module's declared URL mount, and frontend/vite.config.ts imports QS_DEV_PROXY_ROUTES instead of hand-listing module mounts (SA487). New generated path in all three variants: frontend/src/quickscaleRoutes.ts; re-hashed per variant: frontend/vite.config.ts. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -329,6 +330,10 @@
       "mode": "644",
       "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
     },
+    "frontend/src/quickscaleRoutes.ts": {
+      "mode": "644",
+      "sha256": "869d28e8814eafeb296e5dec0d3b21ff73c4126c09b4495d24ade6cbc837c146"
+    },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
@@ -355,7 +360,7 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
+      "sha256": "750df16b3c62efe9f858355d1f5d7a460e916a6751af92f39d5cfb75a2fc00f2"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -683,6 +688,10 @@
       "mode": "644",
       "sha256": "6e2934e6667a2e96035c77eb3cac559c2cdd0d09c4002975c917aaa9a6faee3e"
     },
+    "frontend/src/quickscaleRoutes.ts": {
+      "mode": "644",
+      "sha256": "869d28e8814eafeb296e5dec0d3b21ff73c4126c09b4495d24ade6cbc837c146"
+    },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "6c51d401be3039431d93cad0ba49932dddec0486310d6c6dcfaa7477842e4a73"
@@ -709,7 +718,7 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
+      "sha256": "750df16b3c62efe9f858355d1f5d7a460e916a6751af92f39d5cfb75a2fc00f2"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",
@@ -1041,6 +1050,10 @@
       "mode": "644",
       "sha256": "dc770963a02681a97ead917f0440ea35296e97c92ec6b7c5d31be378cc82894b"
     },
+    "frontend/src/quickscaleRoutes.ts": {
+      "mode": "644",
+      "sha256": "8160546923634b2ce95ad068bb268254054cbd95e57b4ec857deca985640faea"
+    },
     "frontend/src/quickscaleSources.css": {
       "mode": "644",
       "sha256": "f516e32dfd7c7bedc794484eda1ef32afed42a09776fe7a74831e4be2592d580"
@@ -1067,7 +1080,7 @@
     },
     "frontend/vite.config.ts": {
       "mode": "644",
-      "sha256": "0bfd54e147028160636ea328e7179c4a790be3b0685dfe1fd1d31a6cb1daeebc"
+      "sha256": "750df16b3c62efe9f858355d1f5d7a460e916a6751af92f39d5cfb75a2fc00f2"
     },
     "frontend/vitest.config.ts": {
       "mode": "644",

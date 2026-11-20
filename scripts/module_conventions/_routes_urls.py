@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from scripts.module_conventions.core import (
     SNAKE_CASE,
@@ -223,6 +225,11 @@ def _url_prefix_collision_violations(corpus: Corpus) -> list[str]:
 THEME_TS_ROOT = "generator/templates/themes/showcase_react/src/"
 THEME_TS_TEST_MARKER = "/test/"
 
+#: Rule 7's dev-proxy scan target: the generated theme's Vite config keeps only
+#: the project-owned core routes; module mounts come from the managed route
+#: list rendered from the manifests (SA487).
+THEME_DEV_PROXY_CONFIG = "generator/templates/themes/showcase_react/vite.config.ts"
+
 
 def _theme_api_literal_violations(corpus: Corpus) -> list[str]:
     """
@@ -255,4 +262,102 @@ def _theme_api_literal_violations(corpus: Corpus) -> list[str]:
                         f"{match.group(0)[1:]!r} is written as a literal; the theme reads "
                         "moduleApiPaths from the seam"
                     )
+    return violations
+
+
+def _declared_proxy_mounts(module: Module) -> list[str]:
+    """
+    Rule 7: the URL mounts the managed dev-proxy route list emits.
+
+    Mirrors ``url_prefixes.declared_url_includes`` over the raw manifest:
+    module-level projections first, then each option derivation's
+    projections.  A static projection contributes its value (or its default
+    when the value is absent), a conditional one every branch plus its
+    default, and a ``direct``/``computed`` one its default.  The dev-proxy
+    scan must see the same mounts the emitter renders, or a default-only or
+    option-scoped mount escapes the literal check.
+    """
+    derivation = module.manifest.get("derivation")
+    if not isinstance(derivation, Mapping):
+        return []
+    projections: list[Any] = list(derivation.get("wiring_projections") or ())
+    option_derivations = derivation.get("option_derivations")
+    if isinstance(option_derivations, Mapping):
+        for option in option_derivations.values():
+            if isinstance(option, Mapping):
+                option_projections = option.get("wiring_projections")
+                if isinstance(option_projections, list):
+                    projections.extend(option_projections)
+    mounts: list[str] = []
+    for projection in projections:
+        if not isinstance(projection, Mapping):
+            continue
+        if projection.get("wiring_field") not in (
+            "pre_home_url_includes",
+            "url_includes",
+        ):
+            continue
+        for entry in _projection_declared_url_values(projection):
+            if (
+                isinstance(entry, (list, tuple))
+                and entry
+                and isinstance(entry[0], str)
+                and entry[0] not in mounts
+            ):
+                mounts.append(entry[0])
+    return mounts
+
+
+def _projection_declared_url_values(projection: Mapping[str, Any]) -> list[Any]:
+    """Return the URL contributions one raw projection can declare."""
+    expression = projection.get("expression")
+    expression = expression if isinstance(expression, Mapping) else {}
+    default = projection.get("default")
+    derivation_type = projection.get("derivation_type", "static")
+    if derivation_type == "static":
+        value = expression.get("value")
+        contributions: Any = value if isinstance(value, list) else default
+    elif derivation_type == "conditional":
+        contributions = []
+        branches = expression.get("branches")
+        if isinstance(branches, Mapping):
+            for branch in branches.values():
+                if isinstance(branch, list):
+                    contributions.extend(branch)
+        if isinstance(default, list):
+            contributions.extend(default)
+    else:
+        contributions = default
+    return contributions if isinstance(contributions, list) else []
+
+
+def _dev_proxy_mount_literal_violations(corpus: Corpus) -> list[str]:
+    """
+    Rule 7 over the theme's Vite dev-proxy table (SA487).
+
+    A module mount written as a proxy path literal repeats the manifest's
+    declaration, so the proxy drifts as soon as a module joins or leaves the
+    project.  The Vite config reads ``QS_DEV_PROXY_ROUTES`` from the managed
+    route list; only the project-owned core prefixes stay in the config.  The
+    trailing lookahead stops a longer segment from matching the mount, and a
+    route-pattern spelling of the mount counts just the same as a bare quote.
+    """
+    text = corpus.core_files.get(THEME_DEV_PROXY_CONFIG)
+    if text is None:
+        return []
+    violations: list[str] = []
+    for module in corpus.modules:
+        for mount in _declared_proxy_mounts(module):
+            if not mount:
+                continue
+            anchor = mount.rstrip("/")
+            pattern = re.compile(rf"""["'`](?:\^)?/{re.escape(anchor)}(?![A-Za-z0-9_.-])""")
+            for match in pattern.finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                violations.append(
+                    f"rule 7: core {THEME_DEV_PROXY_CONFIG}:{line}: module "
+                    f"'{module.name}' mount '/{anchor}' is written as a dev-proxy "
+                    "route literal; the Vite config reads QS_DEV_PROXY_ROUTES from "
+                    "the manifest-derived route list"
+                )
     return violations

@@ -150,10 +150,9 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA484 | Give privilege mode one runtime owner | 1 | — | Required |
-| SA487 | Derive dev-proxy routes from module manifests | 1 | — | Required |
 | SA492 | Reject generated package names that collide with imports or scaffold paths | 2 | — | Required |
 | SA494 | Keep local configuration outside image builds | 2 | — | Required |
-| SA498 | Use one owner map for dynamic island outputs | 2 | SA487 | Required |
+| SA498 | Use one owner map for dynamic island outputs | 2 | — | Required |
 | SA505 | Centralize admission for existing apply and update journals | 3 | — | Required |
 | SA506 | Keep deploy on the settled project snapshot | 3 | SA505 | Required |
 | SA509 | Resolve effective Compose service and namespace once | 3 | — | Required |
@@ -177,7 +176,7 @@ operation or failed release proof that requires early delivery.
 | SA520 | Report a failed selected DR surface at the command boundary | 3 | SA517 | Required |
 | SA526 | Refuse restore when catalog identities collide | 3 | SA517 | Required |
 | SA575 | Document and verify the account and organization restore policy | 3 | SA517, SA526 | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA487, SA494, SA492, SA498 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA494, SA492, SA498 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
@@ -212,12 +211,12 @@ operation or failed release proof that requires early delivery.
 | SA556 | Document the Forms admin challenge consistently | 2 | SA397 | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 3 | SA516, SA509, SA397 | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507, SA397 | Optional |
-| SA560 | Describe the shipped starter and migration boundaries | 1 | SA487, SA397 | Optional |
+| SA560 | Describe the shipped starter and migration boundaries | 1 | SA397 | Optional |
 | SA561 | Print the selected desired config in plan guidance | 3 | SA510, SA397 | Optional |
 | SA562 | Keep the previous CLI install active through failed activation | 1 | SA548, SA397 | Optional |
 | SA563 | Give scanner downloads a clear cleanup owner | 2 | SA397 | Optional |
 | SA566 | Validate supplied content on bodyless JSON actions | 2 | SA397 | Optional |
-| SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA487, SA544, SA397 | Optional |
+| SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA544, SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA475, SA573, SA397 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | SA517, SA573, SA397 | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | SA517, SA526, SA573, SA482, SA397 | Optional |
@@ -268,13 +267,13 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
 | 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
-The first parallel batch can start with SA487 on Track 1, SA502 on Track 2,
+The first parallel batch can start with SA484 on Track 1, SA502 on Track 2,
 and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
-The board balances the pre-migration load (11, 4 and 13 tasks before SA579): Track 2 takes the
+The board balances the pre-migration load (10, 4 and 13 tasks before SA579): Track 2 takes the
 generator emission slices SA492, SA494 and SA498 before its publication lane, which has slack until
 SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
@@ -326,7 +325,7 @@ remain verification scope with SA476 or SA580 as applicable.
   SA572 precedes SA485 on the credential contract and SA517 on maintenance authority. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the ownership inventory from SA498 and the
   migration verification and promotion work from SA499–SA500.
-  SA487 precedes SA498 on emission mapping. SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
+  SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
   adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
@@ -415,14 +414,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   the task). **Dependencies** SA485. **Sizing** Launchers plus one runtime module. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
 
-- [ ] **SA487 — Derive the dev-proxy routes from module manifests. Tier 2-full, Track 1.**
-  Before migration. **Scope** The `vite.config.ts` proxy reads a generated or managed route list built from the
-  manifests' mounts; rule 7 covers it. **Files** the Vite config template, the route-list emitter,
-  `module_conventions/rules_routes.py`, `project_contract.yml`. **Acceptance** analytics, billing,
-  forms, notifications and orgs mounts are proxied; a synthetic module mount appears without a
-  template edit; rule 7 rejects a hand-listed route. **Dependencies** —. Serialize the contract append at merge.
-  **Sizing** One emitter
-  plus one template. **Gate** Task tier plus the generated-project lane. why → arch `upgrade-path-manual-ledger` (proxy drift)
+- [x] **SA487 — Derive the dev-proxy routes from module manifests.**
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
   Before migration. **Scope** Check current audit IDs and changed seams on the integrated migration candidate.
@@ -500,7 +492,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, move that slice before migration or choose a
   supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
   site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 A2 C16 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA487,
+  **Audit** D1 A2 C16 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506,
   SA494, SA492, SA498.
 
 #### Publication proof
@@ -543,7 +535,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   After release. **Ownership** starter documentation, CLI discovery copy and legacy instructions.
   **Scope and acceptance** Describe Django templates and declared islands in current docs. Date
   legacy React migration instructions and keep historical references.
-  **Audit** C32. **Dependencies** SA487, SA397.
+  **Audit** C32. **Dependencies** SA397.
 
 - [ ] **SA562 — Keep the previous CLI install active through failed activation. Tier 2-full, Track 1.**
   After release. **Ownership** scripts/install_global.sh. **Scope and acceptance** Publish a
@@ -559,7 +551,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
   the D1 delivery assumption.
-  **Audit** A2 C17 C22. **Dependencies** SA487, SA544, SA397.
+  **Audit** A2 C17 C22. **Dependencies** SA544, SA397.
 
 - [ ] **SA549 — Derive the generated core floor from the released version. Tier 2-full, Track 1.**
   After release. **Ownership** runtime_pins.py and release floor verifier. **Scope and acceptance**
@@ -699,7 +691,7 @@ deletion is operator-gated.
   website_migration/classification.py. **Scope and acceptance** Represent managed shim families at
   the emitter and consume the classification in migration. Accept independent project islands and
   reject donor shims assigned to the project. Check the actual emitted file set independently.
-  **Audit** C16 G76. **Dependencies** SA487 (emission mapping).
+  **Audit** C16 G76. **Dependencies** —.
 
 #### Publication proof
 

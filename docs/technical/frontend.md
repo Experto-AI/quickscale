@@ -92,8 +92,9 @@ managed `<package>/urls_modules.py`. The managed URLconf composes, in order:
 
 There are no host-rendered shell reservations and no manifest-declared SPA routes. A module's
 server-rendered index keeps its own path; an undelivered path reaches Django's real 404
-(`handler404` in production). A new server-rendered module prefix is added to the Vite dev
-proxy as well, or it 404s under `pnpm dev` while working in production.
+(`handler404` in production). The Vite dev proxy follows the same manifest: the managed
+`frontend/src/quickscaleRoutes.ts` lists every installed module's declared mount, so a new
+server-rendered module prefix works under `pnpm dev` without a proxy edit (SA487).
 
 ---
 
@@ -131,10 +132,11 @@ Contract points, all of which must move together:
 
 In development, Vite listens on `:5173`, serves the stylesheet entry at
 `/static/frontend/src/index.css` under its configured base path, and proxies the Django-owned
-prefixes (`/admin`, `/accounts`, `/blog`, `/listings`, `/crm`, `/social`, Django-owned `/static`
-paths outside `/static/frontend/`, `/healthcheck`, `/markdownx`, `/_quickscale`) to `:8000`.
-`QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN` follow the same rules Vite and Django use;
-`strictPort` is on, and the exact-Host guard rejects a mismatched Host.
+prefixes to `:8000`: the generated `frontend/src/quickscaleRoutes.ts` names every installed
+module's manifest-declared mount, and `vite.config.ts` adds the project-owned core prefixes
+(`/admin`, `/healthcheck`, `/_quickscale`, Django-owned `/static` paths outside
+`/static/frontend/`). `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN` follow the same rules Vite
+and Django use; `strictPort` is on, and the exact-Host guard rejects a mismatched Host.
 
 ---
 
@@ -226,8 +228,9 @@ and TTFB as warnings and uploading the reports as an artifact. `scripts/lint_fro
    services; no business rule lives in JavaScript.
 2. **The server is the page.** Public content, links and filter/pagination URLs render in the
    first response; JavaScript failure is detected, not papered over with a fallback.
-3. **A new URL prefix is a four-place change**: the module URL wiring, the Vite dev proxy, the
-   template or view, and this document.
+3. **A new URL prefix is a three-place change**: the module URL wiring (the manifest), the
+   template or view, and this document. The Vite dev proxy reads the manifest-derived
+   `frontend/src/quickscaleRoutes.ts`, so it needs no edit.
 4. **A new server-rendered module surface extends `base.html` through one flat
    `templates/quickscale_<module>/base.html`.**
 5. **New UI is a template on `quickscale_ui`.** No new SPA pages, no ad-hoc CSS.
@@ -247,6 +250,5 @@ and TTFB as warnings and uploading the reports as an artifact. `scripts/lint_fro
 - **Website migration still carries legacy donor SPA pages.** The migration tool copies a legacy
   donor's `App.tsx` and custom pages when it finds them, because there is no automatic React-to-
   template conversion. The site migrations (SA395/SA396) must move those pages onto templates.
-- **Vite dev proxy duplicates the URL-ownership table** with no gate binding them together.
 - **`manifest: true` is emitted but unused**, leaving the unhashed-filename convention as the
   only thing keeping `{% static %}` references valid.
