@@ -271,10 +271,12 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA487 → SA484 → SA499 → SA500 → SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA577 → SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | SA572 → SA492 → SA494 → SA498 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 | SA474 → SA581 → SA503 → SA504 → SA548 → SA556 → SA563 → SA566 → SA528 → SA529 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA555 → SA564 → SA567 → SA568 → SA527 → SA536 → SA569 → SA557 → SA574 → SA576 |
-| 3 | SA505 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 → SA582 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505 → SA582 → SA509 → SA506 → SA510 → SA515 → SA516 → SA511 → SA512 → SA513 → SA517 → SA520 → SA526 → SA575 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 
 The first parallel batch can start with SA487 on Track 1, SA502 on Track 2,
-and SA505 or SA509 on Track 3. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
+and SA505 or SA509 on Track 3. SA505 and SA582 are one combined delivery: SA582 is chained
+directly after SA505 and the two close together, while the other Track 3 tasks that depend only on
+SA505 remain after them. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
 The board balances the pre-migration load (11, 4 and 13 tasks before SA579): Track 2 takes the
 generator emission slices SA492, SA494 and SA498 before its publication lane, which has slack until
 SA577, and Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
@@ -1020,9 +1022,11 @@ deletion is operator-gated.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
-  **Handoff (2026-11-20, open, not mergeable)** Saved work is branch `wt-track3` (this delta
-  descends from `92b86473`, merged with v90 `1debf8a7`). The full earlier rewrite is parked on
-  `wt-track3-generation` at `bd22f4ac` for SA582. The narrowed delta adds `_operation_admission.py`
+  **Handoff (2026-11-20, open, not mergeable)** Saved work is the `wt-track3` WIP checkpoint
+  `255c553f` (descending from `92b86473`, merged with v90 `1debf8a7`). The full earlier rewrite is
+  parked on `wt-track3-generation` at `bd22f4ac`. SA505 and SA582 are one combined delivery and
+  close together; SA582's entry carries the combined-delivery boundary. The narrowed delta adds
+  `_operation_admission.py`
   (confirmed-absence check via `lstat`, refuses non-regular and malformed records, owner resume),
   with wiring in `_config.py`, `_context.py`, `_delta_gate.py`, `_steps.py`, `_steps_lock.py`,
   `_apply_intent.py`, `_git_ops.py`, `apply_command.py` and `_module_update*.py`. The shared
@@ -1046,9 +1050,11 @@ deletion is operator-gated.
   this delta does not touch; roadmap consistency 21 passed; quality gate only with the BASE
   findings and no delta file over 800 lines. Known pre-existing reds: core `_lock.py:212` mypy and
   16 quality findings that match BASE.
-  **Status: BLOCKED — no fresh review is clean.** The stop rule applies: resume
-  `wt-track3-generation` as one combined SA505 + SA582 change instead of another patch cycle. Do
-  not close SA505 and do not merge into `v90`.
+  **Status: BLOCKED — no fresh review is clean.**
+  **Next session** Start a new worktree from `wt-track3-generation` (`bd22f4ac`), then bring in
+  current `v90` and the `wt-track3` WIP checkpoint `255c553f`. Deliver one change whose acceptance
+  is the SA505 and SA582 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. Done only
+  when one fresh review is clean; then merge into `v90` and close SA505 and SA582 together.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -1154,7 +1160,11 @@ deletion is operator-gated.
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Saved work** branch `wt-track3-generation` (commit `bd22f4ac`; its commit
   message says SA581, which is Track 2's ID on v90; rebase on SA505). **Dependencies** SA505.
-  **Gate** Task tier.
+  **Combined delivery** SA505 and SA582 ship as one change and close together: start from
+  `wt-track3-generation`, bring in current `v90` and the `wt-track3` WIP checkpoint `255c553f`,
+  and carry the SA505 acceptance criteria plus F-002, F-025, F-028, F-029 and F-030. The two IDs
+  remain separate for tracking; close neither before the combined review is clean. **Gate** Task
+  tier.
 
 #### Post-release audit work
 
