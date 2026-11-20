@@ -25,7 +25,9 @@ from quickscale_core.schema.state_schema import (
 
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.utils._dependency_io as _dependency_io
+import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.generator as _generator
+from quickscale_core.generator.runtime_pins import QS_CORE_PIN, QS_UI_PIN
 
 
 def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
@@ -53,16 +55,22 @@ def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
         # authoritative lock. Defer generation's own lock so it cannot chase
         # the unpublished release pins, and restore the caller's setting.
         wheelhouse = _dependency_io._resolve_wheelhouse_dir()
-        if wheelhouse is not None and not _dependency_io._lockstep_wheels_available(
-            wheelhouse
+        if (
+            wheelhouse is not None
+            and not _dependency_sync_ops.lockstep_wheels_available(
+                wheelhouse,
+                {"quickscale-core": QS_CORE_PIN, "quickscale-ui": QS_UI_PIN},
+            )
         ):
             # An explicit wheelhouse is a required candidate input; refuse it
-            # before generation writes the scaffold. An incomplete implicit
-            # install wheelhouse falls back to the ordinary lock path.
+            # before generation writes the scaffold. An incomplete, ambiguous
+            # or incompatible implicit install wheelhouse falls back to the
+            # ordinary lock path.
             if os.environ.get("QS_LOCAL_WHEELHOUSE"):
                 raise _dependency_io.DependencySyncError(
-                    "QS_LOCAL_WHEELHOUSE must contain both quickscale-core and "
-                    f"quickscale-ui wheels; {wheelhouse} does not."
+                    "QS_LOCAL_WHEELHOUSE must contain exactly one version-"
+                    "compatible quickscale-core wheel and one version-compatible "
+                    f"quickscale-ui wheel; {wheelhouse} does not."
                 )
             wheelhouse = None
         previous_skip = os.environ.get("QS_SKIP_POETRY_LOCK")

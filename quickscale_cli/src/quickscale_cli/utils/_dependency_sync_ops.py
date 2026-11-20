@@ -173,6 +173,28 @@ def _version_satisfies_bounded_pin(version: str, pin: str) -> bool:
     return floor <= candidate < ceiling
 
 
+def lockstep_wheels_available(
+    wheelhouse: Path,
+    pins: Mapping[str, str],
+) -> bool:
+    """Return whether *wheelhouse* offers one version-compatible wheel per pin.
+
+    Generation uses this before deferring its own lock, so admission matches
+    the exact-one and bounded-pin rules the dependency sync applies later.
+    """
+    for dependency_name, pin in pins.items():
+        candidates = _dependency_io._find_local_wheel_candidates(
+            wheelhouse,
+            re.sub(r"[-_.]+", "_", dependency_name).lower(),
+        )
+        if len(candidates) != 1:
+            return False
+        version = _wheel_distribution_version(candidates[0].name, dependency_name)
+        if version is None or not _version_satisfies_bounded_pin(version, pin):
+            return False
+    return True
+
+
 def _sync_project_lockstep_dependency(
     project_path: Path,
     dependency_name: str,
