@@ -85,6 +85,21 @@ COMBINED_TEXT = (
     )
 )
 
+CLOSED_TEXT = (
+    COMBINED_TEXT.replace("- [ ] **QST900", "- [x] **QST900")
+    .replace("- [ ] **QST901", "- [x] **QST901")
+    .replace("| QST900 | First delivery | 1 | — | Required |\n", "")
+    .replace("| QST901 | Second delivery | 1 | QST900 | Required |\n", "")
+    .replace(
+        "| QST903 | Later delivery | 1 | QST901 | Optional |",
+        "| QST903 | Later delivery | 1 | — | Optional |",
+    )
+    .replace(
+        "| 1 | QST900+QST901 | yes: no open dependency |",
+        "| 1 | QST900+QST901 | in progress; partial merged |",
+    )
+)
+
 STALE_GROUP_TEXT = (
     ROADMAP_TEXT.replace(
         "| QST901 | Second delivery | 2 | QST900 | Required |",
@@ -181,6 +196,36 @@ def _worktree(tmp_path: Path, track: str = "2") -> tool.Worktree:
     return tool.Worktree(tmp_path / f"quickscale-wt-track{track}", git_dir, f"wt-track{track}")
 
 
+def _git_worktree_with_roadmap(tmp_path: Path, track: str = "1") -> tool.Worktree:
+    worktree = _git_worktree(tmp_path, track)
+    path = worktree.path / "docs/technical/roadmap.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(ROADMAP_TEXT)
+    subprocess.run(
+        ["git", "-C", str(worktree.path), "add", str(path)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(worktree.path),
+            "-c",
+            "user.email=tests@example.com",
+            "-c",
+            "user.name=Tests",
+            "commit",
+            "-m",
+            "roadmap",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "-C", str(worktree.path), "branch", "-f", "v90", "HEAD"], check=True)
+    return worktree
+
+
 def _git_worktree(tmp_path: Path, track: str = "1") -> tool.Worktree:
     repo = tmp_path / f"quickscale-wt-track{track}"
     repo.mkdir()
@@ -245,6 +290,249 @@ def test_ready_uses_the_written_queue(tmp_path: Path) -> None:
     assert report["tracks"][0]["head"] is None
     synced = state.sync_text(stale, claims={}, running={})
     assert "| 1 | — | QST900 | QST903 |" in synced
+
+
+def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
+    tmp_path: Path,
+) -> None:
+    worktree = _git_worktree_with_roadmap(tmp_path)
+    path = worktree.path / "docs/technical/roadmap.md"
+    generated = path.read_text().replace("| 1 | — | QST900 | — |", "| 1 | — | QST900 | QST903 |")
+    path.write_text(generated)
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "IDLE"
+    path.write_text(
+        generated.replace(
+            "Before publication. **Files** `shared.py`.",
+            "Before publication. **Files** `shared.py`. edited",
+        )
+    )
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "RUNNING"
+    path.write_text(
+        generated.replace(
+            "| 2 | QST901 | yes: no open dependency | — | — | — | — |",
+            "| 2 | QST901 | yes: no open dependency | — | extra proof | — | — |",
+        )
+    )
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "RUNNING"
+    body = generated.replace(
+        "Before publication. **Files** `shared.py`.",
+        "Before publication. **Files** `shared.py`. staged",
+    )
+    path.write_text(body)
+    subprocess.run(
+        ["git", "-C", str(worktree.path), "add", str(path)],
+        check=True,
+        capture_output=True,
+    )
+    path.write_text(generated)
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "RUNNING"
+    path.write_text(generated)
+    subprocess.run(
+        ["git", "-C", str(worktree.path), "reset", "-q", "HEAD", str(path)],
+        check=True,
+        capture_output=True,
+    )
+    (worktree.path / "scripts").mkdir()
+    (worktree.path / "scripts/x.py").write_text("x")
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "RUNNING"
+
+
+def test_ready_ignores_a_generated_post_closure_successor(tmp_path: Path) -> None:
+    worktree = _git_worktree_with_roadmap(tmp_path)
+    path = worktree.path / "docs/technical/roadmap.md"
+    path.write_text(CLOSED_TEXT)
+    subprocess.run(
+        ["git", "-C", str(worktree.path), "add", str(path)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(worktree.path),
+            "-c",
+            "user.email=tests@example.com",
+            "-c",
+            "user.name=Tests",
+            "commit",
+            "-m",
+            "closed",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "-C", str(worktree.path), "branch", "-f", "v90", "HEAD"], check=True)
+    synced = state.sync_text(CLOSED_TEXT, claims={}, running={})
+    assert tool._diff_confined_to_generated(CLOSED_TEXT, synced) is True
+    path.write_text(synced)
+    report = tool.ready_report(
+        state.parse(synced),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["head"] == "QST903"
+    assert report["tracks"][0]["status"] == "IDLE"
+
+
+def test_ready_treats_a_worktree_recorded_marker_as_running(tmp_path: Path) -> None:
+    worktree = _git_worktree_with_roadmap(tmp_path)
+    path = worktree.path / "docs/technical/roadmap.md"
+    path.write_text(
+        path.read_text().replace(
+            "| 1 | QST900 | yes: no open dependency |",
+            "| 1 | QST900+QST901 | in progress; partial merged |",
+        )
+    )
+    report = tool.ready_report(
+        state.parse(ROADMAP_TEXT),
+        tracked={"shared.py", "other.py"},
+        worktrees=[worktree],
+        now=NOW,
+    )
+    assert report["tracks"][0]["status"] == "RUNNING"
+
+
+def test_recorded_progress_does_not_transfer_to_a_successor() -> None:
+    rows = {"QST903": state.Row("QST903", "", "1", (), "Required")}
+    roadmap = state.Roadmap(
+        lines=(),
+        rows=rows,
+        entries={},
+        open_ids=("QST903",),
+        board={
+            "1": ("QST903", "—", "—"),
+            "2": ("—", "—", "—"),
+            "3": ("—", "—", "—"),
+            "4": ("—", "—", "—"),
+        },
+        board_lines={},
+        state_cells={
+            "1": ("1", "QST900+QST901", "in progress; partial merged", "—", "—", "—", "—"),
+            "2": ("2", "—", "—", "—", "—", "—", "—"),
+            "3": ("3", "—", "—", "—", "—", "—", "—"),
+            "4": ("4", "—", "—", "—", "—", "—", "—"),
+        },
+        state_lines={},
+        diagram_lines={},
+        next_line=0,
+    )
+    assert state.recorded_marker(roadmap, "1") is None
+    roadmap.state_cells["1"] = (
+        "1",
+        "QST903",
+        "in progress; partial merged",
+        "—",
+        "—",
+        "—",
+        "—",
+    )
+    assert state.recorded_marker(roadmap, "1") == "in progress; partial merged"
+
+
+def test_sync_keeps_the_recorded_delivery_on_a_split_queue() -> None:
+    split = COMBINED_TEXT.replace(
+        "| 1 | — | QST900+QST901 | — |", "| 1 | — | QST900 → QST901 | — |"
+    ).replace(
+        "| 1 | QST900+QST901 | yes: no open dependency |",
+        "| 1 | QST900+QST901 | in progress; partial merged |",
+    )
+    synced = state.sync_text(split, claims={}, running={"1": "in progress; partial merged"})
+    assert "| 1 | QST900+QST901 | in progress; partial merged |" in synced
+    assert state.check_sync(synced)[0] == 0
+
+
+def test_recorded_delivery_conflict_raises() -> None:
+    rows = {
+        "QST900": state.Row("QST900", "", "1", (), "Required"),
+        "QST901": state.Row("QST901", "", "1", ("QST900",), "Required"),
+        "QST903": state.Row("QST903", "", "1", (), "Required"),
+    }
+    roadmap = state.Roadmap(
+        lines=(),
+        rows=rows,
+        entries={},
+        open_ids=("QST900", "QST901", "QST903"),
+        board={
+            "1": ("QST903", "—", "—"),
+            "2": ("—", "—", "—"),
+            "3": ("—", "—", "—"),
+            "4": ("—", "—", "—"),
+        },
+        board_lines={},
+        state_cells={
+            "1": ("1", "QST900+QST901", "in progress; partial merged", "—", "—", "—", "—"),
+            "2": ("2", "—", "—", "—", "—", "—", "—"),
+            "3": ("3", "—", "—", "—", "—", "—", "—"),
+            "4": ("4", "—", "—", "—", "—", "—", "—"),
+        },
+        state_lines={},
+        diagram_lines={},
+        next_line=0,
+    )
+    with pytest.raises(state.RoadmapError, match="reconcile the board"):
+        state.recorded_marker(roadmap, "1")
+
+
+def test_recorded_delivery_survives_a_split_queue_head() -> None:
+    rows = {
+        "QST900": state.Row("QST900", "", "1", (), "Required"),
+        "QST901": state.Row("QST901", "", "1", ("QST900",), "Required"),
+    }
+    roadmap = state.Roadmap(
+        lines=(),
+        rows=rows,
+        entries={},
+        open_ids=("QST900", "QST901"),
+        board={
+            "1": ("QST900", "—", "—"),
+            "2": ("—", "—", "—"),
+            "3": ("—", "—", "—"),
+            "4": ("—", "—", "—"),
+        },
+        board_lines={},
+        state_cells={
+            "1": ("1", "QST900+QST901", "in progress; partial merged", "—", "—", "—", "—"),
+            "2": ("2", "—", "—", "—", "—", "—", "—"),
+            "3": ("3", "—", "—", "—", "—", "—", "—"),
+            "4": ("4", "—", "—", "—", "—", "—", "—"),
+        },
+        state_lines={},
+        diagram_lines={},
+        next_line=0,
+    )
+    assert state.recorded_marker(roadmap, "1") == "in progress; partial merged"
 
 
 def test_ready_does_not_group_separate_queue_entries() -> None:
@@ -355,6 +643,45 @@ def test_claim_release_reclaim_uses_one_persistent_lock(tmp_path: Path) -> None:
     assert second.ticket == "QST902"
     assert (worktree.git_dir / "track-active.lock").exists()
     assert (worktree.git_dir / "track-active").read_text().startswith("QST902 ")
+
+
+def test_claim_refuses_a_different_delivery_while_one_is_recorded(
+    tmp_path: Path,
+) -> None:
+    recorded = ROADMAP_TEXT.replace(
+        "| 1 | QST900 | yes: no open dependency |",
+        "| 1 | QST900 | in progress; partial merged |",
+    )
+    worktree = _worktree(tmp_path, "1")
+    roadmap = state.parse(recorded)
+    with pytest.raises(tool.ClaimError, match="records QST900 in progress"):
+        tool.claim_track("1", "QST903", roadmap, [worktree], now=NOW)
+    claim = tool.claim_track("1", "QST900", roadmap, [worktree], now=NOW)
+    assert claim.ticket == "QST900"
+
+
+def test_claim_refuses_a_successor_on_a_split_combined_queue(tmp_path: Path) -> None:
+    split = COMBINED_TEXT.replace(
+        "| 1 | — | QST900+QST901 | — |", "| 1 | — | QST900 → QST901 | — |"
+    ).replace(
+        "| 1 | QST900+QST901 | yes: no open dependency |",
+        "| 1 | QST900+QST901 | in progress; partial merged |",
+    )
+    worktree = _worktree(tmp_path, "1")
+    roadmap = state.parse(split)
+    with pytest.raises(tool.ClaimError, match=r"records QST900\+QST901 in progress"):
+        tool.claim_track("1", "QST903", roadmap, [worktree], now=NOW)
+    claim = tool.claim_track("1", "QST900+QST901", roadmap, [worktree], now=NOW)
+    assert claim.ticket == "QST900+QST901"
+
+
+def test_claim_refuses_an_empty_fresh_marker(tmp_path: Path) -> None:
+    worktree = _worktree(tmp_path)
+    path = worktree.git_dir / "track-active"
+    path.write_text("")
+    os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+    with pytest.raises(tool.ClaimError, match="unreadable"):
+        tool.claim_track("2", "QST901", state.parse(ROADMAP_TEXT), [worktree], now=NOW)
 
 
 def test_claim_rejects_wrong_track_and_closed_ticket(tmp_path: Path) -> None:
@@ -509,6 +836,23 @@ def test_release_restores_readiness_after_a_claim_marker() -> None:
         now=NOW,
     )
     assert report["tracks"][0]["status"] == "IDLE"
+
+
+def test_explicit_progress_wins_over_a_live_claim() -> None:
+    recorded = ROADMAP_TEXT.replace(
+        "| 1 | QST900 | yes: no open dependency |",
+        "| 1 | QST900 | in progress; partial merged |",
+    )
+    claim = state.Claim("QST900", "quickscale-wt-track1", Path("claim"), 0.0, True)
+    synced = state.sync_text(
+        recorded, claims={"1": claim}, running={"1": "in progress; partial merged"}
+    )
+    assert "in progress; partial merged" in synced
+    assert "in progress in `quickscale-wt-track1`" not in synced
+    assert state.check_sync(synced)[0] == 0
+    worktree = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
+    markers = tool.state_markers(state.parse(recorded), {"1": claim}, [worktree], "v90", NOW)
+    assert markers["1"] == "in progress; partial merged"
 
 
 def test_sync_preserves_a_combined_delivery_and_its_running_state() -> None:

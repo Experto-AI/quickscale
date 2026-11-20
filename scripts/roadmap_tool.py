@@ -26,6 +26,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from _roadmap_state import (
@@ -38,6 +39,7 @@ from _roadmap_state import (
     check_sync,
     open_dependencies,
     parse,
+    recorded_marker,
     recorded_progress,
     sync_text,
     validate,
@@ -45,6 +47,7 @@ from _roadmap_state import (
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROADMAP = ROOT / "docs/technical/roadmap.md"
+ROADMAP_RELATIVE = DEFAULT_ROADMAP.relative_to(ROOT).as_posix()
 CLAIM_HOURS = 12
 FIELD_RE = re.compile(
     r"\*\*(Files|Ownership)\*\*(.*?)(?=\*\*[A-Za-z][^*\n]*\*\*|\n\s*\n|$)",
@@ -133,7 +136,7 @@ def read_claim(worktree: Worktree, now: datetime) -> Claim | None:
     except FileNotFoundError:
         return None
     fields = content.split()
-    ticket = fields[0] if fields else ""
+    ticket = fields[0] if fields else "unreadable"
     moment = datetime.fromtimestamp(modified, tz=UTC)
     age = max(0.0, (now - moment).total_seconds())
     return Claim(
@@ -158,14 +161,7 @@ def current_claims(worktrees: list[Worktree], now: datetime | None = None) -> di
     return claims
 
 
-def claim_track(
-    track: str,
-    ticket: str,
-    roadmap: Roadmap,
-    worktrees: list[Worktree],
-    now: datetime | None = None,
-) -> Claim:
-    moment = now or datetime.now(UTC)
+def _claim_target(track: str, ticket: str, roadmap: Roadmap) -> None:
     tickets = [item.strip() for item in ticket.split("+") if item.strip()]
     if not tickets:
         raise ClaimError("empty ticket")
@@ -175,6 +171,27 @@ def claim_track(
             raise ClaimError(f"unknown or closed ticket: {item}")
         if row.track != track:
             raise ClaimError(f"{item} is on Track {row.track}, not Track {track}")
+    recorded = recorded_marker(roadmap, track)
+    if recorded is None:
+        return
+    recorded_delivery = roadmap.state_cells[track][1]
+    recorded_ids = {item.strip() for item in recorded_delivery.split("+") if item.strip()}
+    if recorded_ids and recorded_ids != set(tickets):
+        raise ClaimError(
+            f"Track {track} records {recorded_delivery} in progress; "
+            "claim that delivery or clear the recorded state first"
+        )
+
+
+def claim_track(
+    track: str,
+    ticket: str,
+    roadmap: Roadmap,
+    worktrees: list[Worktree],
+    now: datetime | None = None,
+) -> Claim:
+    moment = now or datetime.now(UTC)
+    _claim_target(track, ticket, roadmap)
     worktree = worktree_for_track(track, worktrees)
     if worktree is None:
         raise ClaimError(f"no worktree named for Track {track}")
@@ -193,8 +210,8 @@ def claim_track(
                 if modified is not None
                 else None
             )
-            existing = content.split()[0] if content.split() else ""
-            if content and age is not None and age < CLAIM_HOURS * 3600:
+            existing = content.split()[0] if content.split() else "unreadable"
+            if age is not None and age < CLAIM_HOURS * 3600:
                 raise ClaimError(
                     f"Track {track} is claimed by {existing} ({_age(age)} old) in {path}"
                 )
@@ -230,6 +247,93 @@ def _age(seconds: float) -> str:
     return f"{hours}h{minutes:02d}m"
 
 
+def _diff_confined_to_generated(old_text: str, new_text: str) -> bool:
+    """Return True when the diff touches only generated board fields."""
+    try:
+        old = parse(old_text)
+        new = parse(new_text)
+    except AssertionError, RoadmapError:
+        return False
+    allowed_old = {*old.board_lines.values(), *old.diagram_lines.values(), old.next_line}
+    allowed_new = {*new.board_lines.values(), *new.diagram_lines.values(), new.next_line}
+    track_old = {old.state_lines[track]: track for track in TRACKS}
+    track_new = {new.state_lines[track]: track for track in TRACKS}
+
+    def state_allowed(
+        old_cells: tuple[str, ...],
+        new_cells: tuple[str, ...],
+        new_open: tuple[str, ...],
+    ) -> bool:
+        if (old_cells[3], old_cells[4], old_cells[5]) != (
+            new_cells[3],
+            new_cells[4],
+            new_cells[5],
+        ):
+            return False
+        old_explicit = recorded_progress(old_cells[2])
+        new_explicit = recorded_progress(new_cells[2])
+        if not old_explicit and not new_explicit:
+            return True
+        if old_explicit and not new_explicit:
+            recorded = {item.strip() for item in old_cells[1].split("+") if item.strip()}
+            if not any(ticket in new_open for ticket in recorded):
+                return True
+            return False
+        if not old_explicit and new_explicit:
+            return False
+        return old_cells[1] == new_cells[1] and old_cells[2] == new_cells[2]
+
+    def allowed(index: int, allowed_lines: set[int], track_by_line: dict[int, str]) -> bool:
+        if index in allowed_lines:
+            return True
+        track = track_by_line.get(index)
+        if track is None:
+            return False
+        return state_allowed(
+            old.state_cells[track],
+            new.state_cells[track],
+            new.open_ids,
+        )
+
+    matcher = SequenceMatcher(None, old_text.splitlines(), new_text.splitlines())
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        for index in range(old_start, old_end):
+            if not allowed(index, allowed_old, track_old):
+                return False
+        for index in range(new_start, new_end):
+            if not allowed(index, allowed_new, track_new):
+                return False
+    return True
+
+
+def _roadmap_only_generated_change(worktree: Worktree) -> bool:
+    """Return True when both worktree and index roadmap edits are generated-only."""
+    path = worktree.path / ROADMAP_RELATIVE
+    try:
+        head = _run_git(worktree.path, "show", f"HEAD:{ROADMAP_RELATIVE}")
+        worktree_text = path.read_text(encoding="utf-8")
+        index_text = _run_git(worktree.path, "show", f":{ROADMAP_RELATIVE}")
+    except OSError, GitError:
+        return False
+    if not _diff_confined_to_generated(head, worktree_text):
+        return False
+    return index_text == head or _diff_confined_to_generated(head, index_text)
+
+
+def _worktree_changes(worktree: Worktree) -> list[str]:
+    """Dirty paths except a roadmap change confined to its generated regions."""
+    lines = _run_git(worktree.path, "status", "--porcelain").splitlines()
+    changes: list[str] = []
+    for line in lines:
+        path = line[3:].strip()
+        if path == ROADMAP_RELATIVE and _roadmap_only_generated_change(worktree):
+            continue
+        changes.append(line)
+    return changes
+
+
 def _running_evidence(
     track: str, worktrees: list[Worktree], base: str, now: datetime
 ) -> tuple[bool, str]:
@@ -239,15 +343,37 @@ def _running_evidence(
     claim = read_claim(worktree, now)
     if claim is not None and claim.fresh:
         return True, (f"fresh claim {claim.ticket} ({_age(claim.age_seconds)}) in {worktree.path}")
-    dirty = _run_git(worktree.path, "status", "--porcelain")
-    if dirty.strip():
-        return True, (f"dirty tree ({len(dirty.splitlines())} path(s)) in {worktree.path}")
+    changes = _worktree_changes(worktree)
+    if changes:
+        return True, (f"dirty tree ({len(changes)} path(s)) in {worktree.path}")
     ahead = _run_git(worktree.path, "rev-list", "--count", f"{base}..HEAD").strip()
     if ahead and ahead != "0":
         return True, f"{ahead} commit(s) not on {base} in {worktree.path}"
     if claim is not None:
         return False, (f"stale claim {claim.ticket} ({_age(claim.age_seconds)}) in {worktree.path}")
     return False, f"idle in {worktree.path}"
+
+
+def state_markers(
+    roadmap: Roadmap,
+    claims: dict[str, Claim],
+    worktrees: list[Worktree],
+    base: str,
+    now: datetime,
+) -> dict[str, str]:
+    """Explicit recorded progress wins over a live claim or Git evidence."""
+    running: dict[str, str] = {}
+    for track in TRACKS:
+        recorded = recorded_marker(roadmap, track)
+        if recorded is not None:
+            running[track] = recorded
+            continue
+        if track in claims:
+            continue
+        marker = _running_marker(track, worktrees, base, now)
+        if marker is not None:
+            running[track] = marker
+    return running
 
 
 def _running_marker(track: str, worktrees: list[Worktree], base: str, now: datetime) -> str | None:
@@ -257,8 +383,8 @@ def _running_marker(track: str, worktrees: list[Worktree], base: str, now: datet
     claim = read_claim(worktree, now)
     if claim is not None and claim.fresh:
         return None
-    dirty = _run_git(worktree.path, "status", "--porcelain")
-    if dirty.strip():
+    changes = _worktree_changes(worktree)
+    if changes:
         return f"in progress in `{worktree.path.name}` (dirty tree)"
     ahead = _run_git(worktree.path, "rev-list", "--count", f"{base}..HEAD").strip()
     if ahead and ahead != "0":
@@ -297,11 +423,13 @@ def ready_report(
             if phase:
                 head = phase[0]
                 break
+        recorded = recorded_marker(roadmap, track)
+        if recorded is not None and head is not None:
+            head = roadmap.state_cells[track][1]
         deps = open_dependencies(head, roadmap) if head is not None else []
         running, evidence = _running_evidence(track, worktrees, base, moment)
-        marker = roadmap.state_cells[track][2]
-        if not running and recorded_progress(marker):
-            running, evidence = True, f"roadmap records: {marker}"
+        if not running and recorded is not None:
+            running, evidence = True, f"roadmap records: {recorded}"
         tracks.append(
             {
                 "track": track,
@@ -419,17 +547,7 @@ def main(argv: list[str] | None = None) -> int:
             base = base_branch(worktrees)
             claims = current_claims(worktrees)
             moment = datetime.now(UTC)
-            running = {}
-            for track in TRACKS:
-                if track in claims:
-                    continue
-                marker = _running_marker(track, worktrees, base, moment)
-                if marker is None:
-                    existing = roadmap.state_cells[track][2]
-                    if recorded_progress(existing):
-                        marker = existing
-                if marker is not None:
-                    running[track] = marker
+            running = state_markers(roadmap, claims, worktrees, base, moment)
             updated = sync_text(text, claims=claims, running=running)
             if updated == text:
                 print("roadmap board: ok")

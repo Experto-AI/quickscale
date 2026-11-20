@@ -417,6 +417,24 @@ def _head(queues: dict[str, list[list[str]]], track: str) -> str | None:
     return None
 
 
+def recorded_marker(roadmap: Roadmap, track: str) -> str | None:
+    """Return the explicit marker while its recorded delivery still owns the head."""
+    cell = roadmap.state_cells[track][2]
+    if not recorded_progress(cell):
+        return None
+    recorded_cell = roadmap.state_cells[track][1]
+    recorded_ids = _ids(recorded_cell)
+    if not recorded_ids or not any(ticket in roadmap.open_ids for ticket in recorded_ids):
+        return None
+    head = _head(board_queues(roadmap), track)
+    if head is None or not set(_ids(head)) <= set(recorded_ids):
+        raise RoadmapError(
+            f"Track {track} records {recorded_cell} in progress but the written "
+            f"queue head is {head or '—'}; reconcile the board"
+        )
+    return cell
+
+
 def open_dependencies(token: str, roadmap: Roadmap) -> list[str]:
     members = _ids(token)
     deps: list[str] = []
@@ -442,14 +460,20 @@ def _state_values(
     running: dict[str, str],
 ) -> tuple[str, str, str]:
     head = _head(queues, track) or "—"
+    recorded = recorded_marker(roadmap, track)
+    if recorded is not None and head != "—":
+        head = roadmap.state_cells[track][1]
     deps = open_dependencies(head, roadmap) if head != "—" else []
+    explicit = running.get(track)
     claim = claims.get(track)
-    if claim is not None:
+    if explicit is not None and recorded_progress(explicit):
+        can_start = explicit
+    elif claim is not None:
         can_start = f"in progress in `{claim.worktree}`"
         if claim.ticket != head:
             can_start += f" ({claim.ticket})"
-    elif track in running:
-        can_start = running[track]
+    elif explicit is not None:
+        can_start = explicit
     elif head == "—":
         can_start = "no queued work"
     elif deps:
@@ -500,11 +524,13 @@ def sync_text(text: str, *, claims: dict[str, Claim], running: dict[str, str]) -
 def check_sync(text: str) -> tuple[int, str]:
     """Return (status, diff). Status 1 when the claim-independent board is stale."""
     roadmap = parse(text)
-    running = {
-        track: roadmap.state_cells[track][2]
-        for track in TRACKS
-        if roadmap.state_cells[track][2].startswith("in progress")
-    }
+    running: dict[str, str] = {}
+    for track in TRACKS:
+        marker = recorded_marker(roadmap, track)
+        if marker is not None:
+            running[track] = marker
+        elif roadmap.state_cells[track][2].startswith("in progress in "):
+            running[track] = roadmap.state_cells[track][2]
     try:
         expected = sync_text(text, claims={}, running=running)
     except SyncError as error:
