@@ -270,6 +270,7 @@ a join and reads the merged files.
 
 The first parallel batch can start with SA498 or SA502 on Track 2 and SA505 or SA509 on Track 3; Track 1's SA499 starts once SA509 lands. SA505 and SA582 are one combined delivery: SA582 is chained directly after SA505 and the two close together, while the other Track 3 tasks that depend only on SA505 remain after them. Track 2 can work on coverage and exact-artifact release proof alongside Tracks 1 and 3.
 The board balances the pre-migration load (9, 2 and 13 tasks before SA579): Track 2's ready pre-migration slice SA498 and its publication lane SA502 can run in either order, and the publication lane has slack until SA577; Track 3 takes the SA575 restore policy after SA526. Track 3 runs SA509 early to unblock SA499.
+Track 1 is idle until SA509 lands for SA499 or SA572 lands for SA485; its remaining slices share those prerequisites or one another, so no reorder, split or cross-track move is safe.
 The publication-only dependencies join the site migrations at SA397. Coordinate checks that
 consume the same workflows or generated outputs on the merged revision. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial to carry the smaller site's
 findings into the larger site's rollout.
