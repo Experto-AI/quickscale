@@ -702,6 +702,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
     track's next item, open dependencies and file overlaps, writes the board's queues, diagram
     and track states back into the roadmap, and owns the roadmap consistency controls.
+  - **Audit links are checked against the roadmap.** `scripts/roadmap_tool.py check-audits` fails
+    when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
+    and when a task audit field, decision source, Deferred table or audit section cites a slug
+    absent from every audit index or audit prose.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
