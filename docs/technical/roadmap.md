@@ -246,8 +246,7 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA501, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
-| QST2 | Check audit and roadmap finding links | 2 | — | Optional |
-| QST3 | Keep the roadmap board current through the tool | 2 | QST2 | Optional |
+| QST3 | Keep the roadmap board current through the tool | 2 | — | Optional |
 | QST4 | Remove ticket IDs from shipped surfaces | 2 | QST3 | Optional |
 | QST5 | Remove ticket IDs from package source | 2 | QST3 | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | QST3 | Optional |
@@ -267,23 +266,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | QST2 → QST3 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | QST3 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA485 → SA486 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: QST2 → QST3 ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
+Track 2: QST3 ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA517 → SA526 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA485 (Track 1), QST2 (Track 2), SA517 (Track 4)
+Next ready work: SA485 (Track 1), QST3 (Track 2), SA517 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA485 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | QST2 | yes: no open dependency | — | task tier | after review, serialized queue | — |
+| 2 | QST3 | yes: no open dependency | — | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA517 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
@@ -300,17 +299,15 @@ the integrated candidate. Site migrations stay serial.
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
-| A1 · Recovery lifecycle | A writer must retain operation authority through its commit. SA515/SA517/SA526 bound M5 to compatible targets and isolated maintenance with proved writer termination. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
-| A2 · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485 and SA486, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
-| A3 · Privileged database roles | SA572 keeps credential resolution and generated serving on the restricted path, with maintenance in explicitly scoped jobs; SA485 removes the remaining inherited credential from the launcher. |
-| A4 · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
-| A5 · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| A6 · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. SA515/SA517/SA526 bound M5 to compatible targets and isolated maintenance with proved writer termination. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | Move runtime and route policy behind package calls and managed output in SA485 and SA486, then expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
+| `privilege-mode-multi-decider` · Privileged database roles | SA572 keeps credential resolution and generated serving on the restricted path, with maintenance in explicitly scoped jobs; SA485 removes the remaining inherited credential from the launcher. |
+| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
+| `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
 
-A7 (`restore-source-evidence-unbound`) is a watch under Deferred and monitored. Task references
-use stable architecture IDs or the November 20 ranks A1–A7, technical IDs or numbers T19–T36,
-coherence items C1–C40 and coherence gaps G59–G79. A named adjacent finding can share the same
-task when it has the same owner and proof. G77 stays a coverage watch. SA478 keeps the three rule
+The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
+finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
 37 exception retirements. SA475 carries the historical module help witness.
 
 Tier 2-full covers bounded caller discovery, integration or state planning. Tier 2-fast
@@ -446,34 +443,34 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   acceptance** Use one formatter policy for access and app logging. Assert bounded route data
   without sensitive request targets or referrers in emitted access output. Keep access events
   useful.
-  **Audit** T24, architecture access-log red flag. **Dependencies** SA486.
+  **Audit** `generated-gunicorn-logs-sensitive-urls`, architecture access-log red flag. **Dependencies** SA486.
 
 - [ ] **SA495 — Prove effective production bootstrap in readiness. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated URLconf, predeploy bootstrap and runtime readiness.
   **Scope and acceptance** Share the cache bootstrap prerequisite across initialization and
   readiness. Check missing database-cache table with current migrations, healthy database cache and
   Redis. Keep process liveness database-free. **Decision** D8.
-  **Audit** T production-readiness-predeploy-cache C6 G79 D8. **Dependencies** SA486.
+  **Audit** T `production-readiness-predeploy-cache` D8. **Dependencies** SA486.
 
 - [ ] **SA496 — Bind image policy to the configured media origin. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated settings and storage runtime policy. **Scope and
   acceptance** Derive the exact allowed origin through the existing settings seam or document a
   required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
   D10.
-  **Audit** T generated-csp-blocks-cloud-media D10. **Dependencies** SA486, SA495.
+  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** SA486, SA495.
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
   acceptance** Resolve enabled account links by name. Test all supported Auth present and absent
   variants on rendered pages.
-  **Audit** T starter-auth-links-by-route C9 G70. **Dependencies** SA495.
+  **Audit** T `starter-auth-links-by-route`. **Dependencies** SA495.
 
 - [ ] **SA501 — Give the starter landing page an explicit metadata classification. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter home view and generated shell. **Scope and acceptance**
   Wire one package-owned policy hook into the generated shell and classify the starter landing page.
   Prove missing context fails on required routes and project-owned pages have an explicit
   classification path. Embedded page adoption follows after release.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA496, SA497.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA496, SA497.
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -485,7 +482,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, move that slice before migration or choose a
   supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
   site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 A2 G76. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
+  **Audit** D1 `upgrade-path-manual-ledger` `dynamic-island-output-ownership`. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
 
 #### Post-release audit work
 
@@ -516,13 +513,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   After release. **Ownership** starter documentation, CLI discovery copy and legacy instructions.
   **Scope and acceptance** Describe Django templates and declared islands in current docs. Date
   legacy React migration instructions and keep historical references.
-  **Audit** C32. **Dependencies** SA397.
+  **Audit** `starter-rendering-guides-current`. **Dependencies** SA397.
 
 - [ ] **SA562 — Keep the previous CLI install active through failed activation. Tier 2-full, Track 1.**
   After release. **Ownership** scripts/install_global.sh. **Scope and acceptance** Publish a
   prepared installation only after prerequisites for the supported shim path are proved. Verify
   failed activation leaves the old command runnable.
-  **Audit** T global-install-activation-loses-previous. **Dependencies** SA548, SA397.
+  **Audit** T `global-install-activation-loses-previous`. **Dependencies** SA548, SA397.
 
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
@@ -532,26 +529,26 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
   the D1 delivery assumption.
-  **Audit** A2 C17 C22. **Dependencies** SA544, SA397.
+  **Audit** `upgrade-path-manual-ledger` `public-page-seo-head` `auth-single-allauth-mount`. **Dependencies** SA544, SA397.
 
 - [ ] **SA549 — Derive the generated core floor from the released version. Tier 2-full, Track 1.**
   After release. **Ownership** runtime_pins.py and release floor verifier. **Scope and acceptance**
   Use the declared full released version for the core lower bound and existing next-minor upper
   bound. Exercise .0 and a nonzero patch with generated dependencies and leave an existing valid
   lockfile intact.
-  **Audit** C37. **Dependencies** SA397.
+  **Audit** `generated-lockstep-floor-release-patch`. **Dependencies** SA397.
 
 - [ ] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
   After release. **Ownership** copyable extension example and receiver contract tests. **Scope and
   acceptance** Use a stable logical receiver identity and prove repeated registration still delivers
   exactly once. Retain guidance for existing project owners.
-  **Audit** T extension-example-registration-idempotence C21. **Dependencies** SA397.
+  **Audit** T `extension-example-registration-idempotence`. **Dependencies** SA397.
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
   request field used for history selection and preserve explicit revalidation. Exercise full,
   fragment and restore responses and explicit no-cache.
-  **Audit** T ui-htmx-history-vary,ui-public-cache-overwrites-no-cache. **Dependencies** SA573,
+  **Audit** T `ui-htmx-history-vary`,`ui-public-cache-overwrites-no-cache`. **Dependencies** SA573,
   SA397.
 
 - [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
@@ -559,27 +556,27 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Bound parsing and treat unsupported structure as bad input. Use a real atomic budget in the
   supported fallback with backend-specific tests. Exercise concurrent no-Redis reports, Redis and
   valid shallow input.
-  **Audit** T ui-client-report-json-depth,ui-database-cache-throttle-count-race. **Dependencies**
+  **Audit** T `ui-client-report-json-depth`,`ui-database-cache-throttle-count-race`. **Dependencies**
   SA495, SA573, SA397.
 
 - [ ] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
   After release. **Ownership** kit browser report handler. **Scope and acceptance** Apply the budget
   before normalizing a discarded report while preserving the accepted report format. Verify excess
   reports never reach normalization.
-  **Audit** T ui-report-normalizes-dropped-entries. **Dependencies** SA552, SA397.
+  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** SA552, SA397.
 
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
   Keep IDs and evidence history stable. Use the active window and behavior witnesses to replace
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
-  **Audit** A2 A ui-contract-not-kit-surface-bound. **Dependencies** SA488, SA397.
+  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** SA488, SA397.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
   Re-adjudicate active package proof from the authoritative installed support and lock state. Test a
   supported upgrade, a downgraded package and a partial project install. Preserve recorded history.
-  **Audit** A package-proof-reads-core-pin-only,package-step-pin-not-self-satisfying.
+  **Audit** A `package-proof-reads-core-pin-only`,`package-step-pin-not-self-satisfying`.
   **Dependencies** SA570, SA397.
 
 #### Milestone M5 — real-world check (step 15)
@@ -649,54 +646,54 @@ deletion is operator-gated.
   Before publication. **Ownership** Make coverage gate and hosted CI/publish coverage entry points.
   **Scope and acceptance** Reuse one dual-floor check everywhere. Exercise a passing aggregate with
   a below-floor file across required contexts.
-  **Audit** T coverage-policy-context-parity C12 G62. **Dependencies** —.
+  **Audit** T `coverage-policy-context-parity`. **Dependencies** —.
 
 - [ ] **SA542 — Build coordinated release distributions from the declared roster. Tier 2-full, Track 2.**
   Before publication. **Ownership** Make build and shared release roster. **Scope and acceptance**
   Derive full build dispatch from the roster. Add or remove a fixture distribution and verify all
   full entry points follow the same ordered set.
-  **Audit** C35 G65. **Dependencies** SA502.
+  **Audit** `coordinated-release-build-roster`. **Dependencies** SA502.
 
 - [ ] **SA565 — Use the rendered lint proof in the tag gate. Tier 2-fast, Track 2.**
   Before publication. **Ownership** publish.yml and existing rendered frontend proof. **Scope and
   acceptance** Invoke the proof used by branch CI and reject an emitted ESLint-only failure while
   keeping the existing build check.
-  **Audit** T rendered-frontend-lint-publish-parity C13 G63. **Dependencies** SA502.
+  **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** SA502.
 
 - [ ] **SA543 — Unify dependency metadata preparation for coordinated builds. Tier 2-full, Track 2.**
   Before publication. **Ownership** scripts/prepare_publish.py and wheel metadata checker. **Scope
   and acceptance** Use parsed roster-based staging as the policy owner. Assert release artifacts
   contain no coordinated sibling path and supported dependency ranges survive. Leave caller
   migrations to SA544 and SA545.
-  **Audit** C36. **Dependencies** SA542.
+  **Audit** `release-wheel-dependency-rewrite-parity`. **Dependencies** SA542.
 
 - [ ] **SA544 — Make the hosted build and install smoke consume one release candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** publish workflow and installed-wheel smoke input. **Scope and
   acceptance** Build once in an unprivileged job with the canonical metadata prep and a file and
   SHA-256 manifest. Install the exact wheels in an isolated job and verify supported sdists from
   that bundle. Reject mutated or extra artifacts.
-  **Audit** A6 C36. **Dependencies** SA543, SA565.
+  **Audit** `independently-rebuilt-release-candidates` `release-wheel-dependency-rewrite-parity`. **Dependencies** SA543, SA565.
 
 - [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** scripts/publish.sh and shared candidate manifest reader. **Scope
   and acceptance** Require a fresh scoped bundle or an explicitly supplied verified manifest. Smoke
   those same files and reject stale workspace output. Test manual staging and production-only paths
   with fake publishers.
-  **Audit** A6 T32 C36. **Dependencies** SA544.
+  **Audit** `independently-rebuilt-release-candidates` `manual-publish-stale-dist` `release-wheel-dependency-rewrite-parity`. **Dependencies** SA544.
 
 - [ ] **SA546 — Reconcile publication against exact indexed bytes. Tier 2-full, Track 2.**
   Before publication. **Ownership** index verifier and shared bundle manifest. **Scope and
   acceptance** Compare expected filename, version and SHA-256 on every retry, including
   already-present files. Retry transient index errors within one budget and keep terminal mismatches
   visible. Exercise network failure, partial upload and differing digests with fixtures.
-  **Audit** T36,publish-index-retries-skip-outages A6. **Dependencies** SA544.
+  **Audit** `publish-artifact-index-divergence`,`publish-index-retries-skip-outages` `independently-rebuilt-release-candidates`. **Dependencies** SA544.
 
 - [ ] **SA580 — Record package and generated-install coverage for the verified candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** installed release-artifact smoke, generated output and adoption
   fixtures. **Scope and acceptance** Run the source-unverified packages/U slice against an installed
   0.90 candidate. Check manifest inventory, dependency metadata, generated lock pins and managed
   ownership. Use SA544’s candidate input when it becomes available.
-  **Audit** A6, coherence package artifact coverage. **Dependencies** SA544.
+  **Audit** `independently-rebuilt-release-candidates`, coherence package artifact coverage. **Dependencies** SA544.
 
 - [ ] **SA547 — Require TestPyPI verification before normal PyPI promotion. Tier 2-full, Track 2.**
   Before publication. **Ownership** publish workflow promotion jobs. **Scope and acceptance**
@@ -704,7 +701,7 @@ deletion is operator-gated.
   verification of the same filenames and digests. Reject changed files, failed staging or
   missing evidence. Preserve the documented manual production-only route under SA545’s exact-file
   verification and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
-  **Audit** A6 C23. **Dependencies** SA545, SA546, SA580.
+  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA545, SA546, SA580.
 
 - [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
   Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
@@ -712,7 +709,7 @@ deletion is operator-gated.
   revision, candidate manifest, install result and each index’s observed filename, version and
   digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
   the actual tag and published files. Keep existing approval gates.
-  **Audit** A6. **Dependencies** SA547.
+  **Audit** `independently-rebuilt-release-candidates`. **Dependencies** SA547.
 
 #### Post-release audit work
 
@@ -736,74 +733,74 @@ deletion is operator-gated.
   After release. **Ownership** workspace roster and static-check dispatch. **Scope and acceptance**
   Discover eligible workspace members once and consume explicit owned exceptions. Prove a newly
   eligible package reaches each applicable gate and a deliberate exclusion is honored.
-  **Audit** C24 C38 G64 G78. **Dependencies** SA490, SA542, SA397.
+  **Audit** `workspace-static-roster-scope` `root-poetry-venv-scope`. **Dependencies** SA490, SA542, SA397.
 
 - [ ] **SA504 — Route scoped module tests through the owned database profile. Tier 2-full, Track 2.**
   After release. **Ownership** Make scoped test dispatch and module integration runner. **Scope and
   acceptance** Delegate database scopes to the existing owned PostgreSQL and coverage runner. Prove
   a scoped test starts without an ambient database and focused pure checks stay light.
-  **Audit** T scoped-module-test-profile C14 G66. **Dependencies** SA503, SA397.
+  **Audit** T `scoped-module-test-profile`. **Dependencies** SA503, SA397.
 
 - [ ] **SA548 — Use shared prep in developer wheel consumers. Tier 2-full, Track 2.**
   After release. **Ownership** E2E workflow, global install and wheel input filter. **Scope and
   acceptance** Replace the remaining independent rewrite scripts and derive the E2E trigger from
   staged build inputs. Exercise changes only in the manifest, helper or package README.
-  **Audit** C36 T e2e-wheel-transitive-input-trigger-gap. **Dependencies** SA543, SA547, SA397.
+  **Audit** `release-wheel-dependency-rewrite-parity` T `e2e-wheel-transitive-input-trigger-gap`. **Dependencies** SA543, SA547, SA397.
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
   acceptance** Keep the existing authorized form and method while using the kit control renderer.
   Verify keyboard semantics and role-based availability.
-  **Audit** C39. **Dependencies** SA397, SA573.
+  **Audit** `orgs-view-as-kit-controls`. **Dependencies** SA397, SA573.
 
 - [ ] **SA563 — Give scanner downloads a clear cleanup owner. Tier 2-fast, Track 2.**
   After release. **Ownership** scripts/check_secret_scanning.py. **Scope and acceptance** Scope
   temporary acquisition across both scans and prove cleanup after success and failure without
   touching user-provided binaries.
-  **Audit** T secret-scan-acquisition-temp-leak. **Dependencies** SA397.
+  **Audit** T `secret-scan-acquisition-temp-leak`. **Dependencies** SA397.
 
 - [ ] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
   After release. **Ownership** orgs invitation state transition. **Scope and acceptance** Use one
   locked invitation-state transition for both writers and keep authorization semantics and mail
   outcomes. Test mutually exclusive terminal outcomes and ordinary acceptance.
-  **Audit** T orgs-invite-revoke-accept-race. **Dependencies** SA573, SA397.
+  **Audit** T `orgs-invite-revoke-accept-race`. **Dependencies** SA573, SA397.
 
 - [ ] **SA529 — Make organization slug promotion atomic. Tier 2-full, Track 2.**
   After release. **Ownership** orgs promotion command and mutation helper. **Scope and acceptance**
   Keep preview read-only and apply the entire database set in one transaction. Inject failure after
   an earlier successful write and prove rollback and normal complete promotion.
-  **Audit** T orgs-promotion-atomicity C5 G69. **Dependencies** SA528, SA397.
+  **Audit** T `orgs-promotion-atomicity`. **Dependencies** SA528, SA397.
 
 - [ ] **SA566 — Validate supplied content on bodyless JSON actions. Tier 2-full, Track 2.**
   After release. **Ownership** orgs member removal and invitation revoke, and the shared JSON action
   boundary. **Scope and acceptance** Accept a request with no body or valid optional JSON. Return
   the standard unsupported-media or malformed-JSON error before mutation for invalid content.
   Preserve authorization and normal response shapes. **Decision** D12.
-  **Audit** C28. **Dependencies** SA397.
+  **Audit** `module-json-action-input-policy`. **Dependencies** SA397.
 
 - [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
   After release. **Ownership** auth mount declarations and managed URLs. **Scope and acceptance**
   Align mount priority around one canonical owner while preserving supported reverse names and
   aliases. Inspect effective nested paths with Auth enabled and disabled.
-  **Audit** C22 G71. **Dependencies** SA573, SA397.
+  **Audit** `auth-single-allauth-mount`. **Dependencies** SA573, SA397.
 
 - [ ] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
   After release. **Ownership** auth profile form and save path. **Scope and acceptance** Write only
   profile fields and preserve concurrent authoritative account changes. Exercise a stale form
   instance and normal profile refresh.
-  **Audit** T29. **Dependencies** SA573, SA568, SA397.
+  **Audit** `auth-profile-stale-user-write`. **Dependencies** SA573, SA568, SA397.
 
 - [ ] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
   After release. **Ownership** auth templates and kit/auth metadata adapter.
   **Scope and acceptance** Serve titles and explicit noindex on anonymous sign-in, sign-up and
   recovery pages. Exercise the routes and verify public landing metadata and normal account
   navigation. **Decision** D7.
-  **Audit** C17 G72. **Dependencies** SA568, SA397.
+  **Audit** `public-page-seo-head`. **Dependencies** SA568, SA397.
 
 #### Roadmap tooling and ticket-ID sweep
 
 The board carries these tickets in Track 2's queues. Track 2 runs these `Optional` tickets in its
-slack: QST2–QST3 go before SA502; QST4–QST8 follow
+slack: QST3 goes before SA502; QST4–QST8 follow
 SA577, since Track 2's publication work only has to land before SA397, which waits on the site
 migrations. Only QST9 waits for SA397. Track 2 also owns `scripts/roadmap_tool.py`, its test and the
 roadmap's structure (not its task content). New tickets use the `QST` prefix; `SA` tickets keep theirs
@@ -815,16 +812,7 @@ audits, `docs/planning/`, commit messages and branch names.
 
 - [x] **QST1 — Compute roadmap readiness, claims and overlaps from the schedule. Tier 2-full, Track 2.**
 
-- [ ] **QST2 — Check audit and roadmap finding links. Tier 2-fast, Track 2.**
-  **Scope** `roadmap_tool.py check-audits` loads the fenced index of each audit
-  (`docs/others/{arch,tech,coherence}-audit.md`; `yaml.safe_load` reads the coherence JSON too). Every
-  `open` item or gap slug appears in this roadmap (task body or Deferred table), and every backticked
-  slug the roadmap cites exists in an index. Run it from the QST1 test, not a new CI station. Replace
-  the rank and number aliases (A1–A7, T19–T36, C1–C40, G59–G79) with slugs and delete the alias
-  paragraph; 19 open slugs (arch 3, tech 16) are today cited only by alias. **Files**
-  `scripts/roadmap_tool.py`, `scripts/test_roadmap_tool.py`, this roadmap. **Acceptance** Green on the
-  live files; a removed or unknown slug fails. Roadmap net lines ≤ 0. **Dependencies** —.
-  **Gate** Task tier.
+- [x] **QST2 — Check audit and roadmap finding links. Tier 2-fast, Track 2.**
 
 - [ ] **QST3 — Keep the roadmap board current through the tool. Tier 2-fast, Track 2.**
   **Scope** The board (queues, diagram, "Next ready work", Track states) stays in this roadmap for
@@ -846,7 +834,7 @@ audits, `docs/planning/`, commit messages and branch names.
   both prompts against a roadmap with no declared tool: they behave as today.
   **Files** this roadmap; the two prompt-template files (separate repository and commit).
   **Acceptance** A Track 2 dispatch runs end to end with the tool and leaves the board current.
-  **Dependencies** QST2. **Gate** Roadmap check.
+  **Dependencies** —. **Gate** Roadmap check.
 
 - [ ] **QST4 — Remove ticket IDs from shipped surfaces. Tier 2-full, Track 2.**
   **Scope** Generator templates (for example `generator/templates/README.md.j2` and
@@ -911,7 +899,7 @@ audits, `docs/planning/`, commit messages and branch names.
   acceptance** Use one under-lock check with existing journal formats and immutable intent. Move
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
-  **Audit** T20 C1 G75 A5 D2. **Dependencies** —.
+  **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
   **Status** In progress. The narrowed SA505 delta and the partial SA582 delivery are merged into
   `v90` at `4723c2df`; the round-5 fixes (F-025, F-028–F-030) remain unreviewed. Keep SA505 and
   SA582 open until one clean combined review; see SA582's handoff.
@@ -921,27 +909,27 @@ audits, `docs/planning/`, commit messages and branch names.
   acceptance** Consume project admission before local adoption and remote effects. Bind deployment
   preflight to the admitted project snapshot and refuse a competing operation or changed input
   before dispatch. Exercise supported approval boundaries. **Decision** D2.
-  **Audit** T20 C1 A5 D2. **Dependencies** SA505.
+  **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** SA505.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities and project manager. **Scope and acceptance**
   Use Compose with its effective flags, environment and project directory for lookup, port preflight
   and volume scope. Test override precedence and a renamed checkout. Verify cleanup ownership
   without deleting pre-existing volumes.
-  **Audit** T33,cli-compose-target-identity,compose-port-dotenv-ignored C27. **Dependencies** —.
+  **Audit** `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 
 - [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI _config.py and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
   failure and reopen through the same parser.
-  **Audit** T desired-config-truncate-on-write-failure. **Dependencies** —.
+  **Audit** T `desired-config-truncate-on-write-failure`. **Dependencies** —.
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI development_commands.py and native command examples. **Scope
   and acceptance** Route native migrate and cache bootstrap through the existing privileged-command
   contract with separate serving credentials. Cover failure and ordinary serving; align maintained
   examples.
-  **Audit** T cli-local-schema-migration-role C4. **Dependencies** —.
+  **Audit** T `cli-local-schema-migration-role`. **Dependencies** —.
 
 - [ ] **SA511 — Make Docker checkpoints prove prerequisites and migration. Tier 2-full, Track 3.**
   Before migration. **Ownership** apply step registry, CLI Docker stages and resume checkpoints.
@@ -951,21 +939,21 @@ audits, `docs/planning/`, commit messages and branch names.
   actual migration state and run pending work only after proving the same target. If target identity
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** A4 T28,cli-apply-docker-migration-phase C15 D15. **Dependencies** SA505, SA509, SA516.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA505, SA509, SA516.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer. **Scope and
   acceptance** Resolve the effective set at the apply boundary, using persisted applied modules when
   embedding is skipped. Prove desired-only additions stay pending and existing wiring still
   regenerates.
-  **Audit** T19 A4. **Dependencies** SA511.
+  **Audit** `apply-no-modules-wires-desired-set` `apply-step-ids-persisted-positional`. **Dependencies** SA511.
 
 - [ ] **SA513 — Preserve provenance and keep recovery files out of commits. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI embedding, state and checkpoint staging. **Scope and
   acceptance** Use the owned checkpoint path set and carry verified partial embed refs into state.
   Accept already tracked legacy journals without erasing user history, and refuse unverified refs.
   Exercise interrupted multi-module embeds and inspect the commit.
-  **Audit** T apply-commits-transient-recovery-ledger,apply-drops-partial-embed-provenance A4.
+  **Audit** T `apply-commits-transient-recovery-ledger`,`apply-drops-partial-embed-provenance` `apply-step-ids-persisted-positional`.
   **Dependencies** SA512, SA510.
 
 - [ ] **SA582 — Lock-continuous publication for fresh and late apply targets. Tier 2-full, Track 3.**
@@ -1042,20 +1030,20 @@ audits, `docs/planning/`, commit messages and branch names.
   for verified owned bytes and expose interrupted removal to other mutators. Prove restart refusal
   on ambiguous edits and exact compensation in a scratch repo. No automatic restore of ambiguous
   files. **Decision** D2.
-  **Audit** T26 A5 D2. **Dependencies** SA505, SA397.
+  **Audit** `remove-interrupt-skips-rollback` `project-recovery-admission-procedural` D2. **Dependencies** SA505, SA397.
 
 - [ ] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
   After release. **Ownership** update journal, ownership checks and finalization. **Scope and
   acceptance** Record intended digests before tracked replacement and recognize exact owned pre- or
   post-images on resume. Test legacy journals, partial mutation and later user edits. Keep manual
   reconciliation for unknown evidence. **Decision** D2.
-  **Audit** T27 A5 D2. **Dependencies** SA505, SA507, SA397.
+  **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** SA505, SA507, SA397.
 
 - [ ] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
   After release. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
   recover each necessary postcondition. Split by effect if discovery reveals non-contained work.
-  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** A4. **Dependencies** SA507, SA508, SA513, SA397.
+  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA507, SA508, SA513, SA397.
 
 - [ ] **SA518 — Prove forward migration and replay use current operation authority. Tier 2-full, Track 3.**
   After release. **Ownership** scratch forward-migrate and replay harness, existing registrar
@@ -1063,7 +1051,7 @@ audits, `docs/planning/`, commit messages and branch names.
   authority is transferred. Exercise separate archive, migration and replay boundaries plus
   interrupted-attempt recovery evidence. Publish a bounded candidate contract for each effect.
   Activation requires a separate risk decision. **Decision** D4.
-  **Audit** A1 D4. **Dependencies** SA491, SA397.
+  **Audit** `recovery-lifecycle-protocol-unowned` D4. **Dependencies** SA491, SA397.
 
 - [ ] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 3.**
   After release. **Ownership** CLI development wrappers, child runner and help. **Scope and
@@ -1071,38 +1059,38 @@ audits, `docs/planning/`, commit messages and branch names.
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** C29 C30. **Dependencies** SA516, SA509, SA397.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA509, SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
   the actual retained schema/data contract and verify current help, removed-app wiring and ordinary
   operators use the same words.
-  **Audit** C31. **Dependencies** SA507, SA397.
+  **Audit** `cli-remove-keep-data-option-contract`. **Dependencies** SA507, SA397.
 
 - [ ] **SA561 — Print the selected desired config in plan guidance. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI plan guidance. **Scope and acceptance** Generate the follow-up
   invocation from the config selected by the caller and verify custom file and default.
-  **Audit** T plan-custom-config-next-command. **Dependencies** SA510, SA397.
+  **Audit** T `plan-custom-config-next-command`. **Dependencies** SA510, SA397.
 
 - [ ] **SA521 — Publish local media replacements atomically. Tier 2-full, Track 3.**
   After release. **Ownership** DR local media writer. **Scope and acceptance** Stage in the
   destination directory and replace only after verified complete copy. Test failed copy preserves
   the previous file and a complete transfer publishes exactly once.
-  **Audit** T30. **Dependencies** SA517, SA573, SA397.
+  **Audit** `backup-local-media-copy-clobbers-destination`. **Dependencies** SA517, SA573, SA397.
 
 - [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
   After release. **Ownership** backups restore command and report/catalog status writer. **Scope and
   acceptance** Use a checked transition at the catalog owner. Keep validation and dry-run read-only
   for restore claims and refuse stale status writes. Prove a concurrent restore claim survives both
   operations.
-  **Audit** T backup-restore-dry-run-mutates-claim,backup-validation-overwrites-restore-claim.
+  **Audit** T `backup-restore-dry-run-mutates-claim`,`backup-validation-overwrites-restore-claim`.
   **Dependencies** SA517, SA526, SA573, SA482, SA397.
 
 - [ ] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
   After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
   Represent dump-only and full snapshot outcomes explicitly and propagate full-snapshot failure
   through the existing result. Prove the dump remains readable and the scheduler gets nonzero.
-  **Audit** T22. **Dependencies** SA517, SA522, SA573, SA397.
+  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA517, SA522, SA573, SA397.
 
 - [ ] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
   After release. **Ownership** existing lifecycle admission and scratch backup fixtures.
@@ -1112,7 +1100,7 @@ audits, `docs/planning/`, commit messages and branch names.
   backup. Rehearse overlapping commands in separate processes and a failed remote deletion with
   fake storage. Prove the losing command makes no changes, a successful pin survives cleanup,
   and retry preserves the last recoverable copy. **Decision** D5.
-  **Audit** T31. **Dependencies** SA522, SA397.
+  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** SA522, SA397.
 
 - [ ] **SA524 — Enforce exclusive maintenance for prune, pins and restore sources. Tier 2-full, Track 3.**
   After release. **Ownership** shared lifecycle admission, DR prune, and backup catalog entry
@@ -1122,13 +1110,13 @@ audits, `docs/planning/`, commit messages and branch names.
   ownership. Use the existing failed-delete reconciliation path or stop while its result remains
   unproved. Verify all supported entry points, including scheduled retention, on a fixture catalog
   and fake storage. **Decision** D5.
-  **Audit** T31. **Dependencies** SA523, SA573, SA397.
+  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** SA523, SA573, SA397.
 
 - [ ] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
   After release. **Ownership** DR report and sidecar writer. **Scope and acceptance** Serialize
   append at the shared writer and atomically publish the new report. Distinguish absent from
   unreadable evidence. Inject failure after staging and race two appends.
-  **Audit** T backup-verification-report-rewrite-truncates-sidecar. **Dependencies** SA522, SA573,
+  **Audit** T `backup-verification-report-rewrite-truncates-sidecar`. **Dependencies** SA522, SA573,
   SA397.
 
 - [ ] **SA578 — Integrate the proven writer fence for isolated maintenance. Tier 2-full, Track 3.**
@@ -1140,7 +1128,7 @@ audits, `docs/planning/`, commit messages and branch names.
   A supported upgrade can install the code; expanding production use requires D4 evidence and
   approval. If the integration cannot contain the commit boundary, keep it in the rehearsal and
   return to the risk stop rule. **Decision** D4.
-  **Audit** A1 D4. **Dependencies** SA518, SA397.
+  **Audit** `recovery-lifecycle-protocol-unowned` D4. **Dependencies** SA518, SA397.
 
 ### Track 4 — Restore path before migration, then embedded module behavior
 
@@ -1157,14 +1145,14 @@ audits, `docs/planning/`, commit messages and branch names.
   retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
   finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
   writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
-  **Audit** A1 T restore-retry-cannot-clear-after-unresolved-attempt D3 D4. **Dependencies** —.
+  **Audit** `recovery-lifecycle-protocol-unowned` T `restore-retry-cannot-clear-after-unresolved-attempt` D3 D4. **Dependencies** —.
 
 - [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 4.**
   Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**
   Compare immutable capture identity before mutation and refuse ambiguous primary-key collisions.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
-  **Audit** T backup-restore-overwrites-catalog-pk-collision. **Dependencies** SA517.
+  **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** SA517.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
@@ -1173,27 +1161,27 @@ audits, `docs/planning/`, commit messages and branch names.
   verified organization purges. In scratch data, prove a post-backup account anonymization can
   revert while a known post-backup organization purge is still replayed. Keep subject identifiers
   out of operator logs. **Decisions** D4, D10.
-  **Audit** A1. **Dependencies** SA517, SA526.
+  **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** SA517, SA526.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
   both output modes persist the same aggregated outcome and return failure on any selected-surface
   failure, including receipt failure. Successful and intentional skips retain their documented
   status. Durable unattended resume remains a watch.
-  **Audit** T23 C2 G74. **Dependencies** SA517.
+  **Audit** `cli-dr-execute-failure-exit`. **Dependencies** SA517.
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
   Before migration. **Ownership** website_migration/verification_environment.py and
   execution_verification.py. **Scope and acceptance** Use the effective identity contract with an
   explicitly isolated verification project. Prove cleanup only affects resources created by the same
   run and preserves a same-basename checkout. Refuse ambiguous cleanup.
-  **Audit** T34. **Dependencies** SA509.
+  **Audit** `website-migration-compose-project-collision`. **Dependencies** SA509.
 
 - [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
   Before migration. **Ownership** website_migration/regeneration.py and execution.py. **Scope and
   acceptance** Stage beside the destination, retain the old directory until promotion is committed
   and preserve it on a failed final move. Exercise interruption and refusal on ambiguous ownership.
-  **Audit** T website-iterate-replace-gap. **Dependencies** SA499.
+  **Audit** T `website-iterate-replace-gap`. **Dependencies** SA499.
 
 #### Post-release audit work
 
@@ -1201,7 +1189,7 @@ audits, `docs/planning/`, commit messages and branch names.
   After release. **Ownership** Forms README and access contract checks. **Scope and acceptance**
   Derive the documented status from the supported unauthenticated admin behavior and keep API policy
   distinct.
-  **Audit** C40. **Dependencies** SA397.
+  **Audit** `forms-admin-anonymous-status-documentation`. **Dependencies** SA397.
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
@@ -1209,40 +1197,38 @@ audits, `docs/planning/`, commit messages and branch names.
   and internal-name collisions at their owner. Preserve boolean and legacy string payload shape.
   Exercise valid values through both entry points.
   **Audit** T
-  forms-option-checkbox-single-value,forms-reserved-honeypot-collides-with-field,forms-submit-typed-field-validation
-  C3. **Dependencies** SA397, SA573.
+  `forms-option-checkbox-single-value`,`forms-reserved-honeypot-collides-with-field`,`forms-submit-typed-field-validation`. **Dependencies** SA397, SA573.
 
 - [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field template and kit control attributes. **Scope and
   acceptance** Share the help, error and required attributes with kit rendering. Exercise all
   configurable controls with keyboard, grouping and browser/server validation.
-  **Audit** T forms-configurable-fields-accessible-feedback C18 C33 G73 A
-  kit-form-markup-two-sources. **Dependencies** SA530, SA397.
+  **Audit** T `forms-configurable-fields-accessible-feedback` `forms-required-control-semantics` arch `kit-form-markup-two-sources`. **Dependencies** SA530, SA397.
 
 - [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
   After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
   scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
   boundaries and unchanged protected records.
-  **Audit** T forms-retention-unbounded-pk-materialization. **Dependencies** SA530, SA573, SA397.
+  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** SA530, SA573, SA397.
 
 - [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
   After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
   acceptance** Preserve only policy inputs the analytics owner requires. Test excluded and eligible
   actors on both request paths while retaining public endpoint permission semantics.
-  **Audit** T analytics-request-policy-conformance C20. **Dependencies** SA530, SA397.
+  **Audit** T `analytics-request-policy-conformance`. **Dependencies** SA530, SA397.
 
 - [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
   After release. **Ownership** CRM nested note actions and existing serializer boundary. **Scope and
   acceptance** Check both parsed bodies are objects before applying authoritative parent context.
   Reuse the normal validation response and verify authoritative parent and tenant scope are
   preserved.
-  **Audit** T api-nested-note-object-validation C10. **Dependencies** SA397, SA573.
+  **Audit** T `api-nested-note-object-validation`. **Dependencies** SA397, SA573.
 
 - [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
   acceptance** Supply canonical metadata to public pricing and prove the pageload and
   missing-context checks.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA573, SA397.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA501, SA573, SA397.
 
 - [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
   After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
@@ -1250,73 +1236,73 @@ audits, `docs/planning/`, commit messages and branch names.
   control to the existing cancellation flow with confirmation. Reuse permission, POST and CSRF
   behavior. Test both actions as a subscribed owner, denied roles and the unsubscribed view.
   **Decision** D9.
-  **Audit** T billing-dashboard-subscription-actions C8. **Dependencies** SA535, SA397, SA573.
+  **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** SA535, SA397, SA573.
 
 - [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-fast, Track 4.**
   After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
   error boundary. Test invalid input, transient provider failure and valid retry without changing
   signature handling or event idempotence.
-  **Audit** T billing-webhook-retry-error-class C11. **Dependencies** SA537, SA397.
+  **Audit** T `billing-webhook-retry-error-class`. **Dependencies** SA537, SA397.
 
 - [ ] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
   After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
   acceptance** Use the generated object identity and compensate only a definitely failed insertion.
   Prove concurrent or pre-existing objects survive and retry remains safe.
-  **Audit** T blog-upload-orphan-on-row-save. **Dependencies** SA397, SA573.
+  **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** SA397, SA573.
 
 - [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
   acceptance** Capture the cache generation before querying and reject an older generation after
   withdrawal. Exercise controlled concurrent fill and publication without changing authorization.
-  **Audit** T social-cache-stale-refill-after-unpublish. **Dependencies** SA397, SA573.
+  **Audit** T `social-cache-stale-refill-after-unpublish`. **Dependencies** SA397, SA573.
 
 - [ ] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
   acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
   behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
-  **Audit** C26 G67 D11. **Dependencies** SA397, SA573.
+  **Audit** `module-enabled-switch` D11. **Dependencies** SA397, SA573.
 
 - [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 4.**
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
   contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T blog-taxonomy-navigation-head C19. **Dependencies** SA539, SA551, SA397.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539, SA551, SA397.
 
 - [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
-  **Audit** G59. **Dependencies** SA531, SA397, SA581.
+  **Audit** `post-redirect-get`. **Dependencies** SA531, SA397, SA581.
 
 - [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
   After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
   the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
   views against direct serving.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA501, SA397, SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA501, SA397, SA573.
 
 - [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
   acceptance** Preserve configured provider settings when the module is disabled. Verify the
   live-provider configuration survives the switch and prove the disabled module refuses sending.
   **Decision** D11.
-  **Audit** C26 G67 D11. **Dependencies** SA541, SA397.
+  **Audit** `module-enabled-switch` D11. **Dependencies** SA541, SA397.
 
 - [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
   acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
   annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** C34 G68. **Dependencies** SA569, SA397, SA581.
+  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569, SA397, SA581.
 
 - [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-fast, Track 4.**
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
   acceptance** Propagate failure through the existing state owner. Test zero, positive without a
   provider identifier and disabled service.
-  **Audit** T notifications-zero-send-marked-sent. **Dependencies** SA569, SA397.
+  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** SA569, SA397.
 
 - [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 4.**
   After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
   metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T public-page-seo-head C17 G72. **Dependencies** SA397, SA501, SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA397, SA501, SA573.
 
 ## Out of scope for this release
 
@@ -1369,7 +1355,7 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
-| Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`, formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
+| Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
@@ -1377,9 +1363,9 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. SA575 verifies the accepted backup behavior. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
 | Operator authority seam (arch `operator-authority-multi-path` option 1) | 2 | A support, agency or client staff requirement (anyone besides the platform owner in `/admin`), or the orgs extension migration. One `operator_scope(actor, org, mode, reason)` for admin, VIEW-AS, non-member superuser pages and `operator_access`, one org-precedence resolver, one audit record per entry. Any delegated role needs an approved replacement for the owner-only check and isolated membership, authority and audit tests. |
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
-| Saved-report restore source (arch `restore-source-evidence-unbound`, A7) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
+| Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). The `http-api-shape` coverage watch stays. |
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.
