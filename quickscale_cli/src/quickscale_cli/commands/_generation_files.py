@@ -1,23 +1,42 @@
 """Filesystem helpers for staged apply publication and rollback.
 
-Apply stages a generated project beside its destination, then moves it in
+Apply stages a generated project beside its destination, then publishes it
 under the shared project lock.  These helpers keep the held lock file at its
-path through every backup, move, cleanup and restore, verify the caller's
-ownership before each filesystem mutation, install fresh targets with atomic
-no-overwrite operations, and refuse to restore into a destination the run no
-longer owns.
+path through every backup, publication, cleanup and restore, verify the
+caller's ownership before each filesystem mutation, install fresh targets with
+atomic no-overwrite operations, and refuse to restore into a destination the
+run no longer owns.  A restore keeps the backup untouched until every entry is
+published and verified, so a refused restore can still be retried from the
+original bytes.
 """
 
 from __future__ import annotations
 
+import errno
 import os
+import secrets
 import shutil
 import stat
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import click
+
+from quickscale_cli.commands._generation_private import (
+    _change_directory_mode as _change_directory_mode,
+    _create_private_directory as _create_private_directory,
+    _discard_private_directory as _discard_private_directory,
+    _read_owner_marker as _read_owner_marker,
+    _rename_no_replace as _rename_no_replace,
+    _rename_supported as _rename_supported,
+    _unlink_owned as _unlink_owned,
+)
+
+
+class _ModeRestorationError(click.ClickException):
+    """A moved directory could not be returned to its original mode."""
 
 
 def _verify_publication_lock(lock: Any, output_path: Path) -> None:
@@ -33,6 +52,28 @@ def _directory_identity(path: Path) -> tuple[int, int]:
     """Return the device and inode identity of a directory path."""
     info = path.stat()
     return info.st_dev, info.st_ino
+
+
+def _require_atomic_publication(project_path: Path) -> None:
+    """Prove atomic directory publication on this filesystem before any move."""
+    if not _rename_supported():
+        raise click.ClickException(
+            "Atomic directory publication is unavailable on this host. "
+            "No project files were changed."
+        )
+    probe_root = Path(tempfile.mkdtemp(dir=str(project_path.parent)))
+    try:
+        source = probe_root / "source"
+        source.mkdir()
+        try:
+            _rename_no_replace(source, probe_root / "destination")
+        except OSError as error:
+            raise click.ClickException(
+                "Atomic directory publication is unavailable on this "
+                f"filesystem: {error}. No project files were changed."
+            ) from error
+    finally:
+        shutil.rmtree(probe_root, ignore_errors=True)
 
 
 def _remove_empty_apply_owned_target(
@@ -83,105 +124,369 @@ def _install_no_overwrite(
     dest: Path,
     installed: list[tuple[Path, tuple[int, int], bool]],
     verify: Callable[[], None] | None = None,
+    *,
+    consume_source: bool = True,
+    copy_sources: bool = False,
 ) -> None:
     """Install one staged entry without ever replacing an existing path.
 
-    ``os.link`` and ``os.mkdir`` are the existence tests: each fails atomically
-    when the destination appears, so a file written between the admission
-    check and this install is preserved instead of overwritten.  A regular
-    file's identity is recorded from the source before the link, so a
-    replacement created before the record cannot make cleanup delete it.
+    Staging publication hard-links files and symlinks and publishes a
+    directory by atomic rename; a restore copies instead, so the retained
+    backup is independent of every file already restored.  Identities are
+    recorded before an entry is exposed, so a replacement can never make
+    cleanup delete it.
+
+    With *consume_source* the staged entry is removed after it is published.
+    A restore passes False so a failed restore leaves the backup recoverable.
     """
     if verify is not None:
         verify()
     if source.is_symlink():
-        try:
-            os.symlink(os.readlink(source), dest)
-        except FileExistsError as error:
-            raise _changed_target(dest) from error
-        info = os.lstat(dest)
-        installed.append((dest, (info.st_dev, info.st_ino), False))
-        source.unlink()
-        return
-    if source.is_dir():
-        source_mode = stat.S_IMODE(os.lstat(source).st_mode)
-        try:
-            os.mkdir(dest)
-        except FileExistsError as error:
-            raise _changed_target(dest) from error
-        descriptor = os.open(dest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            info = os.fstat(descriptor)
-        finally:
-            os.close(descriptor)
-        installed.append((dest, (info.st_dev, info.st_ino), True))
-        try:
-            os.chmod(dest, source_mode)
-        finally:
-            for child in source.iterdir():
-                _install_no_overwrite(
-                    child,
-                    dest / child.name,
-                    installed,
-                    verify=verify,
-                )
-            source.rmdir()
-        return
+        _install_non_directory(
+            source,
+            dest,
+            installed,
+            consume_source=consume_source,
+            copy_sources=copy_sources,
+            symlink=True,
+        )
+    elif source.is_dir():
+        _install_directory(
+            source,
+            dest,
+            installed,
+            verify,
+            consume_source=consume_source,
+            copy_sources=copy_sources,
+        )
+    else:
+        _install_non_directory(
+            source,
+            dest,
+            installed,
+            consume_source=consume_source,
+            copy_sources=copy_sources,
+            symlink=False,
+        )
+
+
+def _install_non_directory(
+    source: Path,
+    dest: Path,
+    installed: list[tuple[Path, tuple[int, int], bool]],
+    *,
+    consume_source: bool,
+    copy_sources: bool,
+    symlink: bool,
+) -> None:
+    """Publish one file or symlink, by hard link or by independent copy."""
     source_info = os.lstat(source)
+    if not symlink and not stat.S_ISREG(source_info.st_mode):
+        raise click.ClickException(
+            "Cannot publish an unsupported filesystem entry: "
+            f"{source}. The original files remain in the backup."
+        )
+    if copy_sources:
+        _install_independent_copy(source, dest, installed, symlink=symlink)
+        return
     installed.append((dest, (source_info.st_dev, source_info.st_ino), False))
     try:
-        os.link(source, dest)
+        if symlink:
+            os.link(source, dest, follow_symlinks=False)
+        else:
+            os.link(source, dest)
     except FileExistsError as error:
         installed.pop()
         raise _changed_target(dest) from error
-    source.unlink()
+    if consume_source:
+        source.unlink()
 
 
-def _record_tree_identities(
-    root: Path,
+def _install_independent_copy(
+    source: Path,
+    dest: Path,
     installed: list[tuple[Path, tuple[int, int], bool]],
+    *,
+    symlink: bool,
 ) -> None:
-    """Record every installed entry below *root*, deepest entries last."""
-    root_info = os.lstat(root)
-    installed.append(
-        (
-            root,
-            (root_info.st_dev, root_info.st_ino),
-            root_info.st_mode & 0o170000 == 0o040000,
-        )
+    """Copy one entry through an exclusively created name, then publish it."""
+    temporary, identity = _create_private_copy(source, dest.parent, symlink)
+    installed.append((dest, identity, False))
+    try:
+        if symlink:
+            os.link(temporary, dest, follow_symlinks=False)
+        else:
+            os.link(temporary, dest)
+    except FileExistsError as error:
+        installed.pop()
+        raise _changed_target(dest) from error
+    finally:
+        _unlink_owned(temporary, identity)
+
+
+def _create_private_copy(
+    source: Path,
+    parent: Path,
+    symlink: bool,
+) -> tuple[Path, tuple[int, int]]:
+    """Create one independent copy under an exclusive random name."""
+    for _attempt in range(8):
+        temporary = parent / f".qs-copy-{secrets.token_hex(8)}"
+        if symlink:
+            try:
+                os.symlink(os.readlink(source), temporary)
+            except FileExistsError:
+                continue
+            info = os.lstat(temporary)
+            return temporary, (info.st_dev, info.st_ino)
+        try:
+            descriptor = os.open(
+                temporary,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o600,
+            )
+        except FileExistsError:
+            continue
+        identity: tuple[int, int] | None = None
+        try:
+            info = os.fstat(descriptor)
+            identity = (info.st_dev, info.st_ino)
+            with os.fdopen(descriptor, "wb", closefd=False) as output:
+                with open(source, "rb") as input_file:
+                    shutil.copyfileobj(input_file, output)
+            source_info = os.lstat(source)
+            os.fchmod(descriptor, stat.S_IMODE(source_info.st_mode))
+        except BaseException:
+            os.close(descriptor)
+            _unlink_owned(temporary, identity)
+            raise
+        os.close(descriptor)
+        return temporary, (info.st_dev, info.st_ino)
+    raise OSError(
+        errno.EEXIST,
+        "could not create a private restore copy",
+        str(parent),
     )
-    if not root.is_dir() or root.is_symlink():
-        return
-    for directory, dirnames, filenames in os.walk(root, followlinks=False):
-        base = Path(directory)
-        for name in filenames:
-            path = base / name
-            info = os.lstat(path)
-            installed.append((path, (info.st_dev, info.st_ino), False))
-        for name in dirnames:
-            path = base / name
-            info = os.lstat(path)
-            installed.append((path, (info.st_dev, info.st_ino), True))
+
+
+def _install_directory(
+    source: Path,
+    dest: Path,
+    installed: list[tuple[Path, tuple[int, int], bool]],
+    verify: Callable[[], None] | None,
+    *,
+    consume_source: bool,
+    copy_sources: bool,
+) -> None:
+    """Build a directory privately, then publish it by atomic rename."""
+    source_mode = stat.S_IMODE(os.lstat(source).st_mode)
+    staged, marker_name, token = _create_private_directory(dest.parent)
+    staged_info = os.lstat(staged)
+    staged_identity = (staged_info.st_dev, staged_info.st_ino)
+    if _read_owner_marker(staged, marker_name) != token:
+        raise _changed_target(dest)
+    source_opened = False
+    try:
+        if not source_mode & 0o200:
+            source_opened = True
+            os.chmod(source, source_mode | 0o700)
+        child_start = len(installed)
+        for child in source.iterdir():
+            _install_no_overwrite(
+                child,
+                staged / child.name,
+                installed,
+                verify=verify,
+                consume_source=False,
+                copy_sources=copy_sources,
+            )
+        _retarget_installed_entries(installed, child_start, staged, dest)
+        os.unlink(staged / marker_name)
+        if verify is not None:
+            verify()
+        if os.path.lexists(dest):
+            raise _changed_target(dest)
+        installed.append((dest, staged_identity, True))
+        try:
+            _rename_no_replace(staged, dest)
+        except OSError as error:
+            installed.pop()
+            raise _changed_target(dest) from error
+        _verify_published_directory(dest, staged_identity, source_mode)
+        if consume_source:
+            _discard_private_directory(source)
+    except BaseException:
+        _discard_private_directory(staged, identity=staged_identity)
+        raise
+    finally:
+        if source_opened:
+            try:
+                os.chmod(source, source_mode)
+            except OSError:
+                pass
+
+
+def _retarget_installed_entries(
+    installed: list[tuple[Path, tuple[int, int], bool]],
+    child_start: int,
+    staged: Path,
+    dest: Path,
+) -> None:
+    """Point the private tree's recorded entries at the published paths."""
+    final_entries = [
+        (dest / path.relative_to(staged), identity, is_directory)
+        for path, identity, is_directory in installed[child_start:]
+    ]
+    del installed[child_start:]
+    installed.extend(final_entries)
+
+
+def _verify_published_directory(
+    dest: Path,
+    staged_identity: tuple[int, int],
+    source_mode: int,
+) -> None:
+    """Prove the published directory is still ours, then apply its mode."""
+    try:
+        descriptor = os.open(
+            dest,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+    except OSError as error:
+        raise _changed_target(dest) from error
+    try:
+        published_info = os.fstat(descriptor)
+        if (published_info.st_dev, published_info.st_ino) != staged_identity:
+            raise _changed_target(dest)
+        os.fchmod(descriptor, source_mode)
+        try:
+            path_info = os.lstat(dest)
+        except OSError as error:
+            raise _changed_target(dest) from error
+        if (path_info.st_dev, path_info.st_ino) != staged_identity:
+            raise _changed_target(dest)
+    finally:
+        os.close(descriptor)
 
 
 def _remove_installed_entries(
     installed: list[tuple[Path, tuple[int, int], bool]],
 ) -> None:
     """Remove only entries still carrying this publication's identity."""
-    for path, identity, is_directory in reversed(installed):
-        try:
-            info = os.lstat(path)
-        except OSError:
-            continue
-        if (info.st_dev, info.st_ino) != identity:
-            continue
-        try:
+    # A surviving directory may be read-only; hold a descriptor for each
+    # recorded directory so its original mode can be restored even if another
+    # writer moves it, and widen it for child removal.
+    handles: list[tuple[int, int]] = []
+    try:
+        for path, identity, is_directory in installed:
             if not is_directory:
-                path.unlink()
-            elif path.is_dir() and not path.is_symlink():
-                path.rmdir()
-        except OSError:
-            continue
+                continue
+            try:
+                descriptor = os.open(
+                    path,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                )
+            except OSError:
+                continue
+            try:
+                info = os.fstat(descriptor)
+                if (info.st_dev, info.st_ino) != identity:
+                    os.close(descriptor)
+                    continue
+                handles.append((descriptor, stat.S_IMODE(info.st_mode)))
+                os.fchmod(descriptor, 0o700)
+            except OSError:
+                os.close(descriptor)
+                continue
+        for path, identity, is_directory in sorted(
+            reversed(installed),
+            key=lambda entry: len(entry[0].parts),
+            reverse=True,
+        ):
+            _unlink_owned(path, identity, is_directory=is_directory)
+    finally:
+        for descriptor, mode in handles:
+            try:
+                os.fchmod(descriptor, mode)
+            except OSError:
+                pass
+            os.close(descriptor)
+
+
+def _restore_owned_mode(
+    path: Path,
+    identity: tuple[int, int],
+    mode: int,
+) -> bool:
+    """Restore a directory mode through a descriptor bound to its inode."""
+    try:
+        descriptor = os.open(
+            path,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+    except OSError:
+        return False
+    try:
+        info = os.fstat(descriptor)
+        if (info.st_dev, info.st_ino) != identity:
+            return False
+        os.fchmod(descriptor, mode)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)
+
+
+def _move_owned_item(source: Path, destination: Path) -> None:
+    """Move an apply-owned entry, temporarily opening a read-only directory.
+
+    Linux refuses to rename a directory whose own mode lacks owner write
+    permission, and ``shutil.move`` then falls back to a copy whose source
+    removal also fails.  Apply owns both sides of this move, so the directory
+    is made writable for the rename and its original mode is restored on
+    whichever path holds the inode afterwards.  A failed mode restoration
+    refuses instead of reporting a completed move.
+    """
+    original_mode: int | None = None
+    source_identity: tuple[int, int] | None = None
+    try:
+        info = os.lstat(source)
+    except OSError:
+        info = None
+    if info is not None:
+        source_identity = (info.st_dev, info.st_ino)
+        if stat.S_ISDIR(info.st_mode):
+            original_mode = stat.S_IMODE(info.st_mode)
+    try:
+        if (
+            original_mode is not None
+            and not original_mode & 0o200
+            and not source.is_symlink()
+        ):
+            os.chmod(source, original_mode | 0o700)
+        shutil.move(str(source), str(destination))
+    finally:
+        if original_mode is not None and source_identity is not None:
+            restored = False
+            for candidate in (destination, source):
+                try:
+                    candidate_info = os.lstat(candidate)
+                except OSError:
+                    continue
+                if (candidate_info.st_dev, candidate_info.st_ino) != (source_identity):
+                    continue
+                restored = _restore_owned_mode(
+                    candidate,
+                    source_identity,
+                    original_mode,
+                )
+                break
+            if not restored:
+                raise _ModeRestorationError(
+                    "Failed to restore the original directory mode after "
+                    f"moving {source}."
+                )
 
 
 def _backup_project_items(
@@ -206,9 +511,9 @@ def _backup_project_items(
                     verify()
                 if child.name == "state.lock":
                     continue
-                shutil.move(str(child), str(backup_state / child.name))
+                _move_owned_item(child, backup_state / child.name)
             continue
-        shutil.move(str(item), str(backup_dir / item.name))
+        _move_owned_item(item, backup_dir / item.name)
 
 
 def _restore_backup_items(
@@ -217,14 +522,16 @@ def _restore_backup_items(
     verify: Callable[[], None] | None = None,
     *,
     no_overwrite: bool = False,
-) -> None:
+) -> list[tuple[Path, tuple[int, int], bool]]:
     """Restore backup contents, merging a .quickscale directory around its lock.
 
-    With *no_overwrite*, each original is installed with the same atomic
-    exclusive operation as a fresh publication.  An entry another writer
-    added after the backup is a collision: the restore stops, preserves that
-    entry, and retains the remaining backup for the caller to report.
+    With *no_overwrite*, every original is copied to a private name and
+    published with an exclusive operation, so the backup keeps its own bytes
+    until the whole restore is verified.  An entry another writer added after
+    the backup is a collision: the restore stops, preserves that entry, and
+    retains the backup for the caller to report.
     """
+    installed: list[tuple[Path, tuple[int, int], bool]] = []
     for item in backup_dir.iterdir():
         if verify is not None:
             verify()
@@ -236,17 +543,49 @@ def _restore_backup_items(
                     verify()
                 dest = target / child.name
                 if no_overwrite:
-                    _install_no_overwrite(child, dest, [], verify=verify)
-                else:
-                    shutil.move(str(child), str(dest))
-            if not any(item.iterdir()):
-                shutil.rmtree(item)
+                    _install_no_overwrite(
+                        child,
+                        dest,
+                        installed,
+                        verify=verify,
+                        consume_source=False,
+                        copy_sources=True,
+                    )
             continue
         dest = output_path / item.name
         if no_overwrite:
-            _install_no_overwrite(item, dest, [], verify=verify)
+            _install_no_overwrite(
+                item,
+                dest,
+                installed,
+                verify=verify,
+                consume_source=False,
+                copy_sources=True,
+            )
         else:
-            shutil.move(str(item), str(dest))
+            _move_owned_item(item, dest)
+    if no_overwrite:
+        _verify_restored_entries(installed)
+    return installed
+
+
+def _verify_restored_entries(
+    installed: list[tuple[Path, tuple[int, int], bool]],
+) -> None:
+    """Refuse a restore whose published entries were replaced before its end."""
+    for path, identity, _is_directory in installed:
+        try:
+            info = os.lstat(path)
+        except OSError as error:
+            raise click.ClickException(
+                "The apply target changed while restoring; the original files "
+                "remain in the backup."
+            ) from error
+        if (info.st_dev, info.st_ino) != identity:
+            raise click.ClickException(
+                "The apply target changed while restoring; the original files "
+                "remain in the backup."
+            )
 
 
 def _move_staged_project_items(
@@ -254,17 +593,15 @@ def _move_staged_project_items(
     output_path: Path,
     preserved_name: str | None,
     verify: Callable[[], None] | None = None,
-    *,
-    no_overwrite: bool = False,
 ) -> None:
-    """Move staged contents in, keeping the lock and user-owned config in place.
+    """Publish staged contents, keeping the lock and user-owned config in place.
 
-    With *no_overwrite*, each entry is installed with an atomic exclusive
-    operation so a destination entry that appeared after the target was
-    admitted is refused instead of replaced.  Entries installed before a
-    refusal are removed again, leaving the competing entry in place.  Without
-    it, every moved entry is recorded by identity so a later rollback removes
-    only apply-owned output.
+    Every entry is installed with an atomic exclusive operation: a directory
+    is built at a private path and published by rename, and files and symlinks
+    are hard-linked.  A destination entry that appeared after the target was
+    admitted is therefore refused instead of replaced or nested into.  Entries
+    installed before a refusal are removed again, leaving the competing entry
+    in place and preserving the mode of any surviving directory.
     """
     installed: list[tuple[Path, tuple[int, int], bool]] = []
     try:
@@ -281,20 +618,20 @@ def _move_staged_project_items(
                         verify()
                     if child.name == "state.lock":
                         continue
-                    dest = target / child.name
-                    if no_overwrite:
-                        _install_no_overwrite(child, dest, installed, verify=verify)
-                    else:
-                        shutil.move(str(child), str(dest))
-                        _record_tree_identities(dest, installed)
+                    _install_no_overwrite(
+                        child,
+                        target / child.name,
+                        installed,
+                        verify=verify,
+                    )
                 shutil.rmtree(item)
                 continue
-            dest = output_path / item.name
-            if no_overwrite:
-                _install_no_overwrite(item, dest, installed, verify=verify)
-            else:
-                shutil.move(str(item), str(dest))
-                _record_tree_identities(dest, installed)
+            _install_no_overwrite(
+                item,
+                output_path / item.name,
+                installed,
+                verify=verify,
+            )
     except BaseException:
         if verify is None:
             _remove_installed_entries(installed)
@@ -334,12 +671,17 @@ def _restore_backup_after_failure(
     """Restore backed-up originals, retaining the backup on a failed restore."""
     _verify_before_rollback(verify, backup_dir)
     try:
-        _restore_backup_items(
+        installed = _restore_backup_items(
             backup_dir,
             output_path,
             verify=verify,
             no_overwrite=no_overwrite,
         )
+        if no_overwrite:
+            # Re-verify after the first scan: an entry replaced while the
+            # scan checked a later one must still refuse and retain the
+            # backup.
+            _verify_restored_entries(installed)
     except click.ClickException as error:
         raise click.ClickException(
             "The apply target changed while restoring; the original files "
@@ -350,7 +692,10 @@ def _restore_backup_after_failure(
             "Failed to restore the project after an interrupted apply. "
             f"The original files remain in {backup_dir}."
         ) from error
-    shutil.rmtree(backup_dir, ignore_errors=True)
+    click.echo(
+        f"ℹ️ Original files were restored; a recovery copy remains at {backup_dir}.",
+        err=True,
+    )
 
 
 def _rollback_interrupted_swap(

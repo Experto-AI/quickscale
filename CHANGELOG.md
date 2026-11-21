@@ -382,7 +382,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     reviewed fresh apply and rolls back no local or remote effect.
   - **Apply publication runs under the project lock.** `quickscale apply` stages a fresh project
     beside its destination, admits the target under `.quickscale/state.lock`, and holds that one
-    lock through Git initialization and the step runner.
+    lock through Git initialization and the step runner. An interrupted publication restores the
+    original files and leaves a recovery copy; entries another writer added meanwhile are
+    preserved, and a refused restore reports the backup it retained.
   - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the

@@ -163,11 +163,16 @@ class AdvisoryLock:
                 return False
             if _file_identity_from_descriptor(descriptor) != acquired_identity:
                 return False
-            return _descriptor_matches_owner(
+            if not _descriptor_matches_owner(
                 descriptor,
                 acquired_pid=acquired_pid,
                 acquisition_token=acquisition_token,
-            )
+            ):
+                return False
+            # The descriptor outlives the pathname it was opened at: a
+            # replacement detaches it while the old inode and its metadata
+            # still match.  Re-resolve the path after the descriptor read.
+            return _path_matches_identity(self.lock_path, acquired_identity)
         except OSError, UnicodeError, yaml.YAMLError:
             return False
         finally:
@@ -518,16 +523,20 @@ def _file_identity_from_descriptor(descriptor: int) -> tuple[int, int]:
 
 def _file_identity_from_path(lock_path: Path) -> tuple[int, int]:
     """Return the current device and inode identity at a lock pathname."""
-    stat_result = lock_path.stat()
+    stat_result = lock_path.lstat()
     return stat_result.st_dev, stat_result.st_ino
 
 
 def _path_matches_identity(lock_path: Path, identity: tuple[int, int]) -> bool:
-    """Return whether a pathname still resolves to the expected lock inode."""
+    """Return whether a pathname still names the expected regular-file inode."""
     try:
-        return _file_identity_from_path(lock_path) == identity
+        stat_result = lock_path.lstat()
     except FileNotFoundError:
         return False
+    return (
+        stat.S_ISREG(stat_result.st_mode)
+        and (stat_result.st_dev, stat_result.st_ino) == identity
+    )
 
 
 def _descriptor_matches_owner(

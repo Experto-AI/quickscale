@@ -277,6 +277,7 @@ def _publish_staged_project(
     pre_publish_check: Callable[[], None] | None,
 ) -> Any | None:
     """Admit the actual destination under the lock before publication."""
+    _files._require_atomic_publication(output_path)
     if pre_publish_check is not None:
         pre_publish_check()
     if output_path.is_symlink():
@@ -365,7 +366,6 @@ def _publish_generated_into_empty_target(
             output_path,
             None,
             verify=_verify,
-            no_overwrite=True,
         )
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -492,7 +492,6 @@ def _publish_new_target(
                 output_path,
                 None,
                 verify=_verify,
-                no_overwrite=True,
             )
         except BaseException:
             lock.release()
@@ -638,7 +637,6 @@ def _generate_with_existing_config(
             output_path,
             quickscale_yml_path.name,
             verify=_verify,
-            no_overwrite=True,
         )
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -658,12 +656,16 @@ def _swap_generated_project(
     """Stage a fresh generation, then swap it in with full rollback.
 
     The staged project and the backup live on the output path's filesystem so
-    every swap is a rename.  *preserve_config* names the user-owned file that
-    is left in place (apply's ``quickscale.yml``); neither the backup nor the
-    staged project replaces it, and the held ``.quickscale/state.lock`` keeps
-    its path so the caller's ownership survives the swap.
+    every publication is an exclusive rename or link.  *preserve_config* names
+    the user-owned file that is left in place (apply's ``quickscale.yml``);
+    neither the backup nor the staged project replaces it, and the held
+    ``.quickscale/state.lock`` keeps its path so the caller's ownership
+    survives the swap.  A host without an atomic no-replace rename is refused
+    before generation or backup.
     """
     import tempfile
+
+    _files._require_atomic_publication(output_path)
 
     preserved_name = preserve_config.name if preserve_config is not None else None
 
@@ -699,6 +701,13 @@ def _swap_generated_project(
             preserved_name,
             verify=_verify,
         )
+    except _files._ModeRestorationError as error:
+        # The originals are in the backup, but their mode could not be
+        # restored.  Keep the backup instead of accepting a widened mode.
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise click.ClickException(
+            f"{error} The original files remain in {backup_dir}."
+        ) from error
     except Exception as error:
         # Backup phase failed — restore whatever was moved to backup.
         shutil.rmtree(temp_dir, ignore_errors=True)

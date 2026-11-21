@@ -3674,9 +3674,7 @@ def test_no_overwrite_install_refuses_an_existing_destination(
     (target / "manage.py").write_text("competing\n")
 
     with pytest.raises(click.ClickException, match="changed while apply prepared"):
-        _generation_files._move_staged_project_items(
-            staging, target, None, no_overwrite=True
-        )
+        _generation_files._move_staged_project_items(staging, target, None)
 
     assert (target / "manage.py").read_text() == "competing\n"
     assert (staging / "manage.py").exists()
@@ -3849,9 +3847,7 @@ def test_install_interruption_after_link_is_cleaned_up(
     monkeypatch.setattr(_generation_files.os, "link", link_then_interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        _generation_files._move_staged_project_items(
-            staging, target, None, no_overwrite=True
-        )
+        _generation_files._move_staged_project_items(staging, target, None)
 
     assert not (target / "manage.py").exists()
 

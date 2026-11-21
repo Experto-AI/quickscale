@@ -121,13 +121,14 @@ def _execute_apply_steps(
             if isinstance(ctx, ApplyContext)
             else None
         )
+        # Adopt the acquisition into a local owner before clearing the
+        # context: a cancellation between the two still leaves exactly one
+        # reachable owner for the finally below to release.
+        lock = late_lock
         if late_lock is not None:
             ctx.late_apply_lock = None
-        lock = (
-            late_lock
-            if late_lock is not None
-            else _apply_lock._acquire_apply_lock(ctx.output_path)
-        )
+        if lock is None:
+            lock = _apply_lock._acquire_apply_lock(ctx.output_path)
         _generation._verify_publication_lock(lock, ctx.output_path)
         _steps_lock._run_locked_apply_sequence(
             ctx,
