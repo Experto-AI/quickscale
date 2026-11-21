@@ -40,8 +40,10 @@ def runtime_database_url(postgres_service: str, password: str) -> str:
 
     Host, port and database are Railway reference variables on the PostgreSQL
     service, resolved by Railway at deploy time. The generated predeploy.sh
-    applies the schema first, and start.sh creates the role from
-    QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD at boot.
+    creates or updates the role from QS_RUNTIME_DB_ROLE and
+    QS_RUNTIME_DB_PASSWORD before it applies the schema, and the generated
+    start.sh serves under the restricted URL with the superuser connection
+    stripped.
     The password is percent-encoded, so an operator-set value containing URL
     metacharacters (``@``, ``:``, ``/``, ``%``, ``#``) keeps the URL valid.
     """
@@ -240,8 +242,8 @@ def _deploy_app_step(app_service: str) -> None:
         click.secho("✅ Deployment started", fg="green")
         click.echo("💡 Railway is building and preparing your application...")
         click.echo("💡 railway.json will:")
-        click.echo("   1. Run ./predeploy.sh (migrations + cache table)")
-        click.echo("   2. Start ./start.sh (runtime role + Gunicorn)")
+        click.echo("   1. Run ./predeploy.sh (runtime role + migrations + cache table)")
+        click.echo("   2. Start ./start.sh (Gunicorn under the restricted role)")
         click.echo("   3. Gate the deployment on readiness (/ready/)")
     except TimeoutError:
         click.secho("⚠️  Deployment command timed out", fg="yellow")
@@ -356,11 +358,14 @@ def _display_summary(
             f"--service {app_service}"
         )
     click.echo("   • Check healthcheck status in Railway dashboard")
-    click.echo("   • The pre-deploy command runs migrations on first deploy")
     click.echo(
-        f"   • start.sh creates the restricted "
-        f"'{_runtime_database.QS_RUNTIME_DB_ROLE}' database role at boot, "
-        "after predeploy.sh applies the schema"
+        "   • predeploy.sh creates the restricted "
+        f"'{_runtime_database.QS_RUNTIME_DB_ROLE}' database role, then applies "
+        "migrations and the cache table"
+    )
+    click.echo(
+        "   • start.sh strips the superuser database URLs and serves under "
+        "the restricted role"
     )
 
     click.echo("\n📖 Documentation:")

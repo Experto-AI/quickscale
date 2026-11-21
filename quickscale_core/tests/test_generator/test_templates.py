@@ -398,20 +398,20 @@ class TestRuntimeDatabaseProvisioningContract:
         jinja_env: Environment,
         test_context: dict[str, object],
     ) -> None:
-        """Local init, Railway startup, and manual SQL must not diverge."""
+        """Local init, Railway pre-deploy, and manual SQL must not diverge."""
         init_sql = _render_template(jinja_env, "db/init.sql.j2", test_context)
-        start_sh = _render_template(jinja_env, "start.sh.j2", test_context)
+        predeploy_sh = _render_template(jinja_env, "predeploy.sh.j2", test_context)
         operations = _render_template(jinja_env, "OPERATIONS.md.j2", test_context)
 
-        for rendered in (init_sql, start_sh, operations):
+        for rendered in (init_sql, predeploy_sh, operations):
             assert QS_RUNTIME_DB_ROLE in rendered
             assert "testproject_app" not in rendered
             for attribute in QS_RUNTIME_DB_ROLE_ATTRIBUTES:
                 assert attribute in rendered
 
-        statement_block = start_sh.split("for statement in (", 1)[1].split("    ):", 1)[
-            0
-        ]
+        statement_block = predeploy_sh.split("for statement in (", 1)[1].split(
+            "    ):", 1
+        )[0]
         assert (
             ast.literal_eval(f"({statement_block})") == QS_RUNTIME_DB_GRANT_STATEMENTS
         )
@@ -437,6 +437,69 @@ class TestRuntimeDatabaseProvisioningContract:
         )
         assert (
             "database name from `DATABASE_URL` before running the block" in operations
+        )
+
+    def test_sa485_adoption_checks_match_the_rendered_templates(
+        self,
+        jinja_env: Environment,
+        test_context: dict[str, object],
+        tmp_path: Path,
+    ) -> None:
+        """The declared adoption checks pass on the templates they certify."""
+        from quickscale_core.contracts.adoption_checks import (
+            CHECK_FAILED,
+            CHECK_PASSED,
+            check_contract_content,
+        )
+        from quickscale_core.manifest.loader import load_project_contract_vintage
+
+        rendered = {
+            "start.sh": _render_template(jinja_env, "start.sh.j2", test_context),
+            "predeploy.sh": _render_template(
+                jinja_env, "predeploy.sh.j2", test_context
+            ),
+            "testproject/settings/production.py": _render_template(
+                jinja_env,
+                "project_name/settings/production.py.j2",
+                test_context,
+            ),
+            "testproject/settings/local.py": _render_template(
+                jinja_env, "project_name/settings/local.py.j2", test_context
+            ),
+        }
+        for relative, content in rendered.items():
+            target = tmp_path / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
+        declaration = load_project_contract_vintage()
+        for step_id in (
+            "sa485-runtime-role-provisioning",
+            "sa485-runtime-database-selection",
+        ):
+            step = next(step for step in declaration.steps if step.id == step_id)
+            results = check_contract_content(step, tmp_path, package="testproject")
+            assert all(result.outcome == CHECK_PASSED for result in results), results
+
+        # A partial adoption that adds only the role-name assignment to an old
+        # predeploy must not certify the provisioning step.
+        partial = tmp_path / "partial"
+        partial.mkdir()
+        (partial / "predeploy.sh").write_text(
+            'role = os.environ.get("QS_RUNTIME_DB_ROLE") or "quickscale_runtime"\n',
+            encoding="utf-8",
+        )
+        (partial / "start.sh").write_text(rendered["start.sh"], encoding="utf-8")
+        role_step = next(
+            step
+            for step in declaration.steps
+            if step.id == "sa485-runtime-role-provisioning"
+        )
+        partial_results = check_contract_content(
+            role_step, partial, package="testproject"
+        )
+        assert any(result.outcome == CHECK_FAILED for result in partial_results), (
+            partial_results
         )
 
 
@@ -3153,17 +3216,16 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         jinja_env: Environment,
         test_context: dict[str, str],
     ) -> None:
-        """SA63: local.py's DB URL selection must be pure env, no argv."""
+        """SA63/SA485: local.py selects through one runtime call, no argv."""
         output = _render_template(
             jinja_env, "project_name/settings/local.py.j2", test_context
         )
-        # Must use if/elif/else on env vars only
-        assert "if _runtime_db_url:" in output
-        assert "elif _database_url:" in output
-        assert "else:" in output
-        # The raise must still be there
-        assert "raise ValueError(" in output
-        assert "DATABASE_URL (or QS_RUNTIME_DB_URL) is required" in output
+        # The one runtime selection owns the runtime/fallback choice.
+        assert "resolve_runtime_database_url(" in output
+        assert "allow_database_url_fallback=True" in output
+        assert "if _runtime_db_url:" not in output
+        assert "elif _database_url:" not in output
+        assert "sys.argv" not in output
 
     def test_uses_runtime_database_url_when_set(
         self,
@@ -3984,12 +4046,11 @@ class TestDevOpsTemplateRendering:
         assert len(output) > 0
         assert "#!/usr/bin/env bash" in output
         assert "testproject" in output
-        assert "Step 1/6" in output
-        assert "Step 2/6" in output
-        assert "Step 3/6" in output
-        assert "Step 4/6" in output
-        assert "Step 5/6" in output
-        assert "Step 6/6" in output
+        assert "Step 1/5" in output
+        assert "Step 2/5" in output
+        assert "Step 3/5" in output
+        assert "Step 4/5" in output
+        assert "Step 5/5" in output
 
     def test_start_sh_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]

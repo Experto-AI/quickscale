@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -1910,6 +1911,51 @@ def _stop_start_sh(server_process: subprocess.Popen[str]) -> None:
         server_process.wait(timeout=5)
 
 
+_GUNICORN_ENVIRONMENT_PROBE = """\
+import json
+import os
+
+
+def post_request(worker, req, environ, resp):
+    if environ.get("PATH_INFO") != "/ready/":
+        return
+    with open(os.environ["QS_E2E_ENV_PROBE"], "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "serving_marker": os.environ.get("QS_SERVING_PROCESS") == "1",
+                "database_present": "DATABASE_URL" in os.environ,
+                "public_database_present": "DATABASE_PUBLIC_URL" in os.environ,
+                "backup_database_present": "QS_BACKUPS_DB_URL" in os.environ,
+                "source_database_present": "QS_BACKUPS_SOURCE_DB_URL" in os.environ,
+                "runtime_present": bool(os.environ.get("QS_RUNTIME_DB_URL")),
+            },
+            handle,
+        )
+"""
+
+
+def _install_gunicorn_environment_probe(root: Path) -> tuple[Path, Path]:
+    """Write a Gunicorn hook that records the readiness worker's environment."""
+    config_path = root / "gunicorn_environment_probe.py"
+    config_path.write_text(_GUNICORN_ENVIRONMENT_PROBE, encoding="utf-8")
+    return config_path, root / "serving-worker-environment.json"
+
+
+def _read_serving_worker_environment(
+    probe_path: Path, *, timeout: float = 15
+) -> dict[str, bool]:
+    """Read the readiness worker's live environment written by the Gunicorn hook."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            return json.loads(probe_path.read_text(encoding="utf-8"))
+        except FileNotFoundError, json.JSONDecodeError:
+            time.sleep(0.1)
+    raise AssertionError(
+        "the readiness worker did not record its environment at " + str(probe_path)
+    )
+
+
 def _assert_healthcheck_ok(url: str, timeout: int = 30) -> None:
     """Assert the artifact's healthcheck answers ``200`` ``text/plain`` ``OK``.
 
@@ -2603,14 +2649,17 @@ class TestGeneratedProjectRuntimeSmoke:
         WSGI module, an aborting launcher step -- fails here because the
         artifact never serves.
 
-        The launcher runs with ``QS_RUNTIME_DB_PASSWORD`` set, so its runtime-role
-        step executes exactly as a deployment runs it: the privileged URL
-        provisions the restricted role and grants, and the server itself serves
-        under that restricted URL. The station runs ``./predeploy.sh`` first,
-        exactly as railway.json's ``deploy.preDeployCommand`` does, then asserts
-        ``/healthcheck/`` (liveness) and ``/ready/`` (database reached, no
-        pending migrations) both answer ``200 text/plain OK``. The station then
-        asserts the role really landed with its non-privileged attributes
+        The launcher runs with ``QS_RUNTIME_DB_PASSWORD`` set, so the
+        pre-deploy runtime-role step executes exactly as a deployment runs it:
+        the privileged URL provisions the restricted role and grants, and the
+        server itself serves under that restricted URL with ``DATABASE_URL`` and
+        ``DATABASE_PUBLIC_URL`` stripped from its environment; a Gunicorn
+        ``post_request`` hook records the readiness worker's live environment so
+        the assertion covers the worker, not the launcher stand-in. The station runs ``./predeploy.sh``
+        first, exactly as railway.json's ``deploy.preDeployCommand`` does, then
+        asserts ``/healthcheck/`` (liveness) and ``/ready/`` (database reached,
+        no pending migrations) both answer ``200 text/plain OK``. The station
+        then asserts the role really landed with its non-privileged attributes
         instead of trusting the boot log.
         """
         from quickscale_core.generator import ProjectGenerator
@@ -2655,6 +2704,25 @@ class TestGeneratedProjectRuntimeSmoke:
         # A stale ambient service pointer would silently change the cache and
         # role cells the launcher exercises; this station owns its environment.
         environment.pop("REDIS_URL", None)
+        # Prove both superuser URLs are stripped from the request-serving
+        # worker: Gunicorn records the readiness worker's live os.environ.
+        signal_probe_config, signal_probe_output = _install_gunicorn_environment_probe(
+            tmp_path
+        )
+        environment["GUNICORN_CMD_ARGS"] = (
+            f"--config {shlex.quote(str(signal_probe_config))}"
+        )
+        environment["QS_E2E_ENV_PROBE"] = str(signal_probe_output)
+        environment["DATABASE_PUBLIC_URL"] = (
+            f"postgresql://public:{per_test_db['password']}"
+            f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
+        )
+        environment["QS_BACKUPS_DB_URL"] = (
+            "postgresql://backup-sentinel@example.invalid/backup"
+        )
+        environment["QS_BACKUPS_SOURCE_DB_URL"] = (
+            "postgresql://source-sentinel@example.invalid/source"
+        )
 
         # The deployment contract runs the schema bootstrap before the
         # serving container starts, exactly as railway.json's
@@ -2683,6 +2751,19 @@ class TestGeneratedProjectRuntimeSmoke:
             _assert_healthcheck_ok(f"http://localhost:{server_port}/healthcheck/")
             # Readiness proves the pre-deploy migrations reached this database.
             _assert_healthcheck_ok(f"http://localhost:{server_port}/ready/")
+            # The worker that answered readiness must hold only the restricted
+            # URL. Gunicorn's post_request hook records that worker's live
+            # os.environ, so a launcher or startup hook that reintroduces a
+            # superuser URL cannot pass on a stand-in observation.
+            worker_environment = _read_serving_worker_environment(signal_probe_output)
+            assert worker_environment == {
+                "serving_marker": True,
+                "database_present": False,
+                "public_database_present": False,
+                "backup_database_present": False,
+                "source_database_present": False,
+                "runtime_present": True,
+            }
         finally:
             _stop_start_sh(server_process)
 
@@ -2700,7 +2781,7 @@ class TestGeneratedProjectRuntimeSmoke:
             connection.close()
 
         assert role_attributes is not None, (
-            f"start.sh did not provision the shipped runtime role {QS_RUNTIME_DB_ROLE!r}"
+            f"predeploy.sh did not provision the shipped runtime role {QS_RUNTIME_DB_ROLE!r}"
         )
         assert role_attributes == (False, False), (
             f"runtime role {QS_RUNTIME_DB_ROLE!r} must be NOSUPERUSER/NOBYPASSRLS, "

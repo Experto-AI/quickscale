@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import dj_database_url
 from decouple import config
+from quickscale_core.runtime.settings import resolve_runtime_database_url
 
 from .base import *  # noqa: F403, F405
 
@@ -148,23 +149,15 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "*"]
 #
 # Docker Compose sets both DATABASE_URL (superuser) and
 # QS_RUNTIME_DB_URL (restricted NOSUPERUSER role).  For normal
-# serving the restricted role is preferred, but during migrations
-# the superuser URL must be used so that DDL (CREATE TABLE etc.)
-# is allowed on the public schema.
-#
-# When neither is set the app raises a clear error.
-_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
-_database_url = config("DATABASE_URL", default=None)
-
-if _runtime_db_url:
-    _db_url = _runtime_db_url
-elif _database_url:
-    _db_url = _database_url
-else:
-    raise ValueError(
-        "DATABASE_URL (or QS_RUNTIME_DB_URL) is required in local settings. "
-        "Set DATABASE_URL in your .env file before running manage.py commands."
-    )
+# serving the restricted role is preferred, but a plain local
+# checkout that provisions no runtime role keeps its documented
+# DATABASE_URL fallback.  The one runtime selection owns both
+# choices; when neither is set it raises a clear error.
+_db_url = resolve_runtime_database_url(
+    runtime_database_url=config("QS_RUNTIME_DB_URL", default=None),
+    database_url=config("DATABASE_URL", default=None),
+    allow_database_url_fallback=True,
+)
 
 DATABASES: dict[str, Any] = {  # type: ignore[no-redef]  # noqa: F405
     "default": dj_database_url.parse(

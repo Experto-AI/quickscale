@@ -262,8 +262,8 @@ What happens to each file during the fresh-first workflow.
 | File / directory | Disposition (DONOR=existing project) |
 |-----------------|--------------------------------------|
 | `Dockerfile` | keep RECIPIENT's (already correct) |
-| `start.sh` | keep RECIPIENT's, fixing package refs during identity reconciliation; it provisions the runtime role and runs no schema work |
-| `predeploy.sh` | keep RECIPIENT's; it owns migrations and the cache table as Railway's pre-deploy command |
+| `start.sh` | keep RECIPIENT's, fixing package refs during identity reconciliation; it strips the superuser and dedicated backup database URLs and runs no schema work |
+| `predeploy.sh` | keep RECIPIENT's; it provisions the runtime role and owns migrations and the cache table as Railway's pre-deploy command |
 | `docker-compose.yml` | keep RECIPIENT's |
 | `.pre-commit-config.yaml` | keep RECIPIENT's |
 | `frontend/vite.config.ts`, `tsconfig*.json` | keep RECIPIENT's |

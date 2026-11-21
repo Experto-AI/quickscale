@@ -699,13 +699,24 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
     create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
     separate one-off operator job runs the capture or restore outside the serving process.
+  - **The serving process holds only the restricted database credential.** The generated
+    `predeploy.sh` creates or updates the runtime role before migrations, and `start.sh` strips
+    `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before
+    Gunicorn starts; production and local settings select their database URL through one runtime call.
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
-    track's next item, open dependencies and file overlaps, writes the board's queues, diagram
-    and track states back into the roadmap, and owns the roadmap consistency controls.
+    track's next item, open dependencies and file overlaps, writes the board's queues, diagram,
+    next-ready line and track states back into the roadmap, owns the roadmap consistency controls,
+    and its `sync --check` rejects a board that no longer matches the written schedule, task bodies
+    and queue; live readiness remains a separate `ready` check.
   - **Audit links are checked against the roadmap.** `scripts/roadmap_tool.py check-audits` fails
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
     absent from every audit index or audit prose.
+  - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
+    rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
+    changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
+    it, and resumes traffic only after a verified finalization or a proved rollback, with both
+    paths rehearsed on disposable databases.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

@@ -1,7 +1,12 @@
 """Static analysis of the versioned runtime settings facade."""
 
+from ._settings_facade_reads import (
+    _assignment_read_env_var,
+    _canonical_read_env_var,
+    _dotted_expression_name,
+)
 from .constants import _REQUIRED_RUNTIME_COMMANDS
-from .constants import _COMMAND_SELECTOR_READ_NAMES, _RUNTIME_URL_READ_NAMES
+from .constants import _RUNTIME_URL_READ_NAMES
 from dataclasses import dataclass
 from pathlib import Path
 from ..handoff_prompt import _write_text_atomically
@@ -63,62 +68,6 @@ def _static_string_expression(node: ast.expr) -> str | None:
     return None
 
 
-def _dotted_expression_name(node: ast.expr) -> str | None:
-    """Resolve a plain dotted attribute chain to its source text, if static."""
-    parts: list[str] = []
-    current: ast.expr = node
-    while isinstance(current, ast.Attribute):
-        parts.append(current.attr)
-        current = current.value
-    if not isinstance(current, ast.Name):
-        return None
-    parts.append(current.id)
-    return ".".join(reversed(parts))
-
-
-def _config_env_read_name(node: ast.Call) -> str | None:
-    """Return the URL variable name for ``config(NAME, default=None)``, if any."""
-    if not (isinstance(node.func, ast.Name) and node.func.id == "config"):
-        return None
-    if len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
-        return None
-    if node.args[0].value not in _RUNTIME_URL_READ_NAMES:
-        return None
-    if len(node.keywords) != 1 or node.keywords[0].arg != "default":
-        return None
-    default = node.keywords[0].value
-    if not (isinstance(default, ast.Constant) and default.value is None):
-        return None
-    return str(node.args[0].value)
-
-
-def _os_environ_selector_read_name(node: ast.Call) -> str | None:
-    """Return the selector name for ``os.environ.get(SELECTOR, "")``, if any."""
-    if not (isinstance(node.func, ast.Attribute) and node.func.attr == "get"):
-        return None
-    if _dotted_expression_name(node.func.value) != "os.environ":
-        return None
-    if len(node.args) != 2 or not isinstance(node.args[0], ast.Constant):
-        return None
-    if node.args[0].value not in _COMMAND_SELECTOR_READ_NAMES:
-        return None
-    if not isinstance(node.args[1], ast.Constant) or node.args[1].value != "":
-        return None
-    if node.keywords:
-        return None
-    return str(node.args[0].value)
-
-
-def _canonical_read_env_var(node: ast.expr) -> str | None:
-    """Return the environment variable a canonical read reads, if it is one."""
-    if not isinstance(node, ast.Call):
-        return None
-    config_name = _config_env_read_name(node)
-    if config_name is not None:
-        return config_name
-    return _os_environ_selector_read_name(node)
-
-
 def _first_read_name(reads: dict[str, str], names: set[str], default: str) -> str:
     """Return the first bound read name for any of *names*."""
     return next((name for name, env in reads.items() if env in names), default)
@@ -126,12 +75,13 @@ def _first_read_name(reads: dict[str, str], names: set[str], default: str) -> st
 
 def _facade_imports(
     tree: ast.Module,
-) -> tuple[set[str], set[str], set[str], set[str]]:
-    """Return the facade import names and the dj_database_url parse names."""
+) -> tuple[set[str], set[str], set[str], set[str], set[str]]:
+    """Return the facade import names, the serving probe, and the parse names."""
     facade_names: set[str] = set()
     facade_roots: set[str] = set()
     module_aliases: set[str] = set()
     direct_names: set[str] = set()
+    serving_names: set[str] = set()
     for node in tree.body:
         if (
             isinstance(node, ast.ImportFrom)
@@ -140,6 +90,8 @@ def _facade_imports(
             for alias in node.names:
                 if alias.name == "resolve_runtime_database_url":
                     facade_names.add(alias.asname or alias.name)
+                elif alias.name == "process_serves_requests":
+                    serving_names.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "quickscale_core.runtime.settings":
@@ -150,7 +102,7 @@ def _facade_imports(
             for alias in node.names:
                 if alias.name == "parse":
                     direct_names.add(alias.asname or alias.name)
-    return facade_names, facade_roots, module_aliases, direct_names
+    return facade_names, facade_roots, module_aliases, direct_names, serving_names
 
 
 def _is_facade_selection_call(
@@ -309,7 +261,13 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
     URL, or let another URL win for the default connection would otherwise be
     accepted and then serve under the privileged role.
     """
-    facade_names, facade_roots, module_aliases, direct_names = _facade_imports(tree)
+    (
+        facade_names,
+        facade_roots,
+        module_aliases,
+        direct_names,
+        serving_names,
+    ) = _facade_imports(tree)
     if not facade_names and not facade_roots:
         return False
     if not module_aliases and not direct_names:
@@ -337,7 +295,7 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
             # Rebinding an imported name or a validated read can replace the
             # contract source with anything.
             return False
-        env_var = _canonical_read_env_var(node.value)
+        env_var = _assignment_read_env_var(node.value, serving_names)
         if env_var is not None:
             reads.setdefault(env_var, set()).add(name)
             bound.add(name)
@@ -752,7 +710,7 @@ def _plan_pre_facade_settings_rewrite(
     if span_hint is None:
         return None
     span, reads = span_hint
-    facade_names, _, module_aliases, _ = _facade_imports(tree)
+    facade_names, _, module_aliases, _, _ = _facade_imports(tree)
     if facade_names:
         # A facade import outside the rewritten span means the file already
         # carries facade-shaped content the rewrite must not guess about.

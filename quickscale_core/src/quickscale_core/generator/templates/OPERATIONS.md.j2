@@ -32,7 +32,7 @@ NOCREATEROLE     — cannot create other roles
 
 The generated settings support two database connection URLs:
 
-- **`DATABASE_URL`** — superuser connection (used for migrations). The pre-deploy bootstrap (`predeploy.sh`) sets ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""`` as a one-shot inline prefix so schema changes use the superuser role.
+- **`DATABASE_URL`** — superuser connection (used by the pre-deploy bootstrap for runtime-role provisioning and migrations). The pre-deploy bootstrap (`predeploy.sh`) sets ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""`` as a one-shot inline prefix so schema changes use the superuser role; `start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before serving.
 - **`QS_RUNTIME_DB_URL`** — restricted runtime role connection (required for runtime serving). When set, the app uses this URL for all runtime queries. If unset during runtime serving, the app raises a clear error instead of falling back to the privileged superuser `DATABASE_URL` (fail-closed). During one-shot privileged commands, `QS_RUNTIME_DB_URL` is cleared so the superuser `DATABASE_URL` is used (schema changes require elevated privileges).
 
 ### Development (Docker Compose)
@@ -62,14 +62,18 @@ On Railway, the platform auto-injects `DATABASE_URL` with a superuser connection
 **With `quickscale deploy railway` (automatic):** the deploy sets `QS_RUNTIME_DB_ROLE`
 (`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. Railway runs
 `./predeploy.sh` (from `railway.json`'s `deploy.preDeployCommand`) before the new deployment
-starts: it applies migrations and creates the database cache table under the superuser
-`DATABASE_URL`. When the deployment boots, `start.sh` connects with `DATABASE_URL` and creates or
-updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role before serving. A failed pre-deploy step
-aborts promotion and leaves the previous deployment live, but the shared schema may already be
-ahead, so migrations must remain backward-compatible until the new deployment is accepted.
+starts: it creates or updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role from
+`QS_RUNTIME_DB_PASSWORD`, applies migrations and creates the database cache table under the
+superuser `DATABASE_URL`. When the deployment boots, `start.sh` strips `DATABASE_URL`,
+`DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` from the environment and
+serves through the restricted `QS_RUNTIME_DB_URL`, so none of the inherited privileged keys reaches
+the web process. Configure the dedicated backup URLs on the separate maintenance job, and keep the
+superuser URL out of any project `.env` or `settings.ini` available to the serving image. A failed pre-deploy step aborts promotion
+and leaves the previous deployment live, but the shared schema may already be ahead, so migrations
+must remain backward-compatible until the new deployment is accepted.
 
-**Manual deploy:** leave `QS_RUNTIME_DB_PASSWORD` unset (`start.sh` then skips role creation) and
-enable RLS enforcement yourself. Run `./predeploy.sh` once against the target database before
+**Manual deploy:** leave `QS_RUNTIME_DB_PASSWORD` unset (`predeploy.sh` then skips role creation)
+and enable RLS enforcement yourself. Run `./predeploy.sh` once against the target database before
 the serving container starts, because the serving container never applies migrations.
 
 1. Connect to your Railway PostgreSQL database:

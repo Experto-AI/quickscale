@@ -175,15 +175,20 @@ def _write_declared_content_checks(
             declared = (content_target.contains or "").replace("{package}", package)
             if declared in prefix:
                 continue
-            # A Python target's fragments go in comments so the synthesized
-            # project stays importable for a check that parses the file, and
-            # the pyproject target also carries the lockstep pin this fixture
-            # reads: the file stays valid TOML while containing the text.
+            # A Python target's fragments go in a module-level string so the
+            # synthesized project stays importable and a multi-line declared
+            # block survives verbatim (comment prefixes would break the exact
+            # text match).  The pyproject target also carries the lockstep pin
+            # this fixture reads: the file stays valid TOML while containing
+            # the text.
             if target.suffix == ".py":
-                commented = "\n".join(
-                    f"# {declared_line}" for declared_line in declared.splitlines()
-                )
-                target.write_text(f"{prefix}{commented}\n", encoding="utf-8")
+                if "\n" in declared:
+                    target.write_text(
+                        f'{prefix}\n_QUICKSCALE_CONTRACT_TEXT = """{declared}"""\n',
+                        encoding="utf-8",
+                    )
+                else:
+                    target.write_text(f"{prefix}# {declared}\n", encoding="utf-8")
                 continue
             line = f"# {declared}" if target.name == "pyproject.toml" else declared
             target.write_text(f"{prefix}{line}\n", encoding="utf-8")
@@ -291,7 +296,8 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         "sa200-proxy-trust",
         "sa201-throttling",
         "sa206-runtime-settings-facade",
-        "runtime-role-contract",
+        "sa485-runtime-role-provisioning",
+        "sa485-runtime-database-selection",
     } <= set(steps)
     for step in steps.values():
         assert step.minimum in {"0.89.0", "0.90.0"}
@@ -299,17 +305,25 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         assert step.manual_adoption_steps
     assert steps["sa365-tailwind4-theme"].minimum == "0.90.0"
 
-    runtime_role = " ".join(steps["runtime-role-contract"].manual_adoption_steps)
-    assert "settings/production.py" in runtime_role
+    runtime_role = " ".join(
+        steps["sa485-runtime-role-provisioning"].manual_adoption_steps
+    )
+    assert "predeploy.sh" in runtime_role
     assert "start.sh" in runtime_role
     assert "db/init.sql" in runtime_role
     assert ".env.example" in runtime_role
     assert "docker-compose.yml" in runtime_role
-    assert "Dockerfile" in runtime_role
-    assert "OPERATIONS.md" in runtime_role
     assert "existing local database" in runtime_role
-    assert "password in the adopted local QS_RUNTIME_DB_URL" in runtime_role
+    assert "adopted local" in runtime_role
+    assert "QS_RUNTIME_DB_URL" in runtime_role
     assert "reset the disposable Compose database volume" in runtime_role
+
+    selection = " ".join(
+        steps["sa485-runtime-database-selection"].manual_adoption_steps
+    )
+    assert "settings/production.py" in selection
+    assert "settings/local.py" in selection
+    assert "allow_database_url_fallback=True" in selection
 
     sa192 = " ".join(steps["sa192-shared-design"].manual_adoption_steps)
     assert "templates/base.html" in sa192

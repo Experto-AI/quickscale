@@ -199,6 +199,48 @@ DATABASES = {
 }
 '''
 
+_MAINTENANCE_DRILL_SETTINGS = '''"""Production-shaped settings for the M5 maintenance drill."""
+
+import os
+from pathlib import Path
+
+import dj_database_url
+
+from quickscale_core.runtime.settings import resolve_runtime_database_url
+from quickscale_core.testing.settings import module_settings_schema
+
+from tests.settings import *  # noqa: F401, F403
+
+DEBUG = False
+BASE_DIR = Path(os.environ["_QS_DRILL_BASE_DIR"])
+MEDIA_ROOT = Path(os.environ["_QS_DRILL_MEDIA_ROOT"])
+QS_BACKUPS_LOCAL_DIRECTORY = os.environ["_QS_DRILL_BACKUP_DIRECTORY"]
+INSTALLED_APPS = [*INSTALLED_APPS, "quickscale_modules_orgs", "projectapp"]
+QS_ORGS_ENABLED = True
+QS_ORGS_MODE = "solo"
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+MODULE_SETTINGS_SCHEMA = {
+    **MODULE_SETTINGS_SCHEMA,
+    **module_settings_schema(
+        Path(os.environ["_QS_DRILL_MODULES_ROOT"]), "orgs"
+    ),
+}
+_database_url = resolve_runtime_database_url(
+    runtime_database_url=os.environ.get("QS_RUNTIME_DB_URL"),
+    database_url=os.environ.get("DATABASE_URL"),
+    privileged_command=os.environ.get("QS_PRIVILEGED_COMMAND", ""),
+)
+DATABASES = {
+    "default": dj_database_url.parse(
+        _database_url,
+        conn_max_age=0,
+        conn_health_checks=False,
+    ),
+}
+'''
+
 _FORWARD_PROJECT_MIGRATION_0002 = (
     "from django.db import migrations, models\n\n\n"
     "class Migration(migrations.Migration):\n"
@@ -596,6 +638,131 @@ def forward_restore_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
             "migration_0002_path": (
                 base_dir / "projectapp" / "migrations" / "0002_projectnote_body.py"
             ),
+        }
+    finally:
+        _drop_database(admin, database_name)
+        with admin.cursor() as cursor:
+            cursor.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role_name))
+            )
+        admin.close()
+
+
+def _maintenance_drill_environment(
+    *,
+    base_dir: Path,
+    database_url: str,
+    runtime_url: str,
+    backup_directory: Path,
+    media_root: Path,
+    settings_directory: Path,
+) -> dict[str, str]:
+    """Return the operator-job environment for the M5 maintenance drill."""
+    environment = os.environ.copy()
+    environment["DJANGO_SETTINGS_MODULE"] = "maintenance_drill_settings"
+    environment["_QS_DRILL_BASE_DIR"] = str(base_dir)
+    environment["_QS_DRILL_BACKUP_DIRECTORY"] = str(backup_directory)
+    environment["_QS_DRILL_MEDIA_ROOT"] = str(media_root)
+    environment["_QS_DRILL_MODULES_ROOT"] = str(_REPO_ROOT / "quickscale_modules")
+    environment["QS_BACKUPS_ALLOW_RESTORE"] = "true"
+    environment["QS_MAINTENANCE_JOB"] = "maintenance-drill"
+    environment["DATABASE_URL"] = database_url
+    environment["QS_RUNTIME_DB_URL"] = runtime_url
+    environment["QS_BACKUPS_DB_URL"] = database_url
+    environment.pop("QS_PRIVILEGED_COMMAND", None)
+    environment.pop("QS_SERVING_PROCESS", None)
+    environment.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+    environment.pop("QS_BACKUP_DATABASE_URL", None)
+    python_paths = [
+        str(settings_directory),
+        str(base_dir),
+        str(_MODULE_ROOT),
+        str(_MODULE_ROOT / "src"),
+        str(_REPO_ROOT),
+        str(_REPO_ROOT / "quickscale_core" / "src"),
+        str(_REPO_ROOT / "quickscale_modules" / "orgs" / "src"),
+    ]
+    existing_python_path = environment.get("PYTHONPATH", "")
+    if existing_python_path:
+        python_paths.append(existing_python_path)
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return environment
+
+
+@pytest.fixture
+def maintenance_drill_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """Create a scratch target with a restricted runtime role and orgs installed."""
+    suffix = uuid.uuid4().hex[:12]
+    database_name = f"qs_maintenance_drill_{suffix}"
+    role_name = f"qs_maintenance_runtime_{suffix}"
+    admin = _admin_connection()
+    _create_database(admin, database_name)
+    try:
+        with admin.cursor() as cursor:
+            cursor.execute(
+                sql.SQL(
+                    "CREATE ROLE {} WITH LOGIN NOSUPERUSER NOBYPASSRLS "
+                    "NOCREATEDB NOCREATEROLE"
+                ).format(sql.Identifier(role_name))
+            )
+            cursor.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier(database_name),
+                    sql.Identifier(role_name),
+                )
+            )
+        database_connection = _admin_connection(database_name)
+        try:
+            with database_connection.cursor() as cursor:
+                for statement in render_runtime_db_grant_statements(
+                    role=role_name,
+                    database=database_name,
+                ):
+                    cursor.execute(statement)
+        finally:
+            database_connection.close()
+
+        base_dir = tmp_path / "maintenance-project"
+        backup_directory = tmp_path / "maintenance-backups"
+        media_root = tmp_path / "maintenance-media"
+        settings_directory = tmp_path / "maintenance-settings"
+        for directory in (base_dir, media_root, settings_directory):
+            directory.mkdir()
+        for relative_path, content in _PROJECT_APP.items():
+            target = base_dir / "projectapp" / relative_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        (settings_directory / "maintenance_drill_settings.py").write_text(
+            _MAINTENANCE_DRILL_SETTINGS,
+            encoding="utf-8",
+        )
+
+        database_url = _database_url(database_name)
+        runtime_url = _runtime_database_url(database_name, role=role_name)
+        environment = _maintenance_drill_environment(
+            base_dir=base_dir,
+            database_url=database_url,
+            runtime_url=runtime_url,
+            backup_directory=backup_directory,
+            media_root=media_root,
+            settings_directory=settings_directory,
+        )
+        migrated = _run_django(
+            ["migrate", "--noinput"],
+            environment=_privileged_environment(environment),
+        )
+        assert migrated.returncode == 0, migrated.stdout + migrated.stderr
+        _seed_project_note(database_url, title="captured note")
+
+        yield {
+            "database": database_name,
+            "database_url": database_url,
+            "runtime_role": role_name,
+            "runtime_url": runtime_url,
+            "base_dir": base_dir,
+            "backup_directory": backup_directory,
+            "media_root": media_root,
+            "environment": environment,
         }
     finally:
         _drop_database(admin, database_name)
@@ -1436,3 +1603,189 @@ def test_forward_restore_migration_failure_preserves_target_and_output(
         _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
         is False
     )
+
+
+_RESTORE_PROBE_APP = "quickscale_restore_probe"
+
+
+def _maintenance_capture(environment: dict[str, str]) -> dict[str, Any]:
+    """Capture one recovery point through the maintenance drill's settings."""
+    return _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=environment,
+        )
+    )
+
+
+def _restore_evidence(database_url: str) -> dict[str, Any]:
+    """Read the replay marker, attempt chain and commit probe from the target."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM quickscale_orgs_organizationpurgehistory "
+                "WHERE replay_pending"
+            )
+            pending = int(cursor.fetchone()[0])
+            cursor.execute(
+                "SELECT attempt_id::text, outcome FROM "
+                "quickscale_orgs_organizationrestoreattempt "
+                "ORDER BY started_at DESC, attempt_id DESC"
+            )
+            attempts = [(str(row[0]), str(row[1])) for row in cursor.fetchall()]
+            cursor.execute(
+                "SELECT count(*) FROM django_migrations WHERE app = %s",
+                (_RESTORE_PROBE_APP,),
+            )
+            probes = int(cursor.fetchone()[0])
+    finally:
+        connection.close()
+    return {"pending": pending, "attempts": attempts, "probes": probes}
+
+
+def _install_maintenance_failure_trigger(database_url: str) -> None:
+    """Fail the restore when pg_restore recreates the project-owned table."""
+    connection = psycopg2.connect(database_url)
+    connection.autocommit = True
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "CREATE FUNCTION qs_maintenance_drill_fail() RETURNS event_trigger "
+                "LANGUAGE plpgsql AS $$ "
+                "DECLARE command record; "
+                "BEGIN "
+                "FOR command IN SELECT * FROM pg_event_trigger_ddl_commands() LOOP "
+                "IF command.command_tag = 'CREATE TABLE' "
+                "AND command.object_identity LIKE '%projectapp_projectnote%' THEN "
+                "RAISE EXCEPTION 'simulated maintenance drill failure'; "
+                "END IF; "
+                "END LOOP; "
+                "END; "
+                "$$"
+            )
+            cursor.execute(
+                "CREATE EVENT TRIGGER qs_maintenance_drill_fail ON ddl_command_end "
+                "EXECUTE FUNCTION qs_maintenance_drill_fail()"
+            )
+    finally:
+        connection.close()
+
+
+def test_maintenance_drill_finalizes_and_resumes_on_a_disposable_target(
+    maintenance_drill_environment: dict[str, Any],
+) -> None:
+    """The full restore finalizer clears the marker and retires its attempt."""
+    environment = maintenance_drill_environment["environment"]
+    database_url = maintenance_drill_environment["database_url"]
+
+    report = _maintenance_capture(environment)
+    artifact = report["authoritative_dump"]
+    snapshot_id = str(report["snapshot_id"])
+
+    pinned = _run_django(
+        [
+            "quickscale_backups_pin",
+            snapshot_id,
+            "--hours",
+            "24",
+            "--reason",
+            "maintenance drill rollback point",
+            "--json",
+        ],
+        environment=environment,
+    )
+    assert pinned.returncode == 0, pinned.stdout + pinned.stderr
+    assert json.loads(pinned.stdout)["rollback_pin"]["active"] is True
+
+    _drop_project_table(database_url)
+    restored = _run_django(
+        [
+            "quickscale_backups_restore",
+            str(artifact["artifact_id"]),
+            "--confirm",
+            artifact["filename"],
+        ],
+        environment=environment,
+    )
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    assert _project_note_titles(database_url) == ["captured note"]
+    evidence = _restore_evidence(database_url)
+    assert evidence["pending"] == 0
+    assert evidence["attempts"] == []
+
+    reconciled = _run_django(
+        ["quickscale_orgs_reconcile_restore"],
+        environment=environment,
+    )
+    assert reconciled.returncode == 0, reconciled.stdout + reconciled.stderr
+    assert "Replay marker: none" in reconciled.stdout
+
+    checked = _run_django(["check"], environment=environment)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_maintenance_drill_completes_a_rollback_and_reconciles(
+    maintenance_drill_environment: dict[str, Any],
+) -> None:
+    """A failed restore leaves a proved rollback the operator can clear."""
+    environment = maintenance_drill_environment["environment"]
+    database_url = maintenance_drill_environment["database_url"]
+
+    report = _maintenance_capture(environment)
+    artifact = report["authoritative_dump"]
+    _seed_project_note(database_url, title="target-only note")
+    _install_maintenance_failure_trigger(database_url)
+
+    failed = _run_django(
+        [
+            "quickscale_backups_restore",
+            str(artifact["artifact_id"]),
+            "--confirm",
+            artifact["filename"],
+        ],
+        environment=environment,
+    )
+    assert failed.returncode != 0
+    assert "simulated maintenance drill failure" in (failed.stdout + failed.stderr)
+    assert _project_note_titles(database_url) == ["captured note", "target-only note"]
+
+    evidence = _restore_evidence(database_url)
+    assert evidence["pending"] >= 1
+    assert evidence["probes"] == 1
+    assert [outcome for _, outcome in evidence["attempts"]] == ["rolled_back"]
+    attempt_id = evidence["attempts"][0][0]
+
+    inspected = _run_django(
+        ["quickscale_orgs_reconcile_restore"],
+        environment=environment,
+    )
+    assert inspected.returncode == 0, inspected.stdout + inspected.stderr
+    assert "Replay marker: PENDING" in inspected.stdout
+    assert "Commit probe: present" in inspected.stdout
+    assert "Safe to clear: yes" in inspected.stdout
+    assert (
+        "Run: manage.py quickscale_orgs_reconcile_restore --clear "
+        f"--attempt-id {attempt_id}"
+    ) in inspected.stdout.splitlines()
+
+    cleared = _run_django(
+        [
+            "quickscale_orgs_reconcile_restore",
+            "--clear",
+            "--attempt-id",
+            attempt_id,
+        ],
+        environment=environment,
+    )
+    assert cleared.returncode == 0, cleared.stdout + cleared.stderr
+    assert "were cleared" in cleared.stdout
+    assert _restore_evidence(database_url) == {
+        "pending": 0,
+        "attempts": [],
+        "probes": 0,
+    }
+    assert _project_note_titles(database_url) == ["captured note", "target-only note"]
+
+    checked = _run_django(["check"], environment=environment)
+    assert checked.returncode == 0, checked.stdout + checked.stderr

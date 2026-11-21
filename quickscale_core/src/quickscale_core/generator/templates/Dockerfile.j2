@@ -224,10 +224,11 @@ EXPOSE ${PORT}
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import os, urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%s/healthcheck/' % os.environ.get('PORT', '8000'), headers={'Host': 'healthcheck.railway.app'}), timeout=5)"
 
-# Run start.sh: it provisions the restricted runtime database role and execs
-# gunicorn. Schema work runs in ./predeploy.sh before the deployment starts
-# (railway.json deploy.preDeployCommand). It is the CMD rather than only the
-# railway.json startCommand because Railway does not reliably apply
-# Config-as-Code startCommand to newly created services; the readiness endpoint
-# fails closed when a deployment skipped the pre-deploy step.
+# Run start.sh: it strips the superuser and backup database URLs and execs gunicorn under
+# the restricted runtime role. Role provisioning and schema work run in
+# ./predeploy.sh before the deployment starts (railway.json
+# deploy.preDeployCommand). It is the CMD rather than only the railway.json
+# startCommand because Railway does not reliably apply Config-as-Code
+# startCommand to newly created services; the readiness endpoint fails closed
+# when a deployment skipped the pre-deploy step.
 CMD ["./start.sh"]

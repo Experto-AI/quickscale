@@ -564,6 +564,7 @@ _START_SH_COMMANDS = frozenset(
         "python3",
         "set",
         "true",
+        "unset",
     }
 )
 

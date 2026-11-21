@@ -107,3 +107,65 @@ def test_predeploy_createcachetable_sets_privileged_command() -> None:
     )
     assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
     assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line
+
+
+def test_predeploy_provisions_the_runtime_role_before_migrations() -> None:
+    """The pre-deploy job owns runtime-role provisioning, before schema work."""
+    output = _render_predeploy_sh()
+
+    assert "QS_RUNTIME_DB_PASSWORD" in output
+    assert "quickscale_runtime" in output
+    assert "NOSUPERUSER/NOBYPASSRLS" in output
+    assert "is the DATABASE_URL login" in output
+    assert "is a superuser; refusing to repurpose it" in output
+    assert output.index("QS_RUNTIME_DB_PASSWORD") < output.index(
+        "python manage.py migrate"
+    )
+
+
+def test_start_sh_does_not_provision_the_runtime_role() -> None:
+    """Serving never resolves the role password or connects as the superuser."""
+    output = _render_start_sh()
+
+    assert "QS_RUNTIME_DB_PASSWORD" not in output
+    assert "psycopg2" not in output
+    assert "CREATE ROLE" not in output
+
+
+def test_start_sh_strips_the_superuser_urls_before_the_server_starts() -> None:
+    """The launcher leaves no superuser URL in the serving environment (SA485)."""
+    output = _render_start_sh()
+    lines = output.splitlines()
+    strip_index = next(
+        index
+        for index, line in enumerate(lines)
+        if line.strip() == "unset DATABASE_URL"
+    )
+
+    assert [line.strip() for line in lines[strip_index : strip_index + 4]] == [
+        "unset DATABASE_URL",
+        "unset DATABASE_PUBLIC_URL",
+        "unset QS_BACKUPS_DB_URL",
+        "unset QS_BACKUPS_SOURCE_DB_URL",
+    ]
+    tail_after_strip = "\n".join(lines[strip_index + 4 :])
+    assert "DATABASE_URL" not in tail_after_strip
+    assert "DATABASE_PUBLIC_URL" not in tail_after_strip
+    assert "QS_BACKUPS_DB_URL" not in tail_after_strip
+    assert "QS_BACKUPS_SOURCE_DB_URL" not in tail_after_strip
+    assert "unset QS_RUNTIME_DB_URL" not in output
+    assert strip_index < next(
+        index
+        for index, line in enumerate(lines)
+        if line.strip().startswith("exec gunicorn")
+    )
+    # The strip must precede the first Django settings import too, not just
+    # the final Gunicorn exec.
+    assert strip_index < next(
+        index
+        for index, line in enumerate(lines)
+        if "from django.conf import settings" in line
+    )
+    assert strip_index < next(
+        index for index, line in enumerate(lines) if "python manage.py shell" in line
+    )

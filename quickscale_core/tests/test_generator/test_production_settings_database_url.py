@@ -91,7 +91,10 @@ class TestProductionSettingsValidation:
         facade_content = _facade_source()
 
         assert "DATABASE_URL" in template_content
-        assert "database_url = config(" in template_content
+        assert (
+            "database_url = None if process_serves_requests() else config("
+            in template_content
+        )
         assert "resolve_runtime_database_url(" in template_content
         assert "ValueError" in facade_content
         assert "Railway" in template_content

@@ -231,13 +231,16 @@ artifact carries:
 
 - `railway.json` — `deploy.preDeployCommand` runs `./predeploy.sh`; `deploy.healthcheckPath` is
   `/ready/`; `startCommand` is `./start.sh`.
-- `predeploy.sh` — the privileged pre-deploy bootstrap: `migrate` then `createcachetable` under
-  `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at
-  container boot; a failed pre-deploy step aborts the deployment before it replaces the running one.
-- `start.sh` — provisions the restricted runtime role, exports `QS_SERVING_PROCESS=1` and execs
-  Gunicorn; it runs no schema work. The serving process refuses to resolve a maintenance
-  credential for the DR engine or the backups admin create/restore dispatch even when
-  `DATABASE_URL` is inherited, and a separate operator job runs outside that process.
+- `predeploy.sh` — the privileged pre-deploy bootstrap: it creates or updates the restricted
+  runtime role from `QS_RUNTIME_DB_PASSWORD`, then runs `migrate` and `createcachetable` under
+  `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at container boot;
+  a failed pre-deploy step aborts the deployment before it replaces the running one.
+- `start.sh` — strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and
+  `QS_BACKUPS_SOURCE_DB_URL` from the environment, exports `QS_SERVING_PROCESS=1` and execs Gunicorn
+  under the restricted `QS_RUNTIME_DB_URL`; it runs no schema work and holds no superuser or
+  dedicated backup credential. Configure those backup URLs only on a separate maintenance job. The serving process also refuses to resolve a
+  maintenance credential for the DR engine or the backups admin create/restore dispatch, and a
+  separate operator job runs outside that process.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite

@@ -28,8 +28,8 @@ Railway supports infrastructure-as-code through `railway.json` or `railway.toml`
 
 All QuickScale projects generated with `quickscale apply` include a railway.json file that:
 - Uses Dockerfile for consistent builds
-- Runs `./predeploy.sh` as the pre-deploy command (migrations + cache table)
-- Delegates runtime startup to `./start.sh` (runtime role + Gunicorn)
+- Runs `./predeploy.sh` as the pre-deploy command (runtime role + migrations + cache table)
+- Delegates runtime startup to `./start.sh` (Gunicorn under the restricted URL, superuser and backup URLs stripped)
 - Collects static files during the Docker build
 - Starts Gunicorn with environment-driven worker defaults
 - Gates the deployment on readiness (`/ready/`); `/healthcheck/` stays DB-free liveness
@@ -67,7 +67,7 @@ QuickScale generates this railway.json configuration automatically:
 
 **Key Features**:
 - **Pre-Deploy Migrations**: `./predeploy.sh` runs before the new deployment starts; a failure aborts promotion and leaves the previous deployment live, so migrations must stay backward-compatible
-- **Static Files**: The Docker build runs `collectstatic`, so runtime startup stays focused on role provisioning and app boot
+- **Static Files**: The Docker build runs `collectstatic`, so runtime startup stays focused on app boot
 - **Low-Cost Baseline**: Generated projects default to one Gunicorn worker unless you set `GUNICORN_WORKERS` or `WEB_CONCURRENCY`
 - **Worker Precedence**: `GUNICORN_WORKERS` overrides `WEB_CONCURRENCY`; if neither is set, the generated startup uses `1`
 - **Readiness Gate**: Railway monitors `/ready/`, which answers 200 only while the database is reached and no migrations are pending; `/healthcheck/` remains a DB-free liveness probe
@@ -85,7 +85,7 @@ QuickScale generates this railway.json configuration automatically:
 
 **Deploy Configuration**:
 - `startCommand`: Command to start your service
-- `preDeployCommand`: Command(s) to run after build and before the new deployment starts (QuickScale runs `./predeploy.sh` for migrations and the cache table)
+- `preDeployCommand`: Command(s) to run after build and before the new deployment starts (QuickScale runs `./predeploy.sh` for runtime-role provisioning, migrations and the cache table)
 - `restartPolicyType`: `"ON_FAILURE"` (recommended), `"ALWAYS"`, or `"NEVER"`
 - `restartPolicyMaxRetries`: Max restart attempts (default: 10)
 - `healthcheckPath`: Readiness endpoint (QuickScale uses `"/ready/"`; `/healthcheck/` is liveness)
@@ -131,14 +131,14 @@ printf '%s' '<value>' | railway variable set DEBUG --stdin --service myapp --ski
 ```bash
 railway up --service myapp        # Uses railway.json automatically
 # Dockerfile: collectstatic runs at build time
-# railway.json preDeployCommand: ./predeploy.sh runs migrations + cache table
-# railway.json startCommand: ./start.sh provisions the runtime role + gunicorn starts
+# railway.json preDeployCommand: ./predeploy.sh provisions the runtime role, then runs migrations + cache table
+# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn
 ```
 
 **Phase 5: Runtime Role - Automated**
 ```bash
 # Set in the Phase 3 batch: QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD, QS_RUNTIME_DB_URL.
-# predeploy.sh applies the schema first; start.sh creates the role at boot.
+# predeploy.sh creates the role and applies the schema first; start.sh serves under the restricted URL.
 ```
 
 **Benefits**:
