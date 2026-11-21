@@ -172,8 +172,7 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA485 | Remove maintenance authority from generated web serving | 1 | — | Required |
-| SA486 | Read launcher environment policy from the package | 1 | SA485 | Required |
+| SA486 | Read launcher environment policy from the package | 1 | — | Required |
 | SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
 | SA495 | Prove effective production bootstrap in readiness | 1 | SA486 | Required |
 | SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
@@ -282,24 +281,24 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA485 → SA486 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA526 → SA575 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA502 (Track 2), SA526 (Track 4)
+Next ready work: SA526 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA485 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | yes: no open dependency | — | release tier (shared CI) | after review, serialized queue | — |
+| 1 | SA486 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | SA502 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA526 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
@@ -414,19 +413,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA572 — Verify maintenance credentials stay outside the serving service.**
 
-- [ ] **SA485 — Keep the superuser credential out of the web process. Tier 2-full, Track 1.**
-  Before migration. **Scope** Role sync moves from `start.sh.j2` to `predeploy.sh.j2`; `start.sh.j2` starts the server
-  with `DATABASE_URL` removed from its environment; `production.py.j2` and `local.py.j2` select the
-  database through one runtime call (removing deciders 1 and 2). Add the adoption steps and the
-  Railway deployment-contract note. **Files** `start.sh.j2`, `predeploy.sh.j2`, `production.py.j2`,
-  `local.py.j2`, `runtime/settings.py`, `project_contract.yml`, the deployment docs. **Acceptance**
-  Isolated container experiment: the web process has no superuser URL in `os.environ` and still
-  serves; predeploy syncs the role; the boot guard rejects a template test where `start.sh.j2`
-  reads `DATABASE_URL` after the strip. Consume the landed credential and maintenance-job boundary.
-  **Sizing** Four templates plus one
-  runtime function. **Gate** Task tier plus the generated-project lane and the vintage gate.
-  **Dependencies** —.
-  why → arch `privilege-mode-multi-decider` and `upgrade-path-manual-ledger`
+- [x] **SA485 — Keep the superuser credential out of the web process.**
 
 - [ ] **SA486 — Read launcher env checks and env names through the package. Tier 2-full, Track 1.**
   Before migration. **Scope** The hard-coded `critical_vars` lists in the launchers and the remaining QuickScale env
