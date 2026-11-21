@@ -293,13 +293,13 @@ Track 1: SA485 → SA486 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA526 → SA575 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA502 (Track 2), SA526 (Track 4)
+Next ready work: SA526 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA485 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | yes: no open dependency | — | release tier (shared CI) | after review, serialized queue | — |
+| 1 | SA485 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | SA502 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA526 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
@@ -1169,6 +1169,12 @@ docstrings, prose and file names only, never behavior.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
   **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** —.
+  **Anchor correction** Admin uploads carry a trusted artifact and therefore take the identity check;
+  dry runs read the original or staged path, while executed restores use a private stable copy.
+  **Blocked** The reader is not yet proved fail-closed for all required malformed COPY and TOC
+  cases or through the collision drill. A scratch PostgreSQL 18 test read a real dump and refused a
+  truncated dump whose TOC remained readable; that is partial evidence only. The experimental reader,
+  restore guard and persistence edits were reverted; do not ship a target-only check.
   **Plan** The collision is in the archive, not the target: after `pg_restore`,
   `_recreate_restored_artifact` (backups `persistence.py`) selects `BackupArtifact` by `pk` alone
   and rewrites whatever row the dump carried there. A post-restore refusal is too late, because the
