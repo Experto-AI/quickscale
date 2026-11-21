@@ -287,7 +287,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA485 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | in progress in `quickscale-wt-track2` (dirty tree) | — | release tier (shared CI) | after review, serialized queue | — |
+| 2 | SA502 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA517 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
