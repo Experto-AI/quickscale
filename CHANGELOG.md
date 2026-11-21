@@ -698,8 +698,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
     separate one-off operator job runs the capture or restore outside the serving process.
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
-    track's next item, open dependencies and file overlaps, writes the board's queues, diagram
-    and track states back into the roadmap, and owns the roadmap consistency controls.
+    track's next item, open dependencies and file overlaps, writes the board's queues, diagram,
+    next-ready line and track states back into the roadmap, owns the roadmap consistency controls,
+    and its `sync --check` rejects a board that no longer matches the written schedule, task bodies
+    and queue; live readiness remains a separate `ready` check.
   - **Audit links are checked against the roadmap.** `scripts/roadmap_tool.py check-audits` fails
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
