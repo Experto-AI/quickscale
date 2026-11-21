@@ -36,8 +36,18 @@ references identify source findings, not evidence that their proposed checks hav
   - **Tier 2-full:** bounded discovery and planning are needed (callers, failure paths,
     PostgreSQL/browser/Docker integration). Most queued work is here. This is not permission for an
     incompatible transition.
-  - **No Tier 3 is queued.** Ticket umbrellas with multiple slices are not executable tasks; dispatch
+  - **Agent.** Deliver every task, Tier 2-full included, with Adaptive-mini: its scouts cover the
+    discovery and its plan covers the planning. Do not route a task to the full Adaptive root; put
+    the task's **Gate** line in the prompt so the tier checks still run.
+  - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
+    that discovery pushes there stops under the risk stop rule and is split, not escalated.
+    Ticket umbrellas with multiple slices are not executable tasks; dispatch
     one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
+- **Plan first.** A task marked **Plan first** must settle a design, contract or placement before
+  code. It runs as two Adaptive-mini cycles. The first is read-only: scouts gather the evidence and
+  the session writes a **Plan** block into the ticket (files, steps, tests and stop conditions, as
+  SA526 has), then stops for review. The second implements from that plan. A choice that belongs to
+  the user is never settled inside a plan; it goes to its own decision ticket.
 - **Risk stop rule.** If discovery finds a serious data-loss, authorization or irreversible-transition
   risk, stop that mutation and split out bounded evidence or compatible work before rescheduling.
   Never relabel a high-risk change to fit this roadmap.
@@ -51,7 +61,7 @@ references identify source findings, not evidence that their proposed checks hav
 - **Remove a copy, never only add a station.** A fix removes a duplicate or moves the fact to its
   owner. A new gate or parity test must retire or derive an existing copy, or name why generation is
   impossible. Ticket-scoped tooling carries an expiry and is deleted with its ticket.
-- **Execution model.** Each task goes to an AI session that starts from a cold context. Sessions
+- **Execution model.** Each task goes to an Adaptive-mini session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload.
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
@@ -174,7 +184,8 @@ operation or failed release proof that requires early delivery.
 | SA575 | Document and verify the account and organization restore policy | 4 | SA526 | Required |
 | SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
-| SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
+| SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
+| SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
@@ -194,13 +205,15 @@ operation or failed release proof that requires early delivery.
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475, SA397 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 1 | SA547, SA397 | Optional |
-| SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA482, SA397 | Optional |
+| SA583 | Define the target-bound writer authority contract | 3 | SA482, SA397 | Optional |
+| SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA583, SA397 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490, SA542, SA397 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503, SA397 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | SA505, SA397 | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA505, SA507, SA397 | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
-| SA518 | Prove forward migration and replay use current operation authority | 3 | SA491, SA397 | Optional |
+| SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
+| SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
 | SA548 | Use shared prep in developer wheel consumers | 2 | SA543, SA547, SA397 | Optional |
 | SA549 | Derive the generated core floor from the released version | 1 | SA397 | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | SA397 | Optional |
@@ -269,9 +282,9 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
@@ -314,7 +327,8 @@ The `restore-source-evidence-unbound` watch stays under Deferred and monitored. 
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
 37 exception retirements. SA475 carries the historical module help witness.
 
-Tier 2-full covers bounded caller discovery, integration or state planning. Tier 2-fast
+Tier 2-full covers bounded caller discovery, integration or state planning inside one
+Adaptive-mini delivery. Tier 2-fast
 entries have known targets and focused acceptance. Each task owns tests and contract/adoption
 evidence with its change. Shared CI, test infrastructure and release-build tasks use the
 release-tier checks in Rules. Generated output also takes the generated-project lane.
@@ -429,7 +443,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   reconciliation. Run the previously paper-only restore reconciliation suite. Document each
   remaining source-only claim and hand installed-artifact evidence to SA580. **Files** audit
   evidence and selected owning suites. **Acceptance** A bounded evidence record per changed seam
-  cites the actual revision and command outcomes. **Dependencies** SA579. **Gate** Task tier per
+  cites the actual revision and command outcomes. **Dependencies** SA585. **Gate** Task tier per
   affected domain. **Sizing** Evidence across known seams, with website and artifact tests owned
   by their implementation tasks.
 
@@ -482,11 +496,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   representative generated fixture. Record generated and managed files, project-owned overrides,
   distribution pins, selected modules and the apply, remove, update and restore flows M5 will use.
   For each deferred site-facing slice, name the package or managed seam that delivers it and any
-  override that would mask it. Rehearse the affected ownership boundary on the fixture. If a
-  one-time workflow needs a deferred protection, move that slice before migration or choose a
-  supported workflow that avoids the hazard. Hand SA395 and SA396 the inventory and required
-  site-owned edits. The site ports run in those tickets. **Decision** D1.
+  override that would mask it. Rehearse the affected ownership boundary on the fixture. Where a
+  one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
+  that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
+  required site-owned edits. The site ports run in those tickets. **Decision** D1.
   **Audit** D1 `upgrade-path-manual-ledger` `dynamic-island-output-ownership`. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
+
+- [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
+  Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
+  **Scope and acceptance** For each hazard SA579 recorded, put the options to the user in plain
+  terms: move the deferred slice before migration, or use a supported workflow that avoids the
+  hazard. Record each choice under Decisions locked and update the schedule, board and SA395/SA396
+  hand-off to match. With no recorded hazard, close with that statement. No product change.
+  **Dependencies** SA579. **Gate** `scripts/roadmap_tool.py check` and its tests.
 
 #### Post-release audit work
 
@@ -882,7 +904,7 @@ docstrings, prose and file names only, never behavior.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
   **Status** In progress. The narrowed SA505 delta and the partial SA582 delivery are merged into
   `v90` at `4723c2df`; the round-5 fixes (F-025, F-028–F-030) remain unreviewed. Keep SA505 and
-  SA582 open until one clean combined review; see SA582's handoff.
+  SA582 open until one clean combined Adaptive-mini review; see SA582's handoff.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -945,7 +967,7 @@ docstrings, prose and file names only, never behavior.
   late-arriving target, a fresh-target competing owner, an admission-time edit, and cancellation
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
   port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
-  clean combined review. **Gate** Task tier.
+  clean combined Adaptive-mini review. **Gate** Task tier.
   **Handoff** In progress; partial delivery merged into `v90` at `4723c2df`. Open findings:
   F-017 directory/symlink rollback records a replacement's identity.
   F-020 cancellation after a successful directory install can leave it untracked.
@@ -993,14 +1015,25 @@ docstrings, prose and file names only, never behavior.
   ever ran beyond one cheap read. **Dependencies** SA482 and SA397. Prove the maintenance response against an already-running process. M5 uses traffic isolation under SA517. **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
 
+- [ ] **SA583 — Define the target-bound writer authority contract. Tier 2-full, Track 3.**
+  After release. **Plan first** (this ticket is the planning cycle). **Ownership**
+  `docs/planning/writer-authority-fencing.md` and SA491's **Plan** block. **Scope and acceptance**
+  Read-only on product code. From the guarded restore boundary, `dr_engine/_lock.py` and the
+  verified finalizer, write the writer authority contract: who holds authority, how a new attempt
+  takes it, what a stale writer observes at commit, timeout and rollback. List every deployed path
+  that must keep the current refusal. Then write SA491's **Plan** block: files, harness steps, the
+  pause/disconnect proof and its stop conditions. If no contract can contain the commit boundary,
+  say so and return to the risk stop rule. **Decision** D4. **Dependencies** SA482, SA397.
+  **Gate** Review of the plan; no product gate.
+
 - [ ] **SA491 — Prototype archive fencing on isolated PostgreSQL. Tier 2-full, Track 3.**
-  After release. **Scope** Define the target-bound writer authority contract at the guarded restore boundary.
+  After release. **Scope** Implement SA583's plan at the guarded restore boundary.
   Prototype the archive runner in scratch PostgreSQL. A session check around a separate process
   is insufficient; prove the stale writer cannot commit. Preserve current refusal and the
   verified finalizer on every deployed path. **Files** scratch restore runner and lease acceptance
   harness, `dr_engine/_lock.py` contract. **Acceptance** Pause or disconnect the owner and prove the
   old runner cannot write after a second attempt acquires authority. Document timeout, ownership
-  and rollback evidence for SA518 and SA578. **Dependencies** SA482, SA397 and D4.
+  and rollback evidence for SA584, SA518 and SA578. **Dependencies** SA583, SA397 and D4.
   **Sizing** Bounded proof for one effect. **Gate** Task tier and isolated PostgreSQL.
   why → arch `recovery-lifecycle-protocol-unowned` and tech `dr-advisory-lock-loss-unfenced`
 
@@ -1020,18 +1053,30 @@ docstrings, prose and file names only, never behavior.
   **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** SA505, SA507, SA397.
 
 - [ ] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
-  After release. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
+  After release. **Plan first:** the planning cycle lists each remaining positional stage, its
+  effect and the postcondition a successor needs; non-contained effects become their own tickets
+  there, before any code. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
-  recover each necessary postcondition. Split by effect if discovery reveals non-contained work.
+  recover each necessary postcondition.
   Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA507, SA508, SA513, SA397.
+
+- [ ] **SA584 — Define migration and replay writer authority contracts. Tier 2-full, Track 3.**
+  After release. **Plan first** (this ticket is the planning cycle). **Ownership**
+  `docs/planning/writer-authority-fencing.md` and SA518's **Plan** block. **Scope and acceptance**
+  Read-only on product code. Extend SA583's contract with SA491's evidence to a bounded candidate
+  contract for forward migration and for replay, each with its commit boundary, authority transfer
+  and interrupted-attempt recovery. Then write SA518's **Plan** block: harness, the three boundary
+  proofs and stop conditions. An effect whose commit boundary cannot be contained is recorded and
+  returned to the risk stop rule. **Decision** D4. **Dependencies** SA491, SA397.
+  **Gate** Review of the plan; no product gate.
 
 - [ ] **SA518 — Prove forward migration and replay use current operation authority. Tier 2-full, Track 3.**
   After release. **Ownership** scratch forward-migrate and replay harness, existing registrar
-  contracts. **Scope and acceptance** Prove on isolated data that no stale writer can commit when
-  authority is transferred. Exercise separate archive, migration and replay boundaries plus
-  interrupted-attempt recovery evidence. Publish a bounded candidate contract for each effect.
+  contracts. **Scope and acceptance** Implement SA584's plan. Prove on isolated data that no stale
+  writer can commit when authority is transferred. Exercise separate archive, migration and replay
+  boundaries plus interrupted-attempt recovery evidence against SA584's contracts.
   Activation requires a separate risk decision. **Decision** D4.
-  **Audit** `recovery-lifecycle-protocol-unowned` D4. **Dependencies** SA491, SA397.
+  **Audit** `recovery-lifecycle-protocol-unowned` D4. **Dependencies** SA584, SA397.
 
 - [ ] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 3.**
   After release. **Ownership** CLI development wrappers, child runner and help. **Scope and
