@@ -459,6 +459,8 @@ declaration always wins.
 
 JSON artifacts remain export-only, not restore inputs. Existing generated projects must manually adopt later Docker/CI/E2E PostgreSQL 18 tooling updates because `quickscale apply` does not rewrite those user-owned files.
 
+An M5 restore runs under confirmed exclusive maintenance with a named and validated rollback point, drained serving writers, suspended retention and a retry only after the earlier writer is proved stopped. The end-to-end operator procedure, including the resume criteria and the disposable-target rehearsal, is the [M5 exclusive-maintenance restore runbook](../deployment/railway-operations.md#m5-exclusive-maintenance-restore-runbook).
+
 ### 4.4) Disaster Recovery and Environment Promotion Commands
 
 > **Status**: ✅ Available
