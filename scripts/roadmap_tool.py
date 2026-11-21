@@ -4,7 +4,9 @@ Roadmap state tool: schedule controls, readiness, claims and board sync.
 
 The roadmap stays the place people read the schedule. ``check`` runs the
 structural controls that used to live in
-``quickscale_core/tests/test_roadmap_consistency.py``. ``ready [--json]``
+``quickscale_core/tests/test_roadmap_consistency.py``. ``check-audits``
+cross-checks each audit's open finding and gap slugs against the task bodies
+and the Deferred table. ``ready [--json]``
 reports each track's written queue head, whether it can start, its open
 dependencies, RUNNING/IDLE evidence and overlaps from exact Files/Ownership
 paths. ``claim`` and ``release`` own ``<git-dir>/track-active``; a claim less
@@ -29,6 +31,7 @@ from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from _roadmap_audits import check_audits
 from _roadmap_state import (
     TRACKS,
     Claim,
@@ -494,6 +497,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("check", help="validate the schedule structure")
+    subparsers.add_parser(
+        "check-audits", help="cross-check audit finding slugs against the roadmap"
+    )
     ready_parser = subparsers.add_parser("ready", help="report track readiness")
     ready_parser.add_argument("--json", action="store_true", help="emit JSON")
     claim_parser = subparsers.add_parser("claim", help="write a track claim")
@@ -509,6 +515,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             validate(text)
             print("roadmap schedule: ok")
+            return 0
+        if args.command == "check-audits":
+            check_audits(text)
+            print("roadmap audit links: ok")
             return 0
         if args.command == "ready":
             report = ready_report(

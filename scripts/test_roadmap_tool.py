@@ -14,6 +14,7 @@ import subprocess
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import _roadmap_state as state
 import pytest
@@ -130,6 +131,234 @@ def test_live_roadmap_parses() -> None:
 def test_docs_index_links_to_roadmap() -> None:
     text = (ROOT / "docs/index.md").read_text()
     assert re.search(r"\[[^\]]+\]\(technical/roadmap\.md\)", text)
+
+
+AUDIT_INDEXES: dict[str, dict[str, Any]] = {
+    "arch": {"items": []},
+    "tech": {"items": []},
+    "coherence": {"items": [], "gaps": []},
+}
+
+
+def test_audit_links_live() -> None:
+    tool.check_audits(ROADMAP.read_text())
+
+
+def test_audit_links_require_a_cited_open_slug() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "open-finding", "status": "open"}]},
+    }
+    cited = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. **Audit** `open-finding`.",
+    )
+    tool.check_audits(cited, indexes)
+    with pytest.raises(tool.RoadmapError, match="open-finding"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+
+
+def test_audit_links_reject_an_unknown_cited_slug() -> None:
+    text = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. why → arch `missing-finding`",
+    )
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(text, AUDIT_INDEXES)
+
+
+def test_audit_links_reject_an_unknown_audit_field_slug() -> None:
+    text = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. **Audit** `missing-finding`.",
+    )
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(text, AUDIT_INDEXES)
+
+
+def test_audit_links_accept_a_deferred_open_slug() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "watch-finding", "status": "open"}]},
+    }
+    text = (
+        ROADMAP_TEXT
+        + "\n## Deferred and monitored\n\n"
+        + "| Watch item | Track on promotion | Trigger and disposition |\n"
+        + "| --- | --- | --- |\n"
+        + "| `watch-finding` | 1 | test |\n"
+    )
+    tool.check_audits(text, indexes)
+
+
+def test_audit_links_reject_a_deferred_prose_slug() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "prose-finding", "status": "open"}]},
+    }
+    text = (
+        ROADMAP_TEXT
+        + "\n## Deferred and monitored\n\n"
+        + "| Watch item | Track on promotion | Trigger and disposition |\n"
+        + "| --- | --- | --- |\n"
+        + "| other | 1 | test |\n"
+        + "\nThe `prose-finding` watch stays in prose.\n"
+    )
+    with pytest.raises(tool.RoadmapError, match="prose-finding"):
+        tool.check_audits(text, indexes)
+
+
+def test_audit_links_reject_a_gap_linked_to_missing_item() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "coherence": {
+            "items": [],
+            "gaps": [{"id": 9, "state": "open", "linked_item": "missing-finding"}],
+        },
+    }
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+
+
+def test_audit_links_reject_an_unlinked_open_gap() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "coherence": {"items": [], "gaps": [{"id": 9, "state": "open"}]},
+    }
+    with pytest.raises(tool.RoadmapError, match="gap 9"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+
+
+def test_audit_links_reject_a_malformed_index() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": {}},
+    }
+    with pytest.raises(tool.RoadmapError, match="not a list"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+
+
+def test_audit_links_reject_an_explicit_null_collection() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "coherence": {"items": [], "gaps": None},
+    }
+    with pytest.raises(tool.RoadmapError, match="gaps is not a list"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+
+
+def test_audit_links_validate_audit_sections() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "open-finding", "status": "open"}]},
+    }
+    text = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. **Audit** `open-finding`.",
+    )
+    text += (
+        "\n### Audit integration and sizing\n\n"
+        + "| Finding | Root change |\n"
+        + "| --- | --- |\n"
+        + "| `missing-finding` | test |\n"
+    )
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(text, indexes)
+
+
+def test_audit_links_reject_a_malformed_deferred_table() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "watch-finding", "status": "open"}]},
+    }
+    text = (
+        ROADMAP_TEXT
+        + "\n## Deferred and monitored\n\n"
+        + "| Watch item | Track |\n"
+        + "| --- | --- |\n"
+        + "| `watch-finding` | 1 |\n"
+    )
+    with pytest.raises(tool.RoadmapError, match="header"):
+        tool.check_audits(text, indexes)
+
+
+def test_audit_links_require_a_backticked_citation() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "open-finding", "status": "open"}]},
+    }
+    text = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. open-finding",
+    )
+    with pytest.raises(tool.RoadmapError, match="open-finding"):
+        tool.check_audits(text, indexes)
+
+
+def test_audit_links_validate_decision_sources() -> None:
+    text = (
+        ROADMAP_TEXT
+        + "\n## Decisions locked\n\n"
+        + "| Topic | Source | Choice |\n"
+        + "| --- | --- | --- |\n"
+        + "| Test | arch `missing-finding` | choice |\n"
+    )
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(text, AUDIT_INDEXES)
+
+
+@pytest.mark.parametrize("package", ["quickscale-ui", "quickscale_ui"])
+def test_audit_links_reject_a_package_name_in_a_decision_source(package: str) -> None:
+    text = (
+        ROADMAP_TEXT
+        + "\n## Decisions locked\n\n"
+        + "| Topic | Source | Choice |\n"
+        + "| --- | --- | --- |\n"
+        + f"| Test | arch `{package}` | choice |\n"
+    )
+    with pytest.raises(tool.RoadmapError, match=package):
+        tool.check_audits(text, AUDIT_INDEXES)
+
+
+def test_audit_links_handle_an_escaped_pipe_in_a_decision_topic() -> None:
+    text = (
+        ROADMAP_TEXT
+        + "\n## Decisions locked\n\n"
+        + "| Topic | Source | Choice |\n"
+        + "| --- | --- | --- |\n"
+        + "| Apply \\| resume | arch `missing-finding` | choice |\n"
+    )
+    with pytest.raises(tool.RoadmapError, match="missing-finding"):
+        tool.check_audits(text, AUDIT_INDEXES)
+
+
+def test_audit_links_accept_a_historical_decision_source() -> None:
+    text = (
+        ROADMAP_TEXT
+        + "\n## Decisions locked\n\n"
+        + "| Topic | Source | Choice |\n"
+        + "| --- | --- | --- |\n"
+        + "| Test | arch `apply-resume-unbound-intent` | choice |\n"
+    )
+    tool.check_audits(text, AUDIT_INDEXES)
+
+
+def test_audit_links_ignore_decision_choice_formatting() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "open-finding", "status": "open"}]},
+    }
+    text = ROADMAP_TEXT.replace(
+        "  Before publication. **Files** `shared.py`.",
+        "  Before publication. **Files** `shared.py`. **Audit** `open-finding`.",
+    )
+    text += (
+        "\n## Decisions locked\n\n"
+        + "| Topic | Source | Choice |\n"
+        + "| --- | --- | --- |\n"
+        + "| Test | arch `open-finding` | `no-op` |\n"
+    )
+    tool.check_audits(text, indexes)
 
 
 def test_synthetic_valid_roadmap() -> None:
