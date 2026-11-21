@@ -419,7 +419,8 @@ class AdvisoryLock:
         This method checks PID liveness and age before removing.  If the
         owning process is still alive and the lock is within the age
         threshold, the lock is **not** removed and this method returns
-        False.
+        False.  A symlinked or non-regular lock path is never removed and
+        also returns False, because following it could remove another file.
 
         Args:
             max_age_seconds: Maximum age before a lock is considered stale.
@@ -432,6 +433,16 @@ class AdvisoryLock:
 
         """
         try:
+            path_info = os.lstat(self.lock_path)
+        except FileNotFoundError:
+            return True
+        except OSError as error:
+            raise AdvisoryLockError(
+                f"Failed to inspect advisory lock {self.lock_path}: {error}"
+            ) from error
+        if not stat.S_ISREG(path_info.st_mode):
+            return False
+        try:
             with _opened_locked_candidate(self.lock_path) as (descriptor, identity):
                 if not _descriptor_metadata_is_stale(
                     descriptor,
@@ -439,10 +450,22 @@ class AdvisoryLock:
                 ):
                     return False
                 if not _path_matches_identity(self.lock_path, identity):
-                    return True
+                    try:
+                        replacement = os.lstat(self.lock_path)
+                    except FileNotFoundError:
+                        return True
+                    return stat.S_ISREG(replacement.st_mode)
                 self.lock_path.unlink()
         except FileNotFoundError:
-            return True
+            try:
+                replacement = os.lstat(self.lock_path)
+            except FileNotFoundError:
+                return True
+            except OSError as error:
+                raise AdvisoryLockError(
+                    f"Failed to inspect advisory lock {self.lock_path}: {error}"
+                ) from error
+            return stat.S_ISREG(replacement.st_mode)
         except OSError as error:
             raise AdvisoryLockError(
                 f"Failed to clear stale advisory lock {self.lock_path}: {error}"
@@ -488,8 +511,17 @@ def _opened_locked_candidate(
     lock_path: Path,
 ) -> Iterator[tuple[int, tuple[int, int]]]:
     """Open and exclusively flock one candidate lock inode."""
-    descriptor = os.open(lock_path, os.O_RDONLY)
+    descriptor = os.open(
+        lock_path,
+        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+    )
     try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(
+                errno.ELOOP,
+                "advisory lock is not a regular file",
+                str(lock_path),
+            )
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield descriptor, _file_identity_from_descriptor(descriptor)
     finally:

@@ -5970,8 +5970,15 @@ class TestGenerateWithExistingConfig:
         assert len(captured_kwargs) == 3, (
             f"Expected 3 mkdtemp calls, got {len(captured_kwargs)}"
         )
+        # The first call is the atomic-publication probe and runs inside the
+        # existing target's own filesystem.  Staging and backup run beside
+        # the output so each entry move stays on that filesystem.
+        assert captured_kwargs[0].get("dir") in (
+            str(output),
+            str(output.parent),
+        )
         expected_dir = str(output.parent)
-        for i, kwargs in enumerate(captured_kwargs):
+        for i, kwargs in enumerate(captured_kwargs[1:], start=1):
             assert kwargs.get("dir") == expected_dir, (
                 f"mkdtemp call {i}: expected dir={expected_dir!r}, got {kwargs!r}"
             )
@@ -6005,8 +6012,16 @@ class TestSA317ForceStaging:
         assert (output / "new_file.py").read_text() == "# new"
         assert not (output / "old_file.txt").exists()
         assert not (output / "subdir").exists()
-        # Staging and backup directories are removed on success.
-        assert sorted(path.name for path in tmp_path.iterdir()) == ["myapp"]
+        # Staging is removed; the replaced project is retained as a
+        # recovery copy beside the output.
+        backups = [
+            entry
+            for entry in tmp_path.iterdir()
+            if entry.is_dir() and entry.name != "myapp"
+        ]
+        assert len(backups) == 1
+        assert (backups[0] / "old_file.txt").exists()
+        assert (backups[0] / "subdir" / "nested.txt").exists()
 
     @patch("quickscale_cli.commands._generation._generate_project")
     def test_force_without_config_rolls_back_on_swap_failure(self, mock_gen, tmp_path):

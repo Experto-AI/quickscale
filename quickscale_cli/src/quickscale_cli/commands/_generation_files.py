@@ -25,18 +25,27 @@ from typing import Any
 import click
 
 from quickscale_cli.commands._generation_private import (
+    _BackupChangedError as _BackupChangedError,
+    _ModeRestorationError as _ModeRestorationError,
+    _MoveRefusedError as _MoveRefusedError,
+    _accept_or_put_back as _accept_or_put_back,
     _change_directory_mode as _change_directory_mode,
     _create_private_directory as _create_private_directory,
     _discard_private_directory as _discard_private_directory,
+    _put_back as _put_back,
+    _move_owned_item as _move_owned_item,
     _read_owner_marker as _read_owner_marker,
+    _reconcile_move as _reconcile_move,
+    _remove_owned_tree_at as _remove_owned_tree_at,
+    _restore_backup_by_move_or_refuse as _restore_backup_by_move_or_refuse,
+    _target_entry_snapshot as _target_entry_snapshot,
+    _tree_paths as _tree_paths,
+    _verify_backup_paths as _verify_backup_paths,
+    _verify_target_entry_snapshot as _verify_target_entry_snapshot,
     _rename_no_replace as _rename_no_replace,
     _rename_supported as _rename_supported,
     _unlink_owned as _unlink_owned,
 )
-
-
-class _ModeRestorationError(click.ClickException):
-    """A moved directory could not be returned to its original mode."""
 
 
 def _verify_publication_lock(lock: Any, output_path: Path) -> None:
@@ -54,6 +63,16 @@ def _directory_identity(path: Path) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+def _staging_shares_filesystem(project_path: Path) -> bool:
+    """Return whether staging beside the project is on the project's device."""
+    parent = project_path.parent
+    target = project_path if project_path.exists() else parent
+    try:
+        return os.stat(target).st_dev == os.stat(parent).st_dev
+    except OSError:
+        return False
+
+
 def _require_atomic_publication(project_path: Path) -> None:
     """Prove atomic directory publication on this filesystem before any move."""
     if not _rename_supported():
@@ -61,7 +80,18 @@ def _require_atomic_publication(project_path: Path) -> None:
             "Atomic directory publication is unavailable on this host. "
             "No project files were changed."
         )
-    probe_root = Path(tempfile.mkdtemp(dir=str(project_path.parent)))
+    if not _staging_shares_filesystem(project_path):
+        raise click.ClickException(
+            "The apply target and its staging directory are on different "
+            "filesystems. No project files were changed."
+        )
+    probe_parent = (
+        project_path
+        if project_path.exists() and project_path.is_dir()
+        else project_path.parent
+    )
+    probe_root = Path(tempfile.mkdtemp(dir=str(probe_parent)))
+    probe_identity = _directory_identity(probe_root)
     try:
         source = probe_root / "source"
         source.mkdir()
@@ -73,7 +103,7 @@ def _require_atomic_publication(project_path: Path) -> None:
                 f"filesystem: {error}. No project files were changed."
             ) from error
     finally:
-        shutil.rmtree(probe_root, ignore_errors=True)
+        _remove_owned_tree_at(probe_root, probe_identity)
 
 
 def _remove_empty_apply_owned_target(
@@ -187,7 +217,10 @@ def _install_non_directory(
             f"{source}. The original files remain in the backup."
         )
     if copy_sources:
-        _install_independent_copy(source, dest, installed, symlink=symlink)
+        if symlink:
+            _install_symlink_copy(source, dest, installed)
+        else:
+            _install_independent_copy(source, dest, installed)
         return
     installed.append((dest, (source_info.st_dev, source_info.st_ino), False))
     try:
@@ -202,21 +235,36 @@ def _install_non_directory(
         source.unlink()
 
 
+def _install_symlink_copy(
+    source: Path,
+    dest: Path,
+    installed: list[tuple[Path, tuple[int, int], bool]],
+) -> None:
+    """Publish a restored symlink from the backup's link text, directly."""
+    link_target = os.readlink(source)
+    try:
+        os.symlink(link_target, dest)
+    except FileExistsError as error:
+        raise _changed_target(dest) from error
+    try:
+        info = os.lstat(dest)
+        if os.readlink(dest) != link_target:
+            raise _changed_target(dest)
+    except OSError as error:
+        raise _changed_target(dest) from error
+    installed.append((dest, (info.st_dev, info.st_ino), False))
+
+
 def _install_independent_copy(
     source: Path,
     dest: Path,
     installed: list[tuple[Path, tuple[int, int], bool]],
-    *,
-    symlink: bool,
 ) -> None:
-    """Copy one entry through an exclusively created name, then publish it."""
-    temporary, identity = _create_private_copy(source, dest.parent, symlink)
+    """Copy one file through an exclusively created name, then publish it."""
+    temporary, identity = _create_private_copy(source, dest.parent)
     installed.append((dest, identity, False))
     try:
-        if symlink:
-            os.link(temporary, dest, follow_symlinks=False)
-        else:
-            os.link(temporary, dest)
+        os.link(temporary, dest)
     except FileExistsError as error:
         installed.pop()
         raise _changed_target(dest) from error
@@ -227,18 +275,10 @@ def _install_independent_copy(
 def _create_private_copy(
     source: Path,
     parent: Path,
-    symlink: bool,
 ) -> tuple[Path, tuple[int, int]]:
-    """Create one independent copy under an exclusive random name."""
+    """Create one independent file copy under an exclusive random name."""
     for _attempt in range(8):
         temporary = parent / f".qs-copy-{secrets.token_hex(8)}"
-        if symlink:
-            try:
-                os.symlink(os.readlink(source), temporary)
-            except FileExistsError:
-                continue
-            info = os.lstat(temporary)
-            return temporary, (info.st_dev, info.st_ino)
         try:
             descriptor = os.open(
                 temporary,
@@ -287,7 +327,7 @@ def _install_directory(
         raise _changed_target(dest)
     source_opened = False
     try:
-        if not source_mode & 0o200:
+        if consume_source and not source_mode & 0o200:
             source_opened = True
             os.chmod(source, source_mode | 0o700)
         child_start = len(installed)
@@ -390,13 +430,18 @@ def _remove_installed_entries(
                 continue
             try:
                 info = os.fstat(descriptor)
-                if (info.st_dev, info.st_ino) != identity:
-                    os.close(descriptor)
-                    continue
-                handles.append((descriptor, stat.S_IMODE(info.st_mode)))
-                os.fchmod(descriptor, 0o700)
             except OSError:
                 os.close(descriptor)
+                continue
+            if (info.st_dev, info.st_ino) != identity:
+                os.close(descriptor)
+                continue
+            handles.append((descriptor, stat.S_IMODE(info.st_mode)))
+            try:
+                os.fchmod(descriptor, 0o700)
+            except OSError:
+                # The handle stays registered: the finally restores its mode
+                # and closes it exactly once.
                 continue
         for path, identity, is_directory in sorted(
             reversed(installed),
@@ -407,86 +452,12 @@ def _remove_installed_entries(
     finally:
         for descriptor, mode in handles:
             try:
-                os.fchmod(descriptor, mode)
+                current = stat.S_IMODE(os.fstat(descriptor).st_mode)
+                if current == 0o700:
+                    os.fchmod(descriptor, mode)
             except OSError:
                 pass
             os.close(descriptor)
-
-
-def _restore_owned_mode(
-    path: Path,
-    identity: tuple[int, int],
-    mode: int,
-) -> bool:
-    """Restore a directory mode through a descriptor bound to its inode."""
-    try:
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-        )
-    except OSError:
-        return False
-    try:
-        info = os.fstat(descriptor)
-        if (info.st_dev, info.st_ino) != identity:
-            return False
-        os.fchmod(descriptor, mode)
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(descriptor)
-
-
-def _move_owned_item(source: Path, destination: Path) -> None:
-    """Move an apply-owned entry, temporarily opening a read-only directory.
-
-    Linux refuses to rename a directory whose own mode lacks owner write
-    permission, and ``shutil.move`` then falls back to a copy whose source
-    removal also fails.  Apply owns both sides of this move, so the directory
-    is made writable for the rename and its original mode is restored on
-    whichever path holds the inode afterwards.  A failed mode restoration
-    refuses instead of reporting a completed move.
-    """
-    original_mode: int | None = None
-    source_identity: tuple[int, int] | None = None
-    try:
-        info = os.lstat(source)
-    except OSError:
-        info = None
-    if info is not None:
-        source_identity = (info.st_dev, info.st_ino)
-        if stat.S_ISDIR(info.st_mode):
-            original_mode = stat.S_IMODE(info.st_mode)
-    try:
-        if (
-            original_mode is not None
-            and not original_mode & 0o200
-            and not source.is_symlink()
-        ):
-            os.chmod(source, original_mode | 0o700)
-        shutil.move(str(source), str(destination))
-    finally:
-        if original_mode is not None and source_identity is not None:
-            restored = False
-            for candidate in (destination, source):
-                try:
-                    candidate_info = os.lstat(candidate)
-                except OSError:
-                    continue
-                if (candidate_info.st_dev, candidate_info.st_ino) != (source_identity):
-                    continue
-                restored = _restore_owned_mode(
-                    candidate,
-                    source_identity,
-                    original_mode,
-                )
-                break
-            if not restored:
-                raise _ModeRestorationError(
-                    "Failed to restore the original directory mode after "
-                    f"moving {source}."
-                )
 
 
 def _backup_project_items(

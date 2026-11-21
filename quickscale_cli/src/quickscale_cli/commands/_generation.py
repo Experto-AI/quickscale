@@ -1,14 +1,9 @@
 """Fresh-generation and output-directory handling for apply.
 
 Implementation detail of :mod:`quickscale_cli.commands.apply_command`;
-collaborators are resolved through the sibling modules that define
-them (decisions.md, Split-Facade Seams).
-
-A fresh target is generated beside its destination and published only after
-the destination is admitted under the shared project lock.  An existing
-target is never replaced before that admission, and the publication keeps the
-held lock file in place so one acquisition covers generation, Git
-initialization and the step runner.
+collaborators are resolved through the sibling modules that define them
+(decisions.md, Split-Facade Seams).  A fresh target is published only after
+the destination is admitted under the shared project lock.
 """
 
 from __future__ import annotations
@@ -655,17 +650,12 @@ def _swap_generated_project(
 ) -> None:
     """Stage a fresh generation, then swap it in with full rollback.
 
-    The staged project and the backup live on the output path's filesystem so
-    every publication is an exclusive rename or link.  *preserve_config* names
-    the user-owned file that is left in place (apply's ``quickscale.yml``);
-    neither the backup nor the staged project replaces it, and the held
-    ``.quickscale/state.lock`` keeps its path so the caller's ownership
-    survives the swap.  A host without an atomic no-replace rename is refused
-    before generation or backup.
+    Every publication is an exclusive rename or link; the held lock keeps its path.
     """
     import tempfile
 
     _files._require_atomic_publication(output_path)
+    admitted_entries = _files._target_entry_snapshot(output_path)
 
     preserved_name = preserve_config.name if preserve_config is not None else None
 
@@ -689,6 +679,7 @@ def _swap_generated_project(
         _verify()
         if post_generation_check is not None:
             post_generation_check()
+        _files._verify_target_entry_snapshot(output_path, admitted_entries)
     except BaseException:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
@@ -729,7 +720,16 @@ def _swap_generated_project(
             # Re-check after the backup: an edit saved while the originals
             # were moving must refuse and restore them.
             pre_publish_check()
+        _files._verify_backup_paths(
+            backup_dir, output_path, admitted_entries, preserved_name
+        )
         _verify()
+    except _files._BackupChangedError as error:
+        try:
+            _files._restore_backup_by_move_or_refuse(backup_dir, output_path)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        raise click.Abort() from error
     except Exception as error:
         # No staged file was installed yet: restore the originals without
         # deleting files another writer added after the backup.
@@ -793,7 +793,7 @@ def _swap_generated_project(
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise
 
-    shutil.rmtree(backup_dir, ignore_errors=True)
     shutil.rmtree(temp_dir, ignore_errors=True)
+    click.echo(f"ℹ️ Recovery copy kept at {backup_dir}.", err=True)
 
     click.secho(f"✅ Project generated: {output_path}", fg="green")

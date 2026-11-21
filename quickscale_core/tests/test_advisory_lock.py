@@ -536,3 +536,55 @@ class TestPidIsAlive:
 
     def test_nonexistent_pid_is_not_alive(self) -> None:
         assert _pid_is_alive(999999999) is False
+
+
+def test_clear_stale_refuses_a_symlinked_lock(tmp_path: Path) -> None:
+    """A symlinked lock path is never followed for removal."""
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    target = tmp_path / "other.lock"
+    target.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: other\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    lock.lock_path.symlink_to(target)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+    assert target.exists()
+
+
+def test_clear_stale_refuses_a_dangling_symlink_installed_during_the_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dangling symlink appearing before the candidate open is not cleared."""
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    installed: list[int] = []
+
+    def open_then_dangle(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            lock.lock_path.symlink_to(tmp_path / "missing.lock")
+            raise FileNotFoundError("dangling link")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_then_dangle)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()

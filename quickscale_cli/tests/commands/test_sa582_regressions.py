@@ -400,17 +400,18 @@ def test_f024_interrupted_backup_move_preserves_readonly_mode(
     private.chmod(0o555)
 
     monkeypatch.setattr(_generation, "_generate_project", _staged_project)
-    real_move = shutil.move
+    real_rename = _generation_files._rename_no_replace
 
-    def move_then_interrupt(
-        source: object, destination: object, *args: object
-    ) -> object:
-        result = real_move(source, destination, *args)
+    def rename_then_interrupt(source: Path, destination: Path) -> None:
+        real_rename(source, destination)
         if Path(source) == private:
             raise OSError("F-024 injected backup interruption")
-        return result
 
-    monkeypatch.setattr(shutil, "move", move_then_interrupt)
+    monkeypatch.setattr(
+        _generation_private,
+        "_rename_no_replace",
+        rename_then_interrupt,
+    )
 
     with pytest.raises(click.Abort):
         _call_swap(output)
@@ -781,33 +782,6 @@ def test_f030_cleanup_does_not_chmod_a_replacement(
     assert (tmp_path / "moved").is_dir()
 
 
-def test_f031_interrupted_permission_widening_restores_the_mode(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """F-031: a cancellation right after widening restores the original mode."""
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "file.txt").write_text("content\n")
-    source.chmod(0o555)
-    destination = tmp_path / "destination"
-    real_chmod = _generation_files.os.chmod
-    widened: list[int] = []
-
-    def chmod_then_cancel(path: object, mode: int) -> None:
-        real_chmod(path, mode)
-        if Path(path) == source and not widened:
-            widened.append(1)
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(_generation_files.os, "chmod", chmod_then_cancel)
-
-    with pytest.raises(KeyboardInterrupt):
-        _generation_files._move_owned_item(source, destination)
-
-    assert stat.S_IMODE(source.stat().st_mode) == 0o555
-
-
 def test_f031_interrupted_install_widening_restores_the_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -886,7 +860,9 @@ def test_f025_host_without_atomic_rename_refuses(
         _generation_files._install_no_overwrite(package, competitor, [])
 
     assert (competitor / "competitor.txt").read_text() == "competitor\n"
-    assert not list(target.glob(".qs-publish-*"))
+    # Without the primitive the staging tree cannot be quarantined; it is
+    # preserved rather than removed by name.
+    assert list(target.glob(".qs-publish-*"))
 
 
 def test_f025_cancellation_at_the_rename_restores_originals(
@@ -1082,14 +1058,14 @@ def test_f025_missing_atomic_rename_refuses_an_unoccupied_target(
         _generation_files._install_no_overwrite(staging, target / "pkg", [])
 
     assert not (target / "pkg").exists()
-    assert not list(target.glob(".qs-publish-*"))
+    assert list(target.glob(".qs-publish-*"))
 
 
-def test_f029_replacement_symlink_during_disposal_is_not_followed(
+def test_f029_root_symlink_after_quarantine_is_not_followed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-029: a symlink swapped in during disposal cannot chmod its referent."""
+    """F-029/F-040: a symlink replacing the quarantine root is not traversed."""
     outside = tmp_path / "outside"
     outside.mkdir()
     outside.chmod(0o750)
@@ -1098,24 +1074,27 @@ def test_f029_replacement_symlink_during_disposal_is_not_followed(
     victim = backup / "victim"
     victim.mkdir()
     (victim / "file.txt").write_text("content\n")
-    real_open = _generation_files.os.open
-    replaced: list[int] = []
+    real_rename = _generation_private._rename_no_replace
+    injected: list[Path] = []
 
-    def open_then_replace(
-        path: object, flags: int, *args: object, **kwargs: object
-    ) -> int:
-        if Path(path) == victim and not replaced:
-            replaced.append(1)
-            shutil.rmtree(victim)
-            victim.symlink_to(outside, target_is_directory=True)
-        return real_open(path, flags, *args, **kwargs)
+    def rename_then_link(source: Path, destination: Path) -> None:
+        real_rename(source, destination)
+        if Path(destination).name.startswith(".qs-discard-") and not injected:
+            injected.append(Path(destination))
+            shutil.rmtree(destination)
+            Path(destination).symlink_to(outside, target_is_directory=True)
 
-    monkeypatch.setattr(_generation_files.os, "open", open_then_replace)
+    monkeypatch.setattr(
+        _generation_private,
+        "_rename_no_replace",
+        rename_then_link,
+    )
 
     _generation_files._discard_private_directory(backup)
 
+    assert injected
     assert stat.S_IMODE(outside.stat().st_mode) == 0o750
-    assert not backup.exists()
+    assert backup.is_symlink()
 
 
 def test_f001_copy_name_collision_preserves_the_foreign_file(
@@ -1210,32 +1189,6 @@ def test_f004_mode_restore_follows_a_moved_directory(
     )
 
     assert stat.S_IMODE(moved.stat().st_mode) == 0o755
-
-
-def test_f005_failed_backup_mode_restore_refuses(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """F-005: a failed mode restoration refuses instead of accepting the move."""
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "file.txt").write_text("content\n")
-    source.chmod(0o555)
-    destination = tmp_path / "destination"
-    real_fchmod = _generation_files.os.fchmod
-
-    def fail_readonly_mode(descriptor: int, mode: int) -> None:
-        if mode == 0o555:
-            raise PermissionError(errno.EACCES, "permission denied")
-        real_fchmod(descriptor, mode)
-
-    monkeypatch.setattr(_generation_files.os, "fchmod", fail_readonly_mode)
-
-    with pytest.raises(
-        click.ClickException,
-        match="Failed to restore the original directory mode",
-    ):
-        _generation_files._move_owned_item(source, destination)
 
 
 def test_f006_restored_payload_may_contain_the_marker_name(tmp_path: Path) -> None:
@@ -1445,3 +1398,678 @@ def test_f035_unsupported_entry_refuses_and_keeps_the_backup(tmp_path: Path) -> 
         )
 
     assert (backup / "pipe").exists()
+
+
+def test_f036_late_entry_during_render_refuses_before_backup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: an entry created during rendering is preserved and refuses the swap."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "sentinel.txt").write_text("keep\n")
+    original = output / "pkg"
+    original.mkdir()
+    (original / "original.txt").write_text("original\n")
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        (output / "operator-notes.txt").write_text("late\n")
+        (output / "pkg" / "nested-notes.txt").write_text("nested late\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+
+    with pytest.raises(click.ClickException, match="changed while apply prepared"):
+        _call_swap(output)
+
+    assert (output / "operator-notes.txt").read_text() == "late\n"
+    assert (output / "pkg" / "nested-notes.txt").read_text() == "nested late\n"
+    assert (output / "sentinel.txt").read_text() == "keep\n"
+    assert (output / "pkg" / "original.txt").read_text() == "original\n"
+    assert not (output / "manage.py").exists()
+
+
+def test_f037_symlink_restore_uses_the_backup_link_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-037: a restored symlink is published from the backup, not a temp name."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "link").symlink_to("original-referent")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_symlink = _generation_files.os.symlink
+    replaced: list[int] = []
+
+    def symlink_then_replace(
+        link_target: str, path: object, *args: object, **kwargs: object
+    ) -> None:
+        real_symlink(link_target, path, *args, **kwargs)
+        if Path(path) == target / "link" and not replaced:
+            replaced.append(1)
+            Path(path).unlink()
+            real_symlink("foreign-referent", path)
+
+    monkeypatch.setattr(_generation_files.os, "symlink", symlink_then_replace)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert replaced
+    assert (backup / "link").is_symlink()
+    assert os.readlink(target / "link") == "foreign-referent"
+
+
+def test_f025_separate_destination_filesystem_refuses_before_backup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-025: a separate destination filesystem is refused before rendering."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "sentinel.txt").write_text("keep\n")
+    monkeypatch.setattr(
+        _generation_files,
+        "_staging_shares_filesystem",
+        lambda _project: False,
+    )
+
+    with pytest.raises(click.ClickException, match="different filesystems"):
+        _call_swap(output)
+
+    assert (output / "sentinel.txt").read_text() == "keep\n"
+
+
+def test_f038_failed_widening_does_not_double_close(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-038: a widening failure leaves one owner for the descriptor."""
+    directory = tmp_path / "generated"
+    directory.mkdir()
+    (directory / "late.txt").write_text("late\n")
+    directory.chmod(0o755)
+    identity = (directory.stat().st_dev, directory.stat().st_ino)
+    real_fchmod = _generation_files.os.fchmod
+
+    def fail_widen(descriptor: int, mode: int) -> None:
+        if mode == 0o700:
+            raise PermissionError(errno.EPERM, "permission denied")
+        real_fchmod(descriptor, mode)
+
+    monkeypatch.setattr(_generation_files.os, "fchmod", fail_widen)
+
+    _generation_files._remove_installed_entries(
+        [(directory, identity, True)],
+    )
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+    assert (directory / "late.txt").read_text() == "late\n"
+
+
+def test_f039_restore_does_not_widen_the_retained_backup(tmp_path: Path) -> None:
+    """F-039: a restore leaves the backup directory's mode untouched."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    private = backup / "private"
+    private.mkdir()
+    (private / "secret.txt").write_text("secret\n")
+    private.chmod(0o555)
+    target = tmp_path / "target"
+    target.mkdir()
+
+    _generation_files._restore_backup_after_failure(
+        backup,
+        target,
+        no_overwrite=True,
+    )
+
+    assert stat.S_IMODE((target / "private").stat().st_mode) == 0o555
+    assert stat.S_IMODE(private.stat().st_mode) == 0o555
+
+
+def test_f020_marker_open_failure_preserves_the_staging_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-020: a marker-open error never disposes the staging name."""
+    parent = tmp_path / "target"
+    parent.mkdir()
+    names = iter(
+        [
+            "aaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbb",
+            "cccccccccccccccc",
+        ]
+    )
+    monkeypatch.setattr(
+        _generation_private.secrets,
+        "token_hex",
+        lambda _size: next(names),
+    )
+    real_open = _generation_files.os.open
+
+    def fail_marker_open(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.ENOSPC, "no space left on device")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(_generation_files.os, "open", fail_marker_open)
+
+    with pytest.raises(OSError):
+        _generation_files._create_private_directory(parent)
+
+    assert (parent / ".qs-publish-aaaaaaaaaaaaaaaa").is_dir()
+
+
+def test_f036_successful_force_swap_keeps_a_recovery_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: the replaced project's bytes survive a successful force swap."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "sentinel.txt").write_text("keep\n")
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+
+    _call_swap(output)
+
+    assert (output / "manage.py").exists()
+    backups = [
+        entry
+        for entry in tmp_path.iterdir()
+        if entry.is_dir()
+        and entry.name != "myapp"
+        and (entry / "sentinel.txt").exists()
+    ]
+    assert backups
+    assert (backups[0] / "sentinel.txt").read_text() == "keep\n"
+
+
+def test_f042_probe_cleanup_preserves_a_replacement(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-042: the preflight probe removes only its own directory."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    probe = project / ".probe"
+    real_rename = _generation_files._rename_no_replace
+
+    def fixed_mkdtemp(**_kwargs: object) -> str:
+        probe.mkdir()
+        return str(probe)
+
+    monkeypatch.setattr(_generation_files.tempfile, "mkdtemp", fixed_mkdtemp)
+    replaced: list[int] = []
+
+    def rename_then_replace(source: Path, destination: Path) -> None:
+        real_rename(source, destination)
+        if Path(destination).parent == probe and not replaced:
+            replaced.append(1)
+            competitor = project / ".competitor"
+            competitor.mkdir()
+            (competitor / "notes.txt").write_text("notes\n")
+            shutil.rmtree(probe)
+            os.rename(competitor, probe)
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_rename_no_replace",
+        rename_then_replace,
+    )
+
+    _generation_files._require_atomic_publication(project)
+
+    assert replaced
+    assert (probe / "notes.txt").read_text() == "notes\n"
+
+
+def test_f044_unsupported_probe_leaves_no_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-044: an unsupported-filesystem refusal leaves the project empty."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    probe = project / ".probe"
+
+    def fixed_mkdtemp(**_kwargs: object) -> str:
+        probe.mkdir()
+        return str(probe)
+
+    def unsupported(_source: Path, _destination: Path) -> None:
+        raise OSError(errno.EOPNOTSUPP, "operation not supported")
+
+    monkeypatch.setattr(_generation_files.tempfile, "mkdtemp", fixed_mkdtemp)
+    monkeypatch.setattr(
+        _generation_files,
+        "_rename_no_replace",
+        unsupported,
+    )
+
+    with pytest.raises(
+        click.ClickException,
+        match="unavailable on this filesystem",
+    ):
+        _generation_files._require_atomic_publication(project)
+
+    assert not probe.exists()
+    assert list(project.iterdir()) == []
+
+
+def test_f041_cancellation_after_rename_reconciles_the_replacement(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-041: a rename interrupted before its check puts the competitor back."""
+    source = tmp_path / "pkg"
+    source.mkdir()
+    (source / "original.txt").write_text("original\n")
+    source.chmod(0o755)
+    moved = tmp_path / "moved"
+    destination = tmp_path / "backup"
+    real_rename = _generation_private._rename_no_replace
+    competitor_created: list[int] = []
+
+    def rename_then_interrupt(source_path: Path, destination_path: Path) -> None:
+        if Path(source_path) == source and not competitor_created:
+            competitor_created.append(1)
+            os.rename(source, moved)
+            competitor = tmp_path / "pkg"
+            competitor.mkdir(mode=0o750)
+            (competitor / "notes.txt").write_text("notes\n")
+        real_rename(source_path, destination_path)
+        if competitor_created:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_rename_no_replace",
+        rename_then_interrupt,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._move_owned_item(source, destination)
+
+    assert (source / "notes.txt").read_text() == "notes\n"
+    assert stat.S_IMODE(source.stat().st_mode) == 0o750
+    assert (moved / "original.txt").read_text() == "original\n"
+    assert not destination.exists()
+
+
+def test_f045_read_only_directory_is_refused_before_any_change(
+    tmp_path: Path,
+) -> None:
+    """F-045: a read-only directory is refused before any mode change."""
+    source = tmp_path / "pkg"
+    source.mkdir()
+    (source / "original.txt").write_text("original\n")
+    source.chmod(0o555)
+    destination = tmp_path / "backup"
+
+    with pytest.raises(click.ClickException, match="read-only directory"):
+        _generation_files._move_owned_item(source, destination)
+
+    assert stat.S_IMODE(source.stat().st_mode) == 0o555
+    assert not destination.exists()
+    assert (source / "original.txt").read_text() == "original\n"
+
+
+def test_f036_entry_added_after_backup_is_refused_and_restored(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: an entry arriving after the backup is preserved by a refusal."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "sentinel.txt").write_text("keep\n")
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+    real_backup = _generation_files._backup_project_items
+
+    def backup_then_add(
+        output_path: Path,
+        backup_dir: Path,
+        preserved_name: str | None,
+        verify: object = None,
+    ) -> None:
+        real_backup(
+            output_path,
+            backup_dir,
+            preserved_name,
+            verify=verify,  # type: ignore[arg-type]
+        )
+        (output_path / "late.txt").write_text("late\n")
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_backup_project_items",
+        backup_then_add,
+    )
+
+    with pytest.raises(click.Abort):
+        _call_swap(output)
+
+    assert (output / "late.txt").read_text() == "late\n"
+    assert (output / "sentinel.txt").read_text() == "keep\n"
+    assert not (output / "manage.py").exists()
+
+
+def test_f036_unlistable_subtree_fails_closed(tmp_path: Path) -> None:
+    """F-036: a subtree the snapshot cannot enumerate refuses the swap."""
+    if os.geteuid() == 0:
+        pytest.skip("root can list a 0333 directory")
+    output = tmp_path / "myapp"
+    output.mkdir()
+    locked = output / "locked"
+    locked.mkdir()
+    locked.chmod(0o333)
+    try:
+        with pytest.raises(click.ClickException, match="Failed to inspect"):
+            _generation_files._target_entry_snapshot(output)
+    finally:
+        locked.chmod(0o755)
+
+
+def test_f036_same_name_replacement_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-036: a same-name replacement in the backup is not accepted as admitted."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "sentinel.txt").write_text("original\n")
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+    real_backup = _generation_files._backup_project_items
+
+    def backup_then_replace(
+        output_path: Path,
+        backup_dir: Path,
+        preserved_name: str | None,
+        verify: object = None,
+    ) -> None:
+        replacement = output_path / "replacement.tmp"
+        replacement.write_text("changed\n")
+        os.replace(replacement, output_path / "sentinel.txt")
+        real_backup(
+            output_path,
+            backup_dir,
+            preserved_name,
+            verify=verify,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_backup_project_items",
+        backup_then_replace,
+    )
+
+    with pytest.raises(click.Abort):
+        _call_swap(output)
+
+    assert (output / "sentinel.txt").read_text() == "changed\n"
+    assert not (output / "manage.py").exists()
+
+
+def test_f047_interrupted_quarantine_rename_puts_the_replacement_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-047: a cancellation after the quarantine rename returns the replacement."""
+    path = tmp_path / "published.txt"
+    path.write_text("ours\n")
+    identity = (path.stat().st_dev, path.stat().st_ino)
+    foreign = tmp_path / "foreign.txt"
+    foreign.write_text("foreign\n")
+    real_rename = _generation_private._rename_no_replace
+    raised: list[int] = []
+
+    def rename_then_interrupt(source: Path, destination: Path) -> None:
+        if Path(source) == path and not raised:
+            os.replace(foreign, path)
+        real_rename(source, destination)
+        if not raised:
+            raised.append(1)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_rename_no_replace",
+        rename_then_interrupt,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_private._unlink_owned(path, identity)
+
+    assert path.read_text() == "foreign\n"
+
+
+def test_f048_reconciled_refusal_still_restores_prior_originals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-048: an identity refusal still restores entries already backed up."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "aaa-sentinel.txt").write_text("keep\n")
+    package = output / "zzz-pkg"
+    package.mkdir()
+    (package / "original.txt").write_text("original\n")
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+    real_move = _generation_files._move_owned_item
+
+    def move_then_refuse(source: Path, destination: Path) -> None:
+        if Path(source).name == "zzz-pkg":
+            raise _generation_files._MoveRefusedError(
+                "The apply target changed while moving a package."
+            )
+        real_move(source, destination)
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_move_owned_item",
+        move_then_refuse,
+    )
+
+    with pytest.raises(click.Abort):
+        _call_swap(output)
+
+    assert (output / "aaa-sentinel.txt").read_text() == "keep\n"
+    assert (output / "zzz-pkg" / "original.txt").read_text() == "original\n"
+    assert not (output / "manage.py").exists()
+
+
+def test_f046_symlink_installed_during_the_stale_check_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-046: a symlink appearing after the stale read is never reported cleared."""
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = lock_module.AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_match = lock_module._path_matches_identity
+
+    def replace_then_mismatch(lock_path: Path, identity: tuple[int, int]) -> bool:
+        target = tmp_path / "target.lock"
+        target.write_text("other\n")
+        lock_path.unlink()
+        lock_path.symlink_to(target)
+        return real_match(lock_path, identity)
+
+    monkeypatch.setattr(
+        lock_module,
+        "_path_matches_identity",
+        replace_then_mismatch,
+    )
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+
+
+def test_f048_real_post_rename_refusal_restores_prior_originals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-048: the real post-rename refusal restores the already-backed-up entry."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "aaa-sentinel.txt").write_text("keep\n")
+    package = output / "zzz-pkg"
+    package.mkdir()
+    (package / "original.txt").write_text("original\n")
+    moved = tmp_path / "moved"
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+    real_rename = _generation_private._rename_no_replace
+    replaced: list[int] = []
+
+    def rename_then_replace(source: Path, destination: Path) -> None:
+        if Path(source) == package and not replaced:
+            replaced.append(1)
+            os.rename(package, moved)
+            competitor = output / "zzz-pkg"
+            competitor.mkdir(mode=0o750)
+            (competitor / "notes.txt").write_text("notes\n")
+        real_rename(source, destination)
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_rename_no_replace",
+        rename_then_replace,
+    )
+
+    with pytest.raises(click.Abort):
+        _call_swap(output)
+
+    assert (output / "aaa-sentinel.txt").read_text() == "keep\n"
+    assert (output / "zzz-pkg" / "notes.txt").read_text() == "notes\n"
+    assert (moved / "original.txt").read_text() == "original\n"
+    assert not (output / "manage.py").exists()
+
+
+def test_f036_late_fifo_is_moved_back_with_its_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: a rejected backup containing a FIFO is moved back intact."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    package = output / "pkg"
+    package.mkdir()
+    (package / "original.txt").write_text("original\n")
+    package.chmod(0o755)
+
+    def staged_project(_config: object, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", staged_project)
+    real_backup = _generation_files._backup_project_items
+
+    def backup_then_fifo(
+        output_path: Path,
+        backup_dir: Path,
+        preserved_name: str | None,
+        verify: object = None,
+    ) -> None:
+        os.mkfifo(output_path / "pkg" / "late.pipe")
+        real_backup(
+            output_path,
+            backup_dir,
+            preserved_name,
+            verify=verify,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_backup_project_items",
+        backup_then_fifo,
+    )
+
+    with pytest.raises(click.Abort):
+        _call_swap(output)
+
+    assert (output / "pkg" / "original.txt").read_text() == "original\n"
+    assert stat.S_ISFIFO(os.lstat(output / "pkg" / "late.pipe").st_mode)
+    assert not (output / "manage.py").exists()
+
+
+def test_f050_cleanup_preserves_a_newer_directory_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-050: cleanup does not undo a writer's mode change on a surviving dir."""
+    directory = tmp_path / "generated"
+    directory.mkdir()
+    (directory / "late.txt").write_text("late\n")
+    directory.chmod(0o755)
+    identity = (directory.stat().st_dev, directory.stat().st_ino)
+    real_unlink = _generation_files._unlink_owned
+
+    def unlink_then_tighten(
+        path: Path,
+        item_identity: tuple[int, int] | None,
+        *,
+        is_directory: bool = False,
+    ) -> None:
+        if Path(path) == directory:
+            os.chmod(directory, 0o750)
+        real_unlink(path, item_identity, is_directory=is_directory)
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_unlink_owned",
+        unlink_then_tighten,
+    )
+
+    _generation_files._remove_installed_entries(
+        [(directory, identity, True)],
+    )
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o750
+    assert (directory / "late.txt").read_text() == "late\n"
