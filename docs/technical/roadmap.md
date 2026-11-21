@@ -43,7 +43,7 @@ references identify source findings, not evidence that their proposed checks hav
     unmerged in the track worktree and records each open finding in the task body as a closure
     criterion.
   - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
-    that discovery pushes there stops under the risk stop rule and is split, not escalated.
+    that discovery pushes there is split under the risk stop rule, not escalated or abandoned.
     Ticket umbrellas with multiple slices are not executable tasks; dispatch
     one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
 - **Plan first.** A task marked **Plan first** must settle a design, contract or placement before
@@ -52,8 +52,10 @@ references identify source findings, not evidence that their proposed checks hav
   SA526 has), then stops for review. The second implements from that plan. A choice that belongs to
   the user is never settled inside a plan; it goes to its own decision ticket.
 - **Risk stop rule.** If discovery finds a serious data-loss, authorization or irreversible-transition
-  risk, stop that mutation and split out bounded evidence or compatible work before rescheduling.
-  Never relabel a high-risk change to fit this roadmap.
+  risk, leave that mutation undone: deliver the bounded evidence or compatible part as this
+  dispatch's slice and queue the rest as its own task. More files than the ticket names is not such
+  a risk; deliver, or split under **Slice size**. A dispatch never stops empty-handed on discovery
+  alone. Never relabel a high-risk change to fit this roadmap.
 - **Never authorized by a ticket:** blind destructive conversion, rewriting frozen migration history,
   live purge/replay cutover, automatic history backfill, generic orphan deletion, or deletion of the
   only recoverable copy of data. Cleanup may delete only what it can prove it owns.
@@ -421,10 +423,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA486 — Read launcher env checks and env names through the package. Tier 2-full, Track 1.**
   Before migration. **Scope** The hard-coded `critical_vars` lists in the launchers and the remaining QuickScale env
   reads in the settings templates become runtime calls, so a rename touches the package, not every
-  project. **Files** `start.sh.j2`, `predeploy.sh.j2`, `base.py.j2`/`production.py.j2`, a runtime
-  env module, `project_contract.yml`. **Acceptance** No user-owned generated file names
-  `QS_RUNTIME_DB_URL`; renaming it in a scratch branch touches no template (paper probe recorded in
-  the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
+  project's code. The operator interface keeps naming the variables it asks the operator to set:
+  `.env.example`, the Compose environment, README/OPERATIONS and test fixtures that set them. The
+  privileged/runtime database split is unchanged. **Files** `start.sh.j2`, `predeploy.sh.j2`,
+  `base.py.j2`/`production.py.j2`/`local.py.j2`, a runtime env module, `project_contract.yml`.
+  **Acceptance** No generated launcher or settings file names `QS_RUNTIME_DB_URL`; renaming it in a
+  scratch branch touches no launcher or settings template, only the operator interface above (paper
+  probe recorded in the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
