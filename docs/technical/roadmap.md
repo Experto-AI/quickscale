@@ -297,7 +297,7 @@ Next ready work: SA526 (Track 4)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 1 | SA486 | in progress in `quickscale-wt-track1` (4 commits ahead) | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA502 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA526 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
@@ -306,7 +306,7 @@ SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` an
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
 critical path to SA579 is about eight slots on each of Tracks 1, 3 and 4. Track 4 holds the restore
 path and migration-verification tooling before release. SA515's target inventory and SA572's
-serving credential boundary are delivered; SA485 consumes the credential contract. SA564 and
+serving credential boundary are delivered; SA485 delivered the credential contract. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -351,7 +351,7 @@ remain verification scope with SA476 or SA580 as applicable.
   restore path (SA515–SA575, SA520) and the SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior.
 - Cross-track files follow explicit edges. SA572's landed credential contract precedes SA517 on
-  maintenance authority, and SA485 consumes it for the launcher; the DR resolver and backups admin
+  maintenance authority, and SA485 consumed it for the launcher; the DR resolver and backups admin
   files border Track 4's SA515 and are untouched by the in-flight SA505+SA582. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
@@ -421,7 +421,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   project. **Files** `start.sh.j2`, `predeploy.sh.j2`, `base.py.j2`/`production.py.j2`, a runtime
   env module, `project_contract.yml`. **Acceptance** No user-owned generated file names
   `QS_RUNTIME_DB_URL`; renaming it in a scratch branch touches no template (paper probe recorded in
-  the task). **Dependencies** SA485. **Sizing** Launchers plus one runtime module. **Gate** Task
+  the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
@@ -830,7 +830,7 @@ docstrings, prose and file names only, never behavior.
   `themes/showcase_react/{README.md,vite.config.ts,e2e/public-pages.spec.ts}`), comments and step
   prose in `quickscale_core/src/quickscale_core/data/project_contract.yml` (prose edits carry the
   reviewed marker under "Contract step identity"), and user-visible CLI strings. Skip files that
-  SA485/SA486 change until they merge. **Files** found by `git grep` under `generator/templates/` plus
+  SA486 changes until it merges. **Files** found by `git grep` under `generator/templates/` plus
   `project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
   prose; no behavior change. **Dependencies** —. **Gate** Task tier plus the generated-project lane
   and the vintage gate.
@@ -1213,7 +1213,7 @@ docstrings, prose and file names only, never behavior.
        target's `BackupArtifact` rows and a seeded note are byte-for-byte unchanged. A
        same-capture retry restores and leaves one row. A no-collision restore inserts a new row.
   Production files: `primitives.py`, `_restore.py` and backups `persistence.py`, within the slice
-  limit. They do not overlap Track 1's SA485 or Track 3's SA505+SA582. If the archive reader
+  limit. They do not overlap Track 3's SA505+SA582. If the archive reader
   cannot be proved fail-closed on a real dump, stop under the risk rule and do not ship a
   target-only check.
 
