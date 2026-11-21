@@ -1128,31 +1128,58 @@ docstrings, prose and file names only, never behavior.
   `_recreate_restored_artifact` (backups `persistence.py`) selects `BackupArtifact` by `pk` alone
   and rewrites whatever row the dump carried there. A post-restore refusal is too late, because the
   data restore has already committed. So the decision moves into restore preflight and reads the
-  archive itself.
-  1. `primitives.py`: add a read-only archive row reader. It confirms a `TABLE DATA` entry for
-     `public.quickscale_backups_backupartifact` in the TOC, runs
-     `pg_restore --data-only --schema=public --table=<t> --file=-` and parses only the `COPY`
-     block's `id`, `filename` and `checksum_sha256` columns, unescaping COPY text. No table
-     definition means no rows, so the restore proceeds. A definition with unreadable or unparseable
-     data, a missing client or a malformed block returns "unknown" and the restore refuses.
-  2. `_restore.py`: add `_require_archive_catalog_identity(...)` beside
-     `_require_forward_restore_target_compatible`. It runs for every executed or dry-run
-     `pg_dump_custom` restore with a recorded artifact, before the replay marker, lease writes
-     and `pg_restore`. Immutable capture identity is `(filename, checksum_sha256)`. Raise
-     `BackupRestoreBlocked`, naming the id and both filenames (no subject data), when an archive
-     row has the artifact's `pk` and a different identity, has the artifact's `filename` under
-     another `pk` (a unique-key clash), or cannot be read. An archive row with the same `pk` and
-     identity is a same-capture retry and proceeds.
-  3. Backups `persistence.py`: as defense in depth, `_recreate_restored_artifact` updates an
-     existing `pk` row only when its `(filename, checksum_sha256)` matches. Otherwise it raises
-     `BackupError` and never overwrites. Preflight makes this unreachable, and a unit test pins it.
-  4. Tests: unit tests for COPY parsing (escapes, NULL, column order, missing block) and each
-     preflight branch, with `pg_restore` mocked and no execution on refusal. Add
-     `@pytest.mark.integration` tests on `per_test_db`/`postgres_url` (as in
-     `test_dr_engine_forward_restore_target.py`) with two real captures sharing an `id`, so the
-     restore refuses and a target snapshot of `BackupArtifact` and a sentinel table is unchanged.
-     A same-capture retry restores and keeps one row. A no-collision restore inserts through the
-     sequence.
+  archive itself. Immutable capture identity is `(filename, checksum_sha256)`.
+  1. Archive reader in `dr_engine/primitives.py`: add
+     `_archive_table_rows(local_path, schema, table, columns)`. It returns a tuple of row dicts,
+     `()` when the archive has no `TABLE DATA` entry for the table, and `None` when the result is
+     unknown. It reuses `_PG_RESTORE_BINARY` and the same OSError and return-code handling as
+     `_archive_schema_object_names`.
+     - The existing TOC parser drops `TABLE DATA` lines, so the reader needs its own exact match
+       for `TABLE DATA public quickscale_backups_backupartifact <owner>` in `pg_restore --list`.
+     - For the data, it runs
+       `pg_restore --data-only --schema=public --table=<t> --file=- <archive>`, which needs no
+       database connection.
+     - The output must contain exactly one `COPY public.<t> (<cols>) FROM stdin;` block that ends
+       with `\.`. The reader maps the required columns by their position in the header. Fields
+       are tab-separated and `\N` is NULL. It unescapes COPY text: `\\`, `\t`, `\n`, `\r`, `\b`,
+       `\f`, `\v`, octal `\ooo` and hex `\xhh`.
+     - It returns `None` for a missing client, a nonzero exit, zero or several COPY blocks, a
+       missing column, a wrong field count, a missing terminator, or a bad escape.
+  2. Preflight in `dr_engine/_restore.py`: add `_require_archive_catalog_identity(archive_path,
+     backup_format, current_engine, artifact)`.
+     - Call it in `_run()` right after `_require_forward_restore_target_compatible`, using
+       `execution_source.local_path`, the private stable copy. The bytes it checks are then the
+       bytes that get restored, and the check runs before the `before_restore` replay marker and
+       `pg_restore`, for both dry runs and executed restores.
+     - It skips when `artifact` is `None`. That is the file-backed or uploaded path, which
+       rewrites no catalog row. It also skips when the format is not `pg_dump_custom` or the
+       engine family is not PostgreSQL.
+     - It raises `BackupRestoreBlocked`, with no subject data in the message, in three cases:
+       - an archive row has `artifact.pk` with a different identity. The message names the id and
+         both filenames.
+       - an archive row has `artifact.filename` under another `pk`. This is a unique-key clash,
+         and the restore never remaps the row.
+       - the reader returns `None` ("archive catalog unreadable").
+     - An archive row with the same `pk` and the same identity is a same-capture retry and
+       proceeds. No matching row also proceeds, and the restore inserts through the sequence as it
+       does today.
+  3. Backups `persistence.py`, as defense in depth: `_recreate_restored_artifact` updates an
+     existing `pk` row only when its `(filename, checksum_sha256)` equals the artifact's.
+     Otherwise it raises `BackupError` and never overwrites. Preflight makes this unreachable, and
+     a unit test pins it.
+  4. Tests:
+     - Unit tests in `test_dr_engine_primitives.py` cover the COPY parser: escapes, NULL, column
+       order, a missing block, several blocks, a missing terminator and a missing client.
+     - Unit tests in a new `test_dr_engine_restore_catalog_identity.py` cover each preflight
+       branch with the reader mocked, and assert that `pg_restore` and the replay marker never run
+       on a refusal.
+     - An `@pytest.mark.integration` reader test on real `pg_dump` archives uses
+       `per_test_db`/`postgres_url`, following `test_dr_engine_forward_restore_target.py`.
+     - An end-to-end drill in backups `tests/test_restore_drill.py`, modeled on
+       `test_aborted_restore_leaves_the_target_database_unchanged`, uses two real captures with
+       the same `BackupArtifact.id` and different identities. The restore refuses, and the
+       target's `BackupArtifact` rows and a seeded note are byte-for-byte unchanged. A
+       same-capture retry restores and leaves one row. A no-collision restore inserts a new row.
   Production files: `primitives.py`, `_restore.py` and backups `persistence.py`, within the slice
   limit. They do not overlap Track 1's SA485 or Track 3's SA505+SA582. If the archive reader
   cannot be proved fail-closed on a real dump, stop under the risk rule and do not ship a
