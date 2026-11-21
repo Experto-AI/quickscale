@@ -163,10 +163,9 @@ operation or failed release proof that requires early delivery.
 | SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA517 | Prepare the exclusive maintenance restore path | 4 | — | Required |
-| SA520 | Report a failed selected DR surface at the command boundary | 4 | SA517 | Required |
-| SA526 | Refuse restore when catalog identities collide | 4 | SA517 | Required |
-| SA575 | Document and verify the account and organization restore policy | 4 | SA517, SA526 | Required |
+| SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
+| SA526 | Refuse restore when catalog identities collide | 4 | — | Required |
+| SA575 | Document and verify the account and organization restore policy | 4 | SA526 | Required |
 | SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA579 | Required |
@@ -189,7 +188,7 @@ operation or failed release proof that requires early delivery.
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475, SA397 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 1 | SA547, SA397 | Optional |
-| SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA482, SA517, SA397 | Optional |
+| SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA482, SA397 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490, SA542, SA397 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503, SA397 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | SA505, SA397 | Optional |
@@ -209,9 +208,9 @@ operation or failed release proof that requires early delivery.
 | SA566 | Validate supplied content on bodyless JSON actions | 2 | SA397 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA544, SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA475, SA573, SA397 | Optional |
-| SA521 | Publish local media replacements atomically | 3 | SA517, SA573, SA397 | Optional |
-| SA522 | Separate artifact validation from restore ownership | 3 | SA517, SA526, SA573, SA482, SA397 | Optional |
-| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA517, SA522, SA573, SA397 | Optional |
+| SA521 | Publish local media replacements atomically | 3 | SA573, SA397 | Optional |
+| SA522 | Separate artifact validation from restore ownership | 3 | SA526, SA573, SA482, SA397 | Optional |
+| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522, SA573, SA397 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522, SA397 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523, SA573, SA397 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522, SA573, SA397 | Optional |
@@ -268,23 +267,23 @@ a join and reads the merged files.
 | 1 | SA485 → SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | QST3 | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA491 → SA507 → SA508 → SA514 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA517 → SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA485 → SA486 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: QST3 ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
-Track 4: SA517 → SA526 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: QST3 (Track 2)
+Track 4: SA526 → SA575 … SA500 ► — ► SA556 → SA530 … SA576
+Next ready work: SA526 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA485 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | QST3 | yes: no open dependency | — | task tier | after review, serialized queue | — |
+| 2 | QST3 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
-| 4 | SA517 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
+| 4 | SA526 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -1020,7 +1019,7 @@ audits, `docs/planning/`, commit messages and branch names.
   verified finalizer on every deployed path. **Files** scratch restore runner and lease acceptance
   harness, `dr_engine/_lock.py` contract. **Acceptance** Pause or disconnect the owner and prove the
   old runner cannot write after a second attempt acquires authority. Document timeout, ownership
-  and rollback evidence for SA518 and SA578. **Dependencies** SA482, SA517, SA397 and D4.
+  and rollback evidence for SA518 and SA578. **Dependencies** SA482, SA397 and D4.
   **Sizing** Bounded proof for one effect. **Gate** Task tier and isolated PostgreSQL.
   why → arch `recovery-lifecycle-protocol-unowned` and tech `dr-advisory-lock-loss-unfenced`
 
@@ -1076,7 +1075,7 @@ audits, `docs/planning/`, commit messages and branch names.
   After release. **Ownership** DR local media writer. **Scope and acceptance** Stage in the
   destination directory and replace only after verified complete copy. Test failed copy preserves
   the previous file and a complete transfer publishes exactly once.
-  **Audit** `backup-local-media-copy-clobbers-destination`. **Dependencies** SA517, SA573, SA397.
+  **Audit** `backup-local-media-copy-clobbers-destination`. **Dependencies** SA573, SA397.
 
 - [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
   After release. **Ownership** backups restore command and report/catalog status writer. **Scope and
@@ -1084,13 +1083,13 @@ audits, `docs/planning/`, commit messages and branch names.
   for restore claims and refuse stale status writes. Prove a concurrent restore claim survives both
   operations.
   **Audit** T `backup-restore-dry-run-mutates-claim`,`backup-validation-overwrites-restore-claim`.
-  **Dependencies** SA517, SA526, SA573, SA482, SA397.
+  **Dependencies** SA526, SA573, SA482, SA397.
 
 - [ ] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
   After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
   Represent dump-only and full snapshot outcomes explicitly and propagate full-snapshot failure
   through the existing result. Prove the dump remains readable and the scheduler gets nonzero.
-  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA517, SA522, SA573, SA397.
+  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA522, SA573, SA397.
 
 - [ ] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
   After release. **Ownership** existing lifecycle admission and scratch backup fixtures.
@@ -1136,23 +1135,14 @@ audits, `docs/planning/`, commit messages and branch names.
 
 - [x] **SA515 — Reject incompatible forward-restore targets before replacement.**
 
-- [ ] **SA517 — Prepare the exclusive maintenance restore path. Tier 2-full, Track 4.**
-  Before migration. **Ownership** restore admission, M5 runbook and scratch PostgreSQL drills.
-  **Scope and acceptance** Require confirmed exclusive maintenance and an accountable rollback point
-  for M5. The runbook must identify who verifies the target and rollback point, how existing
-  serving processes are drained, and how scheduled prune, pin changes and competing restores are
-  suspended across the participating runners. Run the existing preflight and finalizer. Refuse a
-  retry until the earlier writer is proved stopped. Resume traffic and jobs only after verified
-  finalization or a completed rollback. Rehearse both paths on a disposable target. Automated
-  writer fencing remains in SA491 and SA518. **Decisions** D3–D5.
-  **Audit** `recovery-lifecycle-protocol-unowned` T `restore-retry-cannot-clear-after-unresolved-attempt` D3 D4. **Dependencies** —.
+- [x] **SA517 — Prepare the exclusive maintenance restore path.**
 
 - [ ] **SA526 — Refuse restore when catalog identities collide. Tier 2-full, Track 4.**
   Before migration. **Ownership** DR catalog import and restore preflight. **Scope and acceptance**
   Compare immutable capture identity before mutation and refuse ambiguous primary-key collisions.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
-  **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** SA517.
+  **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** —.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
@@ -1161,14 +1151,14 @@ audits, `docs/planning/`, commit messages and branch names.
   verified organization purges. In scratch data, prove a post-backup account anonymization can
   revert while a known post-backup organization purge is still replayed. Keep subject identifiers
   out of operator logs. **Decisions** D4, D10.
-  **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** SA517, SA526.
+  **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** SA526.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
   both output modes persist the same aggregated outcome and return failure on any selected-surface
   failure, including receipt failure. Successful and intentional skips retain their documented
   status. Durable unattended resume remains a watch.
-  **Audit** `cli-dr-execute-failure-exit`. **Dependencies** SA517.
+  **Audit** `cli-dr-execute-failure-exit`. **Dependencies** —.
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
   Before migration. **Ownership** website_migration/verification_environment.py and
@@ -1366,6 +1356,7 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). The `http-api-shape` coverage watch stays. |
+| Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the isolated fencing proofs land (SA491/SA518/SA578). Until then the M5 runbook keeps deployment blocked and escalates. |
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.

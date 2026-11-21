@@ -329,6 +329,10 @@ Guardrails:
   the restore completed and only the lock release failed, the command reports success with its
   existing warnings plus a `lifecycle_lock_release_failed` warning, and the restore must not be
   re-run.
+- The QuickScale repository's `docs/deployment/railway-operations.md` carries the M5
+  exclusive-maintenance procedure — target and rollback-point verification, writer drain,
+  suspended retention, retry refusal and resume. Use the module commands and guards it names;
+  this README describes their behavior, not the operator sequence.
 - Media sync restores the captured set, not live media: a missing or changed captured file blocks
   the sync, and only a version 1 snapshot reads live media. Dry-run checks the captured checksums
   before any copy.
