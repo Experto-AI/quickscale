@@ -854,12 +854,23 @@ jobs:
       run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
 
     - name: Run unit tests (core + CLI + UI, DB-free)
+      env:
+        UNIT_COVERAGE_REPORT_ONLY: "1"
       run: |
         make test-unit
 
     - name: Run integration tests (modules, PostgreSQL NOBYPASSRLS gate)
       run: |
         ./scripts/test_integration.sh
+
+    - name: Enforce combined coverage policy
+      env:
+        _QS_BACKUPS_DB_NAME: ${{ env.QS_BACKUPS_DB_NAME }}
+        _QS_BACKUPS_DB_USER: ${{ env.QS_BACKUPS_DB_USER }}
+        _QS_BACKUPS_DB_HOST: ${{ env.QS_BACKUPS_DB_HOST }}
+        _QS_BACKUPS_DB_PORT: ${{ env.QS_BACKUPS_DB_PORT }}
+        _QS_BACKUPS_DB_PASSWORD: ${{ env.QS_BACKUPS_DB_PASSWORD }}
+      run: make test-cov REQUIRE_BACKUPS_COVERAGE=1
 
     - name: Compute coverage file list
       if: always()
