@@ -522,7 +522,14 @@ def _start_sh_executable_index(tokens: list[str], command_index: int) -> int | N
     return command_index
 
 
-_START_SH_UNSET_VARIABLES = frozenset({"DATABASE_URL", "DATABASE_PUBLIC_URL"})
+_START_SH_UNSET_VARIABLES = frozenset(
+    {
+        "DATABASE_URL",
+        "DATABASE_PUBLIC_URL",
+        "QS_BACKUPS_DB_URL",
+        "QS_BACKUPS_SOURCE_DB_URL",
+    }
+)
 
 
 def _validate_start_sh_unset_command(
