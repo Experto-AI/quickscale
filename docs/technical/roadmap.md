@@ -1156,6 +1156,12 @@ docstrings, prose and file names only, never behavior.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
   **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** —.
+  **Anchor correction** Admin uploads carry a trusted artifact and therefore take the identity check;
+  dry runs read the original or staged path, while executed restores use a private stable copy.
+  **Blocked** The reader is not yet proved fail-closed for all required malformed COPY and TOC
+  cases or through the collision drill. A scratch PostgreSQL 18 test read a real dump and refused a
+  truncated dump whose TOC remained readable; that is partial evidence only. The experimental reader,
+  restore guard and persistence edits were reverted; do not ship a target-only check.
   **Plan** The collision is in the archive, not the target: after `pg_restore`,
   `_recreate_restored_artifact` (backups `persistence.py`) selects `BackupArtifact` by `pk` alone
   and rewrites whatever row the dump carried there. A post-restore refusal is too late, because the
