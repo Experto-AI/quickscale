@@ -1124,6 +1124,39 @@ docstrings, prose and file names only, never behavior.
   Exercise two distinct captures with the same numeric ID and a valid same-identity retry. Do not
   remap or overwrite production rows.
   **Audit** T `backup-restore-overwrites-catalog-pk-collision`. **Dependencies** —.
+  **Plan** The collision is in the archive, not the target: after `pg_restore`,
+  `_recreate_restored_artifact` (backups `persistence.py`) selects `BackupArtifact` by `pk` alone
+  and rewrites whatever row the dump carried there. A post-restore refusal is too late, because the
+  data restore has already committed. So the decision moves into restore preflight and reads the
+  archive itself.
+  1. `primitives.py`: add a read-only archive row reader. It confirms a `TABLE DATA` entry for
+     `public.quickscale_backups_backupartifact` in the TOC, runs
+     `pg_restore --data-only --schema=public --table=<t> --file=-` and parses only the `COPY`
+     block's `id`, `filename` and `checksum_sha256` columns, unescaping COPY text. No table
+     definition means no rows, so the restore proceeds. A definition with unreadable or unparseable
+     data, a missing client or a malformed block returns "unknown" and the restore refuses.
+  2. `_restore.py`: add `_require_archive_catalog_identity(...)` beside
+     `_require_forward_restore_target_compatible`. It runs for every executed or dry-run
+     `pg_dump_custom` restore with a recorded artifact, before the replay marker, lease writes
+     and `pg_restore`. Immutable capture identity is `(filename, checksum_sha256)`. Raise
+     `BackupRestoreBlocked`, naming the id and both filenames (no subject data), when an archive
+     row has the artifact's `pk` and a different identity, has the artifact's `filename` under
+     another `pk` (a unique-key clash), or cannot be read. An archive row with the same `pk` and
+     identity is a same-capture retry and proceeds.
+  3. Backups `persistence.py`: as defense in depth, `_recreate_restored_artifact` updates an
+     existing `pk` row only when its `(filename, checksum_sha256)` matches. Otherwise it raises
+     `BackupError` and never overwrites. Preflight makes this unreachable, and a unit test pins it.
+  4. Tests: unit tests for COPY parsing (escapes, NULL, column order, missing block) and each
+     preflight branch, with `pg_restore` mocked and no execution on refusal. Add
+     `@pytest.mark.integration` tests on `per_test_db`/`postgres_url` (as in
+     `test_dr_engine_forward_restore_target.py`) with two real captures sharing an `id`, so the
+     restore refuses and a target snapshot of `BackupArtifact` and a sentinel table is unchanged.
+     A same-capture retry restores and keeps one row. A no-collision restore inserts through the
+     sequence.
+  Production files: `primitives.py`, `_restore.py` and backups `persistence.py`, within the slice
+  limit. They do not overlap Track 1's SA485 or Track 3's SA505+SA582. If the archive reader
+  cannot be proved fail-closed on a real dump, stop under the risk rule and do not ship a
+  target-only check.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
