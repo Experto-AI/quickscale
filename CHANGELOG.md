@@ -706,6 +706,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
     absent from every audit index or audit prose.
+  - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
+    rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
+    changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
+    it, and resumes traffic only after a verified finalization or a proved rollback, with both
+    paths rehearsed on disposable databases.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
