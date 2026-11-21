@@ -44,6 +44,7 @@ class TestFacadePublicSurface:
             "compose_rest_framework",
             "correlation_id_var",
             "num_proxies_for",
+            "process_serves_requests",
             "redact_sensitive_text",
             "require_no_retired_env_vars",
             "require_production_media_backend",
@@ -953,3 +954,106 @@ class TestRuntimeDatabaseSelection:
                 database_url=None,
                 privileged_command="migrate",
             )
+
+    def test_local_fallback_prefers_the_runtime_url(self) -> None:
+        assert (
+            facade.resolve_runtime_database_url(
+                runtime_database_url="postgresql://runtime:secret@db:5432/app",
+                database_url="postgresql://super:secret@db:5432/app",
+                allow_database_url_fallback=True,
+            )
+            == "postgresql://runtime:secret@db:5432/app"
+        )
+
+    def test_local_fallback_uses_the_database_url(self) -> None:
+        assert (
+            facade.resolve_runtime_database_url(
+                runtime_database_url=None,
+                database_url="postgresql://super:secret@db:5432/app",
+                allow_database_url_fallback=True,
+            )
+            == "postgresql://super:secret@db:5432/app"
+        )
+
+    def test_local_fallback_fails_closed_without_any_url(self) -> None:
+        with pytest.raises(
+            ValueError, match=r"DATABASE_URL \(or QS_RUNTIME_DB_URL\) is required"
+        ):
+            facade.resolve_runtime_database_url(
+                runtime_database_url=None,
+                database_url=None,
+                allow_database_url_fallback=True,
+            )
+
+    def test_local_fallback_never_bridges_the_bypass_flag(self) -> None:
+        with pytest.raises(
+            ValueError,
+            match="QS_ALLOW_BYPASSRLS=1 is not allowed while serving",
+        ):
+            facade.resolve_runtime_database_url(
+                runtime_database_url="postgresql://runtime:secret@db:5432/app",
+                database_url="postgresql://super:secret@db:5432/app",
+                allow_bypass_rls=True,
+                allow_database_url_fallback=True,
+            )
+
+
+class TestProcessServingClassification:
+    """The media guard and the database selection share one mode decision."""
+
+    @pytest.fixture(autouse=True)
+    def _clear_command_modes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in (
+            "QS_PRIVILEGED_COMMAND",
+            "QS_NON_DB_COMMAND",
+            "QS_ALLOW_BYPASSRLS",
+        ):
+            monkeypatch.delenv(name, raising=False)
+
+    def test_an_ordinary_process_serves(self) -> None:
+        assert facade.process_serves_requests() is True
+
+    def test_a_privileged_command_never_serves(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
+
+        assert facade.process_serves_requests() is False
+
+    def test_a_non_db_command_never_serves(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
+
+        assert facade.process_serves_requests() is False
+
+    def test_the_bypass_flag_alone_is_still_a_serving_process(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
+
+        assert facade.process_serves_requests() is True
+
+    def test_an_unrecognised_privileged_command_is_still_a_bootstrap_mode(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The database resolver raises on the value; the guard stays non-serving."""
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "shell")
+
+        assert facade.process_serves_requests() is False
+
+    def test_a_non_db_command_stays_non_serving_with_the_bypass_flag(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_NON_DB_COMMAND", "collectstatic")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
+
+        assert facade.process_serves_requests() is False
+
+    def test_a_sanctioned_command_wins_over_the_bypass_flag(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
+        monkeypatch.setenv("QS_ALLOW_BYPASSRLS", "1")
+
+        assert facade.process_serves_requests() is False

@@ -10,7 +10,7 @@ This file contains production-ready security and performance configurations:
 
 REQUIRED ENVIRONMENT VARIABLES:
 - SECRET_KEY: Django secret key (generate with: python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
-- DATABASE_URL: Superuser PostgreSQL connection string; used for migrations (schema changes require elevated privileges)
+- DATABASE_URL: Superuser PostgreSQL connection string; the pre-deploy bootstrap and an operator maintenance job use it. The serving launcher strips it before Gunicorn starts.
 - QS_RUNTIME_DB_URL: Restricted NOSUPERUSER/NOBYPASSRLS role connection string; required for runtime serving
 - ALLOWED_HOSTS: Comma-separated list of allowed hostnames
 - SENTRY_DSN: (optional) Sentry error tracking DSN
@@ -46,6 +46,7 @@ import dj_database_url
 from decouple import config
 from quickscale_core.runtime.settings import (
     num_proxies_for,
+    process_serves_requests,
     require_production_media_backend,
     require_production_secret_key,
     require_redis_cache_client,
@@ -165,14 +166,22 @@ REST_FRAMEWORK["NUM_PROXIES"] = num_proxies_for(  # noqa: F405
 # allowance only. Production serving refuses it: provide the restricted
 # QS_RUNTIME_DB_URL instead of bridging to the privileged DATABASE_URL.
 _runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
-database_url = config("DATABASE_URL", default=None)
 _privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")
 _non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")
 
+# A serving process performs no direct DATABASE_URL lookup: the launcher
+# already removed the inherited value.  python-decouple still reads the project
+# .env or settings.ini for other settings, so keep the superuser URL out of any
+# file available to the serving image.  Only a one-shot bootstrap command reads
+# DATABASE_URL here.
+database_url = None if process_serves_requests() else config("DATABASE_URL", default=None)
+
 # The command-mode contract — mutual exclusivity, the supported-command
-# allowlists, and the privileged/runtime selection — lives in the versioned
-# QuickScale runtime settings facade, so every generated project and launcher
-# enforces the same fail-closed rules.
+# allowlists, the privileged/runtime selection, and the serving classification
+# — lives in the versioned QuickScale runtime settings facade, so every
+# generated project and launcher enforces the same fail-closed rules.  The
+# pre-deploy bootstrap is the only supported process that selects the
+# superuser URL here; the serving launcher strips it before Gunicorn starts.
 _db_url = resolve_runtime_database_url(
     runtime_database_url=_runtime_db_url,
     database_url=database_url,
@@ -186,11 +195,13 @@ _db_url = resolve_runtime_database_url(
 # files are lost. Configure the storage module (S3) in quickscale.yml, or set
 # QS_ALLOW_LOCAL_MEDIA=1 to mark a development or test deployment that
 # deliberately accepts the loss. Bootstrap command modes (migrations,
-# collectstatic) are exempt because they never serve requests.
+# collectstatic) are exempt because they never serve requests. The serving
+# classification is the shared runtime owner, so the media guard and the
+# database selection cannot disagree.
 require_production_media_backend(
     STORAGES,  # noqa: F405
     allow_local_media=config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool),
-    serving=not (_privileged_command or _non_db_command),
+    serving=process_serves_requests(),
 )
 
 # Purge history lives in the database.  A completed organization purge writes

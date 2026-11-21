@@ -27,10 +27,12 @@ Public API (SA206):
   ``FileSystemStorage`` unless an explicit development flag permits it.
 * :func:`require_redis_cache_client` — the production Redis-cache client guard.
 * :data:`PRIVILEGED_COMMANDS` (also :data:`KNOWN_PRIVILEGED_COMMANDS`),
-  :data:`KNOWN_NON_DB_COMMANDS`, and
-  :func:`resolve_runtime_database_url` — the launcher one-shot command-mode
-  contract and the privileged/runtime database selection.  The privileged set
-  is owned by :mod:`quickscale_core.runtime.privilege`.
+  :data:`KNOWN_NON_DB_COMMANDS`, :func:`resolve_runtime_database_url`, and
+  :func:`process_serves_requests` — the launcher one-shot command-mode
+  contract, the one privileged/runtime database selection (production and
+  local development both call it), and the serving classification the media
+  guard shares with it.  The privileged set and the mode classification are
+  owned by :mod:`quickscale_core.runtime.privilege`.
 * :class:`CorrelationIdFilter` and :class:`JsonFormatter` — the structured
   logging helpers that consume the correlation context variable.
 * :func:`redact_sensitive_text` and :class:`RedactionFilter` — the single
@@ -75,7 +77,10 @@ from quickscale_core.runtime._env_retirement import (
 from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
 )
-from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
+from quickscale_core.runtime.privilege import (
+    PRIVILEGED_COMMANDS,
+    bootstrap_command_selected,
+)
 
 __all__ = [
     "ClientIdentityMiddleware",
@@ -92,6 +97,7 @@ __all__ = [
     "compose_rest_framework",
     "correlation_id_var",
     "num_proxies_for",
+    "process_serves_requests",
     "redact_sensitive_text",
     "require_no_retired_env_vars",
     "require_production_media_backend",
@@ -598,6 +604,17 @@ def require_production_secret_key(secret_key: object) -> str:
 # ── Production media backend guard ───────────────────────────────────
 
 
+def process_serves_requests() -> bool:
+    """Return whether this process serves traffic rather than bootstrapping.
+
+    The media-durability guard and the database selection share the one
+    privilege owner: a present privileged-command or non-database bootstrap
+    selector means the process is a bootstrap command, so it never serves
+    requests.
+    """
+    return not bootstrap_command_selected()
+
+
 def require_production_media_backend(
     storage_backends: Mapping[str, object],
     *,
@@ -683,11 +700,15 @@ def resolve_runtime_database_url(
     privileged_command: str = "",
     non_db_command: str = "",
     allow_bypass_rls: bool = False,
+    allow_database_url_fallback: bool = False,
 ) -> str:
     """Select the database URL for the active launcher command mode.
 
-    Fails closed with the same messages the generated production settings have
-    always raised.  ``QS_PRIVILEGED_COMMAND`` and
+    This is the one selection both generated settings modules call:
+    production passes every command-mode input and fails closed while serving,
+    and local development passes the two connection URLs with
+    ``allow_database_url_fallback=True`` so a plain non-Docker checkout keeps
+    its documented ``DATABASE_URL`` fallback.  ``QS_PRIVILEGED_COMMAND`` and
     ``QS_NON_DB_COMMAND`` are mutually exclusive; a privileged command
     requires an explicitly blank ``QS_RUNTIME_DB_URL`` and a superuser
     ``DATABASE_URL``; a non-DB bootstrap command may run without a database;
@@ -745,6 +766,16 @@ def resolve_runtime_database_url(
 
     if runtime_database_url:
         return runtime_database_url
+
+    if allow_database_url_fallback:
+        # Local development: prefer the restricted role, but a plain checkout
+        # that provisions no runtime role keeps working on DATABASE_URL.
+        if database_url:
+            return database_url
+        raise ValueError(
+            "DATABASE_URL (or QS_RUNTIME_DB_URL) is required in local settings. "
+            "Set DATABASE_URL in your .env file before running manage.py commands."
+        )
 
     # Runtime serving: fail closed — QS_RUNTIME_DB_URL is required
     raise ValueError(

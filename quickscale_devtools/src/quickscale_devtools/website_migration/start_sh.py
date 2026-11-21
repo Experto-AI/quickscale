@@ -522,6 +522,23 @@ def _start_sh_executable_index(tokens: list[str], command_index: int) -> int | N
     return command_index
 
 
+_START_SH_UNSET_VARIABLES = frozenset({"DATABASE_URL", "DATABASE_PUBLIC_URL"})
+
+
+def _validate_start_sh_unset_command(
+    launcher_path: Path, line_number: int, tokens: list[str], executable_index: int
+) -> None:
+    """Accept only the shipped literal superuser-credential strip."""
+    variables = tokens[executable_index + 1 :]
+    if not variables or any(
+        variable not in _START_SH_UNSET_VARIABLES for variable in variables
+    ):
+        raise ValueError(
+            f"{launcher_path}:{line_number}: unset arguments {variables!r} are "
+            "outside the shipped credential-strip grammar."
+        )
+
+
 def _validate_start_sh_segment(
     launcher_path: Path, line_number: int, tokens: list[str]
 ) -> None:
@@ -552,6 +569,10 @@ def _validate_start_sh_segment(
         )
     if command_name in {"python", "python3"}:
         _validate_start_sh_python_command(
+            launcher_path, line_number, tokens, executable_index
+        )
+    elif command_name == "unset":
+        _validate_start_sh_unset_command(
             launcher_path, line_number, tokens, executable_index
         )
 

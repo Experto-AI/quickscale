@@ -209,20 +209,98 @@ def _run_credential_boundary_probe(
     )
 
 
+_SERVING_ENVIRONMENT_KEYS = (
+    "marker",
+    "database",
+    "public_database",
+    "backup_database",
+    "source_database",
+    "runtime",
+)
+
+
+def _require_serving_environment(observed: str) -> None:
+    """
+    Assert the server inherited the serving marker and only its runtime URL.
+
+    Read exact ``key=value`` lines instead of substrings: ``database=absent``
+    is a substring of ``public_database=absent``, and a substring assertion
+    would accept a surviving ``DATABASE_URL``.  Presence is tested with the
+    POSIX set-ness expansion ``${VAR+x}``, which works on the Bash 3.2 that
+    macOS ships and still reports an exported empty value as present; the
+    launcher must unset the variable, not merely blank it.
+    """
+    lines = observed.splitlines()
+    _require(
+        len(lines) == len(_SERVING_ENVIRONMENT_KEYS),
+        "the launcher probe reported an unexpected shape:\n" + observed,
+    )
+    entries: dict[str, str] = {}
+    for line in lines:
+        key, separator, value = line.partition("=")
+        _require(
+            bool(separator),
+            "the launcher probe reported an unparseable line:\n" + observed,
+        )
+        entries[key] = value
+    _require(
+        set(entries) == set(_SERVING_ENVIRONMENT_KEYS),
+        "the launcher probe reported unexpected keys:\n" + observed,
+    )
+    _require(
+        entries["marker"] == "1",
+        "the generated start.sh did not deliver QS_SERVING_PROCESS=1 to the server:\n" + observed,
+    )
+    # The launcher owns the credential boundary: the server must inherit only
+    # the restricted runtime URL, never the platform's superuser connection.
+    _require(
+        entries["database"] == "absent",
+        "the generated start.sh left DATABASE_URL in the serving environment:\n" + observed,
+    )
+    _require(
+        entries["public_database"] == "absent",
+        "the generated start.sh left DATABASE_PUBLIC_URL in the serving environment:\n" + observed,
+    )
+    _require(
+        entries["backup_database"] == "absent",
+        "the generated start.sh left QS_BACKUPS_DB_URL in the serving environment:\n" + observed,
+    )
+    _require(
+        entries["source_database"] == "absent",
+        "the generated start.sh left QS_BACKUPS_SOURCE_DB_URL in the serving environment:\n"
+        + observed,
+    )
+    _require(
+        entries["runtime"] == "present",
+        "the generated start.sh did not leave QS_RUNTIME_DB_URL in the serving environment:\n"
+        + observed,
+    )
+
+
 def _assert_launcher_marks_the_server(
     project: Path,
     environment: dict[str, str],
 ) -> None:
-    """Run the generated start.sh and prove the server inherits its marker."""
+    """Run the generated start.sh and prove the server only holds the serving URL."""
     probe_bin = project / ".boundary-probe-bin"
     probe_bin.mkdir()
     gunicorn = probe_bin / "gunicorn"
     gunicorn.write_text(
         "#!/usr/bin/env bash\n"
-        'printf "marker=%s\\n" "${QS_SERVING_PROCESS:-}" '
+        '{ if [[ -n "${QS_SERVING_PROCESS+x}" ]]; then '
+        'echo "marker=${QS_SERVING_PROCESS}"; else echo "marker=absent"; fi; } '
         '> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
-        'printf "database=%s\\n" "${DATABASE_URL:+set}" '
+        '{ if [[ -n "${DATABASE_URL+x}" ]]; then echo "database=present"; '
+        'else echo "database=absent"; fi; } >> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        '{ if [[ -n "${DATABASE_PUBLIC_URL+x}" ]]; then '
+        'echo "public_database=present"; else echo "public_database=absent"; fi; } '
         '>> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        '{ if [[ -n "${QS_BACKUPS_DB_URL+x}" ]]; then echo "backup_database=present"; '
+        'else echo "backup_database=absent"; fi; } >> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        '{ if [[ -n "${QS_BACKUPS_SOURCE_DB_URL+x}" ]]; then echo "source_database=present"; '
+        'else echo "source_database=absent"; fi; } >> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
+        '{ if [[ -n "${QS_RUNTIME_DB_URL+x}" ]]; then echo "runtime=present"; '
+        'else echo "runtime=absent"; fi; } >> "$QS_BOUNDARY_PROBE_OUTPUT"\n'
         "exit 0\n",
         encoding="utf-8",
     )
@@ -236,8 +314,8 @@ def _assert_launcher_marks_the_server(
         [str(probe_bin), launcher_environment.get("PATH", "")]
     )
     launcher_environment["QS_BOUNDARY_PROBE_OUTPUT"] = str(probe_output)
-    # Leave the role sync and superuser steps to their own paths; the probe only
-    # needs the environment check, the settings import and the WSGI import.
+    # Leave the superuser steps to their own paths; the probe only needs the
+    # environment check, the settings import and the WSGI import.
     launcher_environment["QS_RUNTIME_DB_PASSWORD"] = ""
     for variable in (
         "DJANGO_SUPERUSER_USERNAME",
@@ -246,6 +324,14 @@ def _assert_launcher_marks_the_server(
     ):
         launcher_environment.pop(variable, None)
     launcher_environment["DATABASE_URL"] = _PROBE_DATABASE_URL
+    launcher_environment["DATABASE_PUBLIC_URL"] = _PROBE_DATABASE_URL
+    launcher_environment["QS_BACKUPS_DB_URL"] = (
+        "postgresql://backup-sentinel@example.invalid/backup"
+    )
+    launcher_environment["QS_BACKUPS_SOURCE_DB_URL"] = (
+        "postgresql://source-sentinel@example.invalid/source"
+    )
+    launcher_environment["QS_RUNTIME_DB_URL"] = _PROBE_DATABASE_URL
 
     result = subprocess.run(
         ["bash", "start.sh"],
@@ -261,18 +347,7 @@ def _assert_launcher_marks_the_server(
         result.returncode == 0,
         "the generated start.sh did not reach Gunicorn:\n" + launcher_output,
     )
-    observed = probe_output.read_text(encoding="utf-8")
-    _require(
-        "marker=1" in observed,
-        "the generated start.sh did not deliver QS_SERVING_PROCESS=1 to the server:\n" + observed,
-    )
-    # The credential is still inherited at this revision; SA485 strips it.  The
-    # probe records that inheritance so the DR refusal proof below is not
-    # vacuous: the serving worker holds the URL and still cannot resolve it.
-    _require(
-        "database=set" in observed,
-        "the launcher probe did not inherit the platform DATABASE_URL:\n" + observed,
-    )
+    _require_serving_environment(probe_output.read_text(encoding="utf-8"))
 
 
 def _assert_serving_credential_boundary(

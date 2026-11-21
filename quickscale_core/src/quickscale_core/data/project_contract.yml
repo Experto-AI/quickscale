@@ -165,18 +165,6 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current settings/base.py and settings/production.py imports: generated settings import the client-identity and correlation-id middleware, the proxy-trust derivation, the privileged-command/runtime-database selection, and the SECRET_KEY guard from quickscale_core.runtime.settings, keeping only user configuration; remove any inline copy of those contracts and declare the bounded quickscale-core lockstep pin in pyproject.toml."
 
-  - id: runtime-role-contract
-    class: manual
-    content_check:
-      path: "start.sh"
-      contains: "quickscale_runtime"
-    minimum: "0.89.0"
-    title: "Adopt the canonical runtime-role provisioning contract"
-    adoption_steps:
-      - "Compare and manually adopt the current settings/production.py runtime-role contract and settings/base.py QS_RUNTIME_DB_ROLE default."
-      - "Compare and manually adopt the canonical quickscale_runtime role name and grants, including GRANT CONNECT, in db/init.sql and start.sh, plus the matching runtime-role URL in .env.example and docker-compose.yml; for an existing local database, run the role/grant SQL from OPERATIONS.md with <password> set to the password in the adopted local QS_RUNTIME_DB_URL, or reset the disposable Compose database volume before starting services; keep the migrate/createcachetable privileged-command set and unsupported-argv refusal unchanged."
-      - "Compare and manually adopt the current Dockerfile startup contract and OPERATIONS.md runtime-role guidance."
-
   - id: compose-frontend-install-retries
     class: manual
     content_check:
@@ -810,10 +798,11 @@ steps:
       path: "railway.json"
       contains: "\"preDeployCommand\""
     minimum: "0.89.0"
+    prose_only: true
     title: "Adopt the generated production deployment contract"
     adoption_steps:
       - "Compare and manually adopt the current railway.json: add deploy.preDeployCommand [\"./predeploy.sh\"], point deploy.healthcheckPath at \"/ready/\", and keep startCommand \"./start.sh\". Railway is the supported production path; a self-hosted production Compose profile is not shipped."
-      - "Create predeploy.sh from the current template and make it executable in the image (Dockerfile: chmod +x /app/start.sh /app/predeploy.sh). Remove the migrate and createcachetable steps from start.sh and leave the runtime-role provisioning step in place: Railway runs predeploy.sh before the new deployment starts, and a failed pre-deploy step aborts the deployment."
+      - "Create predeploy.sh from the current template and make it executable in the image (Dockerfile: chmod +x /app/start.sh /app/predeploy.sh). Remove the migrate and createcachetable steps from start.sh, and move runtime-role provisioning there too: it belongs to predeploy.sh and is covered by the later `sa485-runtime-role-provisioning` step. Railway runs predeploy.sh before the new deployment starts, and a failed pre-deploy step aborts the deployment."
       - "Compare and manually adopt the current <package>/urls.py and settings/production.py: /healthcheck/ stays a DB-free liveness endpoint, /ready/ answers 200 only while the database is reachable and no migrations are pending, and both are exempt from SECURE_SSL_REDIRECT. Production serving refuses django.core.files.storage.FileSystemStorage unless QS_ALLOW_LOCAL_MEDIA=1 marks a development or test deployment; configure the storage module with S3-compatible object storage instead."
       - "Compare and manually adopt the current OPERATIONS.md and README.md production sections: migrations run in predeploy.sh, never at container boot; the readiness endpoint is the Railway deployment gate; and the local Docker Compose stack is not a production deployment."
 
@@ -1986,3 +1975,33 @@ steps:
     title: "Adopt the backups maintenance-dispatch boundary"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree: the admin background create and restore dispatch call the runtime maintenance-credential validation before they claim an artifact or spawn a child, so a serving web process refuses both instead of inheriting its maintenance credentials. The operator management commands (`quickscale_backups_create`, `quickscale_backups_restore`, `quickscale_backups_sync_media` and the DR adapter bridge) label a separate one-off job with `QS_MAINTENANCE_JOB`, so the CLI and a job outside the serving process keep working. No project-side file edit is needed."
+
+  - id: sa485-runtime-role-provisioning
+    class: manual
+    content_check:
+      targets:
+        - path: "predeploy.sh"
+          contains: "if [[ -n \"${QS_RUNTIME_DB_PASSWORD:-}\" ]]; then\n  python - <<'PY'\nimport os\n\nimport psycopg2"
+        - path: "start.sh"
+          contains: "unset DATABASE_URL\nunset DATABASE_PUBLIC_URL\nunset QS_BACKUPS_DB_URL\nunset QS_BACKUPS_SOURCE_DB_URL\n\necho \"📋 Step 2/5: Python environment\""
+    minimum: "0.90.0"
+    title: "Adopt pre-deploy runtime-role provisioning and the serving credential strip"
+    adoption_steps:
+      - "Compare and manually adopt the current predeploy.sh and start.sh together: the privileged pre-deploy step now creates or updates the canonical `quickscale_runtime` role, its `QS_RUNTIME_DB_PASSWORD` and its grants before migrations run; `start.sh` no longer provisions the role and strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` from the environment before any Django import or Gunicorn start, so the web process holds only `QS_RUNTIME_DB_URL`; configure the dedicated backup URLs on the separate maintenance job, never the serving app service. Keep the `migrate`/`createcachetable` privileged-command set and the unsupported-argv refusal unchanged, and keep the `export QS_SERVING_PROCESS=1` marker so maintenance-dispatch refusal stays in force."
+      - "Keep the canonical role name and grants, including GRANT CONNECT, aligned in db/init.sql, predeploy.sh, the matching runtime-role URL in .env.example and docker-compose.yml; for an existing local database, run the role/grant SQL from OPERATIONS.md with `<password>` set to the password in the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before starting services. A Railway deploy keeps the existing `QS_RUNTIME_DB_PASSWORD`: the pre-deploy job re-syncs it, and a service without that variable stays operator-managed."
+      - "The content check proves the role-provisioning block is in predeploy.sh and that the strip block is immediately before the Python environment step in start.sh, which precedes every Django import and the Gunicorn exec. It cannot prove the absence of an earlier role-sync block or an appended read, so confirm by reading start.sh that it no longer provisions the role and that no line after the strip names either URL; unlike a comment-only marker, the checked block is the executable strip itself. Adopt both this launcher pair and the sibling `sa485-runtime-database-selection` settings pair, update the QuickScale dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps; only then rebuild and redeploy the image so the new pre-deploy command provisions the role before the serving container starts. A plain `quickscale deploy railway` refuses until both new IDs are recorded."
+
+  - id: sa485-runtime-database-selection
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/production.py"
+          contains: "database_url = None if process_serves_requests() else config(\"DATABASE_URL\", default=None)"
+        - path: "{package}/settings/local.py"
+          contains: "_db_url = resolve_runtime_database_url(\n    runtime_database_url=config(\"QS_RUNTIME_DB_URL\", default=None),\n    database_url=config(\"DATABASE_URL\", default=None),\n    allow_database_url_fallback=True,\n)"
+    minimum: "0.90.0"
+    title: "Adopt the one runtime database selection"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.resolve_runtime_database_url` now owns the local-development fallback and `process_serves_requests()` exposes the shared serving classification. The installed `quickscale-core` lockstep pin carries both; a project that keeps its own selection can adopt them one settings edit at a time."
+      - "Compare and manually adopt the current settings/production.py: it passes the command-mode inputs to the one `resolve_runtime_database_url(...)` call and uses `process_serves_requests()` for the media-durability guard, so a serving process performs no direct `DATABASE_URL` lookup. The content check pins that gated read, not just the helper's presence; confirm no earlier line reads the superuser URL. `python-decouple` still reads the project `.env` or `settings.ini` for other settings, so keep the superuser URL out of any file available to the serving image."
+      - "Compare and manually adopt the current settings/local.py: it calls the same `resolve_runtime_database_url(...)` with `allow_database_url_fallback=True` instead of its own if/elif, preferring `QS_RUNTIME_DB_URL` and falling back to `DATABASE_URL` for a plain local checkout. Adopt both this settings pair and the sibling `sa485-runtime-role-provisioning` launcher pair, update the dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps before a plain `quickscale deploy railway`; the deploy refuses until both IDs are recorded."

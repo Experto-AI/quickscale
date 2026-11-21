@@ -362,8 +362,9 @@ quickscale deploy railway
 It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
 deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
 `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. The generated `railway.json` runs
-`./predeploy.sh` (migrations and the cache table) before the new deployment starts, and the
-generated `start.sh` creates or updates the role at boot
+`./predeploy.sh` (runtime-role provisioning, migrations and the cache table) before the new
+deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
+restricted role
 ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
 There is no manual database step.
 
@@ -388,9 +389,9 @@ names it automatically; record the created project for cleanup. A directory alre
 railway logs --service myapp
 ```
 
-Pass: pre-deploy migrations complete, then `✅ Runtime role 'quickscale_runtime' created`, then
-`Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the dashboard. The
-first deploy takes 5–10 minutes.
+Pass: `✅ Runtime role 'quickscale_runtime' created`, then pre-deploy migrations and the cache table
+complete, then `Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the
+dashboard. The first deploy takes 5–10 minutes.
 
 **Step 3 — Create a superuser.**
 

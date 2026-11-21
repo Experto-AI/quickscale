@@ -697,6 +697,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
     create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
     separate one-off operator job runs the capture or restore outside the serving process.
+  - **The serving process holds only the restricted database credential.** The generated
+    `predeploy.sh` creates or updates the runtime role before migrations, and `start.sh` strips
+    `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before
+    Gunicorn starts; production and local settings select their database URL through one runtime call.
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
     track's next item, open dependencies and file overlaps, writes the board's queues, diagram
     and track states back into the roadmap, and owns the roadmap consistency controls.

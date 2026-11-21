@@ -773,7 +773,7 @@ class TestRemainingHelpers:
     def test_configure_env_vars_sets_runtime_role(
         self, mock_secret, mock_batch, capsys
     ):
-        """The deploy provisions the runtime role inputs start.sh consumes."""
+        """The deploy provisions the runtime role inputs predeploy.sh consumes."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (True, [])
 

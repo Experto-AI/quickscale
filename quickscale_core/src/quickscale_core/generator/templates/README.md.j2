@@ -329,13 +329,16 @@ CDN/media host in staging and production.
 ### Production Path
 
 **Railway is the supported production path.** The generated `railway.json` runs
-`./predeploy.sh` as its pre-deploy command (migrations and the database cache
-table) and gates the new deployment on the readiness endpoint
-`/ready/`, which answers `200` only while the database is reached and no
-migrations are pending. `/healthcheck/` stays a DB-free liveness probe. A failed
-pre-deploy step aborts promotion and leaves the previous deployment serving;
-migrations must remain backward-compatible because the shared schema may
-already be ahead.
+`./predeploy.sh` as its pre-deploy command (runtime-role provisioning,
+migrations and the database cache table) and gates the new deployment on the
+readiness endpoint `/ready/`, which answers `200` only while the database is
+reached and no migrations are pending. `/healthcheck/` stays a DB-free liveness
+probe. `./start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and
+`QS_BACKUPS_SOURCE_DB_URL` from the environment before Gunicorn starts, so the
+web process holds only `QS_RUNTIME_DB_URL`; configure the dedicated backup URLs
+on the separate maintenance job, never the serving service. A failed pre-deploy step aborts promotion and leaves the
+previous deployment serving; migrations must remain backward-compatible because
+the shared schema may already be ahead.
 
 Self-hosted production Compose is not a supported path; `docker-compose.yml` is a
 local development stack. Production serving refuses container-local
@@ -358,7 +361,7 @@ Before deploying to production:
 - [ ] Review security settings in `settings/production.py`
 - [ ] Configure email backend for production
 - [ ] Set up error monitoring (e.g., Sentry)
-- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` applies migrations and creates the database cache table under `DATABASE_URL` with the one-shot `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""` prefix (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
+- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` provisions the restricted runtime role when `QS_RUNTIME_DB_PASSWORD` is set, applies migrations and creates the database cache table under `DATABASE_URL` with the one-shot `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""` prefix (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
 - [ ] Collect static files: `QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic` (one-shot inline prefix; supplies a dummy `DATABASE_URL` when the real one is absent)
 
 ### Docker (Local Development)
@@ -393,8 +396,8 @@ run the Compose stack as the production service.
 ├── static/                       # Static files (CSS, JS, images)
 ├── tests/                        # Project-level tests
 ├── manage.py                     # Django management script
-├── start.sh                      # Runtime launcher (role, gunicorn)
-├── predeploy.sh                  # Pre-deploy bootstrap (migrations, cache table)
+├── start.sh                      # Runtime launcher (gunicorn, serving credential)
+├── predeploy.sh                  # Pre-deploy bootstrap (role, migrations, cache table)
 ├── pyproject.toml                # Poetry dependencies
 ├── Dockerfile                    # Docker configuration
 ├── docker-compose.yml            # Docker Compose configuration

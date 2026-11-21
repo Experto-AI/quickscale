@@ -121,6 +121,22 @@ def bypass_rls_enabled() -> bool:
     return os.environ.get("QS_ALLOW_BYPASSRLS") == "1"
 
 
+def bootstrap_command_selected() -> bool:
+    """Return whether a one-shot bootstrap command selector is present.
+
+    The generated media-durability guard uses this to exempt bootstrap command
+    modes from serving rules.  It matches the database selection's effective
+    precedence: a present ``QS_PRIVILEGED_COMMAND`` or ``QS_NON_DB_COMMAND``
+    means the process is not a serving process, even when the non-serving
+    ``QS_ALLOW_BYPASSRLS`` flag is also present.  The database resolver still
+    validates the selector value itself and fails closed on an unknown
+    privileged command.
+    """
+    return bool(
+        os.environ.get("QS_PRIVILEGED_COMMAND") or os.environ.get("QS_NON_DB_COMMAND")
+    )
+
+
 def privilege_mode() -> str:
     """Classify this process's database-privilege mode.
 
