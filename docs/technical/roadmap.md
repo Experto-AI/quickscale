@@ -37,8 +37,11 @@ references identify source findings, not evidence that their proposed checks hav
     PostgreSQL/browser/Docker integration). Most queued work is here. This is not permission for an
     incompatible transition.
   - **Agent.** Deliver every task, Tier 2-full included, with Adaptive-mini: its scouts cover the
-    discovery and its plan covers the planning. Do not route a task to the full Adaptive root; put
-    the task's **Gate** line in the prompt so the tier checks still run.
+    discovery and its plan covers the planning. Do not route a task to the full Adaptive root. The
+    dispatch prompt makes the task's **Gate** line Adaptive-mini's full gate, so the tier checks
+    still run. A delivery merges back only after a clean review. A blocked cycle leaves its delta
+    unmerged in the track worktree and records each open finding in the task body as a closure
+    criterion.
   - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
     that discovery pushes there stops under the risk stop rule and is split, not escalated.
     Ticket umbrellas with multiple slices are not executable tasks; dispatch
