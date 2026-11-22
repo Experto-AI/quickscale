@@ -263,6 +263,8 @@ def _get_postgresql_tool_version(executable: str) -> str:
         )
     except FileNotFoundError as exc:
         raise _missing_executable_backup_error(executable) from exc
+    except OSError as exc:
+        raise BackupError(f"Unable to execute {executable}: {exc}{guidance}") from exc
 
     if result.returncode != 0:
         stderr = result.stderr.strip() or result.stdout.strip() or "unknown error"

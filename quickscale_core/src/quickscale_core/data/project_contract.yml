@@ -2032,3 +2032,14 @@ steps:
       - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.env` reads every QuickScale environment variable the generated settings need (the runtime URL and role, the local-media allowance and the development frontend port and origin) and `quickscale_core.runtime.privilege` owns the bypass flag, so a rename is a package change."
       - "Compare and manually adopt the current settings/base.py, settings/local.py and settings/production.py: each QuickScale environment read is a call into the runtime package (`quickscale_core.runtime.env`, or `quickscale_core.runtime.privilege` for the bypass flag), and the files keep their operator guidance by pointing at .env.example, README.md and OPERATIONS.md instead of spelling the variable names. Keep the production refusal and the local explicit fallback unchanged: the settings still select one database URL through `resolve_runtime_database_url(...)`, and production still refuses the bypass flag while serving."
       - "Run `quickscale apply` (or `quickscale update` when modules are embedded) from a clean tree to record this step once every target verifies; the deploy refuses while the step is missing."
+
+  - id: sa526-backups-catalog-identity-guard
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+      contains: "refusing to overwrite it"
+    minimum: "0.90.0"
+    title: "Adopt the backups catalog identity guard"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: after a restore replaces the database, the post-restore catalog write updates the artifact row only when its `(filename, checksum_sha256)` identity matches the restored artifact and raises instead of overwriting a different capture. The DR engine also refuses an artifact-backed restore before `pg_restore` when the archive's backup-catalog rows collide with the trusted artifact, so select the matching capture or the intended catalog owner; never edit catalog rows or the archive to bypass the refusal. No project-side file edit is needed."

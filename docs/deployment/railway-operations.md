@@ -572,11 +572,16 @@ when only the preserved JSON report and dump exist.
    restoring process can see.
 
 Both paths run the same preflight, replay marker, `pg_restore --single-transaction`, purge
-replay, verified-lease finalization and attempt evidence. Do not interrupt the execution. A copy
-also needs the read-only source declaration; a source that is gone uses the acknowledgement —
-`--source-lost` for the row-backed command, or the `source_lost_confirmation` JSON key for the
-saved-report bridge — described under [Restoring after the source database is
-lost](#restoring-after-the-source-database-is-lost).
+replay, verified-lease finalization and attempt evidence. The row-backed path also reads the
+archive's backup-catalog rows and refuses before `pg_restore` when the archive carries a
+different capture at the trusted artifact's key, or the artifact's filename under another key;
+the saved-report bridge is file-backed and writes no catalog row, so it skips that identity
+check. If the row-backed check refuses, select the matching capture or the intended catalog
+owner; do not edit catalog rows or the archive to bypass the refusal. Do not interrupt the
+execution. A copy also needs the read-only source declaration; a source that is gone uses the
+acknowledgement — `--source-lost` for the row-backed command, or the
+`source_lost_confirmation` JSON key for the saved-report bridge — described under
+[Restoring after the source database is lost](#restoring-after-the-source-database-is-lost).
 
 **Success evidence.** Record the source-specific evidence:
 

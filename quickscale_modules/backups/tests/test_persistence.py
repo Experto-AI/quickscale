@@ -447,6 +447,61 @@ class TestArtifactProviderRestoreMetadata:
         assert snapshot.status == BackupSnapshot.Status.READY
         assert snapshot.child_descriptors_json == snapshot_descriptors
 
+    def test_updates_a_matching_capture_at_the_same_key(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """The identity guard still updates a row it can prove is the capture."""
+        artifact_id = postgresql_backup_artifact.pk
+        restored_at = datetime.now(timezone.utc)
+
+        warnings = artifact_provider.update_artifact_after_restore(
+            postgresql_backup_artifact,
+            restored_at=restored_at,
+        )
+
+        assert warnings == ()
+        restored = BackupArtifact.objects.get(pk=artifact_id)
+        assert restored.status == BackupArtifact.Status.RESTORED
+        assert restored.restored_at == restored_at
+        assert BackupArtifact.objects.count() == 1
+
+    def test_refuses_to_overwrite_a_different_capture_at_the_same_key(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A divergent catalog row at the restored key is never overwritten."""
+        original_filename = postgresql_backup_artifact.filename
+        original_checksum = postgresql_backup_artifact.checksum_sha256
+        divergent = BackupArtifact(
+            pk=postgresql_backup_artifact.pk,
+            filename="different-capture.dump",
+            local_path="/tmp/different-capture.dump",
+            checksum_sha256="f" * 64,
+            size_bytes=postgresql_backup_artifact.size_bytes,
+            backup_format=postgresql_backup_artifact.backup_format,
+            restore_scope=postgresql_backup_artifact.restore_scope,
+            database_engine=postgresql_backup_artifact.database_engine,
+            database_name=postgresql_backup_artifact.database_name,
+            database_server_major=postgresql_backup_artifact.database_server_major,
+            dump_client_major=postgresql_backup_artifact.dump_client_major,
+            metadata_json={},
+            trigger="manual",
+        )
+
+        with pytest.raises(BackupError, match="different capture"):
+            artifact_provider.update_artifact_after_restore(
+                divergent,
+                restored_at=datetime.now(timezone.utc),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.filename == original_filename
+        assert postgresql_backup_artifact.checksum_sha256 == original_checksum
+        assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORED
+
     def test_records_the_restore_decision_metadata_on_the_recreated_row(
         self,
         artifact_provider: _BackupArtifactPersistenceProvider,
