@@ -26,6 +26,7 @@ Public API (SA206):
   guard: serving production traffic refuses container-local
   ``FileSystemStorage`` unless an explicit development flag permits it.
 * :func:`require_redis_cache_client` — the production Redis-cache client guard.
+* :func:`database_cache_table_missing` — the database-cache readiness prerequisite.
 * :data:`PRIVILEGED_COMMANDS` (also :data:`KNOWN_PRIVILEGED_COMMANDS`),
   :data:`KNOWN_NON_DB_COMMANDS`, :func:`resolve_runtime_database_url`, and
   :func:`process_serves_requests` — the launcher one-shot command-mode
@@ -77,6 +78,7 @@ from quickscale_core.runtime._env_retirement import (
 from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
 )
+from quickscale_core.runtime.cache import database_cache_table_missing
 from quickscale_core.runtime.privilege import (
     PRIVILEGED_COMMANDS,
     bootstrap_command_selected,
@@ -96,6 +98,7 @@ __all__ = [
     "SHIPPED_INSECURE_DEFAULT",
     "compose_rest_framework",
     "correlation_id_var",
+    "database_cache_table_missing",
     "num_proxies_for",
     "process_serves_requests",
     "redact_sensitive_text",

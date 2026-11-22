@@ -110,9 +110,12 @@ The generated project serves two separate probes:
 
 - `/healthcheck/` — **liveness**. Returns `200 OK` without touching the database, so a process
   that is alive but waiting for its database is not restarted.
-- `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable and every
-  migration is applied, and `503 NOT READY` otherwise. Railway uses it as the deployment
-  healthcheck, so a deployment that skipped `./predeploy.sh` is never promoted to serve traffic.
+- `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable, every
+  migration is applied, and — when the database-backed cache is selected — its cache table
+  exists. It returns `503 NOT READY` for an unreachable database, a pending migration or a
+  missing selected cache table; a malformed cache configuration fails the request instead.
+  Railway uses it as the deployment healthcheck, so a deployment that reaches it without the
+  database, schema or selected cache table in place is not promoted to serve traffic.
 
 > **Note:** If you change `QS_RUNTIME_DB_URL` after deploying, restart the app services so the new connection takes effect.
 
@@ -178,9 +181,9 @@ loss.
 
 ### "/ready/ returns 503"
 
-The database is unreachable or at least one migration is unapplied. Run `./predeploy.sh` against
-the target database, then restart the deployment. A liveness failure is separate: `/healthcheck/`
-touches no database.
+The database is unreachable, at least one migration is unapplied, or the database-backed cache's
+table is missing. Run `./predeploy.sh` against the target database, then restart the deployment.
+A liveness failure is separate: `/healthcheck/` touches no database.
 
 ### Migrations fail with "permission denied"
 

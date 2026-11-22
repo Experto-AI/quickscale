@@ -746,6 +746,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Tag publication runs the rendered frontend lint.** The publish gate invokes the same rendered
     ESLint and TypeScript proof as branch CI on both theme variants before the generated-project
     type-check and build, so a lint-only failure stops the tag before packages build.
+  - **Readiness waits for the database cache bootstrap.** The generated `/ready/` probe answers
+    `503` while the selected database cache table is missing, and `predeploy.sh` lets Django's
+    `createcachetable` create that table from the effective `CACHES` selection instead of
+    repeating a `REDIS_URL` check; an existing project adopts both through one manual contract
+    step.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

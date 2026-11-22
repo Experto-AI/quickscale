@@ -91,7 +91,8 @@
       "sa494": "Regenerated 2026-11-20 \u2014 the generated .dockerignore and .gitignore derive their local-settings exclusions from the runtime's `LOCAL_SETTINGS_FILENAMES` (`settings.ini` and `.env`), excluding each from the three directories python-decouple searches while keeping `frontend/.env` for the Vite build (SA494). 2 fixture hashes updated per variant: .dockerignore and .gitignore. All unrelated paths, hashes, and modes remain authoritative.",
       "sa485": "Regenerated 2026-11-21 \u2014 the generated launchers move runtime-role provisioning into predeploy.sh, strip DATABASE_URL/DATABASE_PUBLIC_URL before serving, and route database selection through one runtime call that does not read the superuser URL while serving (SA485). 7 fixture hashes updated per variant: Dockerfile, OPERATIONS.md, README.md, predeploy.sh, start.sh, testproject/settings/local.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "runtime-environment-ownership": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL. 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa493": "Regenerated 2026-11-22 \u2014 the generated gunicorn.conf.py binds Gunicorn access output to the shared JSON formatter and redaction policy through the generated start.sh, and its bounded format carries method, path, status, bytes sent, request time and client address without the raw request line, query string, referrer or user agent (SA493). New path in all three variants: gunicorn.conf.py; re-hashed per variant: start.sh, README.md, OPERATIONS.md. All unrelated paths, hashes, and modes remain authoritative."
+      "sa493": "Regenerated 2026-11-22 \u2014 the generated gunicorn.conf.py binds Gunicorn access output to the shared JSON formatter and redaction policy through the generated start.sh, and its bounded format carries method, path, status, bytes sent, request time and client address without the raw request line, query string, referrer or user agent (SA493). New path in all three variants: gunicorn.conf.py; re-hashed per variant: start.sh, README.md, OPERATIONS.md. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa495": "Regenerated 2026-11-22 \u2014 the generated readiness probe shares the effective cache bootstrap prerequisite with predeploy.sh: readiness now fails while the selected database cache table is absent, and predeploy.sh lets Django's createcachetable read the CACHES selection instead of repeating a REDIS_URL condition (SA495). 5 fixture hashes updated per variant: Dockerfile, predeploy.sh, README.md, OPERATIONS.md and testproject/urls.py. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -189,7 +190,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "65f74ef386beed524c3a747991b5c9ad662b4277cfb9d2b147e017373df8da97"
+      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
     },
     "Makefile": {
       "mode": "644",
@@ -197,11 +198,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
+      "sha256": "1d37c0ea4f632d8b5450531899b478c7b95660bd3f2cd4f12854a1ccd1b8847f"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
+      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
     },
     "db/init.sql": {
       "mode": "644",
@@ -381,7 +382,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
+      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -477,7 +478,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
+      "sha256": "5c68fef2e1788c1d7b0f08a7456ced9488300325c2ff1a712d6002dbb9a03afc"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -551,7 +552,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "65f74ef386beed524c3a747991b5c9ad662b4277cfb9d2b147e017373df8da97"
+      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
     },
     "Makefile": {
       "mode": "644",
@@ -559,11 +560,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
+      "sha256": "1d37c0ea4f632d8b5450531899b478c7b95660bd3f2cd4f12854a1ccd1b8847f"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
+      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
     },
     "db/init.sql": {
       "mode": "644",
@@ -743,7 +744,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
+      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -839,7 +840,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
+      "sha256": "5c68fef2e1788c1d7b0f08a7456ced9488300325c2ff1a712d6002dbb9a03afc"
     },
     "testproject/urls_modules.py": {
       "mode": "644",
@@ -913,7 +914,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "65f74ef386beed524c3a747991b5c9ad662b4277cfb9d2b147e017373df8da97"
+      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
     },
     "Makefile": {
       "mode": "644",
@@ -921,11 +922,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
+      "sha256": "1d37c0ea4f632d8b5450531899b478c7b95660bd3f2cd4f12854a1ccd1b8847f"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
+      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1109,7 +1110,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
+      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -1205,7 +1206,7 @@
     },
     "testproject/urls.py": {
       "mode": "644",
-      "sha256": "612bbad07a0283c93a20c1fdf2f9053178812c4befab335793eb576c9a63bfff"
+      "sha256": "5c68fef2e1788c1d7b0f08a7456ced9488300325c2ff1a712d6002dbb9a03afc"
     },
     "testproject/urls_modules.py": {
       "mode": "644",

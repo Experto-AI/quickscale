@@ -43,6 +43,7 @@ class TestFacadePublicSurface:
             "RedactionFilter",
             "compose_rest_framework",
             "correlation_id_var",
+            "database_cache_table_missing",
             "num_proxies_for",
             "process_serves_requests",
             "redact_sensitive_text",
@@ -102,6 +103,89 @@ class TestRedisCacheClientGuard:
         facade.require_redis_cache_client(None)
 
         assert probed == []
+
+
+class TestDatabaseCacheBootstrapPrerequisite:
+    """Readiness and the pre-deploy step read the effective cache backend."""
+
+    @staticmethod
+    def _connection(*tables: str) -> types.SimpleNamespace:
+        return types.SimpleNamespace(
+            introspection=types.SimpleNamespace(table_names=lambda: list(tables))
+        )
+
+    def test_missing_database_cache_table_is_reported(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection("django_session"),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                        "LOCATION": "django_cache_table",
+                    }
+                },
+            )
+            is True
+        )
+
+    def test_present_database_cache_table_is_ready(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection("django_cache_table"),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                        "LOCATION": "django_cache_table",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_redis_backend_needs_no_cache_table(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+                        "LOCATION": "redis://localhost:6379/0",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_locmem_backend_needs_no_cache_table(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_database_cache_without_a_location_fails_closed(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="LOCATION"):
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                    }
+                },
+            )
+
+    def test_unimportable_backend_fails_closed(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="unimportable backend"):
+            facade.database_cache_table_missing(
+                self._connection(),
+                {"default": {"BACKEND": "missing_cache_backend.Cache"}},
+            )
 
 
 class TestProductionMediaBackendGuard:

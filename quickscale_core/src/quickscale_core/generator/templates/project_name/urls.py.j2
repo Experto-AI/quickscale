@@ -27,6 +27,7 @@ from django.db import connections
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponse
 from django.urls import include, path
+from quickscale_core.runtime.settings import database_cache_table_missing
 
 from . import views
 
@@ -43,20 +44,23 @@ def healthcheck(request: HttpRequest) -> HttpResponse:
 def readiness(request: HttpRequest) -> HttpResponse:
     """Readiness endpoint for Railway and other deployment gates.
 
-    Returns HTTP 200 only while the database is reachable and every migration
-    is applied. Returns HTTP 503 otherwise, so a deployment whose pre-deploy
-    ``./predeploy.sh`` step was skipped or failed is never promoted to serve
-    traffic against an outdated schema. This endpoint is exempt from
-    SECURE_SSL_REDIRECT in production settings.
+    Returns HTTP 200 only while the database is reachable, every migration is
+    applied, and — when the selected cache backend is Django's database-backed
+    cache — its cache table exists. Returns HTTP 503 when the database is
+    unreachable, a migration is pending, or that cache table is missing; a
+    malformed cache configuration fails the request instead of reporting ready,
+    so a deployment never serves traffic against an unmet prerequisite. This
+    endpoint is exempt from SECURE_SSL_REDIRECT in production settings.
     """
     try:
         connection = connections["default"]
         connection.ensure_connection()
         executor = MigrationExecutor(connection)
         pending_plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        cache_table_missing = database_cache_table_missing(connection, settings.CACHES)
     except DatabaseError:
         return HttpResponse("NOT READY", content_type="text/plain", status=503)
-    if pending_plan:
+    if pending_plan or cache_table_missing:
         return HttpResponse("NOT READY", content_type="text/plain", status=503)
     return HttpResponse("OK", content_type="text/plain", status=200)
 

@@ -2086,3 +2086,24 @@ steps:
     title: "Adopt the token-boundary Gunicorn logging-override guard"
     adoption_steps:
       - "Compare and manually adopt the current start.sh: the refusal matches `--access-logformat`, `--logger-class` and `--log-config` (and their unambiguous abbreviations such as `--logg`, `--logge`, `--access-logfo` and `--log-c`) only at the start of `GUNICORN_CMD_ARGS` or after whitespace. It is a conservative text check over the raw variable: a quoted value that Gunicorn's parser would turn into one of those options can bypass it, and an unrelated quoted value containing whitespace followed by the same text can be refused; remove the override from the service environment rather than relying on quoting, because the generated config stays the authoritative policy. For the event check, use a local or staging run with the production settings before recording; after recording and deployment, confirm one live JSON access event. The content check proves the boundary pattern is present, not that the deployment executes it."
+
+  - id: sa495-readiness-cache-bootstrap
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/urls.py"
+          contains: "database_cache_table_missing(connection, settings.CACHES)"
+        - path: "{package}/urls.py"
+          contains: "if pending_plan or cache_table_missing:"
+        - path: "predeploy.sh"
+          contains: "Ensuring the cache table for the selected backend"
+        - path: "predeploy.sh"
+          contains: "createcachetable reads the CACHES setting"
+        - path: "predeploy.sh"
+          contains: "QS_PRIVILEGED_COMMAND=createcachetable env \"${runtime_database_url_env_name}=\" python manage.py createcachetable"
+    minimum: "0.90.0"
+    title: "Adopt the shared database-cache bootstrap prerequisite"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.database_cache_table_missing` is the shared check the generated `/ready/` view uses, and the generated `predeploy.sh` lets Django's `createcachetable` read the effective `CACHES` setting instead of repeating a `REDIS_URL` condition. Compare and manually adopt the current `<package>/urls.py`: import `database_cache_table_missing` from `quickscale_core.runtime.settings` and return `503 NOT READY` while pending migrations exist or the selected database cache table is absent. A project whose readiness still checks only the database and migrations can be promoted before its cache table exists."
+      - "Compare and manually adopt the current `predeploy.sh`: the cache step runs `python manage.py createcachetable` unconditionally with `QS_PRIVILEGED_COMMAND=createcachetable` and the cleared runtime URL. Django's command creates the table only for the database-backed cache and is a no-op for Redis, so the effective `CACHES` selection is the one prerequisite; remove the old `REDIS_URL` guard and its skip message. The content check proves the marker text is present and cannot prove the old branch is absent, so confirm by reading the step."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing."

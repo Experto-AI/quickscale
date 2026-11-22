@@ -331,7 +331,8 @@ CDN/media host in staging and production.
 `./predeploy.sh` as its pre-deploy command (runtime-role provisioning,
 migrations and the database cache table) and gates the new deployment on the
 readiness endpoint `/ready/`, which answers `200` only while the database is
-reached and no migrations are pending. `/healthcheck/` stays a DB-free liveness
+reached, no migration is pending, and — when the database-backed cache is
+selected — its cache table exists. `/healthcheck/` stays a DB-free liveness
 probe. `./start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and
 `QS_BACKUPS_SOURCE_DB_URL` from the environment before Gunicorn starts, so the
 web process holds only `QS_RUNTIME_DB_URL`; configure the dedicated backup URLs
@@ -367,7 +368,7 @@ Before deploying to production:
 - [ ] Review security settings in `settings/production.py`
 - [ ] Configure email backend for production
 - [ ] Set up error monitoring (e.g., Sentry)
-- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` provisions the restricted runtime role when `QS_RUNTIME_DB_PASSWORD` is set, applies migrations and creates the database cache table under `DATABASE_URL` with the one-shot privileged command mode that clears the runtime URL (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
+- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` provisions the restricted runtime role when `QS_RUNTIME_DB_PASSWORD` is set, applies migrations and lets Django's `createcachetable` create the database cache table when that backend is selected, under `DATABASE_URL` with the one-shot privileged command mode that clears the runtime URL (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
 - [ ] Collect static files: `QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic` (one-shot inline prefix; supplies a dummy `DATABASE_URL` when the real one is absent)
 
 ### Docker (Local Development)

@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
@@ -111,8 +112,10 @@ def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> Non
     assert '"${runtime_database_url_env_name}="' in cache_line
     assert "QS_RUNTIME_DB_URL" not in output
 
-    assert "REDIS_URL:-" in output
-    assert "skipping database cache table" in output.lower()
+    # The cache prerequisite is the effective CACHES selection, which Django's
+    # createcachetable reads; the launcher keeps no second Redis condition.
+    assert "REDIS_URL" not in output
+    assert "createcachetable reads the CACHES setting" in output
 
 
 def test_dockerfile_keeps_liveness_and_delegates_readiness_to_railway() -> None:
@@ -227,6 +230,209 @@ def test_readiness_checks_the_database_and_pending_migrations() -> None:
     ]
     assert "connections" not in healthcheck_body
     assert "MigrationExecutor" not in healthcheck_body
+
+
+def test_readiness_shares_the_database_cache_prerequisite() -> None:
+    """Readiness fails closed on the table the pre-deploy step bootstraps."""
+    urls = _render("project_name/urls.py.j2")
+    production = _render("project_name/settings/production.py.j2")
+
+    assert (
+        "from quickscale_core.runtime.settings import database_cache_table_missing"
+        in urls
+    )
+    assert "database_cache_table_missing(" in urls
+    assert "database_cache_table_missing(connection, settings.CACHES)" in urls
+    assert "if pending_plan or cache_table_missing:" in urls
+
+    # The readiness helper reads the same database cache selection the
+    # production settings install.
+    assert '"BACKEND": "django.core.cache.backends.db.DatabaseCache"' in production
+    assert '"LOCATION": "django_cache_table"' in production
+
+
+def test_adoption_step_requires_the_cache_command(tmp_path: Path) -> None:
+    """The adoption witness rejects a cache step without the privileged command."""
+    from quickscale_core.contracts.adoption_checks import (
+        CHECK_FAILED,
+        CHECK_PASSED,
+        check_contract_content,
+    )
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    project = tmp_path / "project"
+    (project / "testproject").mkdir(parents=True)
+    (project / "testproject/urls.py").write_text(
+        _render("project_name/urls.py.j2"), encoding="utf-8"
+    )
+    predeploy = _render("predeploy.sh.j2")
+    (project / "predeploy.sh").write_text(predeploy, encoding="utf-8")
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa495-readiness-cache-bootstrap"
+    )
+    results = check_contract_content(step, project, package="testproject")
+    assert results and all(result.outcome == CHECK_PASSED for result in results), (
+        results
+    )
+
+    command_line = (
+        "QS_PRIVILEGED_COMMAND=createcachetable env "
+        '"${runtime_database_url_env_name}=" python manage.py createcachetable'
+    )
+    assert command_line in predeploy
+    partial = tmp_path / "partial"
+    (partial / "testproject").mkdir(parents=True)
+    (partial / "testproject/urls.py").write_text(
+        _render("project_name/urls.py.j2"), encoding="utf-8"
+    )
+    (partial / "predeploy.sh").write_text(
+        predeploy.replace(command_line + "\n", ""), encoding="utf-8"
+    )
+    partial_results = check_contract_content(step, partial, package="testproject")
+    assert any(result.outcome == CHECK_FAILED for result in partial_results), (
+        partial_results
+    )
+
+
+def test_generated_readiness_reports_the_cache_bootstrap_state(
+    tmp_path: Path,
+) -> None:
+    """The generated endpoint answers 503 until the selected cache table exists."""
+    project_name = "readiness_contract_project"
+    package_dir = tmp_path / project_name
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text("", encoding="utf-8")
+    (package_dir / "urls_modules.py").write_text("urlpatterns = []\n", encoding="utf-8")
+    (package_dir / "views.py").write_text(
+        "from django.http import HttpResponse\n\n\n"
+        "def home_view(request):\n"
+        "    return HttpResponse('home')\n\n\n"
+        "def profile_view(request):\n"
+        "    return HttpResponse('profile')\n\n\n"
+        "def settings_view(request):\n"
+        "    return HttpResponse('settings')\n\n\n"
+        "def custom_404_view(request, exception=None):\n"
+        "    return HttpResponse('missing', status=404)\n\n\n"
+        "def custom_500_view(request):\n"
+        "    return HttpResponse('error', status=500)\n",
+        encoding="utf-8",
+    )
+    (package_dir / "urls.py").write_text(
+        _render(
+            "project_name/urls.py.j2",
+            project_name=project_name,
+            package_name=project_name,
+        ),
+        encoding="utf-8",
+    )
+    database = tmp_path / "readiness.sqlite3"
+    (tmp_path / "readiness_settings.py").write_text(
+        "SECRET_KEY = 'readiness-contract-secret'\n"
+        "DEBUG = False\n"
+        "ALLOWED_HOSTS = ['testserver']\n"
+        f"ROOT_URLCONF = '{project_name}.urls'\n"
+        "INSTALLED_APPS = [\n"
+        "    'django.contrib.admin',\n"
+        "    'django.contrib.auth',\n"
+        "    'django.contrib.contenttypes',\n"
+        "    'django.contrib.sessions',\n"
+        "    'django.contrib.messages',\n"
+        "    'quickscale_ui',\n"
+        "]\n"
+        "MIDDLEWARE = []\n"
+        "DATABASES = {\n"
+        "    'default': {\n"
+        "        'ENGINE': 'django.db.backends.sqlite3',\n"
+        f"        'NAME': '{database}',\n"
+        "    }\n"
+        "}\n"
+        "CACHES = {\n"
+        "    'default': {\n"
+        "        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',\n"
+        "        'LOCATION': 'django_cache_table',\n"
+        "    }\n"
+        "}\n"
+        "USE_TZ = True\n"
+        "DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'\n"
+        "TEMPLATES = [\n"
+        "    {\n"
+        "        'BACKEND': 'django.template.backends.django.DjangoTemplates',\n"
+        "        'APP_DIRS': True,\n"
+        "    }\n"
+        "]\n",
+        encoding="utf-8",
+    )
+    script = textwrap.dedent(
+        """
+        import django
+        from django.conf import settings
+
+        django.setup()
+
+        from django.core.management import call_command
+        from django.db import connection
+        from django.test import Client, override_settings
+        from django.test.utils import CaptureQueriesContext
+
+        call_command("migrate", verbosity=0, interactive=False, run_syncdb=True)
+        client = Client()
+
+        with CaptureQueriesContext(connection) as queries:
+            liveness = client.get("/healthcheck/")
+        assert liveness.status_code == 200, liveness.content
+        assert queries.captured_queries == [], queries.captured_queries
+
+        missing = client.get("/ready/")
+        assert missing.status_code == 503, missing.content
+        assert missing.content == b"NOT READY"
+
+        call_command("createcachetable", verbosity=0)
+        healthy = client.get("/ready/")
+        assert healthy.status_code == 200, healthy.content
+        assert healthy.content == b"OK"
+
+        with connection.cursor() as cursor:
+            cursor.execute("DROP TABLE django_cache_table")
+        absent = client.get("/ready/")
+        assert absent.status_code == 503, absent.content
+
+        with override_settings(
+            CACHES={
+                "default": {
+                    "BACKEND": (
+                        "django.core.cache.backends.redis.RedisCache"
+                    ),
+                    "LOCATION": "redis://localhost:6379/0",
+                }
+            }
+        ):
+            redis_ready = client.get("/ready/")
+        assert redis_ready.status_code == 200, redis_ready.content
+
+        assert client.get("/healthcheck/").status_code == 200
+        """
+    )
+    environment = dict(os.environ)
+    environment["DJANGO_SETTINGS_MODULE"] = "readiness_settings"
+    core_src = str(Path(quickscale_core.__file__).resolve().parents[1])
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(tmp_path), core_src, environment.get("PYTHONPATH", "")]
+    ).rstrip(os.pathsep)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_rendered_project_test_example_covers_readiness() -> None:
