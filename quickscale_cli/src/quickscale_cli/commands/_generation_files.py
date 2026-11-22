@@ -5,9 +5,9 @@ under the shared project lock.  These helpers keep the held lock file at its
 path through every backup, publication, cleanup and restore, verify the
 caller's ownership before each filesystem mutation, install fresh targets with
 atomic no-overwrite operations, and refuse to restore into a destination the
-run no longer owns.  A restore keeps each backup entry until it is published;
-a refusal moves entries back one at a time and retains the remaining backup,
-so a retried restore starts from the original bytes.
+run no longer owns.  A restore copies each backup entry and publishes it with
+an exclusive operation, so the retained backup keeps every original's bytes;
+a refusal reports the backup it retained.
 """
 
 from __future__ import annotations
@@ -31,14 +31,16 @@ from quickscale_cli.commands._generation_private import (
     _MoveRefusedError as _MoveRefusedError,
     _accept_or_put_back as _accept_or_put_back,
     _change_directory_mode as _change_directory_mode,
+    _changed_target as _changed_target,
     _create_private_directory as _create_private_directory,
     _discard_private_directory as _discard_private_directory,
+    _install_fifo_copy as _install_fifo_copy,
+    _private_temp_parent as _private_temp_parent,
     _put_back as _put_back,
     _move_owned_item as _move_owned_item,
     _read_owner_marker as _read_owner_marker,
     _reconcile_move as _reconcile_move,
     _remove_owned_tree_at as _remove_owned_tree_at,
-    _restore_backup_by_move_or_refuse as _restore_backup_by_move_or_refuse,
     _target_entry_snapshot as _target_entry_snapshot,
     _tree_paths as _tree_paths,
     _verify_backup_paths as _verify_backup_paths,
@@ -161,14 +163,6 @@ def _remove_empty_apply_owned_target(
         return
 
 
-def _changed_target(dest: Path) -> click.ClickException:
-    """Return the refusal for an entry that appeared during publication."""
-    return click.ClickException(
-        "The apply target changed while apply prepared its publication: "
-        f"{dest}. Re-run 'quickscale apply'."
-    )
-
-
 def _install_no_overwrite(
     source: Path,
     dest: Path,
@@ -229,9 +223,9 @@ def _install_non_directory(
     copy_sources: bool,
     symlink: bool,
 ) -> None:
-    """Publish one file or symlink, by hard link or by independent copy."""
+    """Publish one file, symlink or FIFO, by link or by independent copy."""
     source_info = os.lstat(source)
-    if not symlink and not stat.S_ISREG(source_info.st_mode):
+    if not symlink and not stat.S_ISREG(source_info.st_mode) and not copy_sources:
         raise click.ClickException(
             "Cannot publish an unsupported filesystem entry: "
             f"{source}. The original files remain in the backup."
@@ -239,8 +233,15 @@ def _install_non_directory(
     if copy_sources:
         if symlink:
             _install_symlink_copy(source, dest, installed)
-        else:
+        elif stat.S_ISFIFO(source_info.st_mode):
+            _install_fifo_copy(source, dest, installed, source_info)
+        elif stat.S_ISREG(source_info.st_mode):
             _install_independent_copy(source, dest, installed)
+        else:
+            raise click.ClickException(
+                "Cannot restore an unsupported filesystem entry: "
+                f"{source}. The original files remain in the backup."
+            )
         return
     installed.append((dest, (source_info.st_dev, source_info.st_ino), False))
     try:
@@ -281,7 +282,10 @@ def _install_independent_copy(
     installed: list[tuple[Path, tuple[int, int], bool]],
 ) -> None:
     """Copy one file through an exclusively created name, then publish it."""
-    temporary, identity = _create_private_copy(source, dest.parent)
+    temporary, identity = _create_private_copy(
+        source,
+        _private_temp_parent(dest.parent),
+    )
     installed.append((dest, identity, False))
     try:
         os.link(temporary, dest)
@@ -289,7 +293,26 @@ def _install_independent_copy(
         installed.pop()
         raise _changed_target(dest) from error
     finally:
-        _unlink_owned(temporary, identity)
+        _unlink_private_copy(temporary, identity)
+
+
+def _unlink_private_copy(
+    path: Path,
+    identity: tuple[int, int] | None,
+) -> None:
+    """Unlink a verified private copy without leaving a quarantine."""
+    if identity is None:
+        return
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return
+    if (info.st_dev, info.st_ino) != identity or not stat.S_ISREG(info.st_mode):
+        return
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def _create_private_copy(
@@ -311,14 +334,21 @@ def _create_private_copy(
         try:
             info = os.fstat(descriptor)
             identity = (info.st_dev, info.st_ino)
-            with os.fdopen(descriptor, "wb", closefd=False) as output:
-                with open(source, "rb") as input_file:
-                    shutil.copyfileobj(input_file, output)
             source_info = os.lstat(source)
-            os.fchmod(descriptor, stat.S_IMODE(source_info.st_mode))
+            mode = stat.S_IMODE(source_info.st_mode)
+            with os.fdopen(descriptor, "wb", closefd=False) as output:
+                _copy_regular_source(source, output, mode)
+            os.fchmod(descriptor, mode)
         except BaseException:
+            if identity is None:
+                try:
+                    info = os.fstat(descriptor)
+                except OSError:
+                    pass
+                else:
+                    identity = (info.st_dev, info.st_ino)
             os.close(descriptor)
-            _unlink_owned(temporary, identity)
+            _unlink_private_copy(temporary, identity)
             raise
         os.close(descriptor)
         return temporary, (info.st_dev, info.st_ino)
@@ -327,6 +357,42 @@ def _create_private_copy(
         "could not create a private restore copy",
         str(parent),
     )
+
+
+def _copy_regular_source(source: Path, output: Any, mode: int) -> None:
+    """Copy a regular file even when this process lacks its read bit.
+
+    The backup entry's mode is widened only for the copy and restored in the
+    same operation, so the retained bytes and their permissions both survive.
+    """
+    widened = False
+    try:
+        try:
+            input_file = open(source, "rb")
+        except PermissionError:
+            # Only an actual read refusal justifies a temporary widening; a
+            # file readable through group or another path needs no chmod.
+            widened = True
+            try:
+                os.chmod(source, mode | 0o400)
+            except OSError as error:
+                widened = False
+                raise click.ClickException(
+                    "Cannot restore a file that is not readable by this process: "
+                    f"{source}. The original file remains in the backup."
+                ) from error
+            input_file = open(source, "rb")
+        with input_file:
+            shutil.copyfileobj(input_file, output)
+    finally:
+        if widened:
+            try:
+                os.chmod(source, mode)
+            except OSError as error:
+                raise click.ClickException(
+                    "Restored the file bytes but could not return the backup "
+                    f"entry's mode: {source}: {error}"
+                ) from error
 
 
 def _install_directory(
@@ -340,7 +406,9 @@ def _install_directory(
 ) -> None:
     """Build a directory privately, then publish it by atomic rename."""
     source_mode = stat.S_IMODE(os.lstat(source).st_mode)
-    staged, marker_name, token = _create_private_directory(dest.parent)
+    staged, marker_name, token = _create_private_directory(
+        _private_temp_parent(dest.parent)
+    )
     try:
         staged_info = os.lstat(staged)
         staged_identity = (staged_info.st_dev, staged_info.st_ino)
@@ -699,6 +767,11 @@ def _rollback_interrupted_swap(
     preserved_name: str | None,
     verify: Callable[[], None] | None = None,
 ) -> None:
-    """Move the backed-up originals back after the mover removed its output."""
+    """Restore the backed-up originals after the mover removed its output."""
     del preserved_name
-    _restore_backup_by_move_or_refuse(backup_dir, output_path, verify)
+    _restore_backup_after_failure(
+        backup_dir,
+        output_path,
+        verify=verify,
+        no_overwrite=True,
+    )

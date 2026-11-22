@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import errno
 import inspect
+import io
 import os
 import shutil
 import stat
@@ -26,6 +27,8 @@ import quickscale_cli.commands._generation_private as _generation_private
 import quickscale_cli.commands._steps as _steps
 import quickscale_core.advisory_lock as _advisory_lock
 from quickscale_cli.commands._types import ApplyContext
+
+_VALID_TOKEN = "aB3dEfGhIjKlMnOpQrStUv"
 
 
 def _call_swap(output_path: Path) -> None:
@@ -508,7 +511,7 @@ def test_f025_late_same_name_directory_is_refused_without_nesting(
         backup_then_compete,
     )
 
-    with pytest.raises(click.ClickException, match="not yet restored remain"):
+    with pytest.raises(click.ClickException, match="original files remain"):
         _call_swap(output)
 
     assert (output / "pkg" / "competitor.txt").read_text() == "competitor\n"
@@ -1382,13 +1385,53 @@ def test_f025_filesystem_probe_refuses_unsupported_rename(
         _generation_files._require_atomic_publication(project)
 
 
-def test_f035_unsupported_entry_refuses_and_keeps_the_backup(tmp_path: Path) -> None:
-    """F-035: a FIFO is refused promptly instead of blocking the restore."""
+def test_f107_restore_reads_an_owner_write_only_file(tmp_path: Path) -> None:
+    """F-107: a write-only original is copied, not moved, and keeps its mode."""
+    if os.geteuid() == 0:
+        pytest.skip("root can read a 0200 file")
     backup = tmp_path / "backup"
     backup.mkdir()
-    os.mkfifo(backup / "pipe")
+    original = backup / "private.txt"
+    original.write_text("secret\n")
+    original.chmod(0o200)
     target = tmp_path / "target"
     target.mkdir()
+
+    _generation_files._restore_backup_after_failure(
+        backup,
+        target,
+        no_overwrite=True,
+    )
+
+    restored = target / "private.txt"
+    assert stat.S_IMODE(restored.stat().st_mode) == 0o200
+    assert stat.S_IMODE(original.stat().st_mode) == 0o200
+    restored.chmod(0o600)
+    assert restored.read_text() == "secret\n"
+
+
+def test_f107_interrupted_widening_restores_the_backup_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-107: an interrupt after widening returns the original mode."""
+    if os.geteuid() == 0:
+        pytest.skip("root can read a 0200 file")
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    original = backup / "private.txt"
+    original.write_text("secret\n")
+    original.chmod(0o200)
+    target = tmp_path / "target"
+    target.mkdir()
+    real_chmod = _generation_files.os.chmod
+
+    def widen_then_interrupt(path: object, mode: int) -> None:
+        real_chmod(path, mode)
+        if Path(path) == original and mode == 0o600:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_files.os, "chmod", widen_then_interrupt)
 
     with pytest.raises(click.ClickException, match="original files remain"):
         _generation_files._restore_backup_after_failure(
@@ -1397,7 +1440,82 @@ def test_f035_unsupported_entry_refuses_and_keeps_the_backup(tmp_path: Path) -> 
             no_overwrite=True,
         )
 
-    assert (backup / "pipe").exists()
+    assert stat.S_IMODE(original.stat().st_mode) == 0o200
+    assert not (target / "private.txt").exists()
+
+
+def test_f108_fifo_copy_preserves_mode_under_a_restrictive_umask(
+    tmp_path: Path,
+) -> None:
+    """F-108: a restored FIFO keeps its recorded mode under a strict umask."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    os.mkfifo(backup / "pipe")
+    (backup / "pipe").chmod(0o660)
+    target = tmp_path / "target"
+    target.mkdir()
+    previous = os.umask(0o477)
+    try:
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+    finally:
+        os.umask(previous)
+
+    assert stat.S_IMODE(os.lstat(target / "pipe").st_mode) == 0o660
+    assert stat.S_IMODE(os.lstat(backup / "pipe").st_mode) == 0o660
+
+
+def test_f108_failed_fifo_preparation_leaves_no_live_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-108: a failed FIFO preparation leaves no live entry."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    os.mkfifo(backup / "pipe")
+    (backup / "pipe").chmod(0o660)
+    target = tmp_path / "target"
+    target.mkdir()
+    real_fchmod = _generation_files.os.fchmod
+
+    def fail_fifo_fchmod(descriptor: int, mode: int) -> None:
+        if stat.S_ISFIFO(os.fstat(descriptor).st_mode):
+            raise PermissionError(errno.EPERM, "permission denied")
+        real_fchmod(descriptor, mode)
+
+    monkeypatch.setattr(_generation_files.os, "fchmod", fail_fifo_fchmod)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert not (target / "pipe").exists()
+    assert stat.S_ISFIFO(os.lstat(backup / "pipe").st_mode)
+    assert not list(target.glob(".qs-fifo-*"))
+
+
+def test_f035_fifo_is_restored_without_blocking(tmp_path: Path) -> None:
+    """F-035: a FIFO is recreated promptly instead of blocking the restore."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    os.mkfifo(backup / "pipe")
+    target = tmp_path / "target"
+    target.mkdir()
+
+    _generation_files._restore_backup_after_failure(
+        backup,
+        target,
+        no_overwrite=True,
+    )
+
+    assert stat.S_ISFIFO(os.lstat(target / "pipe").st_mode)
+    assert stat.S_ISFIFO(os.lstat(backup / "pipe").st_mode)
 
 
 def test_f036_late_entry_during_render_refuses_before_backup(
@@ -1705,6 +1823,29 @@ def test_f041_cancellation_after_rename_reconciles_the_replacement(
     assert not destination.exists()
 
 
+def test_occupied_destination_refuses_without_moving_the_competitor(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An occupied destination is refused before any put-back attempt."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "ours.txt").write_text("ours\n")
+    destination = tmp_path / "dest"
+    destination.mkdir()
+    (destination / "theirs.txt").write_text("theirs\n")
+
+    with pytest.raises(
+        _generation_files._MoveRefusedError,
+        match="destination is occupied",
+    ):
+        _generation_files._move_owned_item(source, destination)
+
+    assert (source / "ours.txt").read_text() == "ours\n"
+    assert (destination / "theirs.txt").read_text() == "theirs\n"
+    assert "Preserved an entry" not in capsys.readouterr().err
+
+
 def test_f045_read_only_directory_is_refused_before_any_change(
     tmp_path: Path,
 ) -> None:
@@ -1983,11 +2124,11 @@ def test_f048_real_post_rename_refusal_restores_prior_originals(
     assert not (output / "manage.py").exists()
 
 
-def test_f036_late_fifo_is_moved_back_with_its_tree(
+def test_f036_late_fifo_is_restored_with_its_tree(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-036: a rejected backup containing a FIFO is moved back intact."""
+    """F-036: a rejected backup containing a FIFO is restored intact."""
     output = tmp_path / "myapp"
     output.mkdir()
     package = output / "pkg"
@@ -2067,8 +2208,8 @@ def test_f050_cleanup_preserves_a_newer_directory_mode(
     assert (directory / "late.txt").read_text() == "late\n"
 
 
-def test_f052_move_back_stops_when_ownership_is_lost(tmp_path: Path) -> None:
-    """F-052: a lost lock owner leaves the remaining backup untouched."""
+def test_f052_restore_stops_when_ownership_is_lost(tmp_path: Path) -> None:
+    """F-052: a lost lock owner leaves the backup byte-identical."""
     backup = tmp_path / "backup"
     backup.mkdir()
     (backup / "original.txt").write_text("original\n")
@@ -2078,22 +2219,23 @@ def test_f052_move_back_stops_when_ownership_is_lost(tmp_path: Path) -> None:
     def verify() -> None:
         raise click.ClickException("The apply target changed while apply ran.")
 
-    with pytest.raises(click.ClickException, match="not yet restored remain"):
-        _generation_files._restore_backup_by_move_or_refuse(
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
             backup,
             output,
             verify,
+            no_overwrite=True,
         )
 
     assert (backup / "original.txt").read_text() == "original\n"
     assert not (output / "original.txt").exists()
 
 
-def test_f036_config_refusal_moves_a_fifo_tree_back(
+def test_f036_config_refusal_restores_a_fifo_tree(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-036: a config refusal after backup moves a FIFO-bearing tree back."""
+    """F-036: a config refusal after backup restores a FIFO-bearing tree."""
     output = tmp_path / "myapp"
     output.mkdir()
     config = output / "quickscale.yml"
@@ -2152,7 +2294,7 @@ def test_f036_config_refusal_moves_a_fifo_tree_back(
     assert not (output / "manage.py").exists()
 
 
-def test_f036_prepublication_cancellation_moves_a_fifo_tree_back(
+def test_f036_prepublication_cancellation_restores_a_fifo_tree(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2314,7 +2456,7 @@ def test_f060_retry_cleans_a_stale_staging_dir(tmp_path: Path) -> None:
     (output / ".quickscale").mkdir()
     staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
     staged.mkdir()
-    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
 
     assert _generation._target_is_publishable_empty(output)
     _generation_files._remove_stale_apply_staging(output)
@@ -2335,7 +2477,7 @@ def test_f059_in_project_config_retry_cleans_stale_entries(
     (target / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
     staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
     staged.mkdir()
-    (staged / ".qs-owner-cccccccccccc").write_text("token")
+    (staged / ".qs-owner-cccccccccccc").write_text(_VALID_TOKEN)
 
     def fake_generate(_config: object, output: Path) -> bool:
         output.mkdir(parents=True, exist_ok=True)
@@ -2407,7 +2549,7 @@ def test_f061_exact_name_user_directory_with_payload_is_preserved(
     (output / ".quickscale").mkdir()
     archive = output / ".qs-publish-aaaaaaaaaaaaaaaa"
     archive.mkdir()
-    (archive / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+    (archive / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
     (archive / "notes.txt").write_text("user notes\n")
 
     assert not _generation._target_is_publishable_empty(output)
@@ -2474,7 +2616,7 @@ def test_f067_failed_stale_cleanup_refuses_publication(
     (output / ".quickscale").mkdir()
     staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
     staged.mkdir()
-    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
 
     monkeypatch.setattr(
         _generation_private,
@@ -2498,7 +2640,7 @@ def test_f067_post_rename_cleanup_failure_refuses_publication(
     (output / ".quickscale").mkdir()
     staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
     staged.mkdir()
-    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
 
     monkeypatch.setattr(
         _generation_private,
@@ -2510,3 +2652,379 @@ def test_f067_post_rename_cleanup_failure_refuses_publication(
         _generation_files._remove_stale_apply_staging(output)
 
     assert list(output.glob(".qs-discard-*"))
+
+
+def test_f113_cancelled_fifo_creation_leaves_no_private_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-113: a cancelled FIFO creation leaves no private entry behind."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    os.mkfifo(backup / "pipe")
+    (backup / "pipe").chmod(0o660)
+    target = tmp_path / "target"
+    target.mkdir()
+    real_mkfifo = _generation_private.os.mkfifo
+
+    def mkfifo_then_cancel(path: object, mode: int) -> None:
+        real_mkfifo(path, mode)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_private.os, "mkfifo", mkfifo_then_cancel)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert not (target / "pipe").exists()
+    assert stat.S_ISFIFO(os.lstat(backup / "pipe").st_mode)
+    leftovers = list(target.glob(".qs-fifo-*"))
+    assert len(leftovers) == 1
+    _generation_files._remove_stale_apply_staging(target)
+    assert not list(target.glob(".qs-fifo-*"))
+
+
+def test_f001_fifo_cancellation_preserves_an_occupied_temp_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-001: an occupied temporary name is never unlinked before it is owned."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    os.mkfifo(backup / "pipe")
+    target = tmp_path / "target"
+    target.mkdir()
+    occupant = target / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    occupant.write_text("user notes\n")
+    monkeypatch.setattr(
+        _generation_private.secrets,
+        "token_hex",
+        lambda _size: "a" * 16,
+    )
+
+    def deny_creation(path: object, mode: int) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_private.os, "mkfifo", deny_creation)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert occupant.read_text() == "user notes\n"
+    assert stat.S_ISFIFO(os.lstat(backup / "pipe").st_mode)
+
+
+def test_f002_interrupted_fifo_cleanup_is_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-002: an interrupted FIFO cleanup leaves a retryable recognised entry."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    real_unlink = _generation_private.os.unlink
+
+    def unlink_then_interrupt(path: object, *args: object, **kwargs: object) -> None:
+        if Path(path).name == fifo.name:
+            raise KeyboardInterrupt
+        real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(_generation_private.os, "unlink", unlink_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert fifo.exists()
+
+    monkeypatch.setattr(_generation_private.os, "unlink", real_unlink)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not fifo.exists()
+
+
+def test_f114_user_discard_fifo_is_preserved(tmp_path: Path) -> None:
+    """F-114: a user-created discard-named FIFO is not apply-owned."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    user_fifo = output / ".qs-discard-aaaaaaaaaaaaaaaa"
+    os.mkfifo(user_fifo)
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert user_fifo.exists()
+
+
+def test_f116_cancelled_copy_identity_read_leaves_no_temp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-116: a cancellation at the copy identity read leaves no temp file."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "original.txt").write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_fstat = _generation_files.os.fstat
+    interrupted: list[int] = []
+
+    def fstat_then_interrupt(descriptor: int) -> os.stat_result:
+        if not interrupted:
+            interrupted.append(1)
+            raise KeyboardInterrupt
+        return real_fstat(descriptor)
+
+    monkeypatch.setattr(
+        _generation_files.os,
+        "fstat",
+        fstat_then_interrupt,
+    )
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert not list(target.glob(".qs-copy-*"))
+    assert (backup / "original.txt").read_text() == "original\n"
+
+
+def test_f117_cancelled_directory_staging_is_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-117: a cancelled .quickscale directory stage is retryable."""
+    backup = tmp_path / "backup"
+    (backup / ".quickscale" / "pkg").mkdir(parents=True)
+    (backup / ".quickscale" / "pkg" / "file.txt").write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_open = _generation_private.os.open
+
+    def open_marker_then_interrupt(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise KeyboardInterrupt
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(_generation_private.os, "open", open_marker_then_interrupt)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert not (target / ".quickscale" / "pkg").exists()
+    leftovers = list(target.glob(".qs-publish-*"))
+    assert len(leftovers) == 1
+    assert leftovers[0].is_dir()
+    _generation_files._remove_stale_apply_staging(target)
+    assert not list(target.glob(".qs-publish-*"))
+    assert (backup / ".quickscale" / "pkg" / "file.txt").read_text() == "original\n"
+
+
+def test_f113_quickscale_child_fifo_cancellation_is_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-113: a cancelled .quickscale child restore leaves a retryable temp."""
+    backup = tmp_path / "backup"
+    (backup / ".quickscale").mkdir(parents=True)
+    os.mkfifo(backup / ".quickscale" / "pipe")
+    (backup / ".quickscale" / "pipe").chmod(0o660)
+    target = tmp_path / "target"
+    target.mkdir()
+    real_mkfifo = _generation_private.os.mkfifo
+
+    def mkfifo_then_cancel(path: object, mode: int) -> None:
+        real_mkfifo(path, mode)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_private.os, "mkfifo", mkfifo_then_cancel)
+
+    with pytest.raises(click.ClickException, match="original files remain"):
+        _generation_files._restore_backup_after_failure(
+            backup,
+            target,
+            no_overwrite=True,
+        )
+
+    assert not (target / ".quickscale" / "pipe").exists()
+    assert stat.S_ISFIFO(os.lstat(backup / ".quickscale" / "pipe").st_mode)
+    leftovers = list(target.glob(".qs-fifo-*"))
+    assert len(leftovers) == 1
+    _generation_files._remove_stale_apply_staging(target)
+    assert not list(target.glob(".qs-fifo-*"))
+
+
+def test_f003_readable_source_is_not_chmodded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-003: a readable source is copied without a permission write."""
+    source = tmp_path / "private.txt"
+    source.write_text("secret\n")
+    source.chmod(0o040)
+    output = io.BytesIO()
+    real_open = open
+
+    def fake_open(path: object, mode: str = "r", *args: object, **kwargs: object):
+        if Path(path) == source and mode == "rb":
+            return io.BytesIO(b"secret\n")
+        return real_open(path, mode, *args, **kwargs)  # type: ignore[arg-type]
+
+    chmods: list[tuple[object, ...]] = []
+    monkeypatch.setattr("builtins.open", fake_open)
+    monkeypatch.setattr(
+        _generation_files.os,
+        "chmod",
+        lambda *args: chmods.append(args),
+    )
+
+    _generation_files._copy_regular_source(source, output, 0o040)
+
+    assert output.getvalue() == b"secret\n"
+    assert chmods == []
+
+
+def test_stale_fifo_restore_copy_is_removed(tmp_path: Path) -> None:
+    """A leftover private FIFO restore copy is recognized and removed."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not fifo.exists()
+
+
+def test_stale_fifo_name_regular_file_is_preserved(tmp_path: Path) -> None:
+    """A regular file with the private FIFO name is not apply-owned."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    user_file = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    user_file.write_text("user notes\n")
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert user_file.read_text() == "user notes\n"
+
+
+def test_stale_cleanup_is_bound_to_the_opened_target(tmp_path: Path) -> None:
+    """F-111: a replaced pathname never redirects cleanup into a successor."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+    identity = (output.stat().st_dev, output.stat().st_ino)
+    moved = tmp_path / "moved"
+
+    def replace_target() -> None:
+        output.rename(moved)
+        output.mkdir()
+        (output / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+
+    _generation_files._remove_stale_apply_staging(
+        output,
+        verify=replace_target,
+        expected_identity=identity,
+    )
+
+    assert (output / ".qs-probe-aaaaaaaaaaaaaaaa").is_dir()
+    assert not (moved / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
+
+
+def test_stale_cleanup_refuses_a_replaced_target(tmp_path: Path) -> None:
+    """F-111: a replaced target is refused before cleanup."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+    identity = (output.stat().st_dev, output.stat().st_ino)
+    moved = tmp_path / "moved"
+    output.rename(moved)
+    output.mkdir()
+    (output / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+
+    with pytest.raises(click.ClickException, match="changed while apply prepared"):
+        _generation_files._remove_stale_apply_staging(
+            output,
+            expected_identity=identity,
+        )
+
+    assert (output / ".qs-probe-aaaaaaaaaaaaaaaa").is_dir()
+
+
+def test_stale_marker_with_operator_notes_is_preserved(tmp_path: Path) -> None:
+    """A marker-named file with ordinary text is not ownership evidence."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("operator notes\n")
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (staged / ".qs-owner-bbbbbbbbbbbb").read_text() == "operator notes\n"
+    assert staged.exists()
+
+
+def test_stale_publish_with_probe_children_is_preserved(tmp_path: Path) -> None:
+    """A publish-named directory holding probe children is not apply-owned."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / "source").mkdir()
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (staged / "source").is_dir()
+    assert staged.exists()
+
+
+def test_stale_payload_added_after_classification_is_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A payload added after classification is put back, never deleted."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    probe = output / ".qs-probe-aaaaaaaaaaaaaaaa"
+    probe.mkdir()
+    real_classify = _generation_private._stale_apply_entry
+
+    def classify_then_add(entry: Path) -> tuple[str, str | None, str | None] | None:
+        recognised = real_classify(entry)
+        (entry / "notes.txt").write_text("late\n")
+        return recognised
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_stale_apply_entry",
+        classify_then_add,
+    )
+
+    with pytest.raises(click.ClickException, match="Could not remove"):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert (probe / "notes.txt").read_text() == "late\n"
+    assert probe.exists()

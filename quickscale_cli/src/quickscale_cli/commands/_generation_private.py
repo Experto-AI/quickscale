@@ -29,6 +29,16 @@ from typing import Any
 
 import click
 
+import quickscale_cli.commands._generation_stale as _stale
+from quickscale_cli.commands._generation_snapshot import (
+    _BackupChangedError as _BackupChangedError,
+    _target_entry_snapshot as _target_entry_snapshot,
+    _tree_identities as _tree_identities,
+    _tree_paths as _tree_paths,
+    _verify_backup_paths as _verify_backup_paths,
+    _verify_target_entry_snapshot as _verify_target_entry_snapshot,
+)
+
 
 _AT_FDCWD = -100
 _RENAME_NOREPLACE = 1
@@ -155,6 +165,14 @@ def _read_owner_marker(root: Path, marker_name: str) -> str | None:
         os.close(descriptor)
 
 
+def _changed_target(dest: Path) -> click.ClickException:
+    """Return the refusal for an entry that appeared during publication."""
+    return click.ClickException(
+        "The apply target changed while apply prepared its publication: "
+        f"{dest}. Re-run 'quickscale apply'."
+    )
+
+
 def _put_back(quarantine: Path, path: Path) -> None:
     """Restore a quarantined replacement without clobbering a new occupant."""
     try:
@@ -248,6 +266,8 @@ _PROBE_NAME = re.compile(r"\.qs-probe-[0-9a-f]{16}\Z")
 _PUBLISH_NAME = re.compile(r"\.qs-publish-[0-9a-f]{16}\Z")
 _DISCARD_NAME = re.compile(r"\.qs-discard-[0-9a-f]{16}\Z")
 _OWNER_NAME = re.compile(r"\.qs-owner-[0-9a-f]{12}\Z")
+_OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}\Z")
+_FIFO_NAME = re.compile(r"\.qs-fifo-[0-9a-f]{16}\Z")
 
 
 def _empty_apply_shape(entry: Path) -> bool:
@@ -266,8 +286,13 @@ def _empty_apply_shape(entry: Path) -> bool:
     )
 
 
+def _valid_owner_token(token: str) -> bool:
+    """Return whether *token* is the empty crash marker or a written token."""
+    return token == "" or _OWNER_TOKEN.fullmatch(token) is not None
+
+
 def _owned_marker(entry: Path) -> tuple[str, str] | None:
-    """Return the marker name and token when the directory holds only it."""
+    """Return a valid marker name and token when the directory holds only it."""
     try:
         children = list(entry.iterdir())
     except OSError:
@@ -283,60 +308,92 @@ def _owned_marker(entry: Path) -> tuple[str, str] | None:
         return None
     if not stat.S_ISREG(info.st_mode):
         return None
-    return marker.name, _read_owner_marker(entry, marker.name) or ""
+    token = _read_owner_marker(entry, marker.name)
+    if token is None or not _valid_owner_token(token):
+        return None
+    return marker.name, token
 
 
 def _stale_apply_entry(
     entry: Path,
-) -> tuple[str | None, str | None] | None:
-    """Return the owner proof for a recognised stale apply entry.
+) -> tuple[str, str | None, str | None] | None:
+    """Return the shape and owner proof for a recognised stale apply entry.
 
-    ``None`` means the entry is not apply-owned.  ``(None, None)`` is a
-    recognised apply-owned empty directory with no marker.
+    ``None`` means the entry is not apply-owned.  The recognised shapes are
+    the exact forms publication creates: an empty probe (or one holding only
+    its empty ``source``/``destination`` children), an empty staging directory
+    before its marker exists, a staging directory holding one valid owner
+    marker, and a quarantine holding either of those.  A directory with any
+    other payload is not apply-owned and is preserved.
     """
     try:
+        if _FIFO_NAME.fullmatch(entry.name):
+            info = os.lstat(entry)
+            return ("fifo", None, None) if stat.S_ISFIFO(info.st_mode) else None
         if not entry.is_dir() or entry.is_symlink():
             return None
         if _PROBE_NAME.fullmatch(entry.name):
-            return (None, None) if _empty_apply_shape(entry) else None
-        if _PUBLISH_NAME.fullmatch(entry.name) or _DISCARD_NAME.fullmatch(entry.name):
+            return ("probe", None, None) if _empty_apply_shape(entry) else None
+        if _PUBLISH_NAME.fullmatch(entry.name):
             marker = _owned_marker(entry)
             if marker is not None:
-                return marker
-            return (None, None) if _empty_apply_shape(entry) else None
+                return ("marker", *marker)
+            try:
+                children = list(entry.iterdir())
+            except OSError:
+                return None
+            return ("empty", None, None) if not children else None
+        if _DISCARD_NAME.fullmatch(entry.name):
+            marker = _owned_marker(entry)
+            if marker is not None:
+                return ("marker", *marker)
+            if _empty_apply_shape(entry):
+                try:
+                    has_children = any(entry.iterdir())
+                except OSError:
+                    return None
+                return ("probe", None, None) if has_children else ("empty", None, None)
     except OSError:
         return None
     return None
 
 
-def _remove_stale_apply_staging(output_path: Path) -> None:
-    """Remove apply-owned probe/staging entries left by a cancelled run."""
+def _stale_shape_still_matches(
+    entry: Path,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> bool:
+    """Re-prove the recognised shape on the object moved into quarantine."""
     try:
-        entries = list(output_path.iterdir())
+        if shape == "marker":
+            if marker_name is None or token is None:
+                return False
+            return _owned_marker(entry) == (marker_name, token)
+        if shape == "probe":
+            return _empty_apply_shape(entry)
+        if shape == "empty":
+            return not any(entry.iterdir())
     except OSError:
-        return
-    for entry in entries:
-        recognised = _stale_apply_entry(entry)
-        if recognised is None:
-            continue
-        marker_name, token = recognised
-        try:
-            info = os.lstat(entry)
-        except OSError:
-            continue
-        identity = (info.st_dev, info.st_ino)
-        removed = _discard_private_directory(
-            entry,
-            token,
-            marker_name,
-            identity=identity,
-        )
-        if not removed or os.path.lexists(entry):
-            raise click.ClickException(
-                "Could not remove apply-owned staging left by an interrupted "
-                f"run: {entry} (or its .qs-discard-* quarantine). Re-run "
-                "'quickscale apply' or remove it manually."
-            )
+        return False
+    return False
+
+
+def _remove_stale_apply_staging(
+    output_path: Path,
+    verify: Callable[[], None] | None = None,
+    expected_identity: tuple[int, int] | None = None,
+) -> None:
+    """Remove apply-owned probe/staging entries left by a cancelled run."""
+    _stale.remove_stale_apply_staging(
+        output_path,
+        verify,
+        expected_identity,
+        classify=_stale_apply_entry,
+        discard_directory=_discard_private_directory,
+        discard_fifo=_unlink_stale_fifo,
+        shape_matches=_stale_shape_still_matches,
+    )
 
 
 def _unlink_owned(
@@ -393,16 +450,20 @@ def _discard_private_directory(
     token: str | None = None,
     marker_name: str | None = None,
     identity: tuple[int, int] | None = None,
+    verify_shape: Callable[[Path], bool] | None = None,
 ) -> bool:
     """Remove a private build tree, opening read-only directories first.
 
     With *token* the owner marker must still match, and with *identity* the
     root inode must still match, so a directory another writer replaced before
-    the check is preserved.  The quarantine rename and the descriptor-bound
-    removal keep destructive work on the checked object.  A same-uid writer
-    that replaces the random quarantine name after that check is outside this
-    contract (see the module docstring).  Symbolic links are never followed
-    when widening modes, so a backed-up link cannot change its referent.
+    the check is preserved.  With *verify_shape* the moved object's recognised
+    shape is proved once more after the quarantine rename, so a payload added
+    after classification is put back rather than deleted.  The quarantine
+    rename and the descriptor-bound removal keep destructive work on the
+    checked object.  A same-uid writer that replaces the random quarantine name
+    after that check is outside this contract (see the module docstring).
+    Symbolic links are never followed when widening modes, so a backed-up link
+    cannot change its referent.
     """
     if token is not None:
         if marker_name is None or _read_owner_marker(root, marker_name) != token:
@@ -448,6 +509,9 @@ def _discard_private_directory(
     try:
         verified_info = os.fstat(descriptor)
         if (verified_info.st_dev, verified_info.st_ino) != expected_identity:
+            _put_back(quarantine, root)
+            return False
+        if verify_shape is not None and not verify_shape(quarantine):
             _put_back(quarantine, root)
             return False
         try:
@@ -527,149 +591,12 @@ def _create_private_directory(
     )
 
 
-def _target_entry_snapshot(
-    output_path: Path,
-) -> tuple[tuple[str, int, int], ...]:
-    """Return every admitted target entry's relative path and inode identity."""
-
-    def _raise_walk_error(error: OSError) -> None:
-        raise error
-
-    entries: list[tuple[str, int, int]] = []
-    try:
-        for directory, dirnames, filenames in os.walk(
-            output_path,
-            followlinks=False,
-            onerror=_raise_walk_error,
-        ):
-            base = Path(directory)
-            for name in filenames + dirnames:
-                path = base / name
-                info = os.lstat(path)
-                entries.append(
-                    (
-                        str(path.relative_to(output_path)),
-                        info.st_dev,
-                        info.st_ino,
-                    )
-                )
-    except OSError as error:
-        raise click.ClickException(
-            f"Failed to inspect the apply target {output_path}: {error}"
-        ) from error
-    return tuple(sorted(entries))
-
-
-def _tree_identities(root: Path) -> dict[str, tuple[int, int]]:
-    """Return every entry path below *root* and its inode identity."""
-
-    def _raise_walk_error(error: OSError) -> None:
-        raise error
-
-    identities: dict[str, tuple[int, int]] = {}
-    for directory, dirnames, filenames in os.walk(
-        root,
-        followlinks=False,
-        onerror=_raise_walk_error,
-    ):
-        base = Path(directory)
-        for name in filenames + dirnames:
-            path = base / name
-            info = os.lstat(path)
-            identities[str(path.relative_to(root))] = (
-                info.st_dev,
-                info.st_ino,
-            )
-    return identities
-
-
-def _tree_paths(root: Path) -> tuple[str, ...]:
-    """Return every entry path below *root*, failing on an unreadable subtree."""
-
-    def _raise_walk_error(error: OSError) -> None:
-        raise error
-
-    paths: list[str] = []
-    for directory, dirnames, filenames in os.walk(
-        root,
-        followlinks=False,
-        onerror=_raise_walk_error,
-    ):
-        base = Path(directory)
-        for name in filenames + dirnames:
-            paths.append(str((base / name).relative_to(root)))
-    return tuple(sorted(paths))
-
-
-def _verify_backup_paths(
-    backup_dir: Path,
-    output_path: Path,
-    snapshot: tuple[tuple[str, int, int], ...],
-    preserved_name: str | None,
-) -> None:
-    """Prove the backup holds exactly the admitted inodes, no later arrival."""
-    expected = {path: (dev, ino) for path, dev, ino in snapshot}
-    expected.pop(".quickscale", None)
-    expected.pop(".quickscale/state.lock", None)
-    if preserved_name is not None:
-        expected.pop(preserved_name, None)
-    try:
-        actual = _tree_identities(backup_dir)
-    except OSError as error:
-        raise click.ClickException(
-            f"Failed to inspect the backup of {output_path}: {error}"
-        ) from error
-    actual.pop(".quickscale", None)
-    if actual != expected:
-        raise _BackupChangedError(
-            "The apply target changed while apply backed it up: "
-            f"{output_path}. Re-run 'quickscale apply'."
-        )
-    allowed_top = {".quickscale"}
-    if preserved_name is not None:
-        allowed_top.add(preserved_name)
-    try:
-        residual = list(output_path.iterdir())
-        state_residual = (
-            list((output_path / ".quickscale").iterdir())
-            if (output_path / ".quickscale").is_dir()
-            else []
-        )
-    except OSError as error:
-        raise click.ClickException(
-            f"Failed to inspect the apply target {output_path}: {error}"
-        ) from error
-    if any(entry.name not in allowed_top for entry in residual) or any(
-        entry.name != "state.lock" for entry in state_residual
-    ):
-        raise _BackupChangedError(
-            "The apply target changed while apply backed it up: "
-            f"{output_path}. Re-run 'quickscale apply'."
-        )
-
-
-def _verify_target_entry_snapshot(
-    output_path: Path,
-    snapshot: tuple[tuple[str, int, int], ...],
-) -> None:
-    """Refuse when an entry arrived while the project was rendered."""
-    if _target_entry_snapshot(output_path) != snapshot:
-        raise click.ClickException(
-            "The apply target changed while apply prepared its publication: "
-            f"{output_path}. Re-run 'quickscale apply'."
-        )
-
-
 class _ModeRestorationError(click.ClickException):
     """A moved directory could not be returned to its original mode."""
 
 
 class _MoveRefusedError(click.ClickException):
     """A move was refused because the public entry changed; rollback may run."""
-
-
-class _BackupChangedError(click.ClickException):
-    """The backup no longer matches the admitted entries; move it back."""
 
 
 def _accept_or_put_back(
@@ -702,6 +629,88 @@ def _reconcile_move(
         _put_back(destination, source)
 
 
+def _unlink_stale_fifo(root: Path, identity: tuple[int, int]) -> bool:
+    """Unlink a verified apply-owned FIFO without leaving a quarantine."""
+    try:
+        info = os.lstat(root)
+    except OSError:
+        return False
+    if (info.st_dev, info.st_ino) != identity or not stat.S_ISFIFO(info.st_mode):
+        return False
+    try:
+        os.unlink(root)
+    except OSError:
+        return False
+    return True
+
+
+def _private_temp_parent(parent: Path) -> Path:
+    """Keep private restore names where stale cleanup can see them."""
+    return parent.parent if parent.name == ".quickscale" else parent
+
+
+def _install_fifo_copy(
+    source: Path,
+    dest: Path,
+    installed: list[tuple[Path, tuple[int, int], bool]],
+    source_info: os.stat_result,
+) -> None:
+    """Recreate a FIFO privately, then publish it with its recorded mode."""
+    mode = stat.S_IMODE(source_info.st_mode)
+    for _attempt in range(8):
+        temporary = (
+            _private_temp_parent(dest.parent) / f".qs-fifo-{secrets.token_hex(8)}"
+        )
+        identity: tuple[int, int] | None = None
+        try:
+            try:
+                os.mkfifo(temporary, 0o600)
+            except FileExistsError:
+                continue
+            # chmod is not affected by the process umask, so an owner-read-
+            # masking umask cannot leave an unprepared FIFO at the live name.
+            os.chmod(temporary, 0o600)
+            descriptor = os.open(
+                temporary,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+            try:
+                info = os.fstat(descriptor)
+                if not stat.S_ISFIFO(info.st_mode):
+                    raise _changed_target(dest)
+                identity = (info.st_dev, info.st_ino)
+                try:
+                    os.fchmod(descriptor, mode)
+                except OSError as error:
+                    raise click.ClickException(
+                        "Restored the FIFO but could not apply its mode: "
+                        f"{dest}: {error}. The original file remains in the backup."
+                    ) from error
+            finally:
+                os.close(descriptor)
+            try:
+                _rename_no_replace(temporary, dest)
+            except FileExistsError as error:
+                raise _changed_target(dest) from error
+            except OSError as error:
+                raise _changed_target(dest) from error
+            installed.append((dest, identity, False))
+            return
+        except BaseException:
+            # Before the FIFO is opened and identified, the name is not proved
+            # ours: a pre-existing occupant must survive, and a FIFO this run
+            # created stays as a recognised retry entry instead of being
+            # unlinked by pathname.
+            if identity is not None:
+                _unlink_stale_fifo(temporary, identity)
+            raise
+    raise OSError(
+        errno.EEXIST,
+        "could not create a private FIFO restore copy",
+        str(dest.parent),
+    )
+
+
 def _move_owned_item(source: Path, destination: Path) -> None:
     """Move an apply-owned entry with an atomic rename and identity check.
 
@@ -725,63 +734,18 @@ def _move_owned_item(source: Path, destination: Path) -> None:
             f"changed: {source}."
         )
     try:
-        try:
-            _rename_no_replace(source, destination)
-        except FileExistsError as error:
-            raise _MoveRefusedError(
-                f"The apply destination is occupied: {destination}."
-            ) from error
+        _rename_no_replace(source, destination)
+    except FileExistsError as error:
+        # The rename was refused before it moved anything, so the destination
+        # still belongs to the other writer and there is nothing to reconcile.
+        raise _MoveRefusedError(
+            f"The apply destination is occupied: {destination}."
+        ) from error
+    except BaseException:
+        _reconcile_move(source, destination, identity)
+        raise
+    try:
         _accept_or_put_back(source, destination, identity)
     except BaseException:
         _reconcile_move(source, destination, identity)
         raise
-
-
-def _restore_backup_by_move(
-    backup_dir: Path,
-    output_path: Path,
-    verify: Callable[[], None] | None = None,
-) -> None:
-    """Move a rejected backup's originals back, re-proving ownership first.
-
-    Any ownership loss leaves the remaining backup untouched; the caller
-    reports its path.
-    """
-    for item in backup_dir.iterdir():
-        if verify is not None:
-            verify()
-        if item.name == ".quickscale" and item.is_dir():
-            target = output_path / ".quickscale"
-            target.mkdir(exist_ok=True)
-            for child in item.iterdir():
-                if verify is not None:
-                    verify()
-                if child.name == "state.lock":
-                    continue
-                _move_owned_item(child, target / child.name)
-            try:
-                item.rmdir()
-            except OSError:
-                pass
-            continue
-        _move_owned_item(item, output_path / item.name)
-
-
-def _restore_backup_by_move_or_refuse(
-    backup_dir: Path,
-    output_path: Path,
-    verify: Callable[[], None] | None = None,
-) -> None:
-    """Move a rejected backup back, reporting a blocked restore."""
-    try:
-        _restore_backup_by_move(backup_dir, output_path, verify)
-    except click.ClickException as error:
-        raise click.ClickException(
-            "The apply target changed while restoring; the entries not yet "
-            f"restored remain in {backup_dir}."
-        ) from error
-    except Exception as error:
-        raise click.ClickException(
-            "The apply target changed while restoring; the entries not yet "
-            f"restored remain in {backup_dir}."
-        ) from error

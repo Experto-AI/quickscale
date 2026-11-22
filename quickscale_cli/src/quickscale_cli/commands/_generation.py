@@ -19,9 +19,6 @@ import click
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
-from quickscale_core.schema.state_schema import (
-    QuickScaleState,
-)
 
 # AF6 Phase 2 — core step bodies
 
@@ -31,6 +28,10 @@ import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation_files as _files
 from quickscale_cli.commands._generation_files import (
     _verify_publication_lock as _verify_publication_lock,
+)
+from quickscale_cli.commands._generation_target import (
+    _check_output_directory as _check_output_directory,
+    _target_is_publishable_empty as _target_is_publishable_empty,
 )
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._operation_admission as _operation_admission
@@ -143,41 +144,6 @@ def _display_config_summary(qs_config: QuickScaleConfig) -> None:
     )
 
 
-def _check_output_directory(
-    output_path: Path, existing_state: QuickScaleState | None, force: bool
-) -> None:
-    """Check if output directory is valid and handle existing content."""
-    if not output_path.exists() or not any(output_path.iterdir()):
-        click.echo(f"\n📁 Output directory: {output_path}")
-        return
-
-    if existing_state is not None:
-        click.echo(f"\n📁 Existing project detected: {output_path}")
-        click.echo("   Performing incremental apply (only changes will be made)")
-        return
-
-    if _target_is_publishable_empty(output_path, allow_config=True):
-        click.echo(f"\n📁 Output directory: {output_path}")
-        return
-
-    if not force:
-        click.secho(
-            f"\n❌ Directory already exists and is not empty: {output_path}",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "   Use --force to overwrite or remove the directory first",
-            err=True,
-        )
-        raise click.Abort()
-    else:
-        click.secho(
-            f"\n⚠️  --force: Will overwrite existing content in {output_path}",
-            fg="yellow",
-        )
-
-
 def _generate_new_project(
     qs_config: QuickScaleConfig,
     output_path: Path,
@@ -213,37 +179,22 @@ def _generate_new_project(
     )
 
 
-def _target_is_publishable_empty(
+def _require_created_target_identity(
     output_path: Path,
-    *,
-    allow_config: bool = False,
-) -> bool:
-    """Return whether the target holds only apply's own bookkeeping.
-
-    Allowed: ``.quickscale`` (state lock only), apply-owned stale
-    probe/staging entries, and with *allow_config* the user-owned YAML.
-    """
+    created_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse when the fresh target is no longer the directory apply created."""
+    if created_identity is None:
+        return
     try:
-        entries = list(output_path.iterdir())
+        same_directory = _files._directory_identity(output_path) == created_identity
     except OSError:
-        return False
-    for entry in entries:
-        if allow_config and entry.name == "quickscale.yml":
-            if entry.is_file() and not entry.is_symlink():
-                continue
-            return False
-        if entry.name == ".quickscale" and entry.is_dir() and not entry.is_symlink():
-            try:
-                children = list(entry.iterdir())
-            except OSError:
-                return False
-            if any(child.name != "state.lock" for child in children):
-                return False
-            continue
-        if _files._stale_apply_entry(entry) is not None:
-            continue
-        return False
-    return True
+        same_directory = False
+    if not same_directory:
+        raise click.ClickException(
+            "The apply target changed while apply prepared its publication: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
 
 
 def _refuse_changed_fresh_target(
@@ -251,13 +202,8 @@ def _refuse_changed_fresh_target(
     created_identity: tuple[int, int] | None,
 ) -> None:
     """Refuse publishing into a fresh target another owner has written to."""
-    if created_identity is None:
-        return
-    try:
-        same_directory = _files._directory_identity(output_path) == created_identity
-    except OSError:
-        same_directory = False
-    if not same_directory or not _target_is_publishable_empty(output_path):
+    _require_created_target_identity(output_path, created_identity)
+    if not _target_is_publishable_empty(output_path):
         raise click.ClickException(
             "The apply target changed while apply prepared its publication: "
             f"{output_path}. Re-run 'quickscale apply'."
@@ -287,10 +233,17 @@ def _publish_staged_project(
             f"The apply target is not a directory: {output_path}"
         )
     if output_path.exists():
+        project_identity = _files._directory_identity(output_path)
         if apply_lock is not None:
+            # The caller admitted this target under the same held lock before
+            # handing it over; cleanup runs only after that proof.
             _verify_publication_lock(apply_lock, output_path)
             _files._require_atomic_publication(output_path)
-            _files._remove_stale_apply_staging(output_path)
+            _files._remove_stale_apply_staging(
+                output_path,
+                verify=lambda: _verify_publication_lock(apply_lock, output_path),
+                expected_identity=project_identity,
+            )
             _publish_existing_project(
                 qs_config,
                 output_path,
@@ -305,10 +258,16 @@ def _publish_staged_project(
         lock = _apply_lock._acquire_apply_lock(output_path)
         try:
             _verify_publication_lock(lock, output_path)
-            _files._require_atomic_publication(output_path)
-            _files._remove_stale_apply_staging(output_path)
             if admit is not None:
+                # Admission proves no sibling record and refreshes the
+                # snapshot before any destructive cleanup.
                 admit()
+            _files._require_atomic_publication(output_path)
+            _files._remove_stale_apply_staging(
+                output_path,
+                verify=lambda: _verify_publication_lock(lock, output_path),
+                expected_identity=project_identity,
+            )
             _publish_existing_project(
                 qs_config,
                 output_path,
@@ -478,10 +437,15 @@ def _publish_new_target(
 
         try:
             _verify()
-            _files._require_atomic_publication(output_path)
-            _files._remove_stale_apply_staging(output_path)
+            _require_created_target_identity(output_path, created_identity)
             if admit is not None:
                 admit()
+            _files._require_atomic_publication(output_path)
+            _files._remove_stale_apply_staging(
+                output_path,
+                verify=_verify,
+                expected_identity=created_identity,
+            )
             _refuse_changed_fresh_target(output_path, created_identity)
             if post_generation_check is not None:
                 post_generation_check()
@@ -709,17 +673,22 @@ def _swap_generated_project(
             f"{error} The original files remain in {backup_dir}."
         ) from error
     except Exception as error:
-        # Backup phase failed — move whatever was moved back, re-proving
-        # ownership first.
+        # Backup phase failed — restore whatever was moved back from the
+        # retained copy, re-proving ownership first.
         try:
-            _files._restore_backup_by_move_or_refuse(backup_dir, output_path, _verify)
+            _files._restore_backup_after_failure(
+                backup_dir, output_path, verify=_verify, no_overwrite=True
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise click.Abort() from error
     except BaseException:
-        # A cancellation must still move the originals back before it escapes.
+        # A cancellation must still restore the originals from the retained
+        # copy before it escapes.
         try:
-            _files._restore_backup_by_move_or_refuse(backup_dir, output_path, _verify)
+            _files._restore_backup_after_failure(
+                backup_dir, output_path, verify=_verify, no_overwrite=True
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise
@@ -736,15 +705,20 @@ def _swap_generated_project(
         _verify()
     except _files._BackupChangedError as error:
         try:
-            _files._restore_backup_by_move_or_refuse(backup_dir, output_path, _verify)
+            _files._restore_backup_after_failure(
+                backup_dir, output_path, verify=_verify, no_overwrite=True
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise click.Abort() from error
     except Exception as error:
-        # No staged file was installed yet: move the originals back without
-        # deleting files another writer added after the backup.
+        # No staged file was installed yet: restore the originals from the
+        # retained copy without deleting files another writer added after the
+        # backup.
         try:
-            _files._restore_backup_by_move_or_refuse(backup_dir, output_path, _verify)
+            _files._restore_backup_after_failure(
+                backup_dir, output_path, verify=_verify, no_overwrite=True
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         if isinstance(error, click.ClickException):
@@ -752,7 +726,9 @@ def _swap_generated_project(
         raise click.Abort() from error
     except BaseException:
         try:
-            _files._restore_backup_by_move_or_refuse(backup_dir, output_path, _verify)
+            _files._restore_backup_after_failure(
+                backup_dir, output_path, verify=_verify, no_overwrite=True
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise

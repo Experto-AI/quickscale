@@ -53,6 +53,8 @@ from quickscale_core.apply import (
     build_apply_intent,
 )
 
+_VALID_OWNER_TOKEN = "aB3dEfGhIjKlMnOpQrStUv"
+
 
 def _seed_update_journal(project: Path) -> None:
     """Write a valid update journal that names one module target."""
@@ -2480,6 +2482,77 @@ def test_atomic_probe_runs_after_the_target_lock(
     assert order == ["lock", "probe"]
 
 
+def test_admission_refusal_leaves_stale_entries_untouched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleanup waits for locked admission; a refusal preserves stale entries."""
+    project = tmp_path / "project"
+    project.mkdir()
+    probe = project / ".qs-probe-aaaaaaaaaaaaaaaa"
+    probe.mkdir()
+
+    def refuse_admission() -> None:
+        raise click.ClickException("pending module update")
+
+    monkeypatch.setattr(_generation, "_publish_existing_project", lambda *a, **k: None)
+
+    with pytest.raises(click.ClickException, match="pending module update"):
+        _generation._publish_staged_project(
+            SimpleNamespace(),
+            project,
+            False,
+            apply_lock=None,
+            admit=refuse_admission,
+            post_generation_check=None,
+            pre_publish_check=None,
+        )
+
+    assert probe.is_dir()
+
+
+def test_fresh_target_replacement_before_cleanup_keeps_its_entries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successor lock on a replacement target never authorizes its cleanup."""
+    target = tmp_path / "proj"
+    moved = tmp_path / "proj-moved"
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    def replace_then_lock(project: Path) -> _AdvisoryLock:
+        project.rename(moved)
+        project.mkdir()
+        (project / "sentinel.txt").write_text("keep\n")
+        (project / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+        lock = _AdvisoryLock(project, operation="successor")
+        lock.acquire()
+        return lock
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(
+        _generation._apply_lock,
+        "_acquire_apply_lock",
+        replace_then_lock,
+    )
+
+    with pytest.raises(click.ClickException, match="changed while apply prepared"):
+        _generation._publish_new_target(
+            SimpleNamespace(project=SimpleNamespace(slug="proj")),
+            target,
+            admit=None,
+            pre_publish_check=None,
+        )
+
+    assert (target / "sentinel.txt").read_text() == "keep\n"
+    assert (target / ".qs-probe-aaaaaaaaaaaaaaaa").is_dir()
+    assert moved.is_dir()
+
+
 def test_empty_target_generates_before_locking(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2543,7 +2616,7 @@ def test_public_apply_retries_past_a_stale_probe_and_staging(
     (target / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
     staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
     staged.mkdir()
-    (staged / ".qs-owner-cccccccccccc").write_text("token")
+    (staged / ".qs-owner-cccccccccccc").write_text(_VALID_OWNER_TOKEN)
     _write_simple_config(tmp_path / "quickscale.yml")
 
     def fake_generate(_config: object, output: Path) -> bool:
@@ -3341,7 +3414,7 @@ def test_public_apply_refuses_a_replacement_between_staged_moves(
     )
 
     assert result.exit_code != 0
-    assert "not yet restored remain" in result.output
+    assert "original files remain" in result.output
     assert (replacement / "sentinel.txt").read_text() == "replacement\n"
     assert not (replacement / "manage.py").exists()
     assert not (replacement / "second.py").exists()
@@ -3396,7 +3469,7 @@ def test_public_apply_never_rolls_back_into_a_replacement(
     )
 
     assert result.exit_code != 0
-    assert "not yet restored remain" in result.output
+    assert "original files remain" in result.output
     assert (replacement / "sentinel.txt").read_text() == "replacement\n"
     assert not (replacement / "first.txt").exists()
     assert not (replacement / "manage.py").exists()
