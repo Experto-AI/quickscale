@@ -37,10 +37,13 @@ references identify source findings, not evidence that their proposed checks hav
     PostgreSQL/browser/Docker integration). Most queued work is here. This is not permission for an
     incompatible transition.
   - **Agent.** Deliver every task, Tier 2-full included, with Adaptive-mini: its scouts cover the
-    discovery and its plan covers the planning. Do not route a task to the full Adaptive root; put
-    the task's **Gate** line in the prompt so the tier checks still run.
+    discovery and its plan covers the planning. Do not route a task to the full Adaptive root. The
+    dispatch prompt makes the task's **Gate** line Adaptive-mini's full gate, so the tier checks
+    still run. A delivery merges back only after a clean review. A blocked cycle leaves its delta
+    unmerged in the track worktree and records each open finding in the task body as a closure
+    criterion.
   - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
-    that discovery pushes there stops under the risk stop rule and is split, not escalated.
+    that discovery pushes there is split under the risk stop rule, not escalated or abandoned.
     Ticket umbrellas with multiple slices are not executable tasks; dispatch
     one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
 - **Plan first.** A task marked **Plan first** must settle a design, contract or placement before
@@ -49,8 +52,10 @@ references identify source findings, not evidence that their proposed checks hav
   SA526 has), then stops for review. The second implements from that plan. A choice that belongs to
   the user is never settled inside a plan; it goes to its own decision ticket.
 - **Risk stop rule.** If discovery finds a serious data-loss, authorization or irreversible-transition
-  risk, stop that mutation and split out bounded evidence or compatible work before rescheduling.
-  Never relabel a high-risk change to fit this roadmap.
+  risk, leave that mutation undone: deliver the bounded evidence or compatible part as this
+  dispatch's slice and queue the rest as its own task. More files than the ticket names is not such
+  a risk; deliver, or split under **Slice size**. A dispatch never stops empty-handed on discovery
+  alone. Never relabel a high-risk change to fit this roadmap.
 - **Never authorized by a ticket:** blind destructive conversion, rewriting frozen migration history,
   live purge/replay cutover, automatic history backfill, generic orphan deletion, or deletion of the
   only recoverable copy of data. Cleanup may delete only what it can prove it owns.
@@ -189,10 +194,9 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA502 | Apply both documented coverage floors in required CI | 2 | — | Required |
-| SA542 | Build coordinated release distributions from the declared roster | 2 | SA502 | Required |
+| SA542 | Build coordinated release distributions from the declared roster | 2 | — | Required |
 | SA543 | Unify dependency metadata preparation for coordinated builds | 2 | SA542 | Required |
-| SA565 | Use the rendered lint proof in the tag gate | 2 | SA502 | Required |
+| SA565 | Use the rendered lint proof in the tag gate | 2 | — | Required |
 | SA544 | Make the hosted build and install smoke consume one release candidate | 2 | SA543, SA565 | Required |
 | SA545 | Bind manual publication to the verified candidate | 2 | SA544 | Required |
 | SA546 | Reconcile publication against exact indexed bytes | 2 | SA544 | Required |
@@ -282,25 +286,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA542 → SA543 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA526 → SA575 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA486 (Track 1), SA526 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | yes: no open dependency | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | in progress in `quickscale-wt-track2` (dirty tree) | — | release tier (shared CI) | after review, serialized queue | — |
+| 1 | SA486 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 2 | SA542 | in progress in `quickscale-wt-track2` (SA502) | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
-| 4 | SA526 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 4 | SA526 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -418,10 +422,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA486 — Read launcher env checks and env names through the package. Tier 2-full, Track 1.**
   Before migration. **Scope** The hard-coded `critical_vars` lists in the launchers and the remaining QuickScale env
   reads in the settings templates become runtime calls, so a rename touches the package, not every
-  project. **Files** `start.sh.j2`, `predeploy.sh.j2`, `base.py.j2`/`production.py.j2`, a runtime
-  env module, `project_contract.yml`. **Acceptance** No user-owned generated file names
-  `QS_RUNTIME_DB_URL`; renaming it in a scratch branch touches no template (paper probe recorded in
-  the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
+  project's code. The operator interface keeps naming the variables it asks the operator to set:
+  `.env.example`, the Compose environment, README/OPERATIONS and test fixtures that set them. The
+  privileged/runtime database split is unchanged. **Files** `start.sh.j2`, `predeploy.sh.j2`,
+  `base.py.j2`/`production.py.j2`/`local.py.j2`, a runtime env module, `project_contract.yml`.
+  **Acceptance** No generated launcher or settings file names `QS_RUNTIME_DB_URL`; renaming it in a
+  scratch branch touches no launcher or settings template, only the operator interface above (paper
+  probe recorded in the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
@@ -655,23 +662,19 @@ deletion is operator-gated.
 
 #### Publication proof
 
-- [ ] **SA502 — Apply both documented coverage floors in required CI. Tier 2-full, Track 2.**
-  Before publication. **Ownership** Make coverage gate and hosted CI/publish coverage entry points.
-  **Scope and acceptance** Reuse one dual-floor check everywhere. Exercise a passing aggregate with
-  a below-floor file across required contexts.
-  **Audit** T `coverage-policy-context-parity`. **Dependencies** —.
+- [x] **SA502 — Apply both documented coverage floors in required CI.**
 
 - [ ] **SA542 — Build coordinated release distributions from the declared roster. Tier 2-full, Track 2.**
   Before publication. **Ownership** Make build and shared release roster. **Scope and acceptance**
   Derive full build dispatch from the roster. Add or remove a fixture distribution and verify all
   full entry points follow the same ordered set.
-  **Audit** `coordinated-release-build-roster`. **Dependencies** SA502.
+  **Audit** `coordinated-release-build-roster`. **Dependencies** —.
 
 - [ ] **SA565 — Use the rendered lint proof in the tag gate. Tier 2-fast, Track 2.**
   Before publication. **Ownership** publish.yml and existing rendered frontend proof. **Scope and
   acceptance** Invoke the proof used by branch CI and reject an emitted ESLint-only failure while
   keeping the existing build check.
-  **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** SA502.
+  **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** —.
 
 - [ ] **SA543 — Unify dependency metadata preparation for coordinated builds. Tier 2-full, Track 2.**
   Before publication. **Ownership** scripts/prepare_publish.py and wheel metadata checker. **Scope
@@ -1444,6 +1447,9 @@ Revisit concurrent retention only if a concrete operational need arises after SA
 Keep unattended multi-surface DR
 retry out of scope until a supported retry, a new destination or observed partial progress calls
 for target-bound receipts. Existing scoped commands still report their actual outcome under SA520.
+
+- Six pre-existing files remain below the 80% per-file coverage floor on `v90` (`quickscale_cli/commands/_generation_files.py`, `quickscale_cli/commands/_module_update_ownership.py`, `quickscale_core/_purge_authority_registration.py`, `quickscale_core/_purge_authority_types.py`, `quickscale_core/_recorded_purge_registry.py`, `quickscale_core/purge_authority.py`), so the required coverage stage stays red until their owning Track 3 deliveries (`SA505`+`SA582`, `SA411`, `SA444b`, `SA470`, `SA479`) add the missing tests; `make ci` cannot pass before then. (found in SA502)
+- `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
