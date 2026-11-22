@@ -299,7 +299,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA493 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA565 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
+| 3 | SA505+SA582 | in progress; resume from `4e1cda88` in `quickscale-wt-track3` | yes: resume note `4e1cda88` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
@@ -815,13 +815,16 @@ docstrings, prose and file names only, never behavior.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  **Progress** Checkpoint `dd183260` on `wt-track3`, not merged, green: focused checks.
-  **Closure criteria** An interrupted regular-file copy rollback leaves no retry-blocking
-  `.qs-copy-*` at its close, handoff and unlink boundaries, does not swallow a failed cleanup,
-  preserves the backup and foreign entries, and ordinary retry admission passes; the clean
-  combined review of `01421590..HEAD` passes; the task-tier gate passes with the named pre-existing
-  reds excepted.
-  **Resume** Read `git log -1 dd183260` first. The next delivery reviews `01421590..HEAD` as one
+  **Progress** Checkpoint `4e1cda88` on `wt-track3`, not merged, green: focused checks.
+  **Closure criteria** At every failed-creation and cleanup path, carry the actual retained
+  location and ownership state across inspection errors; if the payload is foreign or cannot be
+  proven ours, revoke the ownership marker at the retained stage; the foreign copy, the occupant
+  and the backup survive retry; the diagnostic names the retained path without recommending its
+  deletion. Distinguish a transient inspection error from a confirmed ownership mismatch: an
+  unchanged owned stage survives with a diagnostic and is removed by ordinary retry without
+  `--force`; a confirmed foreign replacement stays excluded. Then the clean combined review of
+  `01421590..HEAD` and the task-tier gate pass with the named pre-existing reds excepted.
+  **Resume** Read `git log -1 4e1cda88` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
@@ -886,11 +889,11 @@ docstrings, prose and file names only, never behavior.
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
   port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
   clean combined Adaptive-mini review. **Gate** Task tier.
-  **Progress** Checkpoint `dd183260` on `wt-track3`, not merged, green: focused checks.
-  **Closure criteria** The regular-file copy interruption boundary and clean combined review above
-  close SA505 and SA582 together; the task-tier gate passes with the named pre-existing reds
-  excepted.
-  **Resume** Read `git log -1 dd183260` first. The next delivery reviews `01421590..HEAD` as one
+  **Progress** Checkpoint `4e1cda88` on `wt-track3`, not merged, green: focused checks; same
+  copy-cleanup boundaries as SA505.
+  **Closure criteria** SA505's two copy-cleanup criteria and the clean combined review above close
+  SA582 together; the task-tier gate passes with the named pre-existing reds excepted.
+  **Resume** Read `git log -1 4e1cda88` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
 #### Post-release audit work
