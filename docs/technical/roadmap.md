@@ -296,9 +296,9 @@ Next ready work: SA496 (Track 1)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA544 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 2 | SA544 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `76650fc2` in `quickscale-wt-track3` | yes: resume note `76650fc2` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together against criteria frozen on 2026-11-22;
 findings beyond them go to SA586 after release. SA509 shares `_steps.py` and `_context.py`
