@@ -521,8 +521,12 @@ def test_start_sh_refuses_a_gunicorn_logging_override(tmp_path: Path) -> None:
         "--access-logfo %(r)s",
         "--logger-class custom.Logger",
         "--logger-cl custom.Logger",
+        "--logger custom.Logger",
+        "--logg custom.Logger",
+        "--logge custom.Logger",
         "--log-config custom.ini",
         "--log-co custom.ini",
+        "--log-c custom.ini",
     ):
         result = subprocess.run(
             ["bash", str(launcher)],
@@ -534,3 +538,36 @@ def test_start_sh_refuses_a_gunicorn_logging_override(tmp_path: Path) -> None:
 
         assert result.returncode == 2
         assert "GUNICORN_CMD_ARGS" in result.stderr
+
+
+def test_start_sh_logging_guard_uses_token_boundaries() -> None:
+    """The guard refuses whole option tokens and leaves unrelated values alone."""
+    start_sh = _render("start.sh.j2")
+    assert "*[[:space:]]--logg*" in start_sh
+    assert "*--logger*" not in start_sh
+    guard_line = next(
+        line
+        for line in start_sh.splitlines()
+        if line.startswith("if [[") and "GUNICORN_CMD_ARGS" in line
+    )
+    script = f"{guard_line}\n  echo refused\nelse\n  echo accepted\nfi\n"
+
+    refused = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--logg custom.Logger"},
+    )
+    assert refused.returncode == 0
+    assert "refused" in refused.stdout
+
+    accepted = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--name=web--logger"},
+    )
+    assert accepted.returncode == 0
+    assert "accepted" in accepted.stdout

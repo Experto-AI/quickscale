@@ -2075,3 +2075,13 @@ steps:
     title: "Adopt the Gunicorn logging-override refusal"
     adoption_steps:
       - "Compare and manually adopt the current start.sh: before any Django import, it refuses a service-level `GUNICORN_CMD_ARGS` value that carries `--access-logformat`, `--logger-class` or `--log-config` (or an unambiguous abbreviation), because Gunicorn applies that variable after the config file and it would replace the generated access-log policy. Remove those overrides from the service environment instead of weakening the guard. The content check proves the refusal text is present; confirm the active line and one JSON access event under the deployed settings."
+
+  - id: sa493-gunicorn-logging-override-boundary
+    class: manual
+    content_check:
+      path: "start.sh"
+      contains: "*[[:space:]]--logg*"
+    minimum: "0.90.0"
+    title: "Adopt the token-boundary Gunicorn logging-override guard"
+    adoption_steps:
+      - "Compare and manually adopt the current start.sh: the refusal matches `--access-logformat`, `--logger-class` and `--log-config` (and their unambiguous abbreviations such as `--logg`, `--logge`, `--access-logfo` and `--log-c`) only at the start of `GUNICORN_CMD_ARGS` or after whitespace, so a service-level override is refused while an unrelated option value that merely contains the same text remains accepted. Keep the guard active and confirm one JSON access event under the deployed settings; the content check proves the boundary pattern is present, not that the deployment executes it."

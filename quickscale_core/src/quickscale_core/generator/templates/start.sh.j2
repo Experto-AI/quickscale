@@ -19,10 +19,12 @@ if [[ "$#" -gt 0 ]]; then
 fi
 
 # Gunicorn applies GUNICORN_CMD_ARGS after the config file, so a service-level
-# --access-logformat, --logger-class or --log-config (including their
-# unambiguous abbreviations) would replace the generated access-log policy.
-# Refuse the override instead of silently logging raw request targets.
-if [[ "${GUNICORN_CMD_ARGS:-}" == *--access-logfo* || "${GUNICORN_CMD_ARGS:-}" == *--logger* || "${GUNICORN_CMD_ARGS:-}" == *--log-c* ]]; then
+# --access-logformat, --logger-class or --log-config (including every
+# unambiguous abbreviation, such as --logg) would replace the generated
+# access-log policy. Match a whole option token at the start of the string or
+# after whitespace, so an unrelated value that contains the same text is left
+# alone. Refuse the override instead of silently logging raw request targets.
+if [[ "${GUNICORN_CMD_ARGS:-}" == "--access-logfo"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--access-logfo* || "${GUNICORN_CMD_ARGS:-}" == "--logg"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--logg* || "${GUNICORN_CMD_ARGS:-}" == "--log-c"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--log-c* ]]; then
   echo "ERROR: GUNICORN_CMD_ARGS must not override the generated access-log policy" >&2
   exit 2
 fi

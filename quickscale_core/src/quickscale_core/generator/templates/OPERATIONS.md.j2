@@ -127,8 +127,10 @@ project root and let `start.sh` pass `--config ./gunicorn.conf.py`; an inline `-
 or a different config bypasses the policy. Gunicorn applies `GUNICORN_CMD_ARGS` after the config
 file, so `start.sh` refuses a service-level `--access-logformat`, `--logger-class` or
 `--log-config` override (including unambiguous abbreviations) instead of silently logging raw
-request targets. The generated content check verifies the text; after deployment, confirm the
-active `--config` line and one JSON access line.
+request targets. The refusal matches a whole option token at the start of the variable or after
+whitespace, so an unrelated value containing the same text is left alone. The generated content
+check verifies the text; after deployment, confirm the active `--config` line and one JSON access
+line.
 
 ### Verifying the runtime role
 
