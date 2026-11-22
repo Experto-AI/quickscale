@@ -3664,7 +3664,7 @@ class TestBackupServiceHelpers:
             return SimpleNamespace(returncode=1, stdout="boom", stderr="")
 
         monkeypatch.setattr("subprocess.run", failing_run)
-        with pytest.raises(BackupError, match="Command failed: echo ok :: boom"):
+        with pytest.raises(BackupError, match="Command failed: echo \\(exit 1\\)"):
             backup_services._run_shell_command(["echo", "ok"])
 
     def test_run_shell_command_wraps_missing_pg_restore_binary(
