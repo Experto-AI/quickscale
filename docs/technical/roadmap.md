@@ -296,7 +296,7 @@ Next ready work: SA496 (Track 1)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA544 | in progress in `quickscale-wt-track2` (dirty tree) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 2 | SA544 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `76650fc2` in `quickscale-wt-track3` | yes: resume note `76650fc2` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
@@ -611,6 +611,12 @@ deletion is operator-gated.
   acceptance** Build once in an unprivileged job with the canonical metadata prep and a file and
   SHA-256 manifest. Install the exact wheels in an isolated job and verify supported sdists from
   that bundle. Reject mutated or extra artifacts.
+  **Progress** Checkpoint `235a398c` on `wt-track2`, not merged, green: focused checks.
+  **Closure criteria** An independent review of `61fb6baf..HEAD`, checkpoint included, confirms the
+  final sdist entry-point-group/precedence and shell-continuation checks reject the reviewed
+  fixtures; then the release-tier gate passes and the delta merges.
+  **Resume** Read `git log -1 235a398c` first. The next delivery reviews `61fb6baf..HEAD` as one
+  delta, checkpoint included.
   **Audit** `independently-rebuilt-release-candidates` `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
 
 - [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
