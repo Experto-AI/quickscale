@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import subprocess
 import sys
 import textwrap
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -280,6 +282,297 @@ def test_prepare_leaves_unknown_path_deps_alone(
     (pyproject.with_name(pyproject.name + prepare_publish.BACKUP_SUFFIX)).unlink(
         missing_ok=True
     )
+
+
+# ---------------------------------------------------------------------------
+# prepare_pyproject: roster-derived coordinated-dependency policy
+# ---------------------------------------------------------------------------
+
+
+def test_coordinated_packages_follow_the_release_roster() -> None:
+    """The rewrite policy is the roster; no publish-time sibling list remains."""
+    import workspace_packages
+
+    expected = tuple(
+        (package.name, package.distribution)
+        for package in workspace_packages.release_packages()
+    )
+    actual = tuple(
+        (entry.directory, entry.distribution)
+        for entry in prepare_publish.coordinated_packages()
+    )
+    assert actual == expected
+
+
+def test_prepare_rewrites_a_new_roster_sibling_without_a_code_edit(
+    tmp_path: Path,
+) -> None:
+    """A roster member supplied by policy alone joins the rewrite."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../quickscale_core"}
+            quickscale-fixture = {path = "../quickscale_fixture"}
+            """
+        ),
+        encoding="utf-8",
+    )
+    policy = (
+        *prepare_publish.coordinated_packages(),
+        prepare_publish.CoordinatedPackage("quickscale_fixture", "quickscale-fixture"),
+    )
+
+    prepare_publish.prepare_pyproject(
+        "quickscale_cli", pyproject, "0.86.0", coordinated=policy
+    )
+
+    rewritten = pyproject.read_text(encoding="utf-8")
+    assert 'quickscale-core = "^0.86.0"' in rewritten
+    assert 'quickscale-fixture = "^0.86.0"' in rewritten
+    assert "path =" not in rewritten
+
+
+def test_prepare_refuses_a_sibling_path_named_differently_from_the_roster(
+    tmp_path: Path,
+) -> None:
+    """A typoed dependency key cannot ship under the wrong distribution name."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-typo = {path = "../quickscale_core"}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(prepare_publish.PreparePublishError, match="release roster"):
+        prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert 'quickscale-typo = {path = "../quickscale_core"}' in pyproject.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_prepare_refuses_when_a_multiline_string_shadows_the_dependency_table(
+    tmp_path: Path,
+) -> None:
+    """A sample table inside a string cannot stand in for the parsed dependency."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+            description = \"\"\"
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../quickscale_core"}
+            \"\"\"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../quickscale_core"}
+            """
+        ),
+        encoding="utf-8",
+    )
+    original = pyproject.read_text(encoding="utf-8")
+
+    with pytest.raises(prepare_publish.PreparePublishError, match="parses to a path"):
+        prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert pyproject.read_text(encoding="utf-8") == original
+
+
+def test_prepare_rewrites_a_single_quoted_path_dependency(
+    tmp_path: Path,
+) -> None:
+    """A valid single-quoted path form is still a coordinated sibling."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = '../quickscale_core'}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert 'quickscale-core = "^0.86.0"' in pyproject.read_text(encoding="utf-8")
+
+
+def test_prepare_ignores_a_matching_path_outside_the_dependencies_table(
+    tmp_path: Path,
+) -> None:
+    """Only the parsed [tool.poetry.dependencies] table owns the rewrite."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../quickscale_core"}
+
+            [tool.some_plugin]
+            quickscale-core = {path = "../quickscale_core"}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    rewritten = pyproject.read_text(encoding="utf-8")
+    assert rewritten.count('quickscale-core = "^0.86.0"') == 1
+    assert 'quickscale-core = {path = "../quickscale_core"}' in rewritten
+
+
+def test_prepare_refuses_a_coordinated_dependency_outside_its_roster_sibling(
+    tmp_path: Path,
+) -> None:
+    """A coordinated name may only point at its own roster directory."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-core = {path = "../elsewhere"}
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        prepare_publish.PreparePublishError, match="release-roster sibling"
+    ):
+        prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert 'quickscale-core = {path = "../elsewhere"}' in pyproject.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_prepare_preserves_an_existing_coordinated_version_range(
+    tmp_path: Path,
+) -> None:
+    """A maintained range that admits the release is not replaced by staging."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            """\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+
+            [tool.poetry.dependencies]
+            quickscale-core = "^0.86.0"
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    changes = prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+
+    assert changes == []
+    assert 'quickscale-core = "^0.86.0"' in pyproject.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        'quickscale-core = {path = "../quickscale_core"}',
+        'quickscale-core = "^0.86.0"',
+    ],
+)
+def test_staged_range_reaches_a_built_wheel(tmp_path: Path, declaration: str) -> None:
+    """Staging and a real Poetry build emit the supported coordinated range."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    package = pkg_dir / "src" / "quickscale_cli"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    pyproject = pkg_dir / "pyproject.toml"
+    pyproject.write_text(
+        textwrap.dedent(
+            f"""\
+            [project]
+            name = "quickscale-cli"
+            version = "0.86.0"
+            dynamic = ["dependencies"]
+
+            [tool.poetry]
+            packages = [{{include = "quickscale_cli", from = "src"}}]
+
+            [tool.poetry.dependencies]
+            python = ">=3.14,<3.15"
+            {declaration}
+
+            [build-system]
+            requires = ["poetry-core>=2.0,<3.0"]
+            build-backend = "poetry.core.masonry.api"
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    prepare_publish.prepare_pyproject("quickscale_cli", pyproject, "0.86.0")
+    assert "path =" not in pyproject.read_text(encoding="utf-8")
+
+    result = subprocess.run(
+        ["poetry", "build"],
+        cwd=pkg_dir,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+
+    wheel = next((pkg_dir / "dist").glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        metadata = next(
+            archive.read(name)
+            for name in archive.namelist()
+            if name.endswith(".dist-info/METADATA")
+        ).decode("utf-8")
+    assert "Requires-Dist: quickscale-core (>=0.86.0,<0.87.0)" in metadata
 
 
 # ---------------------------------------------------------------------------
