@@ -299,7 +299,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | in progress; resume from `a6d8fe3f` in `quickscale-wt-track1` | yes: resume note `a6d8fe3f` | task tier, generated-project lane | after a clean review of `8f5ecbc8..HEAD`, serialized queue | — |
+| 1 | SA486 | in progress; resume from `f0fbba5c` in `quickscale-wt-track1` | yes: resume note `f0fbba5c` | task tier, generated-project lane | after a clean review of `8f5ecbc8..HEAD`, serialized queue | — |
 | 2 | SA543 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
@@ -430,7 +430,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   the remaining edit is one preflight rule plus its regression, and the next delivery re-reviews
   `8f5ecbc8..HEAD` (31 files, ~1.7k changed lines) as one delta. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
-  **Progress** Checkpoint `a6d8fe3f` on `wt-track1`, not merged, green: focused checks (repo
+  **Progress** Checkpoint `f0fbba5c` on `wt-track1`, not merged, green: focused checks (repo
   `make typecheck` red only at the pre-existing `dr_engine/_lock.py:212`).
   **Closure criteria** One authoritative direct-`DATABASE_URL` lookup rule refuses a module-qualified
   `os.getenv("DATABASE_URL")` and every other `DATABASE_URL` constant used as a call argument,
