@@ -260,8 +260,9 @@ artifact carries:
   (1) in a local or staging run with the production settings, confirm the config loads and one JSON
   access event is emitted; (2) record the contract step from a clean tree; (3) run the plain CLI
   deploy, which refuses until the step is recorded; (4) confirm one live event after promotion.
-- `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
-  migration is pending; Railway gates the deployment on it.
+- `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable, no
+  migration is pending, and, when the database-backed cache is selected, its cache table exists;
+  Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite
   assets; django-vite reads it to resolve each page's island entry, so an image built without it
   fails an island page in production.

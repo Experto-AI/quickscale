@@ -3,10 +3,10 @@
 #
 # Runs the privileged one-shot work BEFORE a new deployment starts: it
 # provisions the restricted runtime role, applies migrations under the
-# superuser DATABASE_URL, and creates the database cache table when REDIS_URL
-# is unset. Railway invokes this through railway.json's
-# deploy.preDeployCommand. A manual deployment runs it once against the target
-# database before the serving container starts.
+# superuser DATABASE_URL, and lets Django's createcachetable create the table
+# for the selected cache backend (a no-op for Redis). Railway invokes this
+# through railway.json's deploy.preDeployCommand. A manual deployment runs it
+# once against the target database before the serving container starts.
 #
 # Never put migrations at container boot: a failed or rolled-back deployment
 # leaves the schema ahead of the old image. A failed pre-deploy command aborts
@@ -117,17 +117,15 @@ echo "✅ Migrations completed successfully"
 echo ""
 
 echo "📋 Step 4/4: Cache table setup"
-# Only needed for DatabaseCache — RedisCache is managed automatically.
-# Select the privileged command and clear the package-owned runtime URL so
+# Django's createcachetable reads the CACHES setting: it creates the table
+# only for the database-backed cache and is a no-op for RedisCache, so the
+# effective backend is the one prerequisite for this step. Select the
+# privileged command and clear the package-owned runtime URL so
 # createcachetable uses the superuser DATABASE_URL (the runtime role has
 # NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-if [[ -z "${REDIS_URL:-}" ]]; then
-    echo "REDIS_URL not set — creating database cache table via superuser DATABASE_URL..."
-    QS_PRIVILEGED_COMMAND=createcachetable env "${runtime_database_url_env_name}=" python manage.py createcachetable
-    echo "✅ Cache table ready"
-else
-    echo "REDIS_URL set — skipping database cache table (using Redis)"
-fi
+echo "Ensuring the cache table for the selected backend (database cache only)..."
+QS_PRIVILEGED_COMMAND=createcachetable env "${runtime_database_url_env_name}=" python manage.py createcachetable
+echo "✅ Cache backend ready"
 echo ""
 
 echo "✅ Pre-deploy bootstrap complete."

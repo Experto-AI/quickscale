@@ -176,9 +176,8 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA495 | Prove effective production bootstrap in readiness | 1 | — | Required |
-| SA496 | Bind image policy to the configured media origin | 1 | SA495 | Required |
-| SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
+| SA496 | Bind image policy to the configured media origin | 1 | — | Required |
+| SA497 | Resolve starter account links from active routes | 1 | — | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
 | SA575 | Document and verify the account and organization restore policy | 4 | — | Required |
@@ -243,7 +242,7 @@ operation or failed release proof that requires early delivery.
 | SA540 | Bind Social cache fill to publication generation | 4 | SA397, SA573 | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | SA397, SA573 | Optional |
 | SA551 | Cache full-page and fragment responses by their actual variants | 1 | SA573, SA397 | Optional |
-| SA552 | Use a bounded report decoder and dependable throttle | 1 | SA495, SA573, SA397 | Optional |
+| SA552 | Use a bounded report decoder and dependable throttle | 1 | SA573, SA397 | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552, SA397 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551, SA397 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
@@ -278,23 +277,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA495 → SA496 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: none ready
+Next ready work: SA496 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA495 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` (SA505+SA582) | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
@@ -349,8 +348,7 @@ remain verification scope with SA476 or SA580 as applicable.
   4's SA575 and are untouched by SA505+SA582. SA509 precedes
   SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
-  SA495 precedes SA497 on generated URL configuration. SA501 precedes the embedded metadata
-  adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
+  SA501 precedes the embedded metadata adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
   file or reads a file another task is changing, add a dependency before running them concurrently.
@@ -414,25 +412,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA493 — Put access output under the shared log policy.**
 
-- [ ] **SA495 — Prove effective production bootstrap in readiness. Tier 2-full, Track 1.**
-  Before migration. **Ownership** generated URLconf, predeploy bootstrap and runtime readiness.
-  **Scope and acceptance** Share the cache bootstrap prerequisite across initialization and
-  readiness. Check missing database-cache table with current migrations, healthy database cache and
-  Redis. Keep process liveness database-free. **Decision** D8.
-  **Audit** T `production-readiness-predeploy-cache` D8. **Dependencies** —.
+- [x] **SA495 — Prove effective production bootstrap in readiness.**
 
 - [ ] **SA496 — Bind image policy to the configured media origin. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated settings and storage runtime policy. **Scope and
   acceptance** Derive the exact allowed origin through the existing settings seam or document a
   required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
   D10.
-  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** SA495.
+  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** —.
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
   acceptance** Resolve enabled account links by name. Test all supported Auth present and absent
   variants on rendered pages.
-  **Audit** T `starter-auth-links-by-route`. **Dependencies** SA495.
+  **Audit** T `starter-auth-links-by-route`. **Dependencies** —.
 
 - [ ] **SA501 — Give the starter landing page an explicit metadata classification. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter home view and generated shell. **Scope and acceptance**
@@ -534,7 +527,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   supported fallback with backend-specific tests. Exercise concurrent no-Redis reports, Redis and
   valid shallow input.
   **Audit** T `ui-client-report-json-depth`,`ui-database-cache-throttle-count-race`. **Dependencies**
-  SA495, SA573, SA397.
+  SA573, SA397.
 
 - [ ] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
   After release. **Ownership** kit browser report handler. **Scope and acceptance** Apply the budget
@@ -614,6 +607,12 @@ deletion is operator-gated.
   acceptance** Build once in an unprivileged job with the canonical metadata prep and a file and
   SHA-256 manifest. Install the exact wheels in an isolated job and verify supported sdists from
   that bundle. Reject mutated or extra artifacts.
+  **Progress** Checkpoint `235a398c` on `wt-track2`, not merged, green: focused checks.
+  **Closure criteria** An independent review of `61fb6baf..HEAD`, checkpoint included, confirms the
+  final sdist entry-point-group/precedence and shell-continuation checks reject the reviewed
+  fixtures; then the release-tier gate passes and the delta merges.
+  **Resume** Read `git log -1 235a398c` first. The next delivery reviews `61fb6baf..HEAD` as one
+  delta, checkpoint included.
   **Audit** `independently-rebuilt-release-candidates` `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
 
 - [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
