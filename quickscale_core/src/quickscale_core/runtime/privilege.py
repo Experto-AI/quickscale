@@ -47,6 +47,13 @@ PRIVILEGE_MODE_SERVING = "serving"
 SERVING_PROCESS_ENV_VAR = "QS_SERVING_PROCESS"
 #: An explicitly scoped operator job selects itself with this variable.
 MAINTENANCE_JOB_ENV_VAR = "QS_MAINTENANCE_JOB"
+#: The one-shot command-mode selectors generated launchers set.
+PRIVILEGED_COMMAND_ENV_VAR = "QS_PRIVILEGED_COMMAND"
+NON_DB_COMMAND_ENV_VAR = "QS_NON_DB_COMMAND"
+#: The non-serving development and test escape hatch.
+BYPASS_RLS_ENV_VAR = "QS_ALLOW_BYPASSRLS"
+#: The restricted runtime-role connection the serving process selects.
+RUNTIME_DATABASE_URL_ENV_VAR = "QS_RUNTIME_DB_URL"
 
 
 class MaintenanceCredentialError(RuntimeError):
@@ -112,13 +119,23 @@ def require_maintenance_credentials(operation: str) -> None:
     )
 
 
+def selected_privileged_command() -> str:
+    """Return the one-shot privileged command selector, or an empty string."""
+    return os.environ.get(PRIVILEGED_COMMAND_ENV_VAR, "")
+
+
+def selected_non_db_command() -> str:
+    """Return the one-shot non-database command selector, or an empty string."""
+    return os.environ.get(NON_DB_COMMAND_ENV_VAR, "")
+
+
 def bypass_rls_enabled() -> bool:
     """Return whether the non-serving ``QS_ALLOW_BYPASSRLS=1`` opt-in is set.
 
     The opt-in is never persisted configuration: the generated launchers set it
     as a one-shot prefix on a development or test command.
     """
-    return os.environ.get("QS_ALLOW_BYPASSRLS") == "1"
+    return os.environ.get(BYPASS_RLS_ENV_VAR) == "1"
 
 
 def bootstrap_command_selected() -> bool:
@@ -132,9 +149,7 @@ def bootstrap_command_selected() -> bool:
     validates the selector value itself and fails closed on an unknown
     privileged command.
     """
-    return bool(
-        os.environ.get("QS_PRIVILEGED_COMMAND") or os.environ.get("QS_NON_DB_COMMAND")
-    )
+    return bool(selected_privileged_command() or selected_non_db_command())
 
 
 def privilege_mode() -> str:
@@ -154,12 +169,12 @@ def privilege_mode() -> str:
     organizations boot guard exempts only ``"privileged"`` and ``"bypass"``;
     every other mode must still fail closed under a BYPASSRLS or SUPERUSER role.
     """
-    privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")
+    privileged_command = selected_privileged_command()
     if privileged_command in PRIVILEGED_COMMANDS:
         return PRIVILEGE_MODE_PRIVILEGED
     if bypass_rls_enabled():
         return PRIVILEGE_MODE_BYPASS
-    if os.environ.get("QS_NON_DB_COMMAND", ""):
+    if selected_non_db_command():
         return PRIVILEGE_MODE_NON_DB
     return PRIVILEGE_MODE_SERVING
 
@@ -179,4 +194,4 @@ def privileged_command_environment(command: str) -> dict[str, str]:
             f"{command!r} is not a sanctioned privileged command. "
             f"Supported values: {supported}."
         )
-    return {"QS_PRIVILEGED_COMMAND": command, "QS_RUNTIME_DB_URL": ""}
+    return {PRIVILEGED_COMMAND_ENV_VAR: command, RUNTIME_DATABASE_URL_ENV_VAR: ""}

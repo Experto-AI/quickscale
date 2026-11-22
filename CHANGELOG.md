@@ -710,6 +710,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `predeploy.sh` creates or updates the runtime role before migrations, and `start.sh` strips
     `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before
     Gunicorn starts; production and local settings select their database URL through one runtime call.
+  - **The generated launcher env checks and settings reads are package-owned.** A fresh project's
+    `start.sh` and `predeploy.sh` ask `quickscale_core.runtime.env` for their critical-variable lists
+    and the restricted runtime database URL's name, and the generated settings read their QuickScale
+    values through the same package, so renaming those names changes the package and the operator
+    interface rather than each generated file; the website-migration preflight refuses a donor that
+    performs a direct `DATABASE_URL` lookup outside the serving-gated selection.
   - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
     track's next item, open dependencies and file overlaps, writes the board's queues, diagram,
     next-ready line and track states back into the roadmap, owns the roadmap consistency controls,

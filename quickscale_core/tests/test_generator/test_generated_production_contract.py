@@ -100,7 +100,7 @@ def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> Non
         line for line in output.splitlines() if "python manage.py migrate" in line
     )
     assert "QS_PRIVILEGED_COMMAND=migrate" in migrate_line
-    assert 'QS_RUNTIME_DB_URL=""' in migrate_line
+    assert '"${runtime_database_url_env_name}="' in migrate_line
 
     cache_line = next(
         line
@@ -108,7 +108,8 @@ def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> Non
         if "python manage.py createcachetable" in line
     )
     assert "QS_PRIVILEGED_COMMAND=createcachetable" in cache_line
-    assert 'QS_RUNTIME_DB_URL=""' in cache_line
+    assert '"${runtime_database_url_env_name}="' in cache_line
+    assert "QS_RUNTIME_DB_URL" not in output
 
     assert "REDIS_URL:-" in output
     assert "skipping database cache table" in output.lower()
@@ -129,7 +130,8 @@ def test_production_settings_exempt_both_probes() -> None:
 
     assert 'SECURE_REDIRECT_EXEMPT = [r"^healthcheck/$", r"^ready/$"]' in production
     assert "require_production_media_backend(" in production
-    assert 'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (production)
+    assert "allow_local_media=allow_local_media(config)" in production
+    assert "QS_ALLOW_LOCAL_MEDIA" not in production
 
 
 def test_production_settings_retire_the_file_journal_setting() -> None:
@@ -457,6 +459,8 @@ def test_launchers_name_the_runtime_privileged_set() -> None:
 
     assert observed == PRIVILEGED_COMMANDS
     assert "QS_PRIVILEGED_COMMAND" not in start_sh
+    assert "QS_RUNTIME_DB_URL" not in predeploy
+    assert "QS_RUNTIME_DB_URL" not in start_sh
 
 
 def test_start_sh_marks_the_serving_process() -> None:

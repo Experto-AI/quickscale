@@ -58,6 +58,44 @@ def _os_environ_selector_read_name(node: ast.Call) -> str | None:
     return str(node.args[0].value)
 
 
+_RUNTIME_ENV_HELPER_READS: dict[str, str] = {
+    "non_db_command": "QS_NON_DB_COMMAND",
+    "privileged_command": "QS_PRIVILEGED_COMMAND",
+    "runtime_database_url": "QS_RUNTIME_DB_URL",
+}
+
+
+def _runtime_env_helper_read_env_var(
+    node: ast.expr, helper_names: set[str]
+) -> str | None:
+    """Return the environment variable a package-owned helper call reads.
+
+    The check proves the imported helper spelling and the decouple ``config``
+    reader; it does not execute the module, so a dynamic rebinding of either
+    name is outside this static proof.
+    """
+    if (
+        not isinstance(node, ast.Call)
+        or not isinstance(node.func, ast.Name)
+        or node.func.id not in helper_names
+        or node.keywords
+    ):
+        return None
+    env_var = _RUNTIME_ENV_HELPER_READS.get(node.func.id)
+    if env_var is None:
+        return None
+    if env_var == "QS_RUNTIME_DB_URL":
+        if (
+            len(node.args) != 1
+            or not isinstance(node.args[0], ast.Name)
+            or node.args[0].id != "config"
+        ):
+            return None
+    elif node.args:
+        return None
+    return env_var
+
+
 def _canonical_read_env_var(node: ast.expr) -> str | None:
     """Return the environment variable a canonical read reads, if it is one."""
     if not isinstance(node, ast.Call):
@@ -92,6 +130,18 @@ def _gated_database_read_env_var(node: ast.expr, serving_names: set[str]) -> str
         return None
     env_var = _canonical_read_env_var(node.orelse)
     return env_var if env_var == "DATABASE_URL" else None
+
+
+def _assignment_read_env_var_with_helpers(
+    node: ast.expr,
+    serving_names: set[str],
+    helper_names: set[str],
+) -> str | None:
+    """Return the canonical read a module assignment performs, if any."""
+    env_var = _assignment_read_env_var(node, serving_names)
+    if env_var is not None:
+        return env_var
+    return _runtime_env_helper_read_env_var(node, helper_names)
 
 
 def _assignment_read_env_var(node: ast.expr, serving_names: set[str]) -> str | None:

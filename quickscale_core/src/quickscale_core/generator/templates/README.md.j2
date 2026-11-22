@@ -270,10 +270,9 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/{{ package_name }}
 
 # Runtime database role (required for production)
 # Restricted NOSUPERUSER/NOBYPASSRLS role connection for runtime queries.
-# The pre-deploy bootstrap (predeploy.sh) sets
-# QS_PRIVILEGED_COMMAND=migrate and clears QS_RUNTIME_DB_URL as a
-# one-shot inline prefix for migrations, so the superuser DATABASE_URL is used
-# for schema changes.
+# The pre-deploy bootstrap (predeploy.sh) selects the privileged migrate
+# command and clears the runtime URL for that one command, so the superuser
+# DATABASE_URL is used for schema changes.
 # QS_RUNTIME_DB_URL=postgresql://runtime_user:password@host:5432/{{ package_name }}
 
 # Optional: Sentry error tracking
@@ -361,7 +360,7 @@ Before deploying to production:
 - [ ] Review security settings in `settings/production.py`
 - [ ] Configure email backend for production
 - [ ] Set up error monitoring (e.g., Sentry)
-- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` provisions the restricted runtime role when `QS_RUNTIME_DB_PASSWORD` is set, applies migrations and creates the database cache table under `DATABASE_URL` with the one-shot `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""` prefix (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
+- [ ] Run the pre-deploy bootstrap before the serving container: `./predeploy.sh` provisions the restricted runtime role when `QS_RUNTIME_DB_PASSWORD` is set, applies migrations and creates the database cache table under `DATABASE_URL` with the one-shot privileged command mode that clears the runtime URL (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL). Railway runs this automatically from `railway.json`; the command-mode env vars are one-shot inline prefixes only, never persistent configuration.
 - [ ] Collect static files: `QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic` (one-shot inline prefix; supplies a dummy `DATABASE_URL` when the real one is absent)
 
 ### Docker (Local Development)

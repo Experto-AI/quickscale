@@ -1612,6 +1612,7 @@ def test_ledger_fixture_donor_carries_app_tokens_module_edit_and_pre_facade_sett
         "\n"
         'database_url = config("DATABASE_URL", default=None)\n'
         'DATABASES = {"default": dj_database_url.parse(database_url)}\n'
+        '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
         "\n"
         'CUSTOM_SITE_SETTING = "donor-kept"\n'
     )

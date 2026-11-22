@@ -732,7 +732,7 @@ steps:
       - "Compare and manually adopt the current pyproject.toml Django constraint (`>=6.0.8,<6.1.0`) and refresh poetry.lock; a project generated with the earlier floor keeps a Django range whose lower bound admits the vulnerable release until this edit."
       - "Update the embedded modules once this release's modules are available (`quickscale update`) so they carry the raised Django, djangorestframework, sqlparse, certifi, and urllib3 floors, then refresh poetry.lock and re-run the generated project's test suite."
 
-  - id: sa318-generated-tenant-isolation-lane
+  - id: sa486-tenant-isolation-lane-v3
     class: manual
     content_check:
       requires_modules: [orgs]
@@ -746,13 +746,14 @@ steps:
         - path: ".github/workflows/ci.yml"
           contains: "tenant-isolation:"
         - path: "{package}/settings/production.py"
-          contains: 'allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1"'
-    minimum: "0.89.0"
+          contains: "allow_bypass_rls=bypass_rls_enabled()"
+    minimum: "0.90.0"
     title: "Adopt the generated tenant-isolation lane and the serving bypass refusal"
     adoption_steps:
-      - "Compare and manually adopt the current tests/conftest.py and tests/test_tenant_isolation.py: the conftest registers the tenant_isolation marker and deselects that suite unless QS_REQUIRE_TENANT_ISOLATION=1 is set; the lane sets that flag alongside QS_RUNTIME_DB_URL, so the suite is selected and fails instead of skipping when the role is absent, while the ordinary test run stays deselected. The test template creates two organizations, asserts one sample project-owned view serves only its own organization, and asserts the connected role is NOSUPERUSER/NOBYPASSRLS. Adapt the sample view to the project's own tenant views."
-      - "Compare and manually adopt the current Makefile test-tenant-isolation target and .github/workflows/ci.yml tenant-isolation job: the job migrates once with the privileged command, creates a LOGIN CREATEDB NOSUPERUSER NOBYPASSRLS role, and runs make test-tenant-isolation with QS_RUNTIME_DB_URL pointing at that role; no step sets QS_ALLOW_BYPASSRLS."
-      - "Compare and manually adopt the current settings/production.py serving contract: QS_ALLOW_BYPASSRLS=1 is refused while serving, so a deployment must set QS_RUNTIME_DB_URL to the restricted runtime role; the flag remains available only to non-serving development and test commands."
+      - "Update the QuickScale dependency to this release first: generated settings read every QuickScale environment variable through `quickscale_core.runtime.env` (and the bypass flag through `quickscale_core.runtime.privilege`), so the tenant lane and the serving refusal keep one policy while a rename stays a package change."
+      - "Compare and manually adopt the current tests/conftest.py and tests/test_tenant_isolation.py: the conftest registers the tenant_isolation marker and deselects that suite unless QS_REQUIRE_TENANT_ISOLATION=1 is set; the lane sets that flag alongside the restricted runtime URL, so the suite is selected and fails instead of skipping when the role is absent, while the ordinary test run stays deselected. The test template creates two organizations, asserts one sample project-owned view serves only its own organization, and asserts the connected role is NOSUPERUSER/NOBYPASSRLS. Adapt the sample view to the project's own tenant views."
+      - "Compare and manually adopt the current Makefile test-tenant-isolation target and .github/workflows/ci.yml tenant-isolation job: the job migrates once with the privileged command, creates a LOGIN CREATEDB NOSUPERUSER NOBYPASSRLS role, and runs make test-tenant-isolation with the restricted runtime URL pointing at that role; no step sets the bypass flag."
+      - "Compare and manually adopt the current settings/production.py serving contract: the bypass flag is refused while serving, so a deployment must set the restricted runtime URL; the flag remains available only to non-serving development and test commands."
 
   - id: sa320-managed-module-hooks-v2
     class: manual
@@ -997,26 +998,16 @@ steps:
       - "Add `@import \"./quickscaleUi.css\";` to frontend/src/index.css after the quickscaleSources.css import and commit that edit; quickscale update refuses an uncommitted tree. Then run quickscale apply (or quickscale update when the project embeds modules) so frontend/src/quickscaleUi.css is written, hash-recorded, and this step is recorded."
       - "Rebuild the frontend with pnpm build. The managed stylesheet carries the kit's @layer components classes stamped with the QuickScale version that rendered it; it is a managed file, so a local edit is reported as drift and do not hand-edit it. A project that has not adopted the kit shell yet keeps its qs-shell-* classes; `sa376b-kit-base-shell-form-renderer` moves `templates/base.html` onto the kit partials."
 
-  - id: sa372a-env-var-rename-v2
+  - id: sa486-env-var-rename-v3
     class: manual
     content_check:
       targets:
         - path: ".env.example"
           contains: "QS_RUNTIME_DB_URL="
-        - path: "start.sh"
-          contains: "QS_RUNTIME_DB_URL"
-        - path: "predeploy.sh"
-          contains: "QS_PRIVILEGED_COMMAND=migrate"
         - path: "Dockerfile"
           contains: "QS_NON_DB_COMMAND=collectstatic"
         - path: "docker-compose.yml"
           contains: "QS_RUNTIME_DB_URL=postgresql://"
-        - path: "{package}/settings/base.py"
-          contains: "QS_RUNTIME_DB_ROLE = config("
-        - path: "{package}/settings/production.py"
-          contains: "config(\"QS_RUNTIME_DB_URL\""
-        - path: "{package}/settings/local.py"
-          contains: "config(\"QS_RUNTIME_DB_URL\""
         - path: "tests/conftest.py"
           contains: "QS_REQUIRE_TENANT_ISOLATION"
         - path: "Makefile"
@@ -1031,11 +1022,11 @@ steps:
         - path: "frontend/vite.config.ts"
           contains: "QS_FRONTEND_HOST_PORT"
     minimum: "0.90.0"
-    title: "Adopt the QS_ core, CLI and deploy environment-variable names"
+    title: "Adopt the QS_ operator-interface environment names"
     adoption_steps:
-      - "Rename every core, CLI and deploy variable in the project's user-owned files: RUNTIME_DATABASE_URL becomes QS_RUNTIME_DB_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, QUICKSCALE_PRIVILEGED_COMMAND becomes QS_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND becomes QS_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS becomes QS_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA becomes QS_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS becomes QS_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION becomes QS_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_HOST_PORT and QUICKSCALE_FRONTEND_ORIGIN become QS_FRONTEND_HOST_PORT and QS_FRONTEND_ORIGIN, and QUICKSCALE_RESOURCE_PREFIX, QUICKSCALE_BACKEND_IMAGE, QUICKSCALE_BACKEND_IMAGE_DIGEST and QUICKSCALE_IMAGE_CONTRACT become QS_RESOURCE_PREFIX, QS_BACKEND_IMAGE, QS_BACKEND_IMAGE_DIGEST and QS_IMAGE_CONTRACT. Update .env, .env.example, start.sh, predeploy.sh, Dockerfile, docker-compose.yml, settings/base.py, settings/local.py, settings/production.py, tests/conftest.py, tests/test_tenant_isolation.py, the Makefile, .github/workflows/ci.yml, templates/base.html, templates/index.html and frontend/vite.config.ts. There is no fallback read: a deployment that keeps an old name fails closed, and the CLI deploy refuses a service that still carries only the old runtime-role variables instead of rotating the live role password."
+      - "Rename every core, CLI and deploy variable in the project's operator files: RUNTIME_DATABASE_URL becomes QS_RUNTIME_DB_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD become QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, QUICKSCALE_PRIVILEGED_COMMAND becomes QS_PRIVILEGED_COMMAND, QUICKSCALE_NON_DB_COMMAND becomes QS_NON_DB_COMMAND, QUICKSCALE_ALLOW_BYPASSRLS becomes QS_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA becomes QS_ALLOW_LOCAL_MEDIA, QUICKSCALE_SKIP_MODULE_CHECKS becomes QS_SKIP_MODULE_CHECKS, QUICKSCALE_REQUIRE_TENANT_ISOLATION becomes QS_REQUIRE_TENANT_ISOLATION, QUICKSCALE_FRONTEND_HOST_PORT and QUICKSCALE_FRONTEND_ORIGIN become QS_FRONTEND_HOST_PORT and QS_FRONTEND_ORIGIN, and QUICKSCALE_RESOURCE_PREFIX, QUICKSCALE_BACKEND_IMAGE, QUICKSCALE_BACKEND_IMAGE_DIGEST and QUICKSCALE_IMAGE_CONTRACT become QS_RESOURCE_PREFIX, QS_BACKEND_IMAGE, QS_BACKEND_IMAGE_DIGEST and QS_IMAGE_CONTRACT. Update .env, .env.example, Dockerfile, docker-compose.yml, tests/conftest.py, tests/test_tenant_isolation.py, the Makefile, .github/workflows/ci.yml, templates/base.html, templates/index.html and frontend/vite.config.ts. The generated launchers and settings themselves read the runtime names through the installed `quickscale-core` runtime module; an existing project or donor also adopts the sibling `sa486-launcher-environment-contract` and `sa486-generated-settings-environment-contract` steps to replace its own launcher and settings reads, because updating the pin alone does not edit those user-owned files. There is no fallback read: a deployment that keeps an old name fails closed, and the CLI deploy refuses a service that still carries only the old runtime-role variables instead of rotating the live role password."
       - "Before deploying the renamed image, re-set the Railway variables on every deployed environment: for bap-web and experto-ai-web, copy the existing RUNTIME_DATABASE_URL, RUNTIME_DB_ROLE and RUNTIME_DB_PASSWORD values to QS_RUNTIME_DB_URL, QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD, then delete the old names; do the same for any QUICKSCALE_ALLOW_BYPASSRLS, QUICKSCALE_ALLOW_LOCAL_MEDIA, QUICKSCALE_DEBUG or QUICKSCALE_ENVIRONMENT a service sets. The values do not change. Module settings (QUICKSCALE_<MODULE>_*) and backup names (QUICKSCALE_BACKUPS_*) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings-v2` and `sa372b-backups-qs-settings`); leave them as they are in this step."
-      - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
+      - "Run `quickscale apply` (or `quickscale update` when modules are embedded) to regenerate managed regions and record this step once every operator target above carries the new name; rebuild the frontend with `pnpm build` if the project uses the React theme."
 
   - id: sa434-retired-env-refusal
     class: manual
@@ -1221,22 +1212,18 @@ steps:
     adoption_steps:
       - "Adopt both parent steps, `sa367-kit-component-classes` and `sa373-module-qs-settings-v2`: the public social pages carry `qs-social-card` together with the new `settings.QS_SOCIAL_*` names. The shell's part of the two steps is superseded by `sa376b-kit-base-shell-form-renderer`, which replaces the `qs-shell-*` classes with the `qs_ui` partials and moves module navigation into the project-owned nav; a project that adopts the kit shell does not add the old shell classes or the module setting reads to `templates/base.html`."
 
-  - id: sa372a-sa373-merged-env-names
+  - id: sa486-merged-env-names-v3
     class: manual
     content_check:
       targets:
         - path: "templates/base.html"
           contains: "settings.QS_FRONTEND_ORIGIN"
-        - path: "{package}/settings/production.py"
-          contains: "config(\"QS_RUNTIME_DB_URL\""
-        - path: "{package}/settings/base.py"
-          contains: "QS_RUNTIME_DB_ROLE = config("
         - path: "tests/conftest.py"
           contains: "QS_REQUIRE_TENANT_ISOLATION"
     minimum: "0.90.0"
     title: "Adopt the combined QS_ core and module environment-variable names"
     adoption_steps:
-      - "Adopt both the `sa372a-env-var-rename-v2` and `sa373-module-qs-settings-v2` steps: the generated theme reads `QS_FRONTEND_*`, the public social pages read `QS_SOCIAL_*`, and the settings read `QS_RUNTIME_DB_*` and `QS_REQUIRE_TENANT_ISOLATION`. A project that carries only one of the two renames fails the other step's content checks; this combined step records the state where both are present."
+      - "Adopt both the `sa486-env-var-rename-v3` and `sa373-module-qs-settings-v2` steps: the generated theme reads `QS_FRONTEND_*`, the public social pages read `QS_SOCIAL_*`, the generated tests read `QS_REQUIRE_TENANT_ISOLATION`, and the launchers and settings read the core names through `quickscale_core.runtime.env`. A project that carries only one of the two renames fails the other step's content checks; this combined step records the state where both are present."
 
   - id: sa380a-seo-context-builder
     class: package
@@ -1985,26 +1972,66 @@ steps:
         - path: "start.sh"
           contains: "unset DATABASE_URL\nunset DATABASE_PUBLIC_URL\nunset QS_BACKUPS_DB_URL\nunset QS_BACKUPS_SOURCE_DB_URL\n\necho \"📋 Step 2/5: Python environment\""
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt pre-deploy runtime-role provisioning and the serving credential strip"
     adoption_steps:
       - "Compare and manually adopt the current predeploy.sh and start.sh together: the privileged pre-deploy step now creates or updates the canonical `quickscale_runtime` role, its `QS_RUNTIME_DB_PASSWORD` and its grants before migrations run; `start.sh` no longer provisions the role and strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` from the environment before any Django import or Gunicorn start, so the web process holds only `QS_RUNTIME_DB_URL`; configure the dedicated backup URLs on the separate maintenance job, never the serving app service. Keep the `migrate`/`createcachetable` privileged-command set and the unsupported-argv refusal unchanged, and keep the `export QS_SERVING_PROCESS=1` marker so maintenance-dispatch refusal stays in force."
       - "Keep the canonical role name and grants, including GRANT CONNECT, aligned in db/init.sql, predeploy.sh, the matching runtime-role URL in .env.example and docker-compose.yml; for an existing local database, run the role/grant SQL from OPERATIONS.md with `<password>` set to the password in the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before starting services. A Railway deploy keeps the existing `QS_RUNTIME_DB_PASSWORD`: the pre-deploy job re-syncs it, and a service without that variable stays operator-managed."
-      - "The content check proves the role-provisioning block is in predeploy.sh and that the strip block is immediately before the Python environment step in start.sh, which precedes every Django import and the Gunicorn exec. It cannot prove the absence of an earlier role-sync block or an appended read, so confirm by reading start.sh that it no longer provisions the role and that no line after the strip names either URL; unlike a comment-only marker, the checked block is the executable strip itself. Adopt both this launcher pair and the sibling `sa485-runtime-database-selection` settings pair, update the QuickScale dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps; only then rebuild and redeploy the image so the new pre-deploy command provisions the role before the serving container starts. A plain `quickscale deploy railway` refuses until both new IDs are recorded."
+      - "The content check proves the role-provisioning block is in predeploy.sh and that the strip block is immediately before the Python environment step in start.sh, which precedes every Django import and the Gunicorn exec. It cannot prove the absence of an earlier role-sync block or an appended read, so confirm by reading start.sh that it no longer provisions the role and that no line after the strip names either URL; unlike a comment-only marker, the checked block is the executable strip itself. Adopt both this launcher pair and the sibling `sa486-runtime-database-selection-v3` settings pair, update the QuickScale dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps; only then rebuild and redeploy the image so the new pre-deploy command provisions the role before the serving container starts. A plain `quickscale deploy railway` refuses until both new IDs are recorded."
 
-  - id: sa485-runtime-database-selection
+  - id: sa486-runtime-database-selection-v3
     class: manual
     content_check:
       targets:
         - path: "{package}/settings/production.py"
-          contains: "database_url = None if process_serves_requests() else config(\"DATABASE_URL\", default=None)"
+          contains: "None if process_serves_requests() else config(\"DATABASE_URL\", default=None)"
         - path: "{package}/settings/local.py"
-          contains: "_db_url = resolve_runtime_database_url(\n    runtime_database_url=config(\"QS_RUNTIME_DB_URL\", default=None),\n    database_url=config(\"DATABASE_URL\", default=None),\n    allow_database_url_fallback=True,\n)"
+          contains: "_db_url = resolve_runtime_database_url(\n    runtime_database_url=runtime_database_url(config),\n    database_url=config(\"DATABASE_URL\", default=None),\n    allow_database_url_fallback=True,\n)"
     minimum: "0.90.0"
     title: "Adopt the one runtime database selection"
     adoption_steps:
-      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.resolve_runtime_database_url` now owns the local-development fallback and `process_serves_requests()` exposes the shared serving classification. The installed `quickscale-core` lockstep pin carries both; a project that keeps its own selection can adopt them one settings edit at a time."
-      - "Compare and manually adopt the current settings/production.py: it passes the command-mode inputs to the one `resolve_runtime_database_url(...)` call and uses `process_serves_requests()` for the media-durability guard, so a serving process performs no direct `DATABASE_URL` lookup. The content check pins that gated read, not just the helper's presence; confirm no earlier line reads the superuser URL. `python-decouple` still reads the project `.env` or `settings.ini` for other settings, so keep the superuser URL out of any file available to the serving image."
-      - "Compare and manually adopt the current settings/local.py: it calls the same `resolve_runtime_database_url(...)` with `allow_database_url_fallback=True` instead of its own if/elif, preferring `QS_RUNTIME_DB_URL` and falling back to `DATABASE_URL` for a plain local checkout. Adopt both this settings pair and the sibling `sa485-runtime-role-provisioning` launcher pair, update the dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps before a plain `quickscale deploy railway`; the deploy refuses until both IDs are recorded."
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.resolve_runtime_database_url` owns the local-development fallback and `process_serves_requests()` exposes the shared serving classification, while `quickscale_core.runtime.env` owns the environment names the generated settings pass to it. The installed `quickscale-core` lockstep pin carries all of it; a project that keeps its own selection can adopt them one settings edit at a time."
+      - "Compare and manually adopt the current settings/production.py: it passes the runtime environment's values to the one `resolve_runtime_database_url(...)` call and uses `process_serves_requests()` for the media-durability guard, so a serving process performs no direct `DATABASE_URL` lookup. The content check pins that gated read, not just the helper's presence; confirm no earlier line reads the superuser URL. `python-decouple` still reads the project `.env` or `settings.ini` for other settings, so keep the superuser URL out of any file available to the serving image."
+      - "Compare and manually adopt the current settings/local.py: it calls the same `resolve_runtime_database_url(...)` with `allow_database_url_fallback=True` instead of its own if/elif, preferring the restricted runtime URL and falling back to `DATABASE_URL` for a plain local checkout. Adopt both this settings pair and the sibling `sa485-runtime-role-provisioning` launcher pair, update the dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps before a plain `quickscale deploy railway`; the deploy refuses until both IDs are recorded."
+
+  - id: sa486-launcher-environment-contract
+    class: manual
+    content_check:
+      targets:
+        - path: "start.sh"
+          contains: "quickscale_core.runtime.env launcher-env start"
+        - path: "predeploy.sh"
+          contains: "quickscale_core.runtime.env launcher-env predeploy"
+        - path: "predeploy.sh"
+          contains: "quickscale_core.runtime.env runtime-url-name"
+    minimum: "0.90.0"
+    title: "Adopt the package-owned launcher environment contract"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.env` owns the launcher critical-variable lists and the restricted runtime URL's name, and the generated launchers call it instead of spelling either. Compare and manually adopt the current start.sh and predeploy.sh: their environment check asks `python -m quickscale_core.runtime.env launcher-env ...` for the name list through an environment-free interpreter, and each privileged management command clears the runtime URL by the package-owned name. The content check proves the calls are present; confirm by reading both files that neither launcher spells the runtime database URL in its check or privileged-command lines."
+      - "Run `quickscale apply` (or `quickscale update` when modules are embedded) from a clean tree to record this step once the launchers carry the calls; a plain `quickscale deploy railway` refuses while the step is missing."
+
+  - id: sa486-generated-settings-environment-contract
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "runtime_database_role(config"
+        - path: "{package}/settings/production.py"
+          contains: "runtime_database_url(config)"
+        - path: "{package}/settings/production.py"
+          contains: "bypass_rls_enabled()"
+        - path: "{package}/settings/production.py"
+          contains: "allow_local_media(config)"
+        - path: "{package}/settings/local.py"
+          contains: "runtime_database_url(config)"
+        - path: "{package}/settings/local.py"
+          contains: "frontend_host_port(config)"
+    minimum: "0.90.0"
+    title: "Adopt the package-owned generated-settings environment reads"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.env` reads every QuickScale environment variable the generated settings need (the runtime URL and role, the local-media allowance and the development frontend port and origin) and `quickscale_core.runtime.privilege` owns the bypass flag, so a rename is a package change."
+      - "Compare and manually adopt the current settings/base.py, settings/local.py and settings/production.py: each QuickScale environment read is a call into the runtime package (`quickscale_core.runtime.env`, or `quickscale_core.runtime.privilege` for the bypass flag), and the files keep their operator guidance by pointing at .env.example, README.md and OPERATIONS.md instead of spelling the variable names. Keep the production refusal and the local explicit fallback unchanged: the settings still select one database URL through `resolve_runtime_database_url(...)`, and production still refuses the bypass flag while serving."
+      - "Run `quickscale apply` (or `quickscale update` when modules are embedded) from a clean tree to record this step once every target verifies; the deploy refuses while the step is missing."
 
   - id: sa526-backups-catalog-identity-guard
     class: manual
