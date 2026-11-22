@@ -17,6 +17,10 @@ from .shell import (
     _shell_tokens,
     _validate_persistent_environment_mutation,
 )
+from ._start_sh_env_contract import (
+    _is_package_owned_runtime_url_name_assignment,
+    _is_runtime_url_alias_assignment,
+)
 from .start_sh import (
     _start_sh_reachable_logical_lines,
     _validate_start_sh_grammar,
@@ -101,12 +105,19 @@ def _resolve_python_command_index(
 
 
 def _command_prefix_assignments(
-    tokens: list[str], python_index: int, launcher_path: Path, *, line_number: int
+    tokens: list[str],
+    python_index: int,
+    launcher_path: Path,
+    *,
+    line_number: int,
+    active_line: str,
+    package_owned_runtime_url_name: bool,
 ) -> dict[str, list[str]]:
     """Return the one-shot environment prefix assignments before python."""
     prefix_tokens = tokens[:python_index]
-    if prefix_tokens[:1] == ["env"]:
-        prefix_tokens = prefix_tokens[1:]
+    if "env" in prefix_tokens:
+        prefix_tokens = list(prefix_tokens)
+        prefix_tokens.remove("env")
     if prefix_tokens[-1:] == ["exec"]:
         prefix_tokens = prefix_tokens[:-1]
     if "export" in prefix_tokens or not prefix_tokens:
@@ -117,6 +128,25 @@ def _command_prefix_assignments(
 
     prefix_assignments: dict[str, list[str]] = {}
     for token in prefix_tokens:
+        if token == "${runtime_database_url_env_name}=":  # noqa: S105 - variable reference, not a secret
+            if not package_owned_runtime_url_name:
+                raise ValueError(
+                    f"{launcher_path}:{line_number}: the runtime database URL alias must "
+                    "come from the package-owned launcher name helper."
+                )
+            if '"${runtime_database_url_env_name}="' not in active_line:
+                # Line-wide proof: a contrived line that also carries the
+                # double-quoted spelling elsewhere would still pass.  The
+                # parser keeps no token-level quote spans, so the generated
+                # double-quoted prefix remains the only supported producer.
+                raise ValueError(
+                    f"{launcher_path}:{line_number}: the runtime database URL alias must "
+                    "use the expandable double-quoted form "
+                    '"${runtime_database_url_env_name}="; a single-quoted alias passes '
+                    "its text literally and does not clear the URL."
+                )
+            prefix_assignments.setdefault("QS_RUNTIME_DB_URL", []).append("")
+            continue
         assignment_match = _SHELL_ENV_ASSIGNMENT.fullmatch(token)
         if assignment_match is None:
             raise ValueError(
@@ -237,6 +267,7 @@ def _parse_runtime_command_line(
     *,
     line_number: int,
     active_line: str,
+    package_owned_runtime_url_name: bool = False,
 ) -> tuple[str, str] | None:
     """Parse one selector-bearing line under the shipped one-shot grammar."""
     _reject_selector_line_continuation(
@@ -278,7 +309,12 @@ def _parse_runtime_command_line(
         tokens, launcher_path, line_number=line_number
     )
     prefix_assignments = _command_prefix_assignments(
-        tokens, python_index, launcher_path, line_number=line_number
+        tokens,
+        python_index,
+        launcher_path,
+        line_number=line_number,
+        active_line=active_line,
+        package_owned_runtime_url_name=package_owned_runtime_url_name,
     )
 
     selector_index, environment_name, command = selector_assignments[0]
@@ -301,6 +337,18 @@ def _parse_runtime_command_line(
         prefix_assignments=prefix_assignments,
     )
     return environment_name, command
+
+
+def _updated_runtime_url_alias_state(
+    active_line: str,
+    current: bool,
+    *,
+    unconditional: bool,
+) -> bool:
+    """Track the alias proof in order and reject a conditional-only binding."""
+    if not _is_runtime_url_alias_assignment(active_line):
+        return current
+    return unconditional and _is_package_owned_runtime_url_name_assignment(active_line)
 
 
 def _extract_launcher_runtime_commands(
@@ -331,6 +379,7 @@ def _extract_launcher_runtime_commands(
         _validate_start_sh_grammar(launcher_path, launcher_text)
     elif launcher_path.name == "Dockerfile":
         _validate_dockerfile_grammar(launcher_path, launcher_text)
+    package_owned_runtime_url_name = False
     if launcher_path.name in {"start.sh", "predeploy.sh"}:
         launcher_lines = _start_sh_reachable_logical_lines(launcher_path, launcher_text)
     else:
@@ -344,6 +393,12 @@ def _extract_launcher_runtime_commands(
         active_line = _active_launcher_line(launcher_path, line)
         if not active_line.strip():
             continue
+
+        package_owned_runtime_url_name = _updated_runtime_url_alias_state(
+            active_line,
+            package_owned_runtime_url_name,
+            unconditional=unconditional,
+        )
 
         _validate_persistent_environment_mutation(
             launcher_path, line_number, active_line
@@ -372,6 +427,7 @@ def _extract_launcher_runtime_commands(
             launcher_path,
             line_number=line_number,
             active_line=active_line,
+            package_owned_runtime_url_name=package_owned_runtime_url_name,
         )
         if parsed is not None:
             environment_name, command = parsed

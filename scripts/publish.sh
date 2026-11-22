@@ -24,10 +24,10 @@ VERSION_TOOL="$ROOT/scripts/version_tool.sh"
 # separately (one-off share, isolated backport), publish it directly from
 # `quickscale_devtools/` — see `quickscale_devtools/README.md` and the
 # "Publishing Contract" section for the out-of-band procedure. Do NOT give it a
-# `release_order` without also adding the matching entry to
-# `scripts/prepare_publish.py` `PATH_DEPENDENCY_REWRITES`, and updating the
-# documentation in `quickscale_devtools/pyproject.toml` /
-# `quickscale_devtools/README.md` in the same change.
+# `release_order` without reviewing its sibling path dependencies and updating
+# the documentation in `quickscale_devtools/pyproject.toml` /
+# `quickscale_devtools/README.md` in the same change; publish preparation
+# rewrites any dependency on a release-roster sibling from the roster.
 PACKAGES=()
 DISTRIBUTIONS=()
 ROSTER_LOADED=0
@@ -754,8 +754,8 @@ Maintainer-only packages (e.g. quickscale_devtools):
   - If you ever need to distribute it separately, follow the one-off
     procedure documented in quickscale_devtools/README.md and
     quickscale_devtools/pyproject.toml (do not give it a release_order
-    without also updating scripts/prepare_publish.py and the package
-    docs in the same change).
+    without reviewing its sibling path dependencies and updating the
+    package docs in the same change).
 
 Examples:
   # Safe workflow: test on TestPyPI first

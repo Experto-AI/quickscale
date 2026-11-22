@@ -122,6 +122,14 @@ The generated-project proof is non-skippable: acceptance is **one pass, zero ski
       `^- v?X.Y.Z\b` and uses that single line as the GitHub Release body**, so it must read as a
       published release before the tag is pushed (see [Phase 6](#phase-6--publish)).
 
+The manual `scripts/publish.sh` preparation stages dependency metadata through
+`scripts/prepare_publish.py`, which derives every coordinated-sibling rewrite from
+`scripts/gate_registry.json`. A locally built candidate bundle can be checked with
+`poetry run python scripts/check_release_wheel_metadata.py --dist-dir <dir>`: it requires one wheel
+per coordinated release distribution, requires each declared coordinated dependency to appear,
+rejects a coordinated sibling direct or path reference, and requires every coordinated dependency
+range to match its source declaration and admit `X.Y.Z`.
+
 #### 1.3.1 Release-note format
 
 A release note is reader-facing. It contains exactly these sections. Upgrade steps are complete, however long. Every other section is brief:

@@ -32,7 +32,7 @@ NOCREATEROLE     — cannot create other roles
 
 The generated settings support two database connection URLs:
 
-- **`DATABASE_URL`** — superuser connection (used by the pre-deploy bootstrap for runtime-role provisioning and migrations). The pre-deploy bootstrap (`predeploy.sh`) sets ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""`` as a one-shot inline prefix so schema changes use the superuser role; `start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before serving.
+- **`DATABASE_URL`** — superuser connection (used by the pre-deploy bootstrap for runtime-role provisioning and migrations). The pre-deploy bootstrap (`predeploy.sh`) runs `migrate` in the one-shot privileged command mode and clears the restricted runtime URL so schema changes use the superuser role; `start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before serving.
 - **`QS_RUNTIME_DB_URL`** — restricted runtime role connection (required for runtime serving). When set, the app uses this URL for all runtime queries. If unset during runtime serving, the app raises a clear error instead of falling back to the privileged superuser `DATABASE_URL` (fail-closed). During one-shot privileged commands, `QS_RUNTIME_DB_URL` is cleared so the superuser `DATABASE_URL` is used (schema changes require elevated privileges).
 
 ### Development (Docker Compose)
@@ -51,9 +51,9 @@ docker compose run --rm backend ./predeploy.sh
 ```
 
 `docker compose run` starts the backend's database dependency for the one-off
-container, so this works with the stack stopped. The script sets the one-shot
-``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""`` inline prefix,
-so the superuser ``DATABASE_URL`` is used for schema changes.
+container, so this works with the stack stopped. The script selects the one-shot
+privileged migrate command and clears the runtime URL, so the superuser
+``DATABASE_URL`` is used for schema changes.
 
 ### Production (Railway / Manual Deploy)
 
@@ -102,7 +102,7 @@ the serving container starts, because the serving container never applies migrat
    QS_RUNTIME_DB_URL=postgresql://{{ runtime_db_role }}:<password>@<host>:<port>/<database>
    ```
 
-4. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (with the one-shot `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""` inline prefix), and the app uses `QS_RUNTIME_DB_URL` for runtime requests.
+4. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (by selecting the one-shot privileged command mode and clearing the runtime URL), and the app uses `QS_RUNTIME_DB_URL` for runtime requests.
 
 ## Probes
 

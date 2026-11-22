@@ -25,6 +25,10 @@ if [[ "$#" -gt 0 ]]; then
   exit 2
 fi
 
+# The runtime database URL's name is owned by quickscale-core, so renaming it
+# is a package change; this launcher only applies the selected command mode.
+runtime_database_url_env_name="$(env -i PATH="$PATH" python -m quickscale_core.runtime.env runtime-url-name)"
+
 echo "========================================"
 echo "🚀 Running pre-deploy database bootstrap..."
 echo "========================================"
@@ -32,10 +36,13 @@ echo ""
 
 echo "📋 Step 1/4: Environment check"
 echo "Checking critical environment variables..."
-critical_vars=(DATABASE_URL SECRET_KEY DJANGO_SETTINGS_MODULE ALLOWED_HOSTS)
+critical_vars_output="$(env -i PATH="$PATH" python -m quickscale_core.runtime.env launcher-env predeploy)"
+if [[ -z "$critical_vars_output" ]]; then
+  echo "ERROR: quickscale-core did not return the launcher environment list" >&2
+  exit 2
+fi
 missing_critical_var=0
-
-for var_name in "${critical_vars[@]}"; do
+for var_name in $critical_vars_output; do
   if [[ -n "${!var_name:-}" ]]; then
     echo "${var_name}: set"
   else
@@ -43,7 +50,6 @@ for var_name in "${critical_vars[@]}"; do
     missing_critical_var=1
   fi
 done
-
 if [[ "$missing_critical_var" -eq 1 ]]; then
   echo "⚠️  Some variables may be missing"
 fi
@@ -51,8 +57,8 @@ echo ""
 
 echo "📋 Step 2/4: Runtime database role"
 # When QS_RUNTIME_DB_PASSWORD is set (quickscale deploy railway sets it), create or
-# update the restricted NOSUPERUSER/NOBYPASSRLS role that QS_RUNTIME_DB_URL
-# logs in as, using the superuser DATABASE_URL. Idempotent: every pre-deploy
+# update the restricted NOSUPERUSER/NOBYPASSRLS role that the serving runtime
+# URL logs in as, using the superuser DATABASE_URL. Idempotent: every pre-deploy
 # re-syncs the password and grants, so the serving container never needs the
 # superuser credential. Credentials are read from the environment inside
 # Python, never passed on a command line. Without QS_RUNTIME_DB_PASSWORD the
@@ -103,21 +109,21 @@ echo ""
 
 echo "📋 Step 3/4: Database migrations"
 echo "Running migrations..."
-# Set QS_PRIVILEGED_COMMAND and clear QS_RUNTIME_DB_URL so
+# Select the privileged command and clear the package-owned runtime URL so
 # migrations use the superuser DATABASE_URL (the runtime role has
 # NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput
+QS_PRIVILEGED_COMMAND=migrate env "${runtime_database_url_env_name}=" python manage.py migrate --noinput
 echo "✅ Migrations completed successfully"
 echo ""
 
 echo "📋 Step 4/4: Cache table setup"
 # Only needed for DatabaseCache — RedisCache is managed automatically.
-# Set QS_PRIVILEGED_COMMAND and clear QS_RUNTIME_DB_URL so
+# Select the privileged command and clear the package-owned runtime URL so
 # createcachetable uses the superuser DATABASE_URL (the runtime role has
 # NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
 if [[ -z "${REDIS_URL:-}" ]]; then
     echo "REDIS_URL not set — creating database cache table via superuser DATABASE_URL..."
-    QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable
+    QS_PRIVILEGED_COMMAND=createcachetable env "${runtime_database_url_env_name}=" python manage.py createcachetable
     echo "✅ Cache table ready"
 else
     echo "REDIS_URL set — skipping database cache table (using Redis)"

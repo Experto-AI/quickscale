@@ -699,7 +699,7 @@ def test_generated_shell_resolves_tokens_for_development_and_production(
         "QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port("
         in local_settings
     )
-    assert 'config("QS_FRONTEND_ORIGIN", default="")' in local_settings
+    assert "frontend_origin(config)" in local_settings
     assert "def _quickscale_validate_frontend_origin" in local_settings
     assert "must be a canonical HTTP(S) origin" in local_settings
     assert 'f"http://localhost:{QS_FRONTEND_HOST_PORT}"' in local_settings
