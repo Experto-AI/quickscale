@@ -22,12 +22,10 @@ fi
 # --access-logformat, --logger-class or --log-config (including their
 # unambiguous abbreviations) would replace the generated access-log policy.
 # Refuse the override instead of silently logging raw request targets.
-case "${GUNICORN_CMD_ARGS:-}" in
-  *--access-logfo*|*--logger*|*--log-c*)
-    echo "ERROR: GUNICORN_CMD_ARGS must not override the generated access-log policy" >&2
-    exit 2
-    ;;
-esac
+if [[ "${GUNICORN_CMD_ARGS:-}" == *--access-logfo* || "${GUNICORN_CMD_ARGS:-}" == *--logger* || "${GUNICORN_CMD_ARGS:-}" == *--log-c* ]]; then
+  echo "ERROR: GUNICORN_CMD_ARGS must not override the generated access-log policy" >&2
+  exit 2
+fi
 
 # This process is the serving web service, never a maintenance job. The DR
 # credential resolver and the backups admin dispatch refuse to resolve a

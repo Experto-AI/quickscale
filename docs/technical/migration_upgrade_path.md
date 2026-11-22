@@ -64,8 +64,8 @@ the count is unchanged. SA336(c2) records a pin-proven package-only step with no
 records every verified manual and informational step automatically and gives a no-delta apply a
 non-bulk region refresh, and SA336(d) closes the acceptance probe: an existing project records the
 request-only shell-route step from its installed pin and serves the routes with no hand edit. The
-current measured count is **163 steps / 307 sub-steps**, including SA493's Gunicorn access-log
-step; SA444b replaces the retired purge-journal
+current measured count is **164 steps / 308 sub-steps**, including SA493's Gunicorn access-log
+steps; SA444b replaces the retired purge-journal
 location step with one manual step carrying three adoption entries. The target is zero:
 `website_migration` and the playbook MUST absorb what the port did by hand.
 
