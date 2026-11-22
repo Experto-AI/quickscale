@@ -588,3 +588,78 @@ def test_clear_stale_refuses_a_dangling_symlink_installed_during_the_check(
 
     assert lock.clear_stale() is False
     assert lock.lock_path.is_symlink()
+
+
+def test_clear_stale_returns_false_for_a_symlink_at_the_real_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A symlink installed at the no-follow open is reported as not cleared."""
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    installed: list[int] = []
+
+    def open_with_symlink(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            target = tmp_path / "target.lock"
+            target.write_text("other\n")
+            lock.lock_path.symlink_to(target)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_with_symlink)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+
+
+def test_clear_stale_returns_false_for_a_socket_at_the_real_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A socket replacing the lock at the open returns the documented False."""
+    import socket
+
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    installed: list[int] = []
+
+    def open_with_socket(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            listener.bind(str(lock.lock_path))
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_with_socket)
+
+    try:
+        assert lock.clear_stale() is False
+    finally:
+        listener.close()
+
+    assert lock.lock_path.exists()

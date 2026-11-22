@@ -467,6 +467,16 @@ class AdvisoryLock:
                 ) from error
             return stat.S_ISREG(replacement.st_mode)
         except OSError as error:
+            try:
+                replacement = os.lstat(self.lock_path)
+            except FileNotFoundError:
+                return True
+            except OSError as inspect_error:
+                raise AdvisoryLockError(
+                    f"Failed to inspect advisory lock {self.lock_path}: {inspect_error}"
+                ) from inspect_error
+            if not stat.S_ISREG(replacement.st_mode):
+                return False
             raise AdvisoryLockError(
                 f"Failed to clear stale advisory lock {self.lock_path}: {error}"
             ) from error

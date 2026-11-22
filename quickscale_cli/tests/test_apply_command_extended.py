@@ -5964,21 +5964,13 @@ class TestGenerateWithExistingConfig:
             ):
                 _generate_with_existing_config(mock_config, output, config_file, True)
 
-        # mkdtemp is called for the atomic-publication probe, staging and
-        # backup; every one must be under the output's parent so each entry
-        # move stays on the same filesystem.
-        assert len(captured_kwargs) == 3, (
-            f"Expected 3 mkdtemp calls, got {len(captured_kwargs)}"
-        )
-        # The first call is the atomic-publication probe and runs inside the
-        # existing target's own filesystem.  Staging and backup run beside
-        # the output so each entry move stays on that filesystem.
-        assert captured_kwargs[0].get("dir") in (
-            str(output),
-            str(output.parent),
+        # mkdtemp is called for staging and backup; both must be under the
+        # output's parent so each entry move stays on the same filesystem.
+        assert len(captured_kwargs) == 2, (
+            f"Expected 2 mkdtemp calls, got {len(captured_kwargs)}"
         )
         expected_dir = str(output.parent)
-        for i, kwargs in enumerate(captured_kwargs[1:], start=1):
+        for i, kwargs in enumerate(captured_kwargs):
             assert kwargs.get("dir") == expected_dir, (
                 f"mkdtemp call {i}: expected dir={expected_dir!r}, got {kwargs!r}"
             )

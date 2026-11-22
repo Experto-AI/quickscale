@@ -5,9 +5,9 @@ under the shared project lock.  These helpers keep the held lock file at its
 path through every backup, publication, cleanup and restore, verify the
 caller's ownership before each filesystem mutation, install fresh targets with
 atomic no-overwrite operations, and refuse to restore into a destination the
-run no longer owns.  A restore keeps the backup untouched until every entry is
-published and verified, so a refused restore can still be retried from the
-original bytes.
+run no longer owns.  A restore keeps each backup entry until it is published;
+a refusal moves entries back one at a time and retains the remaining backup,
+so a retried restore starts from the original bytes.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import os
 import secrets
 import shutil
 import stat
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,6 +24,8 @@ from typing import Any
 import click
 
 from quickscale_cli.commands._generation_private import (
+    _remove_stale_apply_staging as _remove_stale_apply_staging,
+    _stale_apply_entry as _stale_apply_entry,
     _BackupChangedError as _BackupChangedError,
     _ModeRestorationError as _ModeRestorationError,
     _MoveRefusedError as _MoveRefusedError,
@@ -90,9 +91,22 @@ def _require_atomic_publication(project_path: Path) -> None:
         if project_path.exists() and project_path.is_dir()
         else project_path.parent
     )
-    probe_root = Path(tempfile.mkdtemp(dir=str(probe_parent)))
-    probe_identity = _directory_identity(probe_root)
+    probe_root = probe_parent / f".qs-probe-{secrets.token_hex(8)}"
     try:
+        os.mkdir(probe_root, 0o700)
+    except FileExistsError as error:
+        raise click.ClickException(
+            "Could not create a private publication probe; re-run 'quickscale apply'."
+        ) from error
+    except BaseException:
+        try:
+            probe_root.rmdir()
+        except OSError:
+            pass
+        raise
+    probe_identity: tuple[int, int] | None = None
+    try:
+        probe_identity = _directory_identity(probe_root)
         source = probe_root / "source"
         source.mkdir()
         try:
@@ -103,7 +117,13 @@ def _require_atomic_publication(project_path: Path) -> None:
                 f"filesystem: {error}. No project files were changed."
             ) from error
     finally:
-        _remove_owned_tree_at(probe_root, probe_identity)
+        if probe_identity is None:
+            try:
+                probe_root.rmdir()
+            except OSError:
+                pass
+        else:
+            _remove_owned_tree_at(probe_root, probe_identity)
 
 
 def _remove_empty_apply_owned_target(
@@ -321,10 +341,14 @@ def _install_directory(
     """Build a directory privately, then publish it by atomic rename."""
     source_mode = stat.S_IMODE(os.lstat(source).st_mode)
     staged, marker_name, token = _create_private_directory(dest.parent)
-    staged_info = os.lstat(staged)
-    staged_identity = (staged_info.st_dev, staged_info.st_ino)
-    if _read_owner_marker(staged, marker_name) != token:
-        raise _changed_target(dest)
+    try:
+        staged_info = os.lstat(staged)
+        staged_identity = (staged_info.st_dev, staged_info.st_ino)
+        if _read_owner_marker(staged, marker_name) != token:
+            raise _changed_target(dest)
+    except BaseException:
+        _discard_private_directory(staged, token, marker_name)
+        raise
     source_opened = False
     try:
         if consume_source and not source_mode & 0o200:
@@ -675,11 +699,6 @@ def _rollback_interrupted_swap(
     preserved_name: str | None,
     verify: Callable[[], None] | None = None,
 ) -> None:
-    """Restore the backed-up originals after the mover removed its own output."""
+    """Move the backed-up originals back after the mover removed its output."""
     del preserved_name
-    _restore_backup_after_failure(
-        backup_dir,
-        output_path,
-        verify=verify,
-        no_overwrite=True,
-    )
+    _restore_backup_by_move_or_refuse(backup_dir, output_path, verify)

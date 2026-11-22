@@ -5,9 +5,14 @@ depends on for cooperating QuickScale operations serialized by the project
 lock: an atomic no-replace directory rename, an owner-marked private staging
 directory whose cleanup refuses a path that no longer carries the owned inode
 or marker, and inode-bound mode changes that cannot follow a replaced path or
-symlink.  A same-uid process that races a random staging or quarantine name
-after its ownership check cannot be separated from the owner with portable
-POSIX operations; that hostile-race case is outside this contract.
+symlink.  Known limits for a same-uid process that races a public path after
+the ownership check, outside this cooperative contract: a quarantine rename
+interrupted by an interpreter-delayed cancellation after it returns can leave
+a replacement at the private quarantine name; cleanup's mode restore can
+overwrite a mode changed between its final read and the restore; and a
+non-regular lock path that appears inside a no-follow open is reported as a
+stale-clear refusal.  Cooperative operations serialized by the project lock
+are covered.
 """
 
 from __future__ import annotations
@@ -15,8 +20,10 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import re
 import secrets
 import stat
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -208,7 +215,12 @@ def _remove_owned_tree_at(
         opened = os.fstat(descriptor)
         if (opened.st_dev, opened.st_ino) != identity:
             return
-        os.fchmod(descriptor, 0o700)
+        try:
+            os.fchmod(descriptor, 0o700)
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not prepare apply-owned staging for removal: {root}: {error}"
+            ) from error
         _remove_tree_at(descriptor)
     finally:
         os.close(descriptor)
@@ -232,13 +244,115 @@ def _reconcile_quarantine(
         _put_back(quarantine, path)
 
 
+_PROBE_NAME = re.compile(r"\.qs-probe-[0-9a-f]{16}\Z")
+_PUBLISH_NAME = re.compile(r"\.qs-publish-[0-9a-f]{16}\Z")
+_DISCARD_NAME = re.compile(r"\.qs-discard-[0-9a-f]{16}\Z")
+_OWNER_NAME = re.compile(r"\.qs-owner-[0-9a-f]{12}\Z")
+
+
+def _empty_apply_shape(entry: Path) -> bool:
+    """Return whether the directory is empty or holds empty probe children."""
+    try:
+        children = list(entry.iterdir())
+    except OSError:
+        return False
+    if not children:
+        return True
+    if not {child.name for child in children} <= {"source", "destination"}:
+        return False
+    return all(
+        child.is_dir() and not child.is_symlink() and not any(child.iterdir())
+        for child in children
+    )
+
+
+def _owned_marker(entry: Path) -> tuple[str, str] | None:
+    """Return the marker name and token when the directory holds only it."""
+    try:
+        children = list(entry.iterdir())
+    except OSError:
+        return None
+    if len(children) != 1:
+        return None
+    marker = children[0]
+    if not _OWNER_NAME.fullmatch(marker.name):
+        return None
+    try:
+        info = os.lstat(marker)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return marker.name, _read_owner_marker(entry, marker.name) or ""
+
+
+def _stale_apply_entry(
+    entry: Path,
+) -> tuple[str | None, str | None] | None:
+    """Return the owner proof for a recognised stale apply entry.
+
+    ``None`` means the entry is not apply-owned.  ``(None, None)`` is a
+    recognised apply-owned empty directory with no marker.
+    """
+    try:
+        if not entry.is_dir() or entry.is_symlink():
+            return None
+        if _PROBE_NAME.fullmatch(entry.name):
+            return (None, None) if _empty_apply_shape(entry) else None
+        if _PUBLISH_NAME.fullmatch(entry.name) or _DISCARD_NAME.fullmatch(entry.name):
+            marker = _owned_marker(entry)
+            if marker is not None:
+                return marker
+            return (None, None) if _empty_apply_shape(entry) else None
+    except OSError:
+        return None
+    return None
+
+
+def _remove_stale_apply_staging(output_path: Path) -> None:
+    """Remove apply-owned probe/staging entries left by a cancelled run."""
+    try:
+        entries = list(output_path.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        recognised = _stale_apply_entry(entry)
+        if recognised is None:
+            continue
+        marker_name, token = recognised
+        try:
+            info = os.lstat(entry)
+        except OSError:
+            continue
+        identity = (info.st_dev, info.st_ino)
+        removed = _discard_private_directory(
+            entry,
+            token,
+            marker_name,
+            identity=identity,
+        )
+        if not removed or os.path.lexists(entry):
+            raise click.ClickException(
+                "Could not remove apply-owned staging left by an interrupted "
+                f"run: {entry} (or its .qs-discard-* quarantine). Re-run "
+                "'quickscale apply' or remove it manually."
+            )
+
+
 def _unlink_owned(
     path: Path,
     identity: tuple[int, int] | None,
     *,
     is_directory: bool = False,
 ) -> None:
-    """Quarantine *path*, remove it only if the moved inode is still ours."""
+    """Quarantine *path*, remove it only if the moved inode is still ours.
+
+    The quarantine rename and the moved-inode check share one exception
+    boundary.  A same-uid replacement that arrives after the last ownership
+    inspection but before the rename is reconciled; an interpreter-delayed
+    cancellation after the rename returns is outside the cooperative
+    contract documented at module level.
+    """
     if identity is None:
         return
     try:
@@ -249,29 +363,18 @@ def _unlink_owned(
         return
     quarantine = path.parent / f".qs-remove-{secrets.token_hex(8)}"
     try:
-        _rename_no_replace(path, quarantine)
-    except OSError:
-        # Without an atomic quarantine the entry cannot be proven ours at
-        # removal time; leave it untouched.
-        return
-    except BaseException:
-        _reconcile_quarantine(path, quarantine, identity)
-        raise
-    try:
+        try:
+            _rename_no_replace(path, quarantine)
+        except OSError:
+            # Without an atomic quarantine the entry cannot be proven ours at
+            # removal time; leave it untouched.
+            return
         moved_info = os.lstat(quarantine)
         if (moved_info.st_dev, moved_info.st_ino) != identity:
             _put_back(quarantine, path)
             return
     except BaseException:
-        try:
-            moved_info = os.lstat(quarantine)
-        except OSError:
-            moved_info = None
-        if (
-            moved_info is not None
-            and (moved_info.st_dev, moved_info.st_ino) != identity
-        ):
-            _put_back(quarantine, path)
+        _reconcile_quarantine(path, quarantine, identity)
         raise
     if is_directory:
         try:
@@ -290,7 +393,7 @@ def _discard_private_directory(
     token: str | None = None,
     marker_name: str | None = None,
     identity: tuple[int, int] | None = None,
-) -> None:
+) -> bool:
     """Remove a private build tree, opening read-only directories first.
 
     With *token* the owner marker must still match, and with *identity* the
@@ -303,16 +406,16 @@ def _discard_private_directory(
     """
     if token is not None:
         if marker_name is None or _read_owner_marker(root, marker_name) != token:
-            return
+            return False
     try:
         root_info = os.lstat(root)
     except OSError:
-        return
+        return False
     expected_identity = identity
     if expected_identity is None:
         expected_identity = (root_info.st_dev, root_info.st_ino)
     elif (root_info.st_dev, root_info.st_ino) != expected_identity:
-        return
+        return False
     # Bind destructive disposal to the verified object: move it to a private
     # quarantine first, then check the moved object itself.  A replacement at
     # the original path is put back instead of being deleted.
@@ -322,18 +425,18 @@ def _discard_private_directory(
     except OSError:
         # Without an atomic quarantine the tree cannot be proven ours at
         # removal time; leave it untouched.
-        return
+        return False
     try:
         moved_info = os.lstat(quarantine)
     except OSError:
-        return
+        return False
     owned = stat.S_ISDIR(moved_info.st_mode)
     owned = owned and (moved_info.st_dev, moved_info.st_ino) == expected_identity
     if token is not None and marker_name is not None:
         owned = owned and _read_owner_marker(quarantine, marker_name) == token
     if not owned:
         _put_back(quarantine, root)
-        return
+        return False
     try:
         descriptor = os.open(
             quarantine,
@@ -341,20 +444,26 @@ def _discard_private_directory(
         )
     except OSError:
         _put_back(quarantine, root)
-        return
+        return False
     try:
         verified_info = os.fstat(descriptor)
         if (verified_info.st_dev, verified_info.st_ino) != expected_identity:
             _put_back(quarantine, root)
-            return
-        os.fchmod(descriptor, 0o700)
+            return False
+        try:
+            os.fchmod(descriptor, 0o700)
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not prepare apply-owned staging for removal: {root}: {error}"
+            ) from error
         _remove_tree_at(descriptor)
     finally:
         os.close(descriptor)
     try:
         os.rmdir(quarantine)
     except OSError:
-        pass
+        return False
+    return True
 
 
 def _create_private_directory(
@@ -616,20 +725,37 @@ def _move_owned_item(source: Path, destination: Path) -> None:
             f"changed: {source}."
         )
     try:
-        _rename_no_replace(source, destination)
+        try:
+            _rename_no_replace(source, destination)
+        except FileExistsError as error:
+            raise _MoveRefusedError(
+                f"The apply destination is occupied: {destination}."
+            ) from error
         _accept_or_put_back(source, destination, identity)
     except BaseException:
         _reconcile_move(source, destination, identity)
         raise
 
 
-def _restore_backup_by_move(backup_dir: Path, output_path: Path) -> None:
-    """Move a rejected backup's original entries back to their public names."""
+def _restore_backup_by_move(
+    backup_dir: Path,
+    output_path: Path,
+    verify: Callable[[], None] | None = None,
+) -> None:
+    """Move a rejected backup's originals back, re-proving ownership first.
+
+    Any ownership loss leaves the remaining backup untouched; the caller
+    reports its path.
+    """
     for item in backup_dir.iterdir():
+        if verify is not None:
+            verify()
         if item.name == ".quickscale" and item.is_dir():
             target = output_path / ".quickscale"
             target.mkdir(exist_ok=True)
             for child in item.iterdir():
+                if verify is not None:
+                    verify()
                 if child.name == "state.lock":
                     continue
                 _move_owned_item(child, target / child.name)
@@ -644,12 +770,18 @@ def _restore_backup_by_move(backup_dir: Path, output_path: Path) -> None:
 def _restore_backup_by_move_or_refuse(
     backup_dir: Path,
     output_path: Path,
+    verify: Callable[[], None] | None = None,
 ) -> None:
     """Move a rejected backup back, reporting a blocked restore."""
     try:
-        _restore_backup_by_move(backup_dir, output_path)
+        _restore_backup_by_move(backup_dir, output_path, verify)
+    except click.ClickException as error:
+        raise click.ClickException(
+            "The apply target changed while restoring; the entries not yet "
+            f"restored remain in {backup_dir}."
+        ) from error
     except Exception as error:
         raise click.ClickException(
-            "The apply target changed while restoring; the original files "
-            f"remain in {backup_dir}."
+            "The apply target changed while restoring; the entries not yet "
+            f"restored remain in {backup_dir}."
         ) from error

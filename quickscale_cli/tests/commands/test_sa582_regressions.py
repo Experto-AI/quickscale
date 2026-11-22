@@ -508,7 +508,7 @@ def test_f025_late_same_name_directory_is_refused_without_nesting(
         backup_then_compete,
     )
 
-    with pytest.raises(click.ClickException, match="original files remain"):
+    with pytest.raises(click.ClickException, match="not yet restored remain"):
         _call_swap(output)
 
     assert (output / "pkg" / "competitor.txt").read_text() == "competitor\n"
@@ -1608,14 +1608,13 @@ def test_f042_probe_cleanup_preserves_a_replacement(
     """F-042: the preflight probe removes only its own directory."""
     project = tmp_path / "myapp"
     project.mkdir()
-    probe = project / ".probe"
+    probe = project / ".qs-probe-aaaaaaaaaaaaaaaa"
     real_rename = _generation_files._rename_no_replace
-
-    def fixed_mkdtemp(**_kwargs: object) -> str:
-        probe.mkdir()
-        return str(probe)
-
-    monkeypatch.setattr(_generation_files.tempfile, "mkdtemp", fixed_mkdtemp)
+    monkeypatch.setattr(
+        _generation_files.secrets,
+        "token_hex",
+        lambda _size: "aaaaaaaaaaaaaaaa",
+    )
     replaced: list[int] = []
 
     def rename_then_replace(source: Path, destination: Path) -> None:
@@ -1647,16 +1646,10 @@ def test_f044_unsupported_probe_leaves_no_directory(
     """F-044: an unsupported-filesystem refusal leaves the project empty."""
     project = tmp_path / "myapp"
     project.mkdir()
-    probe = project / ".probe"
-
-    def fixed_mkdtemp(**_kwargs: object) -> str:
-        probe.mkdir()
-        return str(probe)
 
     def unsupported(_source: Path, _destination: Path) -> None:
         raise OSError(errno.EOPNOTSUPP, "operation not supported")
 
-    monkeypatch.setattr(_generation_files.tempfile, "mkdtemp", fixed_mkdtemp)
     monkeypatch.setattr(
         _generation_files,
         "_rename_no_replace",
@@ -1669,7 +1662,6 @@ def test_f044_unsupported_probe_leaves_no_directory(
     ):
         _generation_files._require_atomic_publication(project)
 
-    assert not probe.exists()
     assert list(project.iterdir()) == []
 
 
@@ -2073,3 +2065,448 @@ def test_f050_cleanup_preserves_a_newer_directory_mode(
 
     assert stat.S_IMODE(directory.stat().st_mode) == 0o750
     assert (directory / "late.txt").read_text() == "late\n"
+
+
+def test_f052_move_back_stops_when_ownership_is_lost(tmp_path: Path) -> None:
+    """F-052: a lost lock owner leaves the remaining backup untouched."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "original.txt").write_text("original\n")
+    output = tmp_path / "target"
+    output.mkdir()
+
+    def verify() -> None:
+        raise click.ClickException("The apply target changed while apply ran.")
+
+    with pytest.raises(click.ClickException, match="not yet restored remain"):
+        _generation_files._restore_backup_by_move_or_refuse(
+            backup,
+            output,
+            verify,
+        )
+
+    assert (backup / "original.txt").read_text() == "original\n"
+    assert not (output / "original.txt").exists()
+
+
+def test_f036_config_refusal_moves_a_fifo_tree_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: a config refusal after backup moves a FIFO-bearing tree back."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    config = output / "quickscale.yml"
+    config.write_text("version: '1'\n")
+    package = output / "pkg"
+    package.mkdir()
+    (package / "original.txt").write_text("original\n")
+    package.chmod(0o755)
+
+    def fake_generate(_config: object, path: Path) -> bool:
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    real_backup = _generation_files._backup_project_items
+
+    def backup_then_fifo(
+        output_path: Path,
+        backup_dir: Path,
+        preserved_name: str | None,
+        verify: object = None,
+    ) -> None:
+        os.mkfifo(output_path / "pkg" / "late.pipe")
+        real_backup(
+            output_path,
+            backup_dir,
+            preserved_name,
+            verify=verify,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_backup_project_items",
+        backup_then_fifo,
+    )
+
+    def refuse() -> None:
+        raise click.ClickException("desired configuration changed")
+
+    qs_config = SimpleNamespace(project=SimpleNamespace(slug="myapp"))
+
+    with pytest.raises(click.ClickException, match="desired configuration changed"):
+        _generation._generate_with_existing_config(
+            qs_config,
+            output,
+            config,
+            True,
+            apply_lock=None,
+            pre_publish_check=refuse,
+        )
+
+    assert (output / "pkg" / "original.txt").read_text() == "original\n"
+    assert stat.S_ISFIFO(os.lstat(output / "pkg" / "late.pipe").st_mode)
+    assert config.exists()
+    assert not (output / "manage.py").exists()
+
+
+def test_f036_prepublication_cancellation_moves_a_fifo_tree_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-036: a pre-publication cancellation restores a FIFO-bearing tree."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    config = output / "quickscale.yml"
+    config.write_text("version: '1'\n")
+    package = output / "pkg"
+    package.mkdir()
+    (package / "original.txt").write_text("original\n")
+    package.chmod(0o755)
+
+    def fake_generate(_config: object, path: Path) -> bool:
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    real_backup = _generation_files._backup_project_items
+
+    def backup_then_fifo(
+        output_path: Path,
+        backup_dir: Path,
+        preserved_name: str | None,
+        verify: object = None,
+    ) -> None:
+        os.mkfifo(output_path / "pkg" / "late.pipe")
+        real_backup(
+            output_path,
+            backup_dir,
+            preserved_name,
+            verify=verify,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_backup_project_items",
+        backup_then_fifo,
+    )
+
+    def cancel() -> None:
+        raise KeyboardInterrupt
+
+    qs_config = SimpleNamespace(project=SimpleNamespace(slug="myapp"))
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._generate_with_existing_config(
+            qs_config,
+            output,
+            config,
+            True,
+            apply_lock=None,
+            pre_publish_check=cancel,
+        )
+
+    assert (output / "pkg" / "original.txt").read_text() == "original\n"
+    assert stat.S_ISFIFO(os.lstat(output / "pkg" / "late.pipe").st_mode)
+    assert config.exists()
+    assert not (output / "manage.py").exists()
+
+
+def test_f057_probe_cancellation_at_identity_leaves_the_target_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-057: a cancelled probe removes its directory before the target is reused."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+
+    def interrupt_identity(_path: Path) -> tuple[int, int]:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation_files,
+        "_directory_identity",
+        interrupt_identity,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._require_atomic_publication(project)
+
+    assert list(project.iterdir()) == []
+
+
+def test_f059_probe_cancellation_at_creation_leaves_the_target_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-059: a cancellation inside probe creation removes the probe directory."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    real_mkdir = _generation_files.os.mkdir
+    interrupted: list[int] = []
+
+    def mkdir_then_interrupt(path: object, *args: object, **kwargs: object) -> None:
+        real_mkdir(path, *args, **kwargs)
+        if Path(path).name.startswith(".qs-probe-") and not interrupted:
+            interrupted.append(1)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_files.os, "mkdir", mkdir_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._require_atomic_publication(project)
+
+    assert not list(project.glob(".qs-probe-*"))
+    assert list(project.iterdir()) == []
+
+
+def test_f060_staging_cancellation_at_identity_leaves_no_staging_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-060: a cancellation at the staging identity read removes the staging dir."""
+    staging = tmp_path / "stage" / "pkg"
+    staging.mkdir(parents=True)
+    (staging / "module.py").write_text("# generated\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_lstat = _generation_files.os.lstat
+    interrupted: list[int] = []
+
+    def lstat_then_interrupt(path: object) -> os.stat_result:
+        if Path(path).name.startswith(".qs-publish-") and not interrupted:
+            interrupted.append(1)
+            raise KeyboardInterrupt
+        return real_lstat(path)
+
+    monkeypatch.setattr(_generation_files.os, "lstat", lstat_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._install_no_overwrite(staging, target / "pkg", [])
+
+    assert interrupted
+    assert not list(target.glob(".qs-publish-*"))
+    assert not (target / "pkg").exists()
+
+
+def test_f059_retry_cleans_a_stale_probe(tmp_path: Path) -> None:
+    """F-059: a leftover probe is publishable-empty and removed by the retry."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    probe = output / ".qs-probe-aaaaaaaaaaaaaaaa"
+    probe.mkdir()
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not probe.exists()
+    assert (output / ".quickscale").is_dir()
+
+
+def test_f060_retry_cleans_a_stale_staging_dir(tmp_path: Path) -> None:
+    """F-060: a leftover owner-marked staging dir is removed by the retry."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not staged.exists()
+    assert (output / ".quickscale").is_dir()
+
+
+def test_f059_in_project_config_retry_cleans_stale_entries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-059: a plain in-project retry cleans stale entries and keeps the YAML."""
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / "quickscale.yml").write_text("version: '1'\n")
+    (target / ".quickscale").mkdir()
+    (target / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+    staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
+    staged.mkdir()
+    (staged / ".qs-owner-cccccccccccc").write_text("token")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.chdir(target)
+
+    result = _generation._check_output_directory(target, None, False)
+    assert result is None
+    _generation_files._remove_stale_apply_staging(target)
+    assert (target / "quickscale.yml").exists()
+    assert not (target / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
+    assert not staged.exists()
+
+
+def test_f061_user_lookalike_entries_are_preserved(tmp_path: Path) -> None:
+    """F-061: only exact apply-owned names with ownership evidence are removed."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    archive = output / ".qs-publish-archive"
+    archive.mkdir()
+    (archive / "notes.txt").write_text("user notes\n")
+    (archive / ".qs-owner-notes").symlink_to("missing")
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (archive / "notes.txt").read_text() == "user notes\n"
+    assert archive.exists()
+
+
+def test_f062_retry_quarantine_entry_is_removed(tmp_path: Path) -> None:
+    """F-062: an empty retry quarantine is recognized and removed."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    quarantine = output / ".qs-discard-aaaaaaaaaaaaaaaa"
+    quarantine.mkdir()
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not quarantine.exists()
+
+
+def test_f063_empty_markerless_staging_entry_is_removed(tmp_path: Path) -> None:
+    """F-063: an empty pre-marker staging directory is recognized and removed."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not staged.exists()
+
+
+def test_f061_exact_name_user_directory_with_payload_is_preserved(
+    tmp_path: Path,
+) -> None:
+    """F-061: an exact-form directory holding a marker and payload is refused."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    archive = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    archive.mkdir()
+    (archive / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+    (archive / "notes.txt").write_text("user notes\n")
+
+    assert not _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (archive / "notes.txt").read_text() == "user notes\n"
+    assert archive.exists()
+
+
+def test_f065_zero_byte_marker_staging_entry_is_removed(tmp_path: Path) -> None:
+    """F-065: a marker created before its token write is retryable."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("")
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not staged.exists()
+
+
+def test_f066_probe_with_its_empty_children_is_removed(tmp_path: Path) -> None:
+    """F-066: an interrupted probe cleanup is retryable."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    probe = output / ".qs-probe-aaaaaaaaaaaaaaaa"
+    probe.mkdir()
+    (probe / "destination").mkdir()
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not probe.exists()
+
+
+def test_f066_retry_quarantine_holding_a_probe_shape_is_removed(
+    tmp_path: Path,
+) -> None:
+    """F-066: a probe carried into a retry quarantine keeps its recognised shape."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    quarantine = output / ".qs-discard-aaaaaaaaaaaaaaaa"
+    quarantine.mkdir()
+    (quarantine / "destination").mkdir()
+
+    assert _generation._target_is_publishable_empty(output)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not quarantine.exists()
+
+
+def test_f067_failed_stale_cleanup_refuses_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-067: a stale entry that survives cleanup blocks publication."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_discard_private_directory",
+        lambda *_args, **_kwargs: None,
+    )
+
+    with pytest.raises(click.ClickException, match="Could not remove"):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert staged.exists()
+
+
+def test_f067_post_rename_cleanup_failure_refuses_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-067: a quarantine that survives removal refuses publication."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    staged = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    staged.mkdir()
+    (staged / ".qs-owner-bbbbbbbbbbbb").write_text("token")
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_remove_tree_at",
+        lambda _descriptor: None,
+    )
+
+    with pytest.raises(click.ClickException, match="Could not remove"):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert list(output.glob(".qs-discard-*"))

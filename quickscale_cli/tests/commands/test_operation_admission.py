@@ -2445,6 +2445,41 @@ def test_public_update_reports_a_broken_apply_recovery_symlink(
 # ============================================================================
 
 
+def test_atomic_probe_runs_after_the_target_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publication probe never writes inside a destination before its lock."""
+    project = tmp_path / "project"
+    project.mkdir()
+    order: list[str] = []
+    lock = _PlainLock()
+
+    monkeypatch.setattr(
+        _apply_lock,
+        "_acquire_apply_lock",
+        lambda _path: (order.append("lock"), lock)[1],
+    )
+    monkeypatch.setattr(
+        _generation_files,
+        "_require_atomic_publication",
+        lambda _path: order.append("probe"),
+    )
+    monkeypatch.setattr(_generation, "_publish_existing_project", lambda *a, **k: None)
+
+    _generation._publish_staged_project(
+        SimpleNamespace(),
+        project,
+        False,
+        apply_lock=None,
+        admit=None,
+        post_generation_check=None,
+        pre_publish_check=None,
+    )
+
+    assert order == ["lock", "probe"]
+
+
 def test_empty_target_generates_before_locking(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2495,6 +2530,46 @@ def _write_simple_config(path: Path) -> None:
         "docker:\n"
         "  start: false\n"
     )
+
+
+def test_public_apply_retries_past_a_stale_probe_and_staging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain retry removes apply-owned stale probe/staging entries."""
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").mkdir()
+    (target / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+    staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
+    staged.mkdir()
+    (staged / ".qs-owner-cccccccccccc").write_text("token")
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (target / "manage.py").exists()
+    assert not (target / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
+    assert not staged.exists()
 
 
 def test_public_apply_holds_the_lock_before_staging_publication(
@@ -3266,7 +3341,7 @@ def test_public_apply_refuses_a_replacement_between_staged_moves(
     )
 
     assert result.exit_code != 0
-    assert "original files remain" in result.output
+    assert "not yet restored remain" in result.output
     assert (replacement / "sentinel.txt").read_text() == "replacement\n"
     assert not (replacement / "manage.py").exists()
     assert not (replacement / "second.py").exists()
@@ -3321,7 +3396,7 @@ def test_public_apply_never_rolls_back_into_a_replacement(
     )
 
     assert result.exit_code != 0
-    assert "original files remain" in result.output
+    assert "not yet restored remain" in result.output
     assert (replacement / "sentinel.txt").read_text() == "replacement\n"
     assert not (replacement / "first.txt").exists()
     assert not (replacement / "manage.py").exists()
