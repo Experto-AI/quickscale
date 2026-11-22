@@ -1063,7 +1063,9 @@ docstrings, prose and file names only, never behavior.
   so the checkpoint verifies without `--no-verify`. **Sizing** One fresh Tier 2-full delivery:
   the four closure items plus one re-review of `ca1c1869..HEAD` (checkpoint and WIP included).
   **Resume** Read `git log -1 7169b974` first. The next delivery reviews `ca1c1869..HEAD` as one
-  delta, checkpoint included. **Decisions** D4, D10. **Audit**
+  delta, checkpoint included. Merge `v90`; `git merge-tree` currently conflicts only in the
+  append-only `project_contract.yml`—keep both sides and re-check the vintage ids.
+  **Decisions** D4, D10. **Audit**
   `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
