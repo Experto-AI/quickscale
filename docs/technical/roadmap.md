@@ -288,14 +288,14 @@ Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA496 (Track 1)
+Next ready work: SA496 (Track 1), SA509 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (SA505+SA582) | yes | task tier | after a clean review, serialized queue | — |
+| 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 SA509 shares `_steps.py` and `_context.py` with the closed SA505+SA582 delivery, and Track 4's
