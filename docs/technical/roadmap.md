@@ -294,13 +294,13 @@ Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA543 → SA565 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA543 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA543 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 1 | SA486 | in progress; resume from `f0fbba5c` in `quickscale-wt-track1` | yes: resume note `f0fbba5c` | task tier, generated-project lane | after a clean review of `8f5ecbc8..HEAD`, serialized queue | — |
+| 2 | SA543 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
@@ -426,8 +426,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `base.py.j2`/`production.py.j2`/`local.py.j2`, a runtime env module, `project_contract.yml`.
   **Acceptance** No generated launcher or settings file names `QS_RUNTIME_DB_URL`; renaming it in a
   scratch branch touches no launcher or settings template, only the operator interface above (paper
-  probe recorded in the task). **Dependencies** —. **Sizing** Launchers plus one runtime module. **Gate** Task
+  probe recorded in the task). **Dependencies** —. **Sizing** Launchers plus one runtime module;
+  the remaining edit is one preflight rule plus its regression, and the next delivery re-reviews
+  `8f5ecbc8..HEAD` (31 files, ~1.7k changed lines) as one delta. **Gate** Task
   tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
+  **Progress** Checkpoint `f0fbba5c` on `wt-track1`, not merged, green: focused checks (repo
+  `make typecheck` red only at the pre-existing `dr_engine/_lock.py:212`).
+  **Closure criteria** One authoritative direct-`DATABASE_URL` lookup rule refuses a module-qualified
+  `os.getenv("DATABASE_URL")` and every other `DATABASE_URL` constant used as a call argument,
+  keyword value or subscript outside the canonical `None if process_serves_requests() else ...`
+  gate; the parametrized regression covers `os.getenv`; the clean review of `8f5ecbc8..HEAD`
+  passes; the task-tier gate and generated-project/vintage lanes pass with the named pre-existing
+  reds excepted, or the helper-binding static limit is reported as a known limit.
+  **Resume** Read `git log -1 a6d8fe3f` first. The next delivery reviews `8f5ecbc8..HEAD` as one
+  delta, checkpoint included.
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
   Before migration. **Scope** Check current audit IDs and changed seams on the integrated migration candidate.
@@ -1364,6 +1376,8 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the isolated fencing proofs land (SA491/SA518/SA578). Until then the M5 runbook keeps deployment blocked and escalates. |
+
+- `make typecheck` fails on `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` ("Yield value expected") and reproduces on the base before the SA486 delta; repair it in the owning Track 3 delivery. (found in SA486)
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.
