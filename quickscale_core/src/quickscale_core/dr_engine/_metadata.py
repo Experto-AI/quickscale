@@ -278,7 +278,8 @@ def _ensure_capture_migrations_applied(
     except Exception as exc:  # noqa: BLE001 - fail closed when state cannot be proven
         raise _primitives.BackupConfigurationError(
             f"Backup capture refused during {operation}: the database migration "
-            f"state could not be verified: {exc}"
+            "state could not be verified; run the documented read-only migration "
+            "checks before capturing again."
         ) from exc
 
     if pending:
@@ -590,7 +591,7 @@ def _require_postgresql_18_contract(
 
     database_server_version = _get_database_server_version(database_engine)
     if database_server_version is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             "server, but the current server version could not be determined."
@@ -599,13 +600,13 @@ def _require_postgresql_18_contract(
         database_server_version
     )
     if database_server_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             "server, but the current server version could not be determined."
         )
     if database_server_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"server, found '{database_server_version}'."
@@ -614,17 +615,17 @@ def _require_postgresql_18_contract(
     tool_version = _primitives._get_postgresql_tool_version(executable)
     tool_major = _primitives._extract_any_major_version(tool_version)
     if tool_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"{executable} tooling, but the installed tool version could not be "
             "determined." + _get_postgresql_18_guidance()
         )
     if tool_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
-            f"{executable} tooling, found '{tool_version}'."
+            f"{executable} tooling, found major version {tool_major}."
             + _get_postgresql_18_guidance()
         )
 

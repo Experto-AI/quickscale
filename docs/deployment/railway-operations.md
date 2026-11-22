@@ -385,9 +385,13 @@ point. Every recorded organization purge is still replayed. Keep account identif
 maintenance record, command transcripts and change tickets: record the recovery point, artifact
 and organization-level effects, never an account's email address, username or display name.
 QuickScale withholds raw `pg_dump`/`pg_restore` child diagnostics from operator output and
-persisted records; it reports the stage and exit status and keeps QuickScale-authored preflight
-and system-check messages with email addresses redacted. Run the read-only reconciliation report
-for detail and never paste raw child output into the record. See the
+persisted records; it renders only a QuickScale-authored stage, preflight, lookup, tooling or
+lease message, and any other exception becomes a fixed withheld message. The post-restore system
+check keeps each check's verified object label and id; its reason and hint stay in the
+read-only check output. A stored attempt detail carries a safe-format marker only when the current code
+wrote it, and the read-only reconciliation report withholds an unmarked or older detail whole.
+The routed CLI accepts only the bridge's marked safe failure and withholds unmarked child output
+whole. Run the report for the safe stage and never paste raw child output into the record. See the
 [DR policy](../technical/decisions.md#backup-artifact-format-f5--m10).
 
 ### Before the window: prove the rollback point
@@ -637,6 +641,13 @@ Use the report's named next action as the authority: a clear blocker such as an 
 cross-database history can prevent `--clear` while the report still authorizes a retry. Follow
 `Next step: retry ...`, `Safe to clear: yes` or `Keep the deploy blocked and escalate`, and never
 treat a clear-only blocker as a retry authorization without that named next step.
+
+The report and the command show the safe stage, exit status and target; they do not carry a raw
+attempt detail. For the diagnosis, read the failed step's own evidence on the same target:
+the PostgreSQL server log for a `pg_restore` or migration child, `python manage.py showmigrations`
+and `python manage.py makemigrations --check --dry-run` for a forward-migration failure, and
+`python manage.py check` for a system-check failure. Those reads diagnose the failure; they do
+not authorize a retry, and the report's named next action remains the only authorization.
 
 If the command reports that the database was replaced but the restore did not finalize — for
 example the database restore completed but purge replay or the forward migration failed — the

@@ -519,7 +519,7 @@ def _private_archive_copy(
         shutil.rmtree(directory, ignore_errors=True)
         raise BackupRestoreBlocked(
             "Restore blocked because the archive could not be copied to a "
-            f"stable private path: {exc}"
+            "stable private path; check the archive path and permissions."
         ) from exc
     return replace(restore_source, local_path=copy_path), directory
 
@@ -628,9 +628,9 @@ def _require_forward_restore_target_compatible(
     except Exception as exc:  # noqa: BLE001 - any connection failure must refuse
         raise BackupRestoreBlocked(
             "Restore blocked because the forward-restore target's schema "
-            f"inventory could not be read ({type(exc).__name__}); check the "
-            "target connection, or use a replacement target whose objects the "
-            "archive defines instead of an in-place forward restore."
+            "inventory could not be read; check the target connection, or use a "
+            "replacement target whose objects the archive defines instead of an "
+            "in-place forward restore."
         ) from exc
     issues = _primitives._forward_restore_target_issues(
         archive_objects,
@@ -658,7 +658,7 @@ def _require_restore_client_tooling() -> None:
     )
     tool_major = _primitives._extract_any_major_version(tool_version)
     if tool_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL restore requires PostgreSQL "
             f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"{_primitives._PG_RESTORE_BINARY} tooling, but the installed tool "
@@ -666,11 +666,11 @@ def _require_restore_client_tooling() -> None:
             + _primitives._postgresql_18_client_tooling_guidance()
         )
     if tool_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL restore requires PostgreSQL "
             f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
-            f"{_primitives._PG_RESTORE_BINARY} tooling, found '{tool_version}'."
-            + _primitives._postgresql_18_client_tooling_guidance()
+            f"{_primitives._PG_RESTORE_BINARY} tooling, found major version "
+            f"{tool_major}." + _primitives._postgresql_18_client_tooling_guidance()
         )
 
 
@@ -1019,10 +1019,11 @@ def _execute_restore_for_resolved_source(
                         cross_database_history.refresh(),
                     )
                 except BackupRestoreBlocked as exc:
-                    raise _primitives.BackupError(
+                    raise _primitives.BackupStageError(
                         "The database restore completed, but the source database "
-                        f"purge history could not be re-read: {exc}. Retry the "
-                        "restore before serving it."
+                        "purge history could not be re-read. Keep traffic off and "
+                        "run `manage.py quickscale_orgs_reconcile_restore`; retry "
+                        "only when its report names it."
                     ) from exc
             except Exception as exc:
                 # A step after pg_restore failed.  The database may already
@@ -1036,8 +1037,8 @@ def _execute_restore_for_resolved_source(
                         _purge_replay.reapply_recorded_purges(purge_history)
                     except _primitives.BackupError as replay_exc:
                         replay_exc.add_note(
-                            "The post-restore step that raised first was "
-                            f"{type(exc).__name__}: {exc}"
+                            "An earlier post-restore step also failed; its raw "
+                            "diagnostics are withheld."
                         )
                         raise replay_exc from exc
                 raise

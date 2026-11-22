@@ -14,6 +14,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Callable, Iterator, Mapping
 
+from quickscale_core.dr_engine._safe_failures import (
+    BackupStageError,
+    safe_restore_target_identity,
+)
 from quickscale_core.dr_engine.primitives import (
     BackupError,
     ShellCommandRunner,
@@ -430,7 +434,6 @@ def _resolve_restore_source(
         )
         return
 
-    # Snapshot id branch — delegate to the caller-provided resolver.
     if snapshot_id is not None:
         if snapshot_resolver is None:
             raise BackupRestoreBlocked(
@@ -478,16 +481,12 @@ def _resolve_restore_source(
         materialized_path = Path(temp_dir) / artifact.filename
         try:
             remote_materializer(artifact.remote_key, policy, materialized_path)
-        except BackupError as exc:
+        except Exception:
             raise BackupRestoreBlocked(
                 "Restore blocked because private remote materialization failed for "
-                f"{artifact.filename}: {exc}"
-            ) from exc
-        except Exception as exc:
-            raise BackupRestoreBlocked(
-                "Restore blocked because private remote materialization failed for "
-                f"{artifact.filename}: {exc}"
-            ) from exc
+                f"{artifact.filename}; check the configured private-remote "
+                "credentials, bucket and network."
+            ) from None
 
         if not materialized_path.exists():
             raise BackupRestoreBlocked(
@@ -625,7 +624,20 @@ def _run_restore_command(
     if before_restore is not None:
         before_restore()
     runner = shell_runner or _run_shell_command
-    runner(command, env=env)
+    target = safe_restore_target_identity(connection_settings)
+    recovery_point = restore_source.confirmation_value
+    try:
+        runner(command, env=env)
+    except BackupStageError as exc:
+        raise BackupStageError(
+            f"Database restore failed for target {target} from recovery point "
+            f"{recovery_point}: {exc}"
+        ) from exc
+    except BackupError:
+        raise BackupStageError(
+            f"Database restore failed for target {target} from recovery point "
+            f"{recovery_point}; raw diagnostics are withheld."
+        ) from None
 
 
 def _execute_restore_for_resolved_source(

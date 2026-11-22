@@ -584,13 +584,14 @@ class TestCaptureMigrationPreflight:
                 side_effect=RuntimeError("database offline"),
             ),
         ):
-            with pytest.raises(
-                BackupConfigurationError,
-                match="could not be verified: database offline",
-            ):
+            with pytest.raises(BackupConfigurationError) as caught:
                 _metadata._ensure_capture_migrations_applied(
                     operation="backup creation",
                 )
+
+        message = str(caught.value)
+        assert "state could not be verified" in message
+        assert "database offline" not in message
 
     def test_preflight_reads_the_default_connection(self) -> None:
         connection = MagicMock()

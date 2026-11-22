@@ -21,10 +21,12 @@ from typing import Any
 from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
 from quickscale_core.dr_engine.primitives import (
     BackupError,
+    BackupStageError,
     _redact_database_connection_urls,
+    safe_restore_failure_message,
 )
 from quickscale_core._purge_authority_types import PurgeAuthorityError
-from quickscale_core.runtime.redaction import redact_database_diagnostics
+from quickscale_core.runtime.redaction import mark_safe_restore_detail
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
     RestoreAttempt,
@@ -41,8 +43,8 @@ from quickscale_core.purge_authority import (
 logger = logging.getLogger(__name__)
 
 #: The longest failure detail an owner stores for an attempt.  The detail is a
-#: diagnostic, never a recovery decision, and the redaction pass has already
-#: removed database URLs and raw child diagnostics from it.
+#: diagnostic, never a recovery decision.  It carries the safe-format marker
+#: only when the current code wrote it; an unmarked legacy detail is withheld.
 _RESTORE_ATTEMPT_DETAIL_LIMIT = 2000
 
 
@@ -109,15 +111,18 @@ def begin_restore_attempt(attempt: RestoreAttempt) -> None:
 
 
 def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str | None:
-    """Offer a failed attempt's redacted detail to the owners.
+    """Offer a failed attempt's classified safe detail to the owners.
 
-    The owners derive the outcome from their own target-database probe and
-    record it; nothing here clears the marker.  A recording failure logs a
-    warning and returns a note for the original restore error.
+    Only QuickScale-authored stage, preflight, tooling and lease messages are
+    stored, marked as the current safe format; any other exception stores the
+    fixed withheld message.  The owners derive the outcome from their own
+    target-database probe and record it; nothing here clears the marker.  A
+    recording failure logs a warning and returns a note for the original
+    restore error.
     """
-    detail = _redact_database_connection_urls(redact_database_diagnostics(str(error)))[
-        :_RESTORE_ATTEMPT_DETAIL_LIMIT
-    ]
+    detail = mark_safe_restore_detail(
+        _redact_database_connection_urls(safe_restore_failure_message(error))
+    )[:_RESTORE_ATTEMPT_DETAIL_LIMIT]
     try:
         _finish_restore_attempt(attempt, detail)
     except PurgeAuthorityError as exc:
@@ -193,15 +198,14 @@ def clear_replay_pending(
             history, marker_tokens, attempt_id, lease_cursor=lease_cursor
         )
     except PurgeAuthorityError as exc:
-        raise BackupError(
+        raise BackupStageError(
             "The database restore completed and re-applied the recorded "
-            f"purges, but the replay-pending marker could not be cleared: {exc}. "
-            "Run quickscale_orgs_reconcile_restore before repeating the restore: "
-            "a fully successful retry supersedes earlier `committed` or `unknown` "
-            "attempts that started before it under the lifecycle lease, while an "
-            "unfinished attempt, a late-skewed attempt, a lost lease or a "
-            "competing restore keeps this state. Otherwise keep the deploy "
-            "blocked and escalate."
+            "purges, but the replay-pending marker could not be cleared. Keep "
+            "the deploy blocked and run quickscale_orgs_reconcile_restore before "
+            "repeating the restore: a fully successful retry supersedes earlier "
+            "`committed` or `unknown` attempts that started before it under the "
+            "lifecycle lease, while an unfinished attempt, a late-skewed attempt, "
+            "a lost lease or a competing restore keeps this state."
         ) from exc
 
 
@@ -217,10 +221,11 @@ def prepare_recorded_purge_history() -> None:
     try:
         prepare_purge_history_restore()
     except PurgeAuthorityError as exc:
-        raise BackupError(
+        raise BackupStageError(
             "The database restore completed, but the preserved purge-history "
-            f"table could not be reconciled with the restored schema: {exc}. "
-            "Retry the restore before serving it."
+            "table could not be reconciled with the restored schema. Keep "
+            "traffic off and run `manage.py quickscale_orgs_reconcile_restore`; "
+            "retry only when its report names it."
         ) from exc
 
 
@@ -238,10 +243,12 @@ def reapply_recorded_purges(history: Sequence[PurgeHistoryRecord]) -> None:
     try:
         reapply_purge_history(history)
     except PurgeAuthorityError as exc:
-        raise BackupError(
+        raise BackupStageError(
             "The database restore completed, but re-applying the recorded purge "
-            f"history failed: {exc}. The restored database may contain a purged "
-            "organization; retry the restore before serving it."
+            "history failed. The restored database may contain a purged "
+            "organization; keep traffic off and run `manage.py "
+            "quickscale_orgs_reconcile_restore`; retry only when its report names "
+            "it."
         ) from exc
 
 

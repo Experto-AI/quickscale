@@ -238,7 +238,7 @@ class TestHandleDispatch:
                 )
 
     def test_adapter_exception_becomes_command_error(self, command: Command) -> None:
-        """Adapter raising an exception surfaces as CommandError."""
+        """Adapter raising an exception surfaces as one classified frame."""
         with patch.dict(
             "quickscale_modules_backups.management.commands."
             "quickscale_backups_dr_adapter_call.ADAPTER_FUNCTIONS",
@@ -249,10 +249,7 @@ class TestHandleDispatch:
             },
             clear=True,
         ):
-            with pytest.raises(
-                CommandError,
-                match="DR adapter 'capture_snapshot' failed: adapter exploded",
-            ):
+            with pytest.raises(CommandError) as caught:
                 command.handle(
                     function_name="capture_snapshot",
                     args_json="{}",
@@ -260,6 +257,16 @@ class TestHandleDispatch:
                     stdout=StringIO(),
                     stderr=StringIO(),
                 )
+
+        marker = "QS_SAFE_DR_ERROR/v1: "
+        frame = str(caught.value)
+        assert frame.startswith(marker)
+        payload = json.loads(frame[len(marker) :])
+        assert payload["message"] == (
+            "DR adapter 'capture_snapshot' failed: Backup operation failed; "
+            "raw diagnostics are withheld. Run the documented read-only checks "
+            "for the diagnosis."
+        )
 
     def test_args_json_backward_compatible(self, command: Command) -> None:
         """SA31: --args-json legacy path still works."""

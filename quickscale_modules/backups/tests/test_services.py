@@ -28,6 +28,7 @@ from django.utils import timezone as django_timezone
 
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_modules_backups.services as backup_services
+from quickscale_core.runtime import BackupStageError
 from quickscale_modules_backups._settings import build_policy_snapshot_from_settings
 from quickscale_modules_backups.models import (
     BackupArtifact,
@@ -3134,9 +3135,11 @@ class TestBackupLifecycle:
             command: list[str], *, env: dict[str, str] | None = None
         ) -> None:
             del command, env
-            raise BackupError("pg_restore exploded")
+            raise BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            )
 
-        with pytest.raises(BackupError, match="pg_restore exploded"):
+        with pytest.raises(BackupError) as caught:
             restore_backup_artifact(
                 postgresql_backup_artifact,
                 confirmation=postgresql_backup_artifact.filename,
@@ -3147,6 +3150,7 @@ class TestBackupLifecycle:
                 remote_materializer=cast(RemoteMaterializer, fake_materializer),
             )
 
+        assert "Database restore failed for target" in str(caught.value)
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.local_path == str(original_local_path)
         assert postgresql_backup_artifact.status == BackupArtifact.Status.READY
@@ -3921,7 +3925,7 @@ class TestBackupServiceHelpers:
             )
 
         monkeypatch.setattr("subprocess.run", failing_run)
-        with pytest.raises(BackupError, match="version probe failed"):
+        with pytest.raises(BackupError, match="version probe exited nonzero"):
             backup_services._get_postgresql_tool_version("pg_dump")
 
         def empty_run(*args: Any, **kwargs: Any) -> SimpleNamespace:
@@ -3929,7 +3933,7 @@ class TestBackupServiceHelpers:
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         monkeypatch.setattr("subprocess.run", empty_run)
-        with pytest.raises(BackupError, match="command returned no output"):
+        with pytest.raises(BackupError, match="returned no output"):
             backup_services._get_postgresql_tool_version("pg_restore")
 
         assert (
@@ -4039,8 +4043,8 @@ class TestBackupServiceHelpers:
 
         with pytest.raises(
             BackupRestoreBlocked,
-            match="private remote materialization failed.*object storage offline",
-        ):
+            match="private remote materialization failed",
+        ) as materialization_failure:
             with backup_services._resolve_restore_source(
                 artifact=backup_artifact,
                 file_path=None,
@@ -4050,6 +4054,7 @@ class TestBackupServiceHelpers:
                 remote_materializer=cast(RemoteMaterializer, exploding_materializer),
             ):
                 pytest.fail("materializer failures should block restore")
+        assert "object storage offline" not in str(materialization_failure.value)
 
         def noop_materializer(
             remote_key: str,

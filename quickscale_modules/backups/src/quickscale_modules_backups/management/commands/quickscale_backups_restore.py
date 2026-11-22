@@ -42,8 +42,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone as django_timezone
 from quickscale_core.runtime import (
     ADAPTER_FUNCTIONS,
+    BackupConfigurationError,
     mark_maintenance_job,
-    redact_database_diagnostics,
+    safe_restore_failure_message,
 )
 
 from quickscale_modules_backups._restore_gate import (
@@ -112,7 +113,7 @@ def _record_restore_failure(artifact: Any, exc: Exception) -> None:
         if artifact.status != BackupArtifact.Status.RESTORING:
             return
         artifact.status = BackupArtifact.Status.FAILED
-        artifact.restore_error = redact_database_diagnostics(str(exc))
+        artifact.restore_error = safe_restore_failure_message(exc)
         artifact.save(
             update_fields=[
                 "status",
@@ -217,7 +218,7 @@ class Command(BaseCommand):
 
         try:
             if not options["dry_run"] and not settings.DEBUG and not allow_restore:
-                raise CommandError(
+                raise BackupConfigurationError(
                     restore_gate_refusal(
                         allow_production=bool(options["allow_production"])
                     )
@@ -234,8 +235,16 @@ class Command(BaseCommand):
                 source_lost_confirmation=options["source_lost_confirmation"],
             )
         except Exception as exc:
-            _record_restore_failure(artifact, exc)
-            raise CommandError(redact_database_diagnostics(str(exc))) from None
+            try:
+                _record_restore_failure(artifact, exc)
+            except Exception:
+                self.stderr.write(
+                    self.style.WARNING(
+                        "Warning: the backup artifact's failed status could not "
+                        "be recorded; inspect the artifact before retrying."
+                    )
+                )
+            raise CommandError(safe_restore_failure_message(exc)) from None
 
         self.stdout.write(self.style.SUCCESS(result["message"]))
         for warning in result.get("warnings", []):

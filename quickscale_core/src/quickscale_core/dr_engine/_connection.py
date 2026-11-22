@@ -242,7 +242,7 @@ def _postgresql_settings_from_url(
     except (ProgrammingError, ValueError) as exc:
         raise _primitives.BackupConfigurationError(
             f"{environment_variable} is not a valid PostgreSQL connection URL "
-            f"({type(exc).__name__}: {_parse_error_reason(exc)})."
+            f"({_parse_error_reason(exc)})."
         ) from None
 
     unsupported = sorted(set(parameters) - _URL_PARAMETERS)

@@ -1698,7 +1698,8 @@ class TestSaasStaffImpliesSuperuserE007:
             messages = check_saas_staff_implies_superuser(app_configs=None)
 
         assert [message.id for message in messages] == ["quickscale_orgs.W010"]
-        assert "database unavailable" in messages[0].msg
+        assert "run the documented read-only database checks" in messages[0].msg
+        assert "database unavailable" not in messages[0].msg
 
     def test_missing_table_passes_before_migrations(self, settings) -> None:
         """A database without the auth user table has no staff accounts."""
@@ -1768,7 +1769,8 @@ class TestSaasStaffImpliesSuperuserE007:
             messages = check_saas_staff_implies_superuser(app_configs=None)
 
         assert [message.id for message in messages] == ["quickscale_orgs.W010"]
-        assert "database unavailable" in messages[0].msg
+        assert "run the documented read-only database checks" in messages[0].msg
+        assert "database unavailable" not in messages[0].msg
 
     def test_e007_fails_manage_check(self, settings) -> None:
         """The registered check fails ``manage.py check`` at error level."""

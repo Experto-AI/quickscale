@@ -280,7 +280,8 @@ def read_purge_history() -> tuple[PurgeHistoryRecord, ...]:
             raise
         except Exception as exc:
             raise PurgeAuthorityError(
-                f"the purge-history table {table_name!r} cannot be read: {exc}"
+                f"the purge-history table {table_name!r} cannot be read; raw "
+                "database diagnostics are withheld"
             ) from exc
         for record in rows:
             validated = _validate_purge_history_record(
@@ -367,7 +368,8 @@ def prepare_purge_history_restore() -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 f"the preserved purge-history table {table_name!r} could not be "
-                f"reconciled with the restored schema: {exc}"
+                "reconciled with the restored schema; raw database diagnostics "
+                "are withheld"
             ) from exc
 
 
@@ -395,7 +397,8 @@ def begin_restore_attempt(attempt: RestoreAttempt) -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the restore-attempt evidence for the purge-history table "
-                f"{table_name!r} could not be recorded: {exc}"
+                f"{table_name!r} could not be recorded; raw database "
+                "diagnostics are withheld"
             ) from exc
 
 
@@ -420,7 +423,8 @@ def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the restore-attempt outcome for the purge-history table "
-                f"{table_name!r} could not be recorded: {exc}"
+                f"{table_name!r} could not be recorded; raw database "
+                "diagnostics are withheld"
             ) from exc
 
 
@@ -444,7 +448,8 @@ def complete_restore_attempt(attempt: RestoreAttempt) -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the restore-attempt completion for the purge-history table "
-                f"{table_name!r} could not be recorded: {exc}"
+                f"{table_name!r} could not be recorded; raw database "
+                "diagnostics are withheld"
             ) from exc
 
 
@@ -505,7 +510,8 @@ def reapply_purge_history(records: Sequence[PurgeHistoryRecord]) -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the recorded purges for the purge-history table "
-                f"{table_name!r} could not be re-applied: {exc}"
+                f"{table_name!r} could not be re-applied; raw database "
+                "diagnostics are withheld"
             ) from exc
 
 
@@ -571,7 +577,8 @@ def mark_purge_history_replay_pending(
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the replay-pending marker for the purge-history table "
-                f"{table_name!r} could not be recorded: {exc}"
+                f"{table_name!r} could not be recorded; raw database diagnostics "
+                "are withheld"
             ) from exc
         if token is not None:
             tokens[table_name] = token
@@ -627,7 +634,8 @@ def clear_purge_history_replay_pending(
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the replay-pending marker for the purge-history table "
-                f"{table_name!r} could not be cleared: {exc}"
+                f"{table_name!r} could not be cleared; raw database diagnostics "
+                "are withheld"
             ) from exc
 
 

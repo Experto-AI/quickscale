@@ -1460,7 +1460,9 @@ def test_unreadable_retained_report_refuses_and_names_the_report(
 
     with pytest.raises(
         BackupRestoreBlocked,
-        match="retained snapshot report 'snap-broken'.*no valid UUID",
+        match=(
+            "retained snapshot report 'snap-broken' records unreadable capture metadata"
+        ),
     ):
         _cross_database.resolve_cross_database_history(
             artifact=_artifact(identity=TARGET_IDENTITY, history=[]),

@@ -211,7 +211,9 @@ def _recorded_history(
         except PurgeAuthorityError as exc:
             raise BackupRestoreBlocked(
                 "Restore blocked because the backup artifact's captured purge "
-                f"history is malformed: {exc}"
+                "history is malformed; recover or corroborate the retained "
+                "record before restoring, or keep the restore blocked and "
+                "escalate."
             ) from exc
     return _purge_replay.merge_purge_history(records)
 
@@ -241,7 +243,9 @@ def _retained_history(
         except BackupRestoreBlocked as exc:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records unreadable capture metadata: {exc}"
+                f"'{label}' records unreadable capture metadata; recover or "
+                "corroborate the retained record before restoring, or keep the "
+                "restore blocked and escalate."
             ) from exc
         if identity is not None and not _same_database(identity, recorded_identity):
             continue
@@ -250,7 +254,9 @@ def _retained_history(
         except BackupRestoreBlocked as exc:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records unreadable capture metadata: {exc}"
+                f"'{label}' records unreadable capture metadata; recover or "
+                "corroborate the retained record before restoring, or keep the "
+                "restore blocked and escalate."
             ) from exc
         if identity is None and history is None:
             continue
@@ -258,8 +264,9 @@ def _retained_history(
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
                 f"'{label}' records only one of its source database identity "
-                "and captured purge history; repair or remove the retained "
-                "record before restoring."
+                "and captured purge history; recover or corroborate the "
+                "retained record before restoring, or keep the restore blocked "
+                "and escalate."
             )
         histories.append(history)
         captured_at = _metadata._recorded_capture_time(metadata)
@@ -488,10 +495,10 @@ def resolve_cross_database_history(
         # this restore and the declared connection is never opened.
         if source_lost_name != recorded_identity["name"]:
             raise BackupRestoreBlocked(
-                "Restore blocked because the source-lost acknowledgement "
-                f"'{source_lost_name}' does not match the source database the "
-                f"artifact records ('{recorded_identity['name']}'). Type the "
-                "recorded source database name to acknowledge it is lost."
+                "Restore blocked because the source-lost acknowledgement does "
+                "not match the source database the artifact records "
+                f"('{recorded_identity['name']}'). Type the recorded source "
+                "database name to acknowledge it is lost."
             )
         return CrossDatabaseHistory(
             captured_and_retained,
@@ -549,23 +556,22 @@ def _read_only_source_cursor(
 
     try:
         database_connection = psycopg2.connect(connection.url)
-    except psycopg2.Error as exc:
-        sqlstate = f", SQLSTATE {exc.pgcode}" if exc.pgcode else ""
+    except psycopg2.Error:
         raise BackupRestoreBlocked(
             "Restore blocked because the declared read-only source connection "
-            f"({SOURCE_DB_URL_ENV_VAR}) is unreachable (psycopg2 "
-            f"{type(exc).__name__}{sqlstate}); the source purge history cannot "
-            "be read, so a purge recorded after the capture could return."
+            f"({SOURCE_DB_URL_ENV_VAR}) is unreachable; check the declared "
+            "source connection, because a purge recorded after the capture "
+            "could otherwise return."
         ) from None
 
     try:
         try:
             database_connection.set_session(readonly=True, autocommit=True)
-        except psycopg2.Error as exc:
+        except psycopg2.Error:
             raise BackupRestoreBlocked(
                 "Restore blocked because the declared source connection could "
-                f"not open a read-only session (psycopg2 {type(exc).__name__}); "
-                "the restore never writes to the source database."
+                "not open a read-only session; the restore never writes to the "
+                "source database, so check the declared source role."
             ) from None
         with database_connection.cursor() as cursor:
             yield cursor
@@ -654,11 +660,11 @@ def read_recorded_purges_over_connection(
                 cursor.execute(statement)
             except pg_errors.UndefinedTable:
                 continue
-            except Exception as exc:
+            except Exception:
                 raise BackupRestoreBlocked(
                     "Restore blocked because the recorded-purge table "
-                    f"{source.table_name!r} could not be read over {label} "
-                    f"({type(exc).__name__})."
+                    f"{source.table_name!r} could not be read over {label}; "
+                    "the source history is unreadable."
                 ) from None
             for organization_id, purged_at in cursor.fetchall():
                 records.append(
@@ -710,11 +716,11 @@ def _read_source_table(
             "modules on that database and confirm the role can resolve its "
             "schema."
         ) from None
-    except Exception as exc:
+    except Exception:
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
-            f"{table_name!r} could not be read over {label} "
-            f"({type(exc).__name__}); the source history is unreadable."
+            f"{table_name!r} could not be read over {label}; the source "
+            "history is unreadable."
         ) from None
 
     return tuple(

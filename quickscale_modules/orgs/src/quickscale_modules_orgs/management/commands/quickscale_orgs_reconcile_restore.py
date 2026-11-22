@@ -28,9 +28,7 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import redact_database_diagnostics
-
-from quickscale_core.runtime import PurgeAuthorityError
+from quickscale_core.runtime import PurgeAuthorityError, safe_restore_detail
 from quickscale_modules_orgs._restore_reconciliation import (
     RestoreReconciliationReport,
     reconcile_restore,
@@ -150,9 +148,19 @@ class Command(BaseCommand):
                     "  Finished: " + _format_time(attempt.finished_at) + " UTC"
                 )
             if attempt.detail:
-                self.stdout.write(
-                    f"  Detail: {redact_database_diagnostics(attempt.detail)}"
-                )
+                safe_detail = safe_restore_detail(attempt.detail)
+                if safe_detail is not None:
+                    self.stdout.write(f"  Detail: {safe_detail}")
+                else:
+                    # An unmarked detail was not written by the current safe
+                    # contract (or embeds an earlier one), so no part of it is
+                    # safe to show.  Withhold it whole; an already-safe legacy
+                    # value is indistinguishable and remains a known limit.
+                    self.stdout.write(
+                        "  Detail: withheld (the stored detail is not in the "
+                        "safe restore-failure form; run the documented "
+                        "read-only checks for the diagnosis)"
+                    )
         self.stdout.write(
             "Commit probe: "
             + _PROBE_DESCRIPTIONS.get(report.probe_status, report.probe_status)
