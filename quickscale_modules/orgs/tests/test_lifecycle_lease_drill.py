@@ -48,6 +48,15 @@ from quickscale_modules_orgs.models import (
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+@pytest.fixture(autouse=True)
+def _stub_archive_catalog_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The placeholder artifact bytes are not a real custom archive."""
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._archive_catalog._archive_table_rows",
+        lambda *args, **kwargs: (),
+    )
+
+
 def _artifact(tmp_path: Path, *, captured_at: Any) -> BackupArtifact:
     """Create a local PostgreSQL artifact row captured before the purge."""
     dump = tmp_path / "drill-restore.dump"

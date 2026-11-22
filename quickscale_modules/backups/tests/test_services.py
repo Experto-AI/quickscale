@@ -61,6 +61,20 @@ from quickscale_modules_backups.services import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _stub_archive_catalog_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep placeholder archives out of the real catalog reader.
+
+    These service tests mock the restore runner and write placeholder archive
+    bytes; the real reader needs a valid custom archive and is covered by the
+    restore drills and the DR-engine integration tests.
+    """
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._archive_catalog._archive_table_rows",
+        lambda *args, **kwargs: (),
+    )
+
+
 def _set_postgresql_default_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the default connection look like a PostgreSQL runtime for service tests.
 

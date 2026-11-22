@@ -350,6 +350,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     not define (control tables every capture preserves are exempt) is refused before `pg_restore`,
     so after review remove those target-only objects and their migration-recorder rows and retry;
     the forward migration recreates them.
+  - **Restore refuses a backup-catalog identity collision.** An artifact-backed database restore
+    reads the archive's backup-catalog rows before `pg_restore` and refuses, without replacing the
+    target, when the archive carries a different capture at the trusted artifact's id, when its
+    filename already exists under another id, or when the catalog cannot be read; the post-restore
+    catalog write only updates a row it can prove is the same capture.
   - **Removing a module removes its dependency entry.** `quickscale remove <module>` deletes the
     module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`, and restores the
     module tree and project files if the lock refresh fails; a same-named user replacement from
