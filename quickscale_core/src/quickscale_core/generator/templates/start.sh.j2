@@ -18,6 +18,17 @@ if [[ "$#" -gt 0 ]]; then
   exit 2
 fi
 
+# Gunicorn applies GUNICORN_CMD_ARGS after the config file, so a service-level
+# --access-logformat, --logger-class or --log-config (including their
+# unambiguous abbreviations) would replace the generated access-log policy.
+# Refuse the override instead of silently logging raw request targets.
+case "${GUNICORN_CMD_ARGS:-}" in
+  *--access-logfo*|*--logger*|*--log-c*)
+    echo "ERROR: GUNICORN_CMD_ARGS must not override the generated access-log policy" >&2
+    exit 2
+    ;;
+esac
+
 # This process is the serving web service, never a maintenance job. The DR
 # credential resolver and the backups admin dispatch refuse to resolve a
 # privileged maintenance credential here, even when DATABASE_URL is inherited
@@ -106,8 +117,11 @@ echo "Gunicorn will log all requests below..."
 echo "========================================"
 echo ""
 
-# Start Gunicorn with detailed logging
+# Start Gunicorn with detailed logging. The generated gunicorn.conf.py binds
+# access output to the same JSON formatter and redaction policy as the
+# application log, so a line carries bounded route data only.
 exec gunicorn {{ package_name }}.wsgi:application \
+    --config ./gunicorn.conf.py \
     --bind "0.0.0.0:${PORT:-8000}" \
   --workers "${gunicorn_workers}" \
     --timeout 60 \

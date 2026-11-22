@@ -177,7 +177,6 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA493 | Put access output under the shared log policy | 1 | — | Required |
 | SA495 | Prove effective production bootstrap in readiness | 1 | — | Required |
 | SA496 | Bind image policy to the configured media origin | 1 | SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
@@ -185,7 +184,7 @@ operation or failed release proof that requires early delivery.
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
 | SA575 | Document and verify the account and organization restore policy | 4 | — | Required |
 | SA582 | Lock-continuous publication for fresh and late apply targets | 3 | SA505 | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA520, SA575, SA506, SA582 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -281,26 +280,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA493 → SA495 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA495 → SA496 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA565 → SA544 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA493 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA493 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 1 | SA495 | in progress in `quickscale-wt-track1` (SA493) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA565 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -436,12 +435,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Migration-bound audit work
 
-- [ ] **SA493 — Put access output under the shared log policy. Tier 2-full, Track 1.**
-  Before migration. **Ownership** Gunicorn configuration and start template. **Scope and
-  acceptance** Use one formatter policy for access and app logging. Assert bounded route data
-  without sensitive request targets or referrers in emitted access output. Keep access events
-  useful.
-  **Audit** `generated-gunicorn-logs-sensitive-urls`, architecture access-log red flag. **Dependencies** —.
+- [x] **SA493 — Put access output under the shared log policy.**
 
 - [ ] **SA495 — Prove effective production bootstrap in readiness. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated URLconf, predeploy bootstrap and runtime readiness.
@@ -480,7 +474,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
   that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
   required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger` `dynamic-island-output-ownership`. **Dependencies** SA493, SA500, SA501, SA513, SA520, SA575, SA506, SA582.
+  **Audit** D1 `upgrade-path-manual-ledger` `dynamic-island-output-ownership`. **Dependencies** SA500, SA501, SA513, SA520, SA575, SA506, SA582.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.

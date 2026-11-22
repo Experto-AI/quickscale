@@ -738,6 +738,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     derives every coordinated sibling rewrite from the workspace roster, and
     `scripts/check_release_wheel_metadata.py` rejects a built wheel that names a coordinated sibling
     by path or whose dependency range excludes the released version.
+  - **Gunicorn access output follows the shared redaction policy.** The generated
+    `gunicorn.conf.py` writes access events through the same JSON formatter the application
+    logging uses, with method, path, status, bytes, request time and client address only; query
+    strings, token-shaped path segments, email addresses and referrers never reach the output,
+    and `start.sh` loads the config explicitly.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

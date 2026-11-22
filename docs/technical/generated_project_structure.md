@@ -27,6 +27,7 @@ myapp/
 ├── manage.py
 ├── quickscale.yml
 ├── Makefile
+├── gunicorn.conf.py
 ├── start.sh
 ├── predeploy.sh
 ├── myapp/
@@ -63,6 +64,8 @@ Notes:
 - `.quickscale/<name>.lock` advisory lock files serialize concurrent project operations (`apply`, `update`, `remove` and deploy's adoption write).
 - `Makefile` is always generated at the project root and is the local entrypoint for setup, lint, format, test, check, and ci workflows.
 - `scripts/lint.sh` is generated alongside the root `Makefile` and backs the shared `make lint` and `make check` workflows.
+- `gunicorn.conf.py` is generated at the project root and loaded by `start.sh`; it binds Gunicorn
+  access output to the shared JSON formatter and redaction policy that application logging uses.
 - Frontend-specific Makefile targets run only when `frontend/package.json` exists.
 - The root `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` carry marker-paired
   managed regions rendered from each installed module's `project_blocks` declaration. The user
@@ -133,6 +136,7 @@ myapp/
 ├── manage.py
 ├── quickscale.yml
 ├── Makefile
+├── gunicorn.conf.py
 ├── start.sh
 ├── predeploy.sh
 ├── myapp/
@@ -241,6 +245,12 @@ artifact carries:
   dedicated backup credential. Configure those backup URLs only on a separate maintenance job. The serving process also refuses to resolve a
   maintenance credential for the DR engine or the backups admin create/restore dispatch, and a
   separate operator job runs outside that process.
+- `gunicorn.conf.py` — the launcher passes it with `--config ./gunicorn.conf.py`; it binds every
+  Gunicorn access handler to the shared `quickscale_core.runtime.settings.JsonFormatter` and
+  declares the bounded access format (method, path without its query string, status, bytes sent,
+  request time and client address). The raw request line, query string, referrer and user agent
+  are not emitted, and the shared policy redacts full UUIDs, token-shaped path segments and email
+  addresses.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite
@@ -269,7 +279,7 @@ artifact carries:
 | Advisory lock | `.quickscale/<name>.lock` (project-operation serialization) |
 | Legacy compatibility inputs | `.quickscale/config.yml`, `.quickscale/file_hashes.yml` (read-through imported when `state.yml` lacks consolidated sections; ignored when present) |
 | Project generation | `quickscale_core/generator/` templates and generator logic |
-| Production deployment | `railway.json` (`preDeployCommand`, readiness gate), `predeploy.sh`, `start.sh` |
+| Production deployment | `railway.json` (`preDeployCommand`, readiness gate), `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
 | Probes | `/healthcheck/` (liveness), `/ready/` (readiness) |
 | Embedded modules | `modules/<name>/` inside the generated project |
 | Starter theme assets | project `frontend/` and `templates/` directories |

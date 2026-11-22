@@ -116,6 +116,20 @@ The generated project serves two separate probes:
 
 > **Note:** If you change `QS_RUNTIME_DB_URL` after deploying, restart the app services so the new connection takes effect.
 
+## Logging
+
+Django application records and Gunicorn access events are JSON lines. `gunicorn.conf.py` binds the
+access handlers to the same shared formatter and redaction policy the application `LOGGING`
+configuration uses, so an access line carries method, path without its query string, status,
+bytes sent, request time and client address. URL query strings, full UUIDs and other token-shaped
+path segments, email addresses and referrers never reach the output. Keep `gunicorn.conf.py` at the
+project root and let `start.sh` pass `--config ./gunicorn.conf.py`; an inline `--access-logformat`
+or a different config bypasses the policy. Gunicorn applies `GUNICORN_CMD_ARGS` after the config
+file, so `start.sh` refuses a service-level `--access-logformat`, `--logger-class` or
+`--log-config` override (including unambiguous abbreviations) instead of silently logging raw
+request targets. The generated content check verifies the text; after deployment, confirm the
+active `--config` line and one JSON access line.
+
 ### Verifying the runtime role
 
 Connect as the runtime role and confirm RLS is enforced:

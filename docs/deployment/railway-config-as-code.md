@@ -32,6 +32,9 @@ All QuickScale projects generated with `quickscale apply` include a railway.json
 - Delegates runtime startup to `./start.sh` (Gunicorn under the restricted URL, superuser and backup URLs stripped)
 - Collects static files during the Docker build
 - Starts Gunicorn with environment-driven worker defaults
+- Loads `gunicorn.conf.py`, which writes access events through the application's shared JSON
+  formatter and redaction policy (bounded route data; no query string, token-shaped path segment
+  or referrer)
 - Gates the deployment on readiness (`/ready/`); `/healthcheck/` stays DB-free liveness
 - Configures restart policy for reliability
 
@@ -132,7 +135,7 @@ printf '%s' '<value>' | railway variable set DEBUG --stdin --service myapp --ski
 railway up --service myapp        # Uses railway.json automatically
 # Dockerfile: collectstatic runs at build time
 # railway.json preDeployCommand: ./predeploy.sh provisions the runtime role, then runs migrations + cache table
-# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn
+# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn through gunicorn.conf.py
 ```
 
 **Phase 5: Runtime Role - Automated**

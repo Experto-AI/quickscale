@@ -339,6 +339,13 @@ on the separate maintenance job, never the serving service. A failed pre-deploy 
 previous deployment serving; migrations must remain backward-compatible because
 the shared schema may already be ahead.
 
+Gunicorn loads the generated `gunicorn.conf.py` (passed by `start.sh`). Access events use the
+same JSON formatter and redaction policy as the application log: method, path without its query
+string, status, bytes sent, request time and client address. Raw request targets, token-shaped
+path segments (including full UUIDs) and referrers never reach the output. A service-level
+`GUNICORN_CMD_ARGS` override of the access format, logger class or log config is refused by the
+launcher, including unambiguous abbreviations.
+
 Self-hosted production Compose is not a supported path; `docker-compose.yml` is a
 local development stack. Production serving refuses container-local
 `FileSystemStorage` uploads unless `QS_ALLOW_LOCAL_MEDIA=1` explicitly
@@ -395,6 +402,7 @@ run the Compose stack as the production service.
 ├── static/                       # Static files (CSS, JS, images)
 ├── tests/                        # Project-level tests
 ├── manage.py                     # Django management script
+├── gunicorn.conf.py              # Gunicorn config (shared JSON access-log policy)
 ├── start.sh                      # Runtime launcher (gunicorn, serving credential)
 ├── predeploy.sh                  # Pre-deploy bootstrap (role, migrations, cache table)
 ├── pyproject.toml                # Poetry dependencies

@@ -455,6 +455,9 @@ class TestRuntimeDatabaseProvisioningContract:
 
         rendered = {
             "start.sh": _render_template(jinja_env, "start.sh.j2", test_context),
+            "gunicorn.conf.py": _render_template(
+                jinja_env, "gunicorn.conf.py.j2", test_context
+            ),
             "predeploy.sh": _render_template(
                 jinja_env, "predeploy.sh.j2", test_context
             ),
@@ -481,6 +484,7 @@ class TestRuntimeDatabaseProvisioningContract:
             "sa486-runtime-database-selection-v3",
             "sa486-launcher-environment-contract",
             "sa486-generated-settings-environment-contract",
+            "sa493-gunicorn-access-log-policy",
         ):
             step = next(step for step in declaration.steps if step.id == step_id)
             results = check_contract_content(step, tmp_path, package="testproject")

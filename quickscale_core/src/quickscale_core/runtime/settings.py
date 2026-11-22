@@ -372,10 +372,20 @@ _PATH_PATTERN = re.compile(
     rf"(?<![\w])/{_PATH_CHARS}*(?:/{_PATH_CHARS}*)*(?:\?[^\s<>\"']*)?"
 )
 _TOKEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9_~\-]{20,}")
+#: Django's ``<uuid:token>`` invitation route accepts the lowercase hyphenated
+#: form.  The compact 32-hex and uppercase forms are broader coverage for
+#: UUID-shaped identifiers; a UUID is an opaque token even when every hex
+#: character is a digit or every hex character is a letter.
+_UUID_PATTERN = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    r"|[0-9a-fA-F]{32}"
+)
 
 
 def _is_token_segment(segment: str) -> bool:
     """Return whether one path segment looks like a bearer/confirmation token."""
+    if _UUID_PATTERN.fullmatch(segment) is not None:
+        return True
     return (
         _TOKEN_SEGMENT_PATTERN.fullmatch(segment) is not None
         and any(character.isdigit() for character in segment)

@@ -2043,3 +2043,25 @@ steps:
     title: "Adopt the backups catalog identity guard"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree: after a restore replaces the database, the post-restore catalog write updates the artifact row only when its `(filename, checksum_sha256)` identity matches the restored artifact and raises instead of overwriting a different capture. The DR engine also refuses an artifact-backed restore before `pg_restore` when the archive's backup-catalog rows collide with the trusted artifact, so select the matching capture or the intended catalog owner; never edit catalog rows or the archive to bypass the refusal. No project-side file edit is needed."
+
+  - id: sa493-gunicorn-access-log-policy
+    class: manual
+    content_check:
+      targets:
+        - path: "gunicorn.conf.py"
+          contains: "from quickscale_core.runtime.settings import JsonFormatter"
+        - path: "gunicorn.conf.py"
+          contains: "class AccessLogLogger(Logger):"
+        - path: "gunicorn.conf.py"
+          contains: "handler.setFormatter(JsonFormatter())"
+        - path: "gunicorn.conf.py"
+          contains: "logger_class = AccessLogLogger"
+        - path: "gunicorn.conf.py"
+          contains: "access_log_format = \"%(m)s %(U)s %(s)s %(b)s %(L)s %(h)s\""
+        - path: "start.sh"
+          contains: "--config ./gunicorn.conf.py"
+    minimum: "0.90.0"
+    title: "Adopt the shared redacting Gunicorn access-log policy"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.JsonFormatter` owns the JSON shape and the redaction policy (email addresses, URL query strings, full UUIDs and token-shaped path segments) that application logging already uses. Compare and manually adopt the generated `gunicorn.conf.py` and `start.sh`: the config binds `JsonFormatter` to every Gunicorn access sink, declares the bounded `%(m)s %(U)s %(s)s %(b)s %(L)s %(h)s` format and selects its `AccessLogLogger`, so an access line carries method, path without its query string, status, bytes sent, request time and client address, never the raw request line, query string, referrer or user agent; the launcher passes `--config ./gunicorn.conf.py` after the WSGI target. Keep the config at the project root where the launcher loads it, and do not pass an inline `--access-logformat` or a different `--config` that would bypass the policy. Gunicorn applies `GUNICORN_CMD_ARGS` after the config file, so remove any service-level `--access-logformat`, `--logger-class` or `--log-config` (including their unambiguous abbreviations) from it; the launcher refuses those overrides. The content check is textual: it proves the generated text is present, not that the served command executes it. Before recording the step, confirm the active (uncommented) `--config ./gunicorn.conf.py` line in the launcher, the `AccessLogLogger`/`JsonFormatter` binding in the config, and one emitted JSON access event under the deployed settings."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing."
