@@ -59,8 +59,9 @@ def _target_is_publishable_empty(
 ) -> bool:
     """Return whether the target holds only apply's own bookkeeping.
 
-    Allowed: ``.quickscale`` (state lock only), apply-owned stale
-    probe/staging entries, and with *allow_config* the user-owned YAML.
+    Allowed: ``.quickscale`` (state lock only), apply-owned stale probe and
+    staging entries (including a rollback-copy stage), and with
+    *allow_config* the user-owned YAML.
     """
     try:
         entries = list(output_path.iterdir())

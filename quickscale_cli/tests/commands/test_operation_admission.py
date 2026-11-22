@@ -2617,6 +2617,10 @@ def test_public_apply_retries_past_a_stale_probe_and_staging(
     staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
     staged.mkdir()
     (staged / ".qs-owner-cccccccccccc").write_text(_VALID_OWNER_TOKEN)
+    quarantine = target / ".qs-discard-dddddddddddddddd"
+    quarantine.mkdir()
+    (quarantine / ".qs-owner-eeeeeeeeeeee").write_text(_VALID_OWNER_TOKEN)
+    (quarantine / "copy").write_text("copy\n")
     _write_simple_config(tmp_path / "quickscale.yml")
 
     def fake_generate(_config: object, output: Path) -> bool:
@@ -2643,6 +2647,7 @@ def test_public_apply_retries_past_a_stale_probe_and_staging(
     assert (target / "manage.py").exists()
     assert not (target / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
     assert not staged.exists()
+    assert not quarantine.exists()
 
 
 def test_public_apply_holds_the_lock_before_staging_publication(

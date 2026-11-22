@@ -7,12 +7,13 @@ caller's ownership before each filesystem mutation, install fresh targets with
 atomic no-overwrite operations, and refuse to restore into a destination the
 run no longer owns.  A restore copies each backup entry and publishes it with
 an exclusive operation, so the retained backup keeps every original's bytes;
-a refusal reports the backup it retained.
+a refusal reports the backup it retained.  An interrupted private copy stage
+is reported, and the ordinary retry removes its owner-marked stage so a
+cancelled rollback never blocks the next apply.
 """
 
 from __future__ import annotations
 
-import errno
 import os
 import secrets
 import shutil
@@ -23,6 +24,12 @@ from typing import Any
 
 import click
 
+from quickscale_cli.commands._generation_copy import (
+    _PrivateCopy as _PrivateCopy,
+    _copy_regular_source as _copy_regular_source,
+    _create_private_copy as _create_private_copy,
+    _discard_private_copy as _discard_private_copy,
+)
 from quickscale_cli.commands._generation_private import (
     _remove_stale_apply_staging as _remove_stale_apply_staging,
     _stale_apply_entry as _stale_apply_entry,
@@ -281,118 +288,28 @@ def _install_independent_copy(
     dest: Path,
     installed: list[tuple[Path, tuple[int, int], bool]],
 ) -> None:
-    """Copy one file through an exclusively created name, then publish it."""
-    temporary, identity = _create_private_copy(
-        source,
-        _private_temp_parent(dest.parent),
-    )
-    installed.append((dest, identity, False))
-    try:
-        os.link(temporary, dest)
-    except FileExistsError as error:
-        installed.pop()
-        raise _changed_target(dest) from error
-    finally:
-        _unlink_private_copy(temporary, identity)
+    """Copy one file through an owner-marked stage, then publish it.
 
-
-def _unlink_private_copy(
-    path: Path,
-    identity: tuple[int, int] | None,
-) -> None:
-    """Unlink a verified private copy without leaving a quarantine."""
-    if identity is None:
-        return
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return
-    if (info.st_dev, info.st_ino) != identity or not stat.S_ISREG(info.st_mode):
-        return
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
-
-
-def _create_private_copy(
-    source: Path,
-    parent: Path,
-) -> tuple[Path, tuple[int, int]]:
-    """Create one independent file copy under an exclusive random name."""
-    for _attempt in range(8):
-        temporary = parent / f".qs-copy-{secrets.token_hex(8)}"
-        try:
-            descriptor = os.open(
-                temporary,
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                0o600,
-            )
-        except FileExistsError:
-            continue
-        identity: tuple[int, int] | None = None
-        try:
-            info = os.fstat(descriptor)
-            identity = (info.st_dev, info.st_ino)
-            source_info = os.lstat(source)
-            mode = stat.S_IMODE(source_info.st_mode)
-            with os.fdopen(descriptor, "wb", closefd=False) as output:
-                _copy_regular_source(source, output, mode)
-            os.fchmod(descriptor, mode)
-        except BaseException:
-            if identity is None:
-                try:
-                    info = os.fstat(descriptor)
-                except OSError:
-                    pass
-                else:
-                    identity = (info.st_dev, info.st_ino)
-            os.close(descriptor)
-            _unlink_private_copy(temporary, identity)
-            raise
-        os.close(descriptor)
-        return temporary, (info.st_dev, info.st_ino)
-    raise OSError(
-        errno.EEXIST,
-        "could not create a private restore copy",
-        str(parent),
-    )
-
-
-def _copy_regular_source(source: Path, output: Any, mode: int) -> None:
-    """Copy a regular file even when this process lacks its read bit.
-
-    The backup entry's mode is widened only for the copy and restored in the
-    same operation, so the retained bytes and their permissions both survive.
+    The private stage is registered by the creator before it returns, so the
+    caller still discards it when a cancellation lands between that return and
+    the caller's assignment.
     """
-    widened = False
+    created: list[_PrivateCopy] = []
     try:
+        staged = _create_private_copy(
+            source,
+            _private_temp_parent(dest.parent),
+            created,
+        )
+        installed.append((dest, staged.identity, False))
         try:
-            input_file = open(source, "rb")
-        except PermissionError:
-            # Only an actual read refusal justifies a temporary widening; a
-            # file readable through group or another path needs no chmod.
-            widened = True
-            try:
-                os.chmod(source, mode | 0o400)
-            except OSError as error:
-                widened = False
-                raise click.ClickException(
-                    "Cannot restore a file that is not readable by this process: "
-                    f"{source}. The original file remains in the backup."
-                ) from error
-            input_file = open(source, "rb")
-        with input_file:
-            shutil.copyfileobj(input_file, output)
+            os.link(staged.path, dest)
+        except FileExistsError as error:
+            installed.pop()
+            raise _changed_target(dest) from error
     finally:
-        if widened:
-            try:
-                os.chmod(source, mode)
-            except OSError as error:
-                raise click.ClickException(
-                    "Restored the file bytes but could not return the backup "
-                    f"entry's mode: {source}: {error}"
-                ) from error
+        for item in created:
+            _discard_private_copy(item)
 
 
 def _install_directory(
