@@ -734,6 +734,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     combined 90% equal-weight package mean and 80% per-file check, hosted unit lanes report coverage
     without enforcing their own thresholds, and the backups coverage phase runs serially so its
     database matches the configured backup URL.
+  - **Manual release preparation follows the workspace roster.** `scripts/prepare_publish.py`
+    derives every coordinated sibling rewrite from the workspace roster, and
+    `scripts/check_release_wheel_metadata.py` rejects a built wheel that names a coordinated sibling
+    by path or whose dependency range excludes the released version.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

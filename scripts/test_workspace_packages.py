@@ -21,6 +21,7 @@ from scripts._gate_registry_schema import SchemaValidationError, _validate_regis
 RELEASE_STATIONS: tuple[str, ...] = (
     ".github/workflows/publish.yml",
     "scripts/check_release_published.py",
+    "scripts/check_release_wheel_metadata.py",
     "scripts/prepare_publish.py",
     "scripts/publish.sh",
     "scripts/_installed_wheel_venv.sh",

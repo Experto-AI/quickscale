@@ -192,9 +192,8 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA543 | Unify dependency metadata preparation for coordinated builds | 2 | — | Required |
 | SA565 | Use the rendered lint proof in the tag gate | 2 | — | Required |
-| SA544 | Make the hosted build and install smoke consume one release candidate | 2 | SA543, SA565 | Required |
+| SA544 | Make the hosted build and install smoke consume one release candidate | 2 | SA565 | Required |
 | SA545 | Bind manual publication to the verified candidate | 2 | SA544 | Required |
 | SA546 | Reconcile publication against exact indexed bytes | 2 | SA544 | Required |
 | SA580 | Record package and generated-install coverage for the verified candidate | 2 | SA544 | Required |
@@ -214,7 +213,7 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA548 | Use shared prep in developer wheel consumers | 2 | SA543, SA547, SA397 | Optional |
+| SA548 | Use shared prep in developer wheel consumers | 2 | SA547, SA397 | Optional |
 | SA549 | Derive the generated core floor from the released version | 1 | SA397 | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | SA397 | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | SA397 | Optional |
@@ -283,14 +282,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA493 → SA495 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA543 → SA565 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA565 → SA544 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
 Next ready work: none ready
@@ -299,7 +298,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA493 | in progress in `quickscale-wt-track1` (SA486) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA543 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
+| 2 | SA565 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
@@ -321,7 +320,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | SA572 keeps credential resolution and generated serving on the restricted path, with maintenance in explicitly scoped jobs; SA485 removes the remaining inherited credential from the launcher. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA543–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA544–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -659,19 +658,14 @@ deletion is operator-gated.
   keeping the existing build check.
   **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** —.
 
-- [ ] **SA543 — Unify dependency metadata preparation for coordinated builds. Tier 2-full, Track 2.**
-  Before publication. **Ownership** scripts/prepare_publish.py and wheel metadata checker. **Scope
-  and acceptance** Use parsed roster-based staging as the policy owner. Assert release artifacts
-  contain no coordinated sibling path and supported dependency ranges survive. Leave caller
-  migrations to SA544 and SA545.
-  **Audit** `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
+- [x] **SA543 — Unify dependency metadata preparation for coordinated builds. Tier 2-full, Track 2.**
 
 - [ ] **SA544 — Make the hosted build and install smoke consume one release candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** publish workflow and installed-wheel smoke input. **Scope and
   acceptance** Build once in an unprivileged job with the canonical metadata prep and a file and
   SHA-256 manifest. Install the exact wheels in an isolated job and verify supported sdists from
   that bundle. Reject mutated or extra artifacts.
-  **Audit** `independently-rebuilt-release-candidates` `release-wheel-dependency-rewrite-parity`. **Dependencies** SA543, SA565.
+  **Audit** `independently-rebuilt-release-candidates` `release-wheel-dependency-rewrite-parity`. **Dependencies** SA565.
 
 - [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** scripts/publish.sh and shared candidate manifest reader. **Scope
@@ -744,7 +738,7 @@ deletion is operator-gated.
   After release. **Ownership** E2E workflow, global install and wheel input filter. **Scope and
   acceptance** Replace the remaining independent rewrite scripts and derive the E2E trigger from
   staged build inputs. Exercise changes only in the manifest, helper or package README.
-  **Audit** `release-wheel-dependency-rewrite-parity` T `e2e-wheel-transitive-input-trigger-gap`. **Dependencies** SA543, SA547, SA397.
+  **Audit** `release-wheel-dependency-rewrite-parity` T `e2e-wheel-transitive-input-trigger-gap`. **Dependencies** SA547, SA397.
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
@@ -1141,12 +1135,26 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Scope and acceptance** Document that both sites restore account data from the selected backup
-  without reapplying later account erasure and accept the available recovery point. Keep replay of
-  verified organization purges. In scratch data, prove a post-backup account anonymization can
-  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
-  out of operator logs. **Decisions** D4, D10.
-  **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
+  **Progress** Checkpoint `cf514cdb` on `wt-track4`, not merged; green: focused checks; the full
+  task gate is pending the existing restore-command test update (the `_lock.py:212` typecheck red
+  is pre-existing). **Scope and acceptance** Document that both sites restore account data from
+  the selected backup without reapplying later account erasure and accept the available recovery
+  point. Keep replay of verified organization purges. In scratch data, prove a post-backup account
+  anonymization can revert while a known post-backup organization purge is still replayed. Keep
+  subject identifiers out of operator logs. **Closure criteria** Withhold a legacy reconciliation
+  attempt detail wholly; prove the real `execute_database_restore` post-restore-migration failure
+  over 2,000 characters reaches the stored attempt and the direct, routed and report surfaces with
+  only the safe stage, exit status and target; preserve real row-backed and saved-report preflight
+  refusals (target-identity mismatch, missing source declaration, mistyped lost-source
+  acknowledgement) with their safe identifiers and instructions, raw values absent; preserve
+  object-qualified Django check codes and actionable reasons; update the existing
+  `quickscale_modules/backups/tests/test_restore_command.py` cases to the safe failure contract.
+  Raw child error class, statement and constraint stay withheld; the documented read-only checks
+  carry the detailed diagnosis. **Sizing** One fresh Tier 2-full delivery: the WIP checkpoint is
+  969 changed lines; the remaining edits are the five closure items, then one review of the
+  checkpoint delta. **Resume** Read `git log -1 cf514cdb` first. Merge `v90` after this salvage
+  commit into the worktree, then review `ca1c1869..HEAD` as one delta, checkpoint included.
+  **Decisions** D4, D10. **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
