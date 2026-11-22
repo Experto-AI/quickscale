@@ -45,6 +45,15 @@ from quickscale_core.runtime import (
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def _stub_archive_catalog_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Placeholder artifact bytes are not a real custom archive."""
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._archive_catalog._archive_table_rows",
+        lambda *args, **kwargs: (),
+    )
+
+
 def _history_record(
     *,
     completed_at: datetime,

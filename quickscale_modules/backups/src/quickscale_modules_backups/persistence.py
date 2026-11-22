@@ -336,7 +336,10 @@ class _BackupArtifactPersistenceProvider:
 
         A missing row is inserted through the restored database's own identity
         sequence, so the next ordinary backup insert cannot reuse the
-        artifact's former key after a dump.
+        artifact's former key after a dump.  An existing row at the artifact's
+        key is updated only when its ``(filename, checksum_sha256)`` identity
+        matches: a divergent or rekeyed catalog can otherwise carry a different
+        capture at that key, and this writer must never overwrite it.
         """
         from django.contrib.auth import get_user_model
         from quickscale_modules_backups.models import BackupArtifact
@@ -384,6 +387,17 @@ class _BackupArtifactPersistenceProvider:
         }
         existing = BackupArtifact.objects.filter(pk=artifact.pk).first()
         if existing is not None:
+            if (
+                existing.filename != artifact.filename
+                or existing.checksum_sha256 != artifact.checksum_sha256
+            ):
+                raise BackupError(
+                    "Restore executed, but the restored database's backup catalog "
+                    f"row {artifact.pk} is a different capture "
+                    f"({existing.filename!r}, checksum {existing.checksum_sha256!r}) "
+                    f"than the restored artifact ({artifact.filename!r}, checksum "
+                    f"{artifact.checksum_sha256!r}); refusing to overwrite it."
+                )
             for field_name, value in values.items():
                 setattr(existing, field_name, value)
             existing.save(update_fields=list(values))

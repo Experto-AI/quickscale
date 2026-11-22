@@ -1030,6 +1030,243 @@ def test_empty_target_drill_reports_the_restored_capture_window(
     assert _project_note_titles(target_url) == ["captured note"]
 
 
+_CAPTURE_ROW_COLUMNS = (
+    "filename",
+    "checksum_sha256",
+    "size_bytes",
+    "storage_target",
+    "backup_format",
+    "restore_scope",
+    "database_engine",
+    "database_name",
+    "database_server_major",
+    "dump_client_major",
+    "metadata_json",
+    "trigger",
+)
+
+
+def _capture_row(database_url: str, artifact_id: int) -> dict[str, Any]:
+    """Read one real capture's artifact row from the source catalog."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT "
+                + ", ".join(_CAPTURE_ROW_COLUMNS)
+                + " FROM quickscale_backups_backupartifact WHERE id = %s",
+                (artifact_id,),
+            )
+            row = cursor.fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    return dict(zip(_CAPTURE_ROW_COLUMNS, row, strict=True))
+
+
+def _artifact_rows(database_url: str) -> list[tuple[Any, ...]]:
+    """Return the catalog's artifact rows for a before/after comparison."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, filename, checksum_sha256, size_bytes, backup_format, "
+                "metadata_json::text FROM quickscale_backups_backupartifact "
+                "ORDER BY id"
+            )
+            return [tuple(row) for row in cursor.fetchall()]
+    finally:
+        connection.close()
+
+
+def _snapshot_artifact_links(database_url: str) -> list[tuple[str, int | None]]:
+    """Return each restored snapshot row and its linked artifact key."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT snapshot_id, authoritative_dump_id "
+                "FROM quickscale_backups_backupsnapshot ORDER BY snapshot_id"
+            )
+            return [(str(row[0]), row[1]) for row in cursor.fetchall()]
+    finally:
+        connection.close()
+
+
+def _install_artifact(
+    environment: dict[str, str],
+    *,
+    pk: int,
+    row: dict[str, Any],
+    archive: Path,
+) -> None:
+    """Install one trusted artifact row in the target catalog."""
+    payload = {**row, "pk": pk, "local_path": str(archive)}
+    script = (
+        "import json, os; "
+        "from quickscale_modules_backups.models import BackupArtifact; "
+        "payload = json.loads(os.environ['_QS_DRILL_ARTIFACT']); "
+        "BackupArtifact.objects.update_or_create("
+        "pk=payload['pk'], defaults={key: payload[key] for key in payload "
+        "if key not in {'pk'}}); "
+        "print('artifact installed')"
+    )
+    installed = _run_django(
+        ["shell", "-c", script],
+        environment={
+            **environment,
+            "_QS_DRILL_ARTIFACT": json.dumps(payload),
+        },
+    )
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+
+
+def _restore_capture_via_cli(
+    environment: dict[str, str],
+    *,
+    artifact_id: int,
+    confirmation: str,
+    source_database: str,
+) -> subprocess.CompletedProcess[str]:
+    """Run the artifact-backed restore command against the target database."""
+    return _run_django(
+        [
+            "quickscale_backups_restore",
+            str(artifact_id),
+            "--confirm",
+            confirmation,
+            "--source-lost",
+            source_database,
+        ],
+        environment=environment,
+    )
+
+
+def test_restore_refuses_an_archive_catalog_identity_collision(
+    replacement_target_environment: dict[str, Any],
+) -> None:
+    """A divergent catalog row at the artifact key refuses before pg_restore."""
+    source_url = replacement_target_environment["source_url"]
+    target_url = replacement_target_environment["target_url"]
+    source_environment = replacement_target_environment["source_environment"]
+    target_environment = replacement_target_environment["target_environment"]
+    source_database = replacement_target_environment["source"]
+
+    first = _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=source_environment,
+        )
+    )
+    second = _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=source_environment,
+        )
+    )
+    first_row = _capture_row(
+        source_url,
+        int(first["authoritative_dump"]["artifact_id"]),
+    )
+    second_row = _capture_row(
+        source_url,
+        int(second["authoritative_dump"]["artifact_id"]),
+    )
+    second_archive = Path(second["authoritative_dump"]["local_path"])
+    assert first_row["filename"] != second_row["filename"]
+
+    _seed_project_note(target_url, title="target-only note")
+    _install_artifact(
+        target_environment,
+        pk=1,
+        row=second_row,
+        archive=second_archive,
+    )
+    before_rows = _artifact_rows(target_url)
+    before_notes = _project_note_titles(target_url)
+
+    refused = _restore_capture_via_cli(
+        target_environment,
+        artifact_id=1,
+        confirmation=second_row["filename"],
+        source_database=source_database,
+    )
+
+    assert refused.returncode != 0
+    output = refused.stdout + refused.stderr
+    assert "different capture" in output
+    assert "unrelated catalog row" in output
+    assert _artifact_rows(target_url) == before_rows
+    assert _project_note_titles(target_url) == before_notes
+
+    first_archive = Path(first["authoritative_dump"]["local_path"])
+    _install_artifact(
+        target_environment,
+        pk=1,
+        row=first_row,
+        archive=first_archive,
+    )
+    matched_retry = _restore_capture_via_cli(
+        target_environment,
+        artifact_id=1,
+        confirmation=first_row["filename"],
+        source_database=source_database,
+    )
+
+    assert matched_retry.returncode == 0, matched_retry.stdout + matched_retry.stderr
+    assert _project_note_titles(target_url) == ["captured note"]
+    matched_rows = _artifact_rows(target_url)
+    assert [row[1] for row in matched_rows] == [first_row["filename"]]
+    matched_links = _snapshot_artifact_links(target_url)
+    assert len(matched_links) == 1
+    assert matched_links[0][0] == first["snapshot_id"]
+    assert matched_links[0][1] == matched_rows[0][0]
+
+    repeated = _restore_capture_via_cli(
+        target_environment,
+        artifact_id=1,
+        confirmation=first_row["filename"],
+        source_database=source_database,
+    )
+
+    assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+    repeated_rows = _artifact_rows(target_url)
+    assert [row[1] for row in repeated_rows] == [first_row["filename"]]
+    repeated_links = _snapshot_artifact_links(target_url)
+    assert len(repeated_links) == 1
+    assert repeated_links[0][0] == first["snapshot_id"]
+    assert repeated_links[0][1] == repeated_rows[0][0]
+
+    third = _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=source_environment,
+        )
+    )
+    third_row = _capture_row(
+        source_url,
+        int(third["authoritative_dump"]["artifact_id"]),
+    )
+    third_archive = Path(third["authoritative_dump"]["local_path"])
+    _install_artifact(
+        target_environment,
+        pk=3,
+        row=third_row,
+        archive=third_archive,
+    )
+    inserted = _restore_capture_via_cli(
+        target_environment,
+        artifact_id=3,
+        confirmation=third_row["filename"],
+        source_database=source_database,
+    )
+
+    assert inserted.returncode == 0, inserted.stdout + inserted.stderr
+    final_rows = _artifact_rows(target_url)
+    assert {row[0] for row in final_rows} == {1, 2, 3}
+    assert third_row["filename"] in {row[1] for row in final_rows}
+
+
 def test_capture_refuses_an_unapplied_project_migration(
     drill_environment: dict[str, Any],
 ) -> None:
