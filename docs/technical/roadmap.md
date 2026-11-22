@@ -296,7 +296,7 @@ Next ready work: SA496 (Track 1), SA509 (Track 3)
 | 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA509 shares `_steps.py` and `_context.py` with the closed SA505+SA582 delivery, and Track 4's
 SA499 waits for SA509. The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -1044,26 +1044,27 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Progress** Checkpoint `cf514cdb` on `wt-track4`, not merged; green: focused checks; the full
-  task gate is pending the existing restore-command test update (the `_lock.py:212` typecheck red
-  is pre-existing). **Scope and acceptance** Document that both sites restore account data from
-  the selected backup without reapplying later account erasure and accept the available recovery
-  point. Keep replay of verified organization purges. In scratch data, prove a post-backup account
-  anonymization can revert while a known post-backup organization purge is still replayed. Keep
-  subject identifiers out of operator logs. **Closure criteria** Withhold a legacy reconciliation
-  attempt detail wholly; prove the real `execute_database_restore` post-restore-migration failure
-  over 2,000 characters reaches the stored attempt and the direct, routed and report surfaces with
-  only the safe stage, exit status and target; preserve real row-backed and saved-report preflight
-  refusals (target-identity mismatch, missing source declaration, mistyped lost-source
-  acknowledgement) with their safe identifiers and instructions, raw values absent; preserve
-  object-qualified Django check codes and actionable reasons; update the existing
-  `quickscale_modules/backups/tests/test_restore_command.py` cases to the safe failure contract.
-  Raw child error class, statement and constraint stay withheld; the documented read-only checks
-  carry the detailed diagnosis. **Sizing** One fresh Tier 2-full delivery: the WIP checkpoint is
-  969 changed lines; the remaining edits are the five closure items, then one review of the
-  checkpoint delta. **Resume** Read `git log -1 cf514cdb` first. Merge `v90` after this salvage
-  commit into the worktree, then review `ca1c1869..HEAD` as one delta, checkpoint included.
-  **Decisions** D4, D10. **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
+  **Progress** Checkpoint `7169b974` on `wt-track4`, not merged; red: `project-contract-vintage`
+  hook (the three changed diagnostic steps need new step ids or the prose-only/embedded-module
+  evidence); focused checks green; full backups/orgs/unit suites green except the named base reds
+  (`_lock.py:212` typecheck and the two CLI lifecycle tests). **Scope and acceptance** Document
+  that both sites restore account data from the selected backup without reapplying later account
+  erasure and accept the available recovery point. Keep replay of verified organization purges.
+  In scratch data, prove a post-backup account anonymization can revert while a known post-backup
+  organization purge is still replayed. Keep subject identifiers out of operator logs.
+  **Closure criteria** Withhold the whole unsafe saved-report source identity, not only a URL
+  substring (redaction stops at a libpq apostrophe password); prove plain and apostrophe
+  credential URLs through both bridge plan functions and routed rendering. Leave the restore
+  recorder in place; inject real refresh and FAILED-save failures and assert the safe primary
+  `CommandError`, the fixed failed-write warning, and no raw text in output or traceback. Change
+  both retained-report loader refusals in `_report.py` to recover or corroborate the evidence or
+  keep the restore blocked and escalate; add regressions. Resolve the `project-contract-vintage`
+  hook: give the three changed diagnostic steps new ids or the prose-only/embedded-module evidence,
+  so the checkpoint verifies without `--no-verify`. **Sizing** One fresh Tier 2-full delivery:
+  the four closure items plus one re-review of `ca1c1869..HEAD` (checkpoint and WIP included).
+  **Resume** Read `git log -1 7169b974` first. The next delivery reviews `ca1c1869..HEAD` as one
+  delta, checkpoint included. **Decisions** D4, D10. **Audit**
+  `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
