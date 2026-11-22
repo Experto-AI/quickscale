@@ -573,6 +573,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     test refuses a literal list at every known station; the E2E path filter also runs on a change
     to any wheel-build input — the roster, its registry, a release package's `pyproject.toml`,
     `VERSION` or `README.md` — and the gate-parity check fails when that filter stops covering one.
+  - **The full local build follows the release roster.** `make build` and `make clean` read the
+    coordinated-release directories in release order from `scripts/gate_registry.json`, route the
+    core wheel through the shared core-build step, and exclude a maintainer-only package with no
+    release order.
   - **Bandit suppressions are keyed by file and rule.** The security ledger records each
     `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
     no ledger edit while an unlisted finding still fails the gate.

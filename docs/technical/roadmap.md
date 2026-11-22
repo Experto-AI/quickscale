@@ -194,8 +194,7 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA542 | Build coordinated release distributions from the declared roster | 2 | — | Required |
-| SA543 | Unify dependency metadata preparation for coordinated builds | 2 | SA542 | Required |
+| SA543 | Unify dependency metadata preparation for coordinated builds | 2 | — | Required |
 | SA565 | Use the rendered lint proof in the tag gate | 2 | — | Required |
 | SA544 | Make the hosted build and install smoke consume one release candidate | 2 | SA543, SA565 | Required |
 | SA545 | Bind manual publication to the verified candidate | 2 | SA544 | Required |
@@ -210,7 +209,7 @@ operation or failed release proof that requires early delivery.
 | SA490 | Retire redundant gate literals and expired tooling | 1 | SA547, SA397 | Optional |
 | SA583 | Define the target-bound writer authority contract | 3 | SA482, SA397 | Optional |
 | SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA583, SA397 | Optional |
-| SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490, SA542, SA397 | Optional |
+| SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490, SA397 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503, SA397 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | SA505, SA397 | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA505, SA507, SA397 | Optional |
@@ -286,14 +285,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA526 → SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA542 → SA543 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA543 → SA565 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA526 → SA575 … SA500 ► — ► SA556 → SA530 … SA576
 Next ready work: none ready
@@ -302,7 +301,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA486 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA542 | in progress in `quickscale-wt-track2` (SA502) | — | release tier (shared CI) | after review, serialized queue | — |
+| 2 | SA543 | in progress in `quickscale-wt-track2` (SA542) | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA526 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
@@ -324,7 +323,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | SA572 keeps credential resolution and generated serving on the restricted path, with maintenance in explicitly scoped jobs; SA485 removes the remaining inherited credential from the launcher. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA542–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA543–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -664,11 +663,7 @@ deletion is operator-gated.
 
 - [x] **SA502 — Apply both documented coverage floors in required CI.**
 
-- [ ] **SA542 — Build coordinated release distributions from the declared roster. Tier 2-full, Track 2.**
-  Before publication. **Ownership** Make build and shared release roster. **Scope and acceptance**
-  Derive full build dispatch from the roster. Add or remove a fixture distribution and verify all
-  full entry points follow the same ordered set.
-  **Audit** `coordinated-release-build-roster`. **Dependencies** —.
+- [x] **SA542 — Build coordinated release distributions from the declared roster.**
 
 - [ ] **SA565 — Use the rendered lint proof in the tag gate. Tier 2-fast, Track 2.**
   Before publication. **Ownership** publish.yml and existing rendered frontend proof. **Scope and
@@ -681,7 +676,7 @@ deletion is operator-gated.
   and acceptance** Use parsed roster-based staging as the policy owner. Assert release artifacts
   contain no coordinated sibling path and supported dependency ranges survive. Leave caller
   migrations to SA544 and SA545.
-  **Audit** `release-wheel-dependency-rewrite-parity`. **Dependencies** SA542.
+  **Audit** `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
 
 - [ ] **SA544 — Make the hosted build and install smoke consume one release candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** publish workflow and installed-wheel smoke input. **Scope and
@@ -749,7 +744,7 @@ deletion is operator-gated.
   After release. **Ownership** workspace roster and static-check dispatch. **Scope and acceptance**
   Discover eligible workspace members once and consume explicit owned exceptions. Prove a newly
   eligible package reaches each applicable gate and a deliberate exclusion is honored.
-  **Audit** `workspace-static-roster-scope` `root-poetry-venv-scope`. **Dependencies** SA490, SA542, SA397.
+  **Audit** `workspace-static-roster-scope` `root-poetry-venv-scope`. **Dependencies** SA490, SA397.
 
 - [ ] **SA504 — Route scoped module tests through the owned database profile. Tier 2-full, Track 2.**
   After release. **Ownership** Make scoped test dispatch and module integration runner. **Scope and

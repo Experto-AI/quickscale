@@ -503,7 +503,8 @@ poetry run pytest -vv
 ### Building Distribution Packages
 
 ```bash
-# Build every distribution package (materializes the bundled module manifests)
+# Build every coordinated-release distribution in the shared roster's order;
+# the core wheel materializes the bundled module manifests
 make build
 
 # Test installation from wheel
