@@ -26,7 +26,8 @@ _HOSTED_METADATA_KEYS: frozenset[str] = frozenset(
     {"order", "display_name", "check_step_name", "full_history", "postgres_profile"}
 )
 
-_PUBLISH_METADATA_KEYS: frozenset[str] = frozenset({"order", "step_name", "command_prefix"})
+_PUBLISH_METADATA_KEYS: frozenset[str] = frozenset({"order", "step_name", "command_prefix", "job"})
+_PUBLISH_JOB_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 _LOCAL_METADATA_KEYS: frozenset[str] = frozenset(
     {"order", "description", "success", "failure_label"}
@@ -234,6 +235,14 @@ def _validate_publish_metadata(
         _require_single_line_text(
             metadata["command_prefix"], i, gid, "publish.command_prefix", "publish.command_prefix"
         )
+    if "job" in metadata:
+        job = metadata["job"]
+        if not isinstance(job, str) or not _PUBLISH_JOB_RE.fullmatch(job):
+            raise SchemaValidationError(
+                "registry",
+                f"gates[{i}].publish.job",
+                f"gate[{i}] ({gid}).publish.job must be a lowercase GitHub job id",
+            )
     if order in index.seen_publish_orders:
         raise SchemaValidationError(
             "registry",

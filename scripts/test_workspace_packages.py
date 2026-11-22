@@ -22,6 +22,8 @@ RELEASE_STATIONS: tuple[str, ...] = (
     ".github/workflows/publish.yml",
     "scripts/check_release_published.py",
     "scripts/check_release_wheel_metadata.py",
+    "scripts/release_candidate.py",
+    "scripts/_release_candidate_sdist.py",
     "scripts/prepare_publish.py",
     "scripts/publish.sh",
     "scripts/_installed_wheel_venv.sh",

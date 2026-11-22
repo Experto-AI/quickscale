@@ -45,6 +45,20 @@
 #
 # Usage:
 #   ./scripts/smoke_install.sh
+#   _QS_CANDIDATE_DIST_DIR=/abs/dist _QS_CANDIDATE_MANIFEST=/abs/release-candidate.json \
+#       ./scripts/smoke_install.sh
+#   (both paths must be absolute; set PYTHON to the interpreter that has
+#    packaging and poetry-core, e.g. PYTHON=python. PYTHON must be one
+#    executable name or an absolute path without spaces; for a venv under a
+#    spaced path, put it on PATH and use its command name.)
+#
+# The source-build mode provisions the wheels as described above.  The
+# candidate mode verifies a release-candidate manifest (file set, sizes and
+# SHA-256 digests), builds each archived sdist with its supported backend, and
+# installs exactly the wheels it lists, so the hosted publish workflow can
+# exercise the same bytes it later publishes.  Both modes run the identical
+# probes.  Candidate mode needs ``packaging`` and ``poetry-core`` for the
+# selected interpreter; the hosted install job provides both.
 #
 # Exit codes:
 #   0 — all smoke tests passed
@@ -57,6 +71,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/_installed_wheel_venv.sh"
 
 VERSION_FILE="$ROOT/VERSION"
+
+# Optional verified-candidate input.  Set both variables to install the exact
+# wheels a release-candidate manifest lists instead of rebuilding from source;
+# set neither for the ordinary source smoke.  A partial pair is an error.
+CANDIDATE_DIST_DIR="${_QS_CANDIDATE_DIST_DIR:-}"
+CANDIDATE_MANIFEST="${_QS_CANDIDATE_MANIFEST:-}"
 
 # Working directories.  The provisioner (scripts/_installed_wheel_venv.sh)
 # owns the stage, Poetry build-venv, and wheel-collection allocation classes
@@ -182,46 +202,130 @@ cleanup() {
 VERSION="$(read_version)"
 trap cleanup EXIT
 
+if [[ -n "$CANDIDATE_DIST_DIR" && -z "$CANDIDATE_MANIFEST" ]] \
+    || [[ -z "$CANDIDATE_DIST_DIR" && -n "$CANDIDATE_MANIFEST" ]]; then
+    echo "ERROR: set both _QS_CANDIDATE_DIST_DIR and _QS_CANDIDATE_MANIFEST, or neither." >&2
+    exit 1
+fi
+
 echo "🔍 Smoke Install Gate (SA110) — version $VERSION"
+if [[ -n "$CANDIDATE_DIST_DIR" ]]; then
+    echo "   Mode: verified release candidate"
+else
+    echo "   Mode: source build"
+fi
 echo ""
 
 # ---- Prerequisites ----
 
 echo "📋 Checking prerequisites..."
-quickscale_ensure_installed_wheel_python "$ROOT"
-quickscale_ensure_installed_wheel_python_venv_available
 
-if ! command -v poetry &> /dev/null; then
-    echo "❌ Poetry is required but not installed."
-    exit 1
+if [[ -z "$CANDIDATE_DIST_DIR" ]]; then
+    quickscale_ensure_installed_wheel_python "$ROOT"
+    quickscale_ensure_installed_wheel_python_venv_available
+    if ! command -v poetry &> /dev/null; then
+        echo "❌ Poetry is required but not installed."
+        exit 1
+    fi
+    POETRY_VERSION="$(poetry --version)"
+    echo "   ✅ Python $_QS_IV_PYTHON_DISPLAY_VERSION ($("$_QS_IV_PYTHON_BIN" --version 2>&1)) at $_QS_IV_PYTHON_BIN"
+    echo "   ✅ $POETRY_VERSION"
+else
+    if [[ "$CANDIDATE_DIST_DIR" != /* || "$CANDIDATE_MANIFEST" != /* ]]; then
+        echo "ERROR: _QS_CANDIDATE_DIST_DIR and _QS_CANDIDATE_MANIFEST must be absolute paths." >&2
+        exit 1
+    fi
+    if [[ ! -d "$CANDIDATE_DIST_DIR" ]]; then
+        echo "ERROR: _QS_CANDIDATE_DIST_DIR is not a directory: $CANDIDATE_DIST_DIR" >&2
+        exit 1
+    fi
+    if [[ ! -f "$CANDIDATE_MANIFEST" ]]; then
+        echo "ERROR: _QS_CANDIDATE_MANIFEST is not a file: $CANDIDATE_MANIFEST" >&2
+        exit 1
+    fi
+    if [[ -z "${PYTHON:-}" || "$PYTHON" == *" "* ]]; then
+        echo "ERROR: candidate mode requires PYTHON=<executable> so Make and verification" >&2
+        echo "       use the same interpreter (for example PYTHON=python)." >&2
+        exit 1
+    fi
+    CANDIDATE_PYTHON="$(command -v "$PYTHON" 2>/dev/null || true)"
+    if [[ -z "$CANDIDATE_PYTHON" ]]; then
+        echo "ERROR: PYTHON does not name an executable: $PYTHON" >&2
+        exit 1
+    fi
+    CANDIDATE_SPEC="$(quickscale_requires_python_spec "$ROOT")"
+    if ! quickscale_installed_wheel_python_within_spec "$CANDIDATE_PYTHON" "$CANDIDATE_SPEC"; then
+        echo "ERROR: $CANDIDATE_PYTHON does not satisfy requires-python $CANDIDATE_SPEC" >&2
+        exit 1
+    fi
+    _QS_IV_PYTHON_BIN="$CANDIDATE_PYTHON"
+    _QS_IV_PYTHON_DISPLAY_VERSION="$(quickscale_python_major_minor "$CANDIDATE_PYTHON")"
+    quickscale_ensure_installed_wheel_python_venv_available
+    if ! "$_QS_IV_PYTHON_BIN" -c 'import packaging, poetry.core' >/dev/null 2>&1; then
+        echo "ERROR: candidate mode needs packaging and poetry-core for $_QS_IV_PYTHON_BIN." >&2
+        echo "       Install both for that interpreter, then retry." >&2
+        exit 1
+    fi
+    echo "   ✅ Python $_QS_IV_PYTHON_DISPLAY_VERSION ($("$_QS_IV_PYTHON_BIN" --version 2>&1)) at $_QS_IV_PYTHON_BIN"
+    echo "   ✅ Candidate: $CANDIDATE_MANIFEST"
 fi
-
-POETRY_VERSION="$(poetry --version)"
-echo "   ✅ Python $_QS_IV_PYTHON_DISPLAY_VERSION ($("$_QS_IV_PYTHON_BIN" --version 2>&1)) at $_QS_IV_PYTHON_BIN"
-echo "   ✅ $POETRY_VERSION"
 echo ""
 
-# ---- Provision the installed wheel venv (SA112a) ----
-# The provisioner builds all four wheels from staged copies, installs them
-# into a throwaway venv, retains the exact wheels, and creates the external
-# workdir — all under the output class.  On success stdout is exactly the
-# absolute output dir; all progress/tool chatter and the eight [installed-wheel]
-# markers go to stderr.
-# The output class is transferred only on success (failure/signal paths are
-# the provisioner's own cleanup).
+# ---- Install the wheels ----
+# Candidate mode verifies the manifest and installs exactly the wheels it
+# lists.  Source mode calls the provisioner (SA112a), which builds all four
+# wheels from staged copies, installs them into a throwaway venv, retains the
+# exact wheels, and creates the external workdir under the output class.
 
-echo "📦 Provisioning installed wheel venv..."
-SMOKE_OUTPUT_DIR="$(mktemp -d "/tmp/quickscale-smoke-output-XXXXXX")"
-SMOKE_PROVISIONED_DIR="$(quickscale_provision_installed_venv "$ROOT" "$SMOKE_OUTPUT_DIR")"
+if [[ -n "$CANDIDATE_DIST_DIR" ]]; then
+    echo "📦 Verifying and installing the release candidate..."
+    "$_QS_IV_PYTHON_BIN" "$ROOT/scripts/release_candidate.py" verify \
+        --repo-root "$ROOT" \
+        --dist-dir "$CANDIDATE_DIST_DIR" \
+        --manifest "$CANDIDATE_MANIFEST" \
+        --build-sdists
 
-if [[ "$SMOKE_PROVISIONED_DIR" != "$SMOKE_OUTPUT_DIR" ]]; then
-    echo "ERROR: provisioner returned an unexpected output directory: $SMOKE_PROVISIONED_DIR" >&2
-    exit 1
+    SMOKE_OUTPUT_DIR="$(mktemp -d "/tmp/quickscale-smoke-output-XXXXXX")"
+    SMOKE_VENV_DIR="$SMOKE_OUTPUT_DIR/venv"
+    SMOKE_WORK_DIR="$SMOKE_OUTPUT_DIR/work"
+    "$_QS_IV_PYTHON_BIN" -m venv "$SMOKE_VENV_DIR"
+
+    mapfile -t CANDIDATE_WHEELS < <(
+        "$_QS_IV_PYTHON_BIN" "$ROOT/scripts/release_candidate.py" list \
+            --manifest "$CANDIDATE_MANIFEST" \
+            --dist-dir "$CANDIDATE_DIST_DIR" \
+            --kind wheel
+    )
+    if [[ ${#CANDIDATE_WHEELS[@]} -eq 0 ]]; then
+        echo "ERROR: the candidate manifest lists no wheels." >&2
+        exit 1
+    fi
+    _qs_iv_pip_install_isolated "$SMOKE_VENV_DIR" "${CANDIDATE_WHEELS[@]}" >&2
+    mkdir -p "$SMOKE_WORK_DIR"
+else
+    echo "📦 Provisioning installed wheel venv..."
+    SMOKE_OUTPUT_DIR="$(mktemp -d "/tmp/quickscale-smoke-output-XXXXXX")"
+    SMOKE_PROVISIONED_DIR="$(quickscale_provision_installed_venv "$ROOT" "$SMOKE_OUTPUT_DIR")"
+
+    if [[ "$SMOKE_PROVISIONED_DIR" != "$SMOKE_OUTPUT_DIR" ]]; then
+        echo "ERROR: provisioner returned an unexpected output directory: $SMOKE_PROVISIONED_DIR" >&2
+        exit 1
+    fi
+
+    SMOKE_VENV_DIR="$SMOKE_OUTPUT_DIR/venv"
+    SMOKE_WORK_DIR="$SMOKE_OUTPUT_DIR/work"
 fi
 
-SMOKE_VENV_DIR="$SMOKE_OUTPUT_DIR/venv"
-SMOKE_WORK_DIR="$SMOKE_OUTPUT_DIR/work"
 SMOKE_QUICKSCALE="$SMOKE_VENV_DIR/bin/quickscale"
+
+if [[ -n "$CANDIDATE_DIST_DIR" ]]; then
+    INSTALLED_VERSION="$("$SMOKE_QUICKSCALE" --version 2>&1)"
+    if [[ "$INSTALLED_VERSION" != *"$VERSION"* ]]; then
+        echo "ERROR: installed quickscale version does not name $VERSION: $INSTALLED_VERSION" >&2
+        exit 1
+    fi
+    echo "   ✅ Installed version: $INSTALLED_VERSION"
+fi
 
 echo "   ✅ Installed wheel venv ready: $SMOKE_VENV_DIR"
 echo ""
