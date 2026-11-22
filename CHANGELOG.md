@@ -738,6 +738,14 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     derives every coordinated sibling rewrite from the workspace roster, and
     `scripts/check_release_wheel_metadata.py` rejects a built wheel that names a coordinated sibling
     by path or whose dependency range excludes the released version.
+  - **Gunicorn access output follows the shared redaction policy.** The generated
+    `gunicorn.conf.py` writes access events through the same JSON formatter the application
+    logging uses, with method, path, status, bytes, request time and client address only; query
+    strings, full UUIDs and other token-shaped path segments, email addresses and referrers never
+    reach the output, and `start.sh` loads the config explicitly.
+  - **Tag publication runs the rendered frontend lint.** The publish gate invokes the same rendered
+    ESLint and TypeScript proof as branch CI on both theme variants before the generated-project
+    type-check and build, so a lint-only failure stops the tag before packages build.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

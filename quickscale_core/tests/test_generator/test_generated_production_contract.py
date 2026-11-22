@@ -491,3 +491,83 @@ def test_start_sh_rejects_argv_modes(tmp_path: Path) -> None:
     assert result.stderr == (
         "ERROR: unsupported start.sh command: some_unsupported_command\n"
     )
+
+
+def test_start_sh_loads_the_generated_gunicorn_config() -> None:
+    """The launcher loads the generated access policy after the WSGI target."""
+    start_sh = _render("start.sh.j2")
+    config = _render("gunicorn.conf.py.j2")
+
+    assert "gunicorn testproject.wsgi:application" in start_sh
+    assert "--config ./gunicorn.conf.py" in start_sh
+    assert start_sh.index("gunicorn testproject.wsgi:application") < start_sh.index(
+        "--config ./gunicorn.conf.py"
+    )
+    assert "from quickscale_core.runtime.settings import JsonFormatter" in config
+    assert "handler.setFormatter(JsonFormatter())" in config
+    format_line = next(
+        line for line in config.splitlines() if line.startswith("access_log_format =")
+    )
+    for atom in ("%(r)s", "%(q)s", "%(f)s", "%(a)s"):
+        assert atom not in format_line
+
+
+def test_start_sh_refuses_a_gunicorn_logging_override(tmp_path: Path) -> None:
+    """A service-level logging override cannot replace the generated policy."""
+    launcher = tmp_path / "start.sh"
+    launcher.write_text(_render("start.sh.j2"))
+    for override in (
+        "--access-logformat %(r)s",
+        "--access-logfo %(r)s",
+        "--logger-class custom.Logger",
+        "--logger-cl custom.Logger",
+        "--logger custom.Logger",
+        "--logg custom.Logger",
+        "--logge custom.Logger",
+        "--log-config custom.ini",
+        "--log-co custom.ini",
+        "--log-c custom.ini",
+    ):
+        result = subprocess.run(
+            ["bash", str(launcher)],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GUNICORN_CMD_ARGS": override},
+        )
+
+        assert result.returncode == 2
+        assert "GUNICORN_CMD_ARGS" in result.stderr
+
+
+def test_start_sh_logging_guard_uses_token_boundaries() -> None:
+    """The guard refuses whole option tokens and leaves unrelated values alone."""
+    start_sh = _render("start.sh.j2")
+    assert "*[[:space:]]--logg*" in start_sh
+    assert "*--logger*" not in start_sh
+    guard_line = next(
+        line
+        for line in start_sh.splitlines()
+        if line.startswith("if [[") and "GUNICORN_CMD_ARGS" in line
+    )
+    script = f"{guard_line}\n  echo refused\nelse\n  echo accepted\nfi\n"
+
+    refused = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--logg custom.Logger"},
+    )
+    assert refused.returncode == 0
+    assert "refused" in refused.stdout
+
+    accepted = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--name=web--logger"},
+    )
+    assert accepted.returncode == 0
+    assert "accepted" in accepted.stdout

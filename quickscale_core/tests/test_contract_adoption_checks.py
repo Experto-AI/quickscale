@@ -972,6 +972,30 @@ def test_sa372b_adoption_requires_the_renamed_backups_wiring(
     )
 
 
+def test_gunicorn_access_log_step_requires_the_formatter_binding(
+    tmp_path: Path,
+) -> None:
+    """An import and format without the logger class do not certify adoption."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa493-gunicorn-access-log-policy"
+    )
+    (tmp_path / "start.sh").write_text(
+        "--config ./gunicorn.conf.py\n", encoding="utf-8"
+    )
+    (tmp_path / "gunicorn.conf.py").write_text(
+        "from quickscale_core.runtime.settings import JsonFormatter\n"
+        'access_log_format = "%(m)s %(U)s %(s)s %(b)s %(L)s %(h)s"\n',
+        encoding="utf-8",
+    )
+
+    assert any(
+        result.outcome == CHECK_FAILED
+        for result in check_contract_content(step, tmp_path, package=None)
+    )
+
+
 def _write_sa494_ignore_files(root: Path, *, dockerignore: str, gitignore: str) -> None:
     """Write the two user-owned ignore files the sa494 witness inspects."""
     (root / ".dockerignore").write_text(dockerignore, encoding="utf-8")

@@ -372,11 +372,17 @@ _PATH_PATTERN = re.compile(
     rf"(?<![\w])/{_PATH_CHARS}*(?:/{_PATH_CHARS}*)*(?:\?[^\s<>\"']*)?"
 )
 _TOKEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9_~\-]{20,}")
+#: The lowercase hyphenated UUID is the shipped route form; compact and
+#: uppercase UUIDs are broader coverage, and a UUID is a token even when
+#: every hex character is one class.
+_UUID_PATTERN = re.compile(
+    r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}"
+)
 
 
 def _is_token_segment(segment: str) -> bool:
     """Return whether one path segment looks like a bearer/confirmation token."""
-    return (
+    return _UUID_PATTERN.fullmatch(segment) is not None or (
         _TOKEN_SEGMENT_PATTERN.fullmatch(segment) is not None
         and any(character.isdigit() for character in segment)
         and any(character.isalpha() for character in segment)

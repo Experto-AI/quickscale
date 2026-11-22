@@ -306,7 +306,10 @@ The `quickscale deploy railway` command follows this config-first workflow:
      the previous deployment serving, but the schema may already be ahead, so migrations must
      remain backward-compatible until the new deployment is accepted.
    - ``predeploy.sh`` creates or updates the runtime role, then ``start.sh`` strips the superuser
-     URLs and starts Gunicorn under the restricted URL
+     URLs and starts Gunicorn under the restricted URL through ``gunicorn.conf.py``, which emits
+     access events through the application's shared JSON formatter and redaction policy
+   - The launcher also refuses a service-level ``GUNICORN_CMD_ARGS`` logging override; treat the
+     check as a conservative text guard and remove such overrides rather than quoting them
    - Railway gates the deployment on ``/ready/`` (database reached, no pending migrations);
      ``/healthcheck/`` stays a DB-free liveness probe
    - Gunicorn defaults to 1 worker for the low-cost baseline unless ``GUNICORN_WORKERS`` or ``WEB_CONCURRENCY`` is set

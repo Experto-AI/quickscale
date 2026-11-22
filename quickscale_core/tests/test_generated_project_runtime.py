@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 import secrets
-import shlex
 import shutil
 import signal
 import socket
@@ -1934,11 +1933,14 @@ def post_request(worker, req, environ, resp):
 """
 
 
-def _install_gunicorn_environment_probe(root: Path) -> tuple[Path, Path]:
-    """Write a Gunicorn hook that records the readiness worker's environment."""
-    config_path = root / "gunicorn_environment_probe.py"
-    config_path.write_text(_GUNICORN_ENVIRONMENT_PROBE, encoding="utf-8")
-    return config_path, root / "serving-worker-environment.json"
+def _install_gunicorn_environment_probe(project_path: Path) -> Path:
+    """Append a Gunicorn hook that records the readiness worker's environment."""
+    config_path = project_path / "gunicorn.conf.py"
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8") + "\n\n" + _GUNICORN_ENVIRONMENT_PROBE,
+        encoding="utf-8",
+    )
+    return project_path / "serving-worker-environment.json"
 
 
 def _read_serving_worker_environment(
@@ -2706,12 +2708,7 @@ class TestGeneratedProjectRuntimeSmoke:
         environment.pop("REDIS_URL", None)
         # Prove both superuser URLs are stripped from the request-serving
         # worker: Gunicorn records the readiness worker's live os.environ.
-        signal_probe_config, signal_probe_output = _install_gunicorn_environment_probe(
-            tmp_path
-        )
-        environment["GUNICORN_CMD_ARGS"] = (
-            f"--config {shlex.quote(str(signal_probe_config))}"
-        )
+        signal_probe_output = _install_gunicorn_environment_probe(project_path)
         environment["QS_E2E_ENV_PROBE"] = str(signal_probe_output)
         environment["DATABASE_PUBLIC_URL"] = (
             f"postgresql://public:{per_test_db['password']}"

@@ -619,6 +619,18 @@ class TestLogRedaction:
         assert self.sample not in redacted
         assert redacted == "see /accounts/password/reset/key/<redacted>/ now"
 
+    def test_redacts_uuid_tokens_regardless_of_hex_case_mix(self) -> None:
+        """A UUID is a token even when every hex character is one class."""
+        tokens = (
+            "12345678-1234-4234-8234-123456789012",
+            "12345678123442348234123456789012",
+            "deadbeef-dead-beef-dead-beefdeadbeef",
+        )
+        for token in tokens:
+            redacted = facade.redact_sensitive_text(f"see /identifiers/{token}/ now")
+            assert token not in redacted
+            assert redacted == "see /identifiers/<redacted>/ now"
+
     def test_redacts_email_addresses(self) -> None:
         assert facade.redact_sensitive_text("mail person@example.com now") == (
             "mail <email> now"

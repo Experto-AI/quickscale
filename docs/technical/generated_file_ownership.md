@@ -36,13 +36,15 @@ and asserts every emitted file is classified.
    database-selection contract moves to the tool, which re-expresses it
    versioned rather than copying it forward.
 
-2. **``start.sh`` and ``predeploy.sh`` follow the recipient scaffold's
-   identity.** The fresh scaffold's launchers are the effective launchers and
-   are reconciled in place: their embedded slug/package references follow the
-   reconciled identity, so the createcachetable env-pair fix and the
-   pre-deploy schema split reach the migrated project through the fresh-first
-   path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the privileged
-   command contract is read from ``predeploy.sh``.
+2. **``start.sh``, ``predeploy.sh`` and ``gunicorn.conf.py`` follow the
+   recipient scaffold's identity.** The fresh scaffold's launchers and its
+   Gunicorn configuration are the effective copies and are reconciled in
+   place: their embedded slug/package references follow the reconciled
+   identity, so the createcachetable env-pair fix, the pre-deploy schema split
+   and the shared access-log policy reach the migrated project through the
+   fresh-first path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the
+   privileged command contract is read from ``predeploy.sh``, and the Gunicorn
+   config carries no identity-bearing value for the rewrite to change.
 
 3. **``INTENTIONALLY_UNMANAGED`` is an explicit-only replacement/merge
    ownership class.** Existing files listed there are deliberately outside
@@ -165,6 +167,16 @@ from the template tree and fails on any unclassified path.
 and not ``INTENTIONALLY_UNMANAGED``: ``production.py`` is donor-owned (rule 1), the others are
 recipient-owned fresh-first requirements. All import their runtime contracts from
 ``quickscale_core.runtime.settings``.
+
+### Gunicorn access-log configuration
+
+``gunicorn.conf.py`` is the generated project root's Gunicorn configuration.  It binds Gunicorn's
+access handlers to ``quickscale_core.runtime.settings.JsonFormatter`` and declares the bounded
+access format, and the generated ``start.sh`` passes it with
+``--config ./gunicorn.conf.py``.  It is classified under
+``FRESH_FIRST_IDENTITY_ROOT_FILES``: the fresh scaffold's copy is effective, and the file carries
+no project identity value for the one-time rewrite to change.  The project owns the file after
+generation; later changes arrive as the ``sa493-gunicorn-access-log-policy`` adoption step.
 
 ### Managed Tailwind source list
 

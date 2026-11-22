@@ -32,6 +32,46 @@ def test_lint_context_discovers_every_shipped_module(
     assert ".qs-btn" in context["kit_styles"]
 
 
+def test_lint_context_renders_the_managed_dev_proxy_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lint context supplies the dev-proxy list its template calls .rstrip() on."""
+    from jinja2 import Environment
+
+    monkeypatch.delenv("SELECTED_MODULES", raising=False)
+    context = render_j2_template.get_lint_context()
+    routes = context["dev_proxy_routes"]
+    assert "QS_DEV_PROXY_ROUTES" in routes
+    assert "  '/social',\n" in routes
+
+    theme = (
+        Path(render_j2_template.__file__).resolve().parents[1]
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "generator"
+        / "templates"
+        / "themes"
+        / "showcase_react"
+    )
+    source = (theme / "src" / "quickscaleRoutes.ts.j2").read_text(encoding="utf-8")
+    assert Environment().from_string(source).render(**context) == routes.rstrip()
+
+
+def test_lint_context_no_social_variant_drops_the_social_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The no-social lint variant derives routes from its excluded module set."""
+    modules = render_j2_template._discover_modules()
+    no_social = [module for module in modules if module != "social"]
+    monkeypatch.setenv("SELECTED_MODULES", json.dumps(no_social))
+
+    context = render_j2_template.get_lint_context()
+
+    assert context["selected_modules"] == no_social
+    assert "  '/social',\n" not in context["dev_proxy_routes"]
+
+
 def test_discovery_fails_loudly_without_workspace(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

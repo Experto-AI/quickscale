@@ -90,7 +90,8 @@
       "sa487": "Regenerated 2026-11-20 \u2014 the generated theme emits the managed frontend/src/quickscaleRoutes.ts dev-proxy route list from each installed module's declared URL mount, and frontend/vite.config.ts imports QS_DEV_PROXY_ROUTES instead of hand-listing module mounts (SA487). New generated path in all three variants: frontend/src/quickscaleRoutes.ts; re-hashed per variant: frontend/vite.config.ts. All unrelated paths, hashes, and modes remain authoritative.",
       "sa494": "Regenerated 2026-11-20 \u2014 the generated .dockerignore and .gitignore derive their local-settings exclusions from the runtime's `LOCAL_SETTINGS_FILENAMES` (`settings.ini` and `.env`), excluding each from the three directories python-decouple searches while keeping `frontend/.env` for the Vite build (SA494). 2 fixture hashes updated per variant: .dockerignore and .gitignore. All unrelated paths, hashes, and modes remain authoritative.",
       "sa485": "Regenerated 2026-11-21 \u2014 the generated launchers move runtime-role provisioning into predeploy.sh, strip DATABASE_URL/DATABASE_PUBLIC_URL before serving, and route database selection through one runtime call that does not read the superuser URL while serving (SA485). 7 fixture hashes updated per variant: Dockerfile, OPERATIONS.md, README.md, predeploy.sh, start.sh, testproject/settings/local.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
-      "runtime-environment-ownership": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL. 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative."
+      "runtime-environment-ownership": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL. 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa493": "Regenerated 2026-11-22 \u2014 the generated gunicorn.conf.py binds Gunicorn access output to the shared JSON formatter and redaction policy through the generated start.sh, and its bounded format carries method, path, status, bytes sent, request time and client address without the raw request line, query string, referrer or user agent (SA493). New path in all three variants: gunicorn.conf.py; re-hashed per variant: start.sh, README.md, OPERATIONS.md. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -196,11 +197,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
+      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
+      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
     },
     "db/init.sql": {
       "mode": "644",
@@ -370,6 +371,10 @@
       "mode": "644",
       "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
+    "gunicorn.conf.py": {
+      "mode": "644",
+      "sha256": "fbcc1719fcace452b574137dcc7dd54c5a6fecf542db545db51d48b2bbd9a0a6"
+    },
     "manage.py": {
       "mode": "755",
       "sha256": "0e8486f5f47f840f864aa06dab3f9c036256bc00efe3103e9cab71a4cadb143d"
@@ -396,7 +401,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
+      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
     },
     "templates/404.html": {
       "mode": "644",
@@ -554,11 +559,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
+      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
+      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
     },
     "db/init.sql": {
       "mode": "644",
@@ -728,6 +733,10 @@
       "mode": "644",
       "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
+    "gunicorn.conf.py": {
+      "mode": "644",
+      "sha256": "fbcc1719fcace452b574137dcc7dd54c5a6fecf542db545db51d48b2bbd9a0a6"
+    },
     "manage.py": {
       "mode": "755",
       "sha256": "0e8486f5f47f840f864aa06dab3f9c036256bc00efe3103e9cab71a4cadb143d"
@@ -754,7 +763,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
+      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
     },
     "templates/404.html": {
       "mode": "644",
@@ -912,11 +921,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
+      "sha256": "90c0f4db6deda281cb90d8cc679b6700cc737ae21ec9eb25de18ee39c742cbc7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
+      "sha256": "7a038cb717db56e7a75e64f84a79e892106eefafb192547476f9df271170f561"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1090,6 +1099,10 @@
       "mode": "644",
       "sha256": "6fe35571bbc31964ec9dacd120fde9c1d2dcc6d105f45b26690f9a77868a410f"
     },
+    "gunicorn.conf.py": {
+      "mode": "644",
+      "sha256": "fbcc1719fcace452b574137dcc7dd54c5a6fecf542db545db51d48b2bbd9a0a6"
+    },
     "manage.py": {
       "mode": "755",
       "sha256": "0e8486f5f47f840f864aa06dab3f9c036256bc00efe3103e9cab71a4cadb143d"
@@ -1116,7 +1129,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
+      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
     },
     "templates/404.html": {
       "mode": "644",
