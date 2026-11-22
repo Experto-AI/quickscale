@@ -33,10 +33,13 @@ echo ""
 
 echo "📋 Step 1/5: Environment check"
 echo "Checking critical environment variables..."
-critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE ALLOWED_HOSTS PORT QS_RUNTIME_DB_URL)
+critical_vars_output="$(env -i PATH="$PATH" python -m quickscale_core.runtime.env launcher-env start)"
+if [[ -z "$critical_vars_output" ]]; then
+  echo "ERROR: quickscale-core did not return the launcher environment list" >&2
+  exit 2
+fi
 missing_critical_var=0
-
-for var_name in "${critical_vars[@]}"; do
+for var_name in $critical_vars_output; do
   if [[ -n "${!var_name:-}" ]]; then
     echo "${var_name}: set"
   else
@@ -44,7 +47,6 @@ for var_name in "${critical_vars[@]}"; do
     missing_critical_var=1
   fi
 done
-
 if [[ "$missing_critical_var" -eq 1 ]]; then
   echo "⚠️  Some variables may be missing"
 fi

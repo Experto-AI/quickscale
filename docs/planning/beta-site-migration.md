@@ -18,7 +18,7 @@ Rules for the current maintainer tool:
 - `make website-migrate-fresh` runs deterministic file mutation on the throwaway recipient and executes the local verification stack by default; add `DRY_RUN=1` to emit the plan/report without mutating files
 - before any mutation every donor file is classified — generated-untouched, generated-customized, project-owned, module-edited, or build artifact — and a donor file that matches no class blocks the run and is named in the report
 - project-owned Django apps beside `manage.py` are detected, copied without their donor migrations, registered in the recipient's user-owned `settings/base.py`, URL-mounted through the recipient's user-owned `urls.py`, and their model state is regenerated against the current released models before `migrate` runs; a donor migration operation the autodetector cannot reproduce (for example a FORCE-RLS `RunSQL` or a data `RunPython`) is carried into an appended migration after the regenerated initial state, and an operation that cannot be carried safely (unresolved reference, dynamic `operations` declaration, or another app's migration in its dependencies) blocks the run and is named instead of being dropped silently; donor-added frontend dependencies are merged into the recipient's `frontend/package.json`, keeping the recipient's version and reporting every conflict
-- a recognized pre-facade donor `settings/production.py` is not refused and not copied raw: the tool rewrites only its inline database/command-selection block onto `quickscale_core.runtime.settings.resolve_runtime_database_url`, reusing the donor's canonical read names, and carries every other donor setting unchanged, naming the rewritten line span and each carried setting in the report; unrecognized shapes are still refused before mutation
+- a recognized pre-facade donor `settings/production.py` is not refused and not copied raw: the tool rewrites its inline database/command-selection block onto `quickscale_core.runtime.settings.resolve_runtime_database_url`, replaces the literal media read in the production media guard with `allow_local_media(config)`, and adds a project-level decouple priming read, reusing the donor's canonical read names; it carries every other donor setting unchanged, naming the rewritten line span and each carried setting in the report; unrecognized shapes and extra direct `DATABASE_URL` reads are still refused before mutation
 - `make website-migrate-iterate` runs one migration iteration: it reads slug, package, theme, and modules from the donor's `quickscale.yml`, regenerates the throwaway recipient through a staging directory and `quickscale apply --split-refs-from-branches`, then runs the fresh-first workflow against it; `DRY_RUN=1` plans the regeneration only
 - implemented in `quickscale_devtools.website_migration`; `scripts/website_migrate.py` is only the thin maintainer wrapper, not a QuickScale module or public `quickscale` CLI command
 - reports which project's `settings/production.py`, `start.sh`, `predeploy.sh`, and `Dockerfile` form the effective runtime, rejects unresolved command settings or launcher/package skew before mutation, and keeps fresh-first `.quickscale/state.yml` identity metadata aligned with the reconciled scaffold
@@ -179,19 +179,24 @@ The compatibility preflight uses these effective runtime sources while preservin
 
 The effective `settings/production.py` must select its database through the versioned QuickScale
 runtime settings facade (`from quickscale_core.runtime.settings import resolve_runtime_database_url`);
-the facade declares the command allowlists once. A donor file that already calls the facade is used
-as-is; a recognized pre-facade file has only its inline database/command-selection block rewritten
-onto the facade by the migration, with every other donor setting carried unchanged. The preflight is
-a canonical-shape whitelist: the four inputs must be read through their canonical forms
-(`config("QS_RUNTIME_DB_URL", default=None)`, `config("DATABASE_URL", default=None)`,
-`os.environ.get("QS_PRIVILEGED_COMMAND", "")`,
-`os.environ.get("QS_NON_DB_COMMAND", "")`), passed to the facade call by name, and
-`DATABASES["default"]` must parse the call's result — with no later statement superseding it. An
-inline copy the rewrite does not recognize is refused before any mutation.
+the facade declares the command allowlists once. The current shape reads the runtime inputs through
+`quickscale_core.runtime.env` (`runtime_database_url(config)`, `privileged_command()`,
+`non_db_command()`, `allow_local_media(config)`) and the bypass flag through
+`quickscale_core.runtime.privilege.bypass_rls_enabled()`, and `DATABASES["default"]` parses the
+facade call's result with no later statement superseding it. A recognized pre-facade file has
+its inline database/command-selection block rewritten onto the facade by the migration, plus the
+literal media read in the production media guard replaced with the package-owned
+`allow_local_media(config)` helper and a project-level decouple priming read added; every other
+donor setting is carried unchanged and the migration reports that `production.py` edit in its
+changed-file diff. A facade-shaped file that still reads the literals is refused before mutation
+with the SA486 adoption steps. The preflight refuses an inline copy the rewrite does
+not recognize.
 Every use of `QS_PRIVILEGED_COMMAND` or `QS_NON_DB_COMMAND` in the effective
-launchers must use a supported static assignment form. Computed, continued, concatenated, unknown, or otherwise
-unresolved values, persistent Docker `ENV` assignments, mismatched `manage.py` arguments, and
-privileged commands that do not blank `QS_RUNTIME_DB_URL` block the workflow before any project
+launchers must use a supported static assignment form. The generated `predeploy.sh` derives the
+runtime URL's name from `python -m quickscale_core.runtime.env runtime-url-name` and clears it only
+through that alias; an unproven alias is refused. Computed, continued, concatenated, unknown, or
+otherwise unresolved values, persistent Docker `ENV` assignments, mismatched `manage.py` arguments,
+and privileged commands that do not clear the runtime URL block the workflow before any project
 file changes. Unguarded `manage.py` invocations of commands covered by those allowlists also block;
 the generated required command set must remain complete, and the effective Dockerfile must retain
 exactly one canonical `CMD ["./start.sh"]` runtime entrypoint.
@@ -413,8 +418,10 @@ manual maintainer action, not a roadmap.md checklist item:
 
 The tool requires the effective `settings/production.py` to select its database through
 `quickscale_core.runtime.settings.resolve_runtime_database_url`. A recognized pre-facade block
-(including the old `"migrate" in sys.argv` branch) is rewritten onto the facade, and the rest of
-the donor configuration is carried unchanged. An unrecognized shape is refused before mutation.
+(including the old `"migrate" in sys.argv` branch) is rewritten onto the facade together with the
+media guard's literal read and a project-level decouple priming read, and the rest of the donor
+configuration is carried unchanged. An unrecognized shape, or any extra direct `DATABASE_URL`
+read outside the serving-gated selection, is refused before mutation.
 Redis presence never justifies a launcher-first run.
 
 ## AI assistant continuation guide

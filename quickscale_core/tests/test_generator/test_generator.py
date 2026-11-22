@@ -492,9 +492,10 @@ class TestGeneratedProjectSa63RegenerationEvidence:
             "predeploy.sh createcachetable must carry "
             "QS_PRIVILEGED_COMMAND=createcachetable"
         )
-        assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line, (
-            "predeploy.sh createcachetable must clear QS_RUNTIME_DB_URL"
+        assert '"${runtime_database_url_env_name}="' in createcachetable_line, (
+            "predeploy.sh createcachetable must clear the package-owned runtime URL"
         )
+        assert "QS_RUNTIME_DB_URL" not in content
 
         start_sh = (generated_project_path / "start.sh").read_text()
         assert "python manage.py createcachetable" not in start_sh
@@ -503,8 +504,8 @@ class TestGeneratedProjectSa63RegenerationEvidence:
     def test_emitted_production_py_has_explicit_command_contract(
         self, generated_project_path: Path
     ) -> None:
-        """The emitted production.py must import os and contain the SA68 Phase 1
-        command-mode env vars."""
+        """The emitted production.py reads the command-mode contract through
+        the runtime environment owner."""
         production_py = (
             generated_project_path / "testproject" / "settings" / "production.py"
         )
@@ -512,28 +513,42 @@ class TestGeneratedProjectSa63RegenerationEvidence:
 
         content = production_py.read_text()
 
-        # Must import os
-        assert "import os" in content, "production.py must import os for env-var checks"
-
-        # Must reference the privileged command env var
-        assert "QS_PRIVILEGED_COMMAND" in content, (
-            "production.py must reference QS_PRIVILEGED_COMMAND"
-        )
-
-        # Must reference the non-DB command env var
-        assert "QS_NON_DB_COMMAND" in content, (
-            "production.py must reference QS_NON_DB_COMMAND"
-        )
-
-        # Must retain the non-serving dev/test and retired-recovery bridge
-        assert "QS_ALLOW_BYPASSRLS" in content, (
-            "production.py must still reference QS_ALLOW_BYPASSRLS"
-        )
+        # The command modes and the bypass flag come from the runtime owner.
+        assert "privileged_command()" in content
+        assert "non_db_command()" in content
+        assert "bypass_rls_enabled()" in content
+        assert "QS_PRIVILEGED_COMMAND" not in content
+        assert "QS_NON_DB_COMMAND" not in content
+        assert "QS_ALLOW_BYPASSRLS" not in content
 
         # Must NOT contain argv sniffing
         assert "sys.argv" not in content, (
             "production.py must not inspect sys.argv after SA68 Phase 1"
         )
+
+    def test_emitted_launchers_and_settings_name_no_runtime_url(
+        self, generated_project_path: Path
+    ) -> None:
+        """A rename touches the package, never a generated file."""
+        for relative in (
+            "start.sh",
+            "predeploy.sh",
+            "testproject/settings/base.py",
+            "testproject/settings/local.py",
+            "testproject/settings/production.py",
+        ):
+            content = (generated_project_path / relative).read_text()
+            assert "QS_RUNTIME_DB_URL" not in content, relative
+
+        start_sh = (generated_project_path / "start.sh").read_text()
+        predeploy_sh = (generated_project_path / "predeploy.sh").read_text()
+        production_py = (
+            generated_project_path / "testproject" / "settings" / "production.py"
+        ).read_text()
+
+        assert "launcher-env start" in start_sh
+        assert "launcher-env predeploy" in predeploy_sh
+        assert "runtime_database_url(config)" in production_py
 
     def test_emitted_local_py_has_no_argv_inspection(
         self, generated_project_path: Path

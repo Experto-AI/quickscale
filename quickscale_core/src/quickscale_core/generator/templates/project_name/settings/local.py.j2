@@ -17,6 +17,11 @@ from urllib.parse import urlsplit
 
 import dj_database_url
 from decouple import config
+from quickscale_core.runtime.env import (
+    frontend_host_port,
+    frontend_origin,
+    runtime_database_url,
+)
 from quickscale_core.runtime.settings import resolve_runtime_database_url
 
 from .base import *  # noqa: F403, F405
@@ -43,12 +48,7 @@ def _quickscale_validate_frontend_host_port(configured_port: str) -> int:
     return host_port
 
 
-QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port(
-    config(
-        "QS_FRONTEND_HOST_PORT",
-        default="5173",
-    )
-)
+QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port(frontend_host_port(config))
 
 
 # Full browser-visible Vite origin. Override this for remote development or an
@@ -115,7 +115,7 @@ def _quickscale_validate_frontend_origin(configured_origin: str) -> str:
     return canonical_origin
 
 
-_quickscale_frontend_origin = config("QS_FRONTEND_ORIGIN", default="").strip()
+_quickscale_frontend_origin = frontend_origin(config).strip()
 QS_FRONTEND_ORIGIN = (
     _quickscale_validate_frontend_origin(_quickscale_frontend_origin)
     if _quickscale_frontend_origin
@@ -147,14 +147,14 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "*"]
 
 # Database - PostgreSQL required for local development
 #
-# Docker Compose sets both DATABASE_URL (superuser) and
-# QS_RUNTIME_DB_URL (restricted NOSUPERUSER role).  For normal
-# serving the restricted role is preferred, but a plain local
-# checkout that provisions no runtime role keeps its documented
-# DATABASE_URL fallback.  The one runtime selection owns both
-# choices; when neither is set it raises a clear error.
+# Docker Compose sets both DATABASE_URL (superuser) and the restricted
+# NOSUPERUSER runtime URL.  For normal serving the restricted role is
+# preferred, but a plain local checkout that provisions no runtime role keeps
+# its documented DATABASE_URL fallback.  The one runtime selection owns both
+# choices; when neither is set it raises a clear error.  The runtime URL name
+# is read through quickscale_core.runtime.env so a rename is a package change.
 _db_url = resolve_runtime_database_url(
-    runtime_database_url=config("QS_RUNTIME_DB_URL", default=None),
+    runtime_database_url=runtime_database_url(config),
     database_url=config("DATABASE_URL", default=None),
     allow_database_url_fallback=True,
 )

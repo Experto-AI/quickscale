@@ -1,11 +1,14 @@
 """Focused regressions for the generated start.sh and predeploy.sh launchers."""
 
+import os
+import subprocess
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
 import quickscale_core
 from quickscale_core.generator.runtime_database import runtime_db_template_context
+from quickscale_core.runtime.env import START_LAUNCHER_ENV_VARS
 
 
 def _render(template_name: str) -> str:
@@ -35,17 +38,46 @@ def test_start_sh_logs_env_status_without_values() -> None:
 
     assert "env | grep" not in output
     assert (
-        "critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE "
-        "ALLOWED_HOSTS PORT QS_RUNTIME_DB_URL)" in output
+        'env -i PATH="$PATH" python -m quickscale_core.runtime.env launcher-env start'
+        in output
     )
     assert 'echo "${var_name}: set"' in output
     assert 'echo "${var_name}: MISSING"' in output
+    assert "critical_vars=(" not in output
+    assert "QS_RUNTIME_DB_URL" not in output
 
 
-def test_start_sh_keeps_missing_var_warning_path() -> None:
-    """The informational warning for missing vars should remain in place."""
+def test_launcher_name_lookup_survives_a_path_with_spaces(
+    tmp_path: Path,
+) -> None:
+    """The lookup passes PATH as one argument even when it contains a space."""
+    spaced_dir = tmp_path / "directory with space"
+    spaced_dir.mkdir()
+    environment = dict(os.environ)
+    environment["PATH"] = f"{spaced_dir}:{environment['PATH']}"
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'env -i PATH="$PATH" python -m quickscale_core.runtime.env '
+            "launcher-env start",
+        ],
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == " ".join(START_LAUNCHER_ENV_VARS)
+
+
+def test_start_sh_delegates_the_missing_var_warning_path() -> None:
+    """The warning stays in the launcher, with its variable list from the package."""
     output = _render_start_sh()
 
+    assert "for var_name in $critical_vars_output; do" in output
     assert "missing_critical_var=0" in output
     assert "missing_critical_var=1" in output
     assert 'echo "⚠️  Some variables may be missing"' in output
@@ -79,7 +111,8 @@ def test_predeploy_runs_createcachetable_after_migrate() -> None:
         if "python manage.py createcachetable" in line
     )
     assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-    assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line
+    assert '"${runtime_database_url_env_name}="' in createcachetable_line
+    assert "QS_RUNTIME_DB_URL" not in output
 
     migrate_line = next(
         line for line in output.splitlines() if "python manage.py migrate" in line
@@ -106,7 +139,7 @@ def test_predeploy_createcachetable_sets_privileged_command() -> None:
         if "python manage.py createcachetable" in line
     )
     assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-    assert 'QS_RUNTIME_DB_URL=""' in createcachetable_line
+    assert '"${runtime_database_url_env_name}="' in createcachetable_line
 
 
 def test_predeploy_provisions_the_runtime_role_before_migrations() -> None:
@@ -130,6 +163,17 @@ def test_start_sh_does_not_provision_the_runtime_role() -> None:
     assert "QS_RUNTIME_DB_PASSWORD" not in output
     assert "psycopg2" not in output
     assert "CREATE ROLE" not in output
+
+
+def test_predeploy_reads_the_runtime_url_name_from_the_package() -> None:
+    """The launcher derives the runtime URL name from the runtime env owner."""
+    output = _render_predeploy_sh()
+
+    assert (
+        'env -i PATH="$PATH" python -m quickscale_core.runtime.env runtime-url-name'
+        in output
+    )
+    assert "QS_RUNTIME_DB_URL" not in output
 
 
 def test_start_sh_strips_the_superuser_urls_before_the_server_starts() -> None:

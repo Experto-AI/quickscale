@@ -104,7 +104,7 @@ class TestProductionSettingsValidation:
         template_content = _production_template_source()
         facade_content = _facade_source()
 
-        assert "QS_NON_DB_COMMAND" in template_content
+        assert "non_db_command()" in template_content
         assert "collectstatic" in facade_content
 
     def test_template_provides_dummy_url_for_collectstatic(self) -> None:
@@ -116,11 +116,11 @@ class TestProductionSettingsValidation:
         assert "postgresql://" in facade_content
 
     def test_template_has_runtime_database_url_override(self) -> None:
-        """Test production settings template contains QS_RUNTIME_DB_URL override logic."""
+        """Production settings read the runtime URL through the package owner."""
         template_content = _production_template_source()
 
-        assert "QS_RUNTIME_DB_URL" in template_content
-        assert 'config("QS_RUNTIME_DB_URL", default=None)' in template_content
+        assert "QS_RUNTIME_DB_URL" not in template_content
+        assert "runtime_database_url(config)" in template_content
         assert "conn_health_checks=True" in template_content
 
     def test_fail_closed_when_runtime_url_unset_for_serving(self) -> None:
@@ -130,16 +130,16 @@ class TestProductionSettingsValidation:
 
         assert "QS_RUNTIME_DB_URL is required for runtime serving" in facade_content
         assert "NOSUPERUSER" in facade_content or "NOBYPASSRLS" in facade_content
-        # The privileged command path must be documented
-        assert "QS_PRIVILEGED_COMMAND" in template_content
+        # The privileged command path must be delegated to the package owner
+        assert "privileged_command()" in template_content
 
     def test_migration_exception_preserved(self) -> None:
         """The facade preserves the migration path with DATABASE_URL."""
         template_content = _production_template_source()
         facade_content = _facade_source()
 
-        # Migration path must use QS_PRIVILEGED_COMMAND
-        assert "QS_PRIVILEGED_COMMAND" in template_content
+        # Migration path must select the privileged command through the package
+        assert "privileged_command()" in template_content
         assert "migrate" in template_content
         assert "DATABASE_URL" in template_content
         # DATABASE_URL error message should still be present
