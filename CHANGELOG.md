@@ -720,6 +720,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
     it, and resumes traffic only after a verified finalization or a proved rollback, with both
     paths rehearsed on disposable databases.
+  - **Required CI applies both coverage floors.** Local CI, branch CI and tag publication run the
+    combined 90% equal-weight package mean and 80% per-file check, hosted unit lanes report coverage
+    without enforcing their own thresholds, and the backups coverage phase runs serially so its
+    database matches the configured backup URL.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

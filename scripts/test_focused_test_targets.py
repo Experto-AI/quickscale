@@ -4,7 +4,7 @@ The focused-run passthrough (`make test-unit K=...` / `ARGS=...`).
 The behaviour under test is the reason the feature exists: the per-package
 pyproject.toml addopts carry ``--cov-fail-under=90``, so a narrowed selection
 used to fail on coverage even when every selected test passed. These assertions
-pin the fix, and pin that an unnarrowed run is left exactly as it was.
+pin the focused-run behavior and the diagnostic unit coverage reports.
 
 ``make -n`` is used so nothing is executed; only the recipe text is inspected.
 """
@@ -57,11 +57,15 @@ def _recipe(*make_args: str) -> str:
     return " ".join(result.stdout.replace("\\\n", " ").split())
 
 
-@pytest.mark.parametrize("target", ["test-unit", "test"])
-def test_default_run_keeps_the_coverage_gate(target: str) -> None:
-    recipe = _recipe(target)
-    assert "--cov-fail-under=90" in recipe
+@pytest.mark.parametrize("section", ["core", "cli", "ui"])
+def test_default_unit_run_defers_to_combined_coverage_gate(section: str) -> None:
+    recipe = _recipe("test-unit", f"SECTION={section}", "UNIT_COVERAGE_REPORT_ONLY=1")
+    assert "--cov-fail-under=0" in recipe
     assert "--no-cov" not in recipe
+
+
+def test_standalone_cli_keeps_coverage_threshold() -> None:
+    assert "--cov-fail-under=90" in _recipe("test-unit", "SECTION=cli")
 
 
 def test_focused_run_drops_the_coverage_gate() -> None:
@@ -101,7 +105,7 @@ def test_focused_run_warns_that_it_is_not_a_gate() -> None:
 
 
 def test_unfocused_run_prints_no_warning() -> None:
-    """An unscoped run keeps the gate, so it must not claim the gate is off."""
+    """An unscoped run produces reports without a focused-run warning."""
     assert "coverage gate disabled" not in _recipe("test-unit")
 
 

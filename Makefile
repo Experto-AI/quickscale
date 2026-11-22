@@ -213,10 +213,12 @@ ifeq ($(origin PYTEST_XDIST_WORKERS),file)
 PYTEST_XDIST_ARGS :=
 endif
 endif
-CORE_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_core --cov-report=xml:quickscale_core/coverage.xml)
-CLI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-report=xml:quickscale_cli/coverage.xml --cov-fail-under=90)
+# Full CI defers unit report thresholds to the combined coverage pipeline.
+UNIT_COVERAGE_THRESHOLD := $(if $(filter 1,$(UNIT_COVERAGE_REPORT_ONLY)),--cov-fail-under=0,)
+CORE_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_core --cov-report=xml:quickscale_core/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
+CLI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-report=xml:quickscale_cli/coverage.xml $(if $(UNIT_COVERAGE_THRESHOLD),$(UNIT_COVERAGE_THRESHOLD),--cov-fail-under=90))
 CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-fail-under=90)
-UI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=xml:quickscale_ui/coverage.xml)
+UI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=xml:quickscale_ui/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
 
 # pytest rewrites lastfailed only for the tests a run actually collected, so
 # entries for deselected tests survive indefinitely.  Left alone, a snapshot
@@ -653,6 +655,7 @@ ui-snapshots-update:
 # Phase 1: Core + CLI + UI kit unit tests (threshold deferred via --cov-fail-under=0)
 # Phase 2: Backups-module tests (when PostgreSQL is available) — aggregates
 #          legitimate DR-engine exercise into the combined coverage measurement.
+#          It runs serially: worker database suffixes do not match the backup URL.
 #          Set REQUIRE_BACKUPS_COVERAGE=1 to fail when PostgreSQL or the DR
 #          toolchain is not available (instead of silently skipping).
 # Phase 3: Combined coverage report (threshold deferred via --fail-under=0).
@@ -767,7 +770,7 @@ test-cov:
 		QS_BACKUPS_DB_PASSWORD="$${_QS_BACKUPS_DB_PASSWORD:-}" \
 		PYTHONPATH="$$module_pythonpath" COVERAGE_FILE="$$phase2_file" $(PYTHON) -m pytest "$$mod/tests/" \
 			-q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings \
-			$(PYTEST_XDIST_ARGS) \
+			$(PYTEST_XDIST_ARGS) $(if $(filter 0 off serial none,$(PYTEST_XDIST_WORKERS)),,-n 0) \
 			--cov=quickscale_core \
 			--cov-report= \
 			--cov-fail-under=0; \

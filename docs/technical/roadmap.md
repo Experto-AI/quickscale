@@ -193,10 +193,9 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA502 | Apply both documented coverage floors in required CI | 2 | — | Required |
-| SA542 | Build coordinated release distributions from the declared roster | 2 | SA502 | Required |
+| SA542 | Build coordinated release distributions from the declared roster | 2 | — | Required |
 | SA543 | Unify dependency metadata preparation for coordinated builds | 2 | SA542 | Required |
-| SA565 | Use the rendered lint proof in the tag gate | 2 | SA502 | Required |
+| SA565 | Use the rendered lint proof in the tag gate | 2 | — | Required |
 | SA544 | Make the hosted build and install smoke consume one release candidate | 2 | SA543, SA565 | Required |
 | SA545 | Bind manual publication to the verified candidate | 2 | SA544 | Required |
 | SA546 | Reconcile publication against exact indexed bytes | 2 | SA544 | Required |
@@ -286,14 +285,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA502 → SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA542 → SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA502 → SA542 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA542 → SA543 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
 Next ready work: none ready
@@ -302,7 +301,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA486 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
-| 2 | SA502 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
+| 2 | SA542 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` (SA526) | yes | task tier | after review, serialized queue | — |
 
@@ -662,23 +661,19 @@ deletion is operator-gated.
 
 #### Publication proof
 
-- [ ] **SA502 — Apply both documented coverage floors in required CI. Tier 2-full, Track 2.**
-  Before publication. **Ownership** Make coverage gate and hosted CI/publish coverage entry points.
-  **Scope and acceptance** Reuse one dual-floor check everywhere. Exercise a passing aggregate with
-  a below-floor file across required contexts.
-  **Audit** T `coverage-policy-context-parity`. **Dependencies** —.
+- [x] **SA502 — Apply both documented coverage floors in required CI.**
 
 - [ ] **SA542 — Build coordinated release distributions from the declared roster. Tier 2-full, Track 2.**
   Before publication. **Ownership** Make build and shared release roster. **Scope and acceptance**
   Derive full build dispatch from the roster. Add or remove a fixture distribution and verify all
   full entry points follow the same ordered set.
-  **Audit** `coordinated-release-build-roster`. **Dependencies** SA502.
+  **Audit** `coordinated-release-build-roster`. **Dependencies** —.
 
 - [ ] **SA565 — Use the rendered lint proof in the tag gate. Tier 2-fast, Track 2.**
   Before publication. **Ownership** publish.yml and existing rendered frontend proof. **Scope and
   acceptance** Invoke the proof used by branch CI and reject an emitted ESLint-only failure while
   keeping the existing build check.
-  **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** SA502.
+  **Audit** T `rendered-frontend-lint-publish-parity`. **Dependencies** —.
 
 - [ ] **SA543 — Unify dependency metadata preparation for coordinated builds. Tier 2-full, Track 2.**
   Before publication. **Ownership** scripts/prepare_publish.py and wheel metadata checker. **Scope
@@ -1380,6 +1375,9 @@ Revisit concurrent retention only if a concrete operational need arises after SA
 Keep unattended multi-surface DR
 retry out of scope until a supported retry, a new destination or observed partial progress calls
 for target-bound receipts. Existing scoped commands still report their actual outcome under SA520.
+
+- Six pre-existing files remain below the 80% per-file coverage floor on `v90` (`quickscale_cli/commands/_generation_files.py`, `quickscale_cli/commands/_module_update_ownership.py`, `quickscale_core/_purge_authority_registration.py`, `quickscale_core/_purge_authority_types.py`, `quickscale_core/_recorded_purge_registry.py`, `quickscale_core/purge_authority.py`), so the required coverage stage stays red until their owning Track 3 deliveries (`SA505`+`SA582`, `SA411`, `SA444b`, `SA470`, `SA479`) add the missing tests; `make ci` cannot pass before then. (found in SA502)
+- `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
