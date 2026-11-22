@@ -2619,8 +2619,11 @@ def test_public_apply_retries_past_a_stale_probe_and_staging(
     (staged / ".qs-owner-cccccccccccc").write_text(_VALID_OWNER_TOKEN)
     quarantine = target / ".qs-discard-dddddddddddddddd"
     quarantine.mkdir()
-    (quarantine / ".qs-owner-eeeeeeeeeeee").write_text(_VALID_OWNER_TOKEN)
     (quarantine / "copy").write_text("copy\n")
+    copy_info = (quarantine / "copy").stat()
+    (quarantine / ".qs-owner-eeeeeeeeeeee").write_text(
+        f"{_VALID_OWNER_TOKEN}\n{copy_info.st_dev}:{copy_info.st_ino}"
+    )
     _write_simple_config(tmp_path / "quickscale.yml")
 
     def fake_generate(_config: object, output: Path) -> bool:
@@ -2648,6 +2651,108 @@ def test_public_apply_retries_past_a_stale_probe_and_staging(
     assert not (target / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
     assert not staged.exists()
     assert not quarantine.exists()
+
+
+def test_public_apply_names_an_unproven_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unprovable copy stage is named, not treated as generic content."""
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").mkdir()
+    (target / "original.txt").write_text("original\n")
+    stage = target / ".qs-publish-aaaaaaaaaaaaaaaa"
+    stage.mkdir()
+    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_OWNER_TOKEN)
+    (stage / "copy").write_text("foreign\n")
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert str(stage) in result.output
+    assert "could not be proven apply-owned" in result.output
+    assert "Use --force" not in result.output
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_public_apply_refuses_a_symlinked_state_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A symlinked .quickscale is refused before any lock write."""
+    referent = tmp_path / "state"
+    referent.mkdir()
+    (referent / "canary.txt").write_text("canary\n")
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").symlink_to(referent, target_is_directory=True)
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "state directory is a symbolic link" in result.output
+    assert not (referent / "state.lock").exists()
+    assert (referent / "canary.txt").read_text() == "canary\n"
+
+
+def test_public_apply_refuses_symlinked_state_before_adoption(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The symlink guard runs before context preparation or adoption locking."""
+    referent = tmp_path / "state"
+    referent.mkdir()
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").symlink_to(referent, target_is_directory=True)
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+    prepared: list[int] = []
+
+    def fail_prepare(*_args: object, **_kwargs: object) -> object:
+        prepared.append(1)
+        raise AssertionError("apply context was prepared")
+
+    monkeypatch.setattr(_context, "_prepare_apply_context", fail_prepare)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "state directory is a symbolic link" in result.output
+    assert not prepared
+    assert not (referent / "state.lock").exists()
 
 
 def test_public_apply_holds_the_lock_before_staging_publication(

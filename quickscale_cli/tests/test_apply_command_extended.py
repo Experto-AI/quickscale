@@ -169,7 +169,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,
@@ -262,7 +265,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,

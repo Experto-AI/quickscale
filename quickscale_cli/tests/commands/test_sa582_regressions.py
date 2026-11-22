@@ -24,9 +24,12 @@ import pytest
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._generation_copy as _generation_copy
 import quickscale_cli.commands._generation_descriptor as _generation_descriptor
+import quickscale_cli.commands._generation_discard as _generation_discard
+import quickscale_cli.commands._generation_rename as _generation_rename
 import quickscale_cli.commands._generation_files as _generation_files
 import quickscale_cli.commands._generation_private as _generation_private
 import quickscale_cli.commands._generation_stale as _generation_stale
+import quickscale_cli.commands._generation_stale_cleanup as _generation_stale_cleanup
 import quickscale_cli.commands._generation_tree as _generation_tree
 import quickscale_cli.commands._steps as _steps
 import quickscale_core.advisory_lock as _advisory_lock
@@ -415,7 +418,7 @@ def test_f024_interrupted_backup_move_preserves_readonly_mode(
             raise OSError("F-024 injected backup interruption")
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_interrupt,
     )
@@ -870,8 +873,8 @@ def test_f025_host_without_atomic_rename_refuses(
     competitor = target / "pkg"
     competitor.mkdir()
     (competitor / "competitor.txt").write_text("competitor\n")
-    monkeypatch.setattr(_generation_private, "_RENAMEAT2", None)
-    monkeypatch.setattr(_generation_private, "_RENAMEX_NP", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEAT2", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEX_NP", None)
 
     with pytest.raises(
         click.ClickException, match="Could not quarantine apply-owned staging"
@@ -1047,8 +1050,8 @@ def test_f025_missing_atomic_rename_refuses_before_backup(
     package = output / "pkg"
     package.mkdir()
     (package / "original.txt").write_text("original\n")
-    monkeypatch.setattr(_generation_private, "_RENAMEAT2", None)
-    monkeypatch.setattr(_generation_private, "_RENAMEX_NP", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEAT2", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEX_NP", None)
 
     with pytest.raises(
         click.ClickException,
@@ -1070,8 +1073,8 @@ def test_f025_missing_atomic_rename_refuses_an_unoccupied_target(
     (staging / "module.py").write_text("# generated\n")
     target = tmp_path / "target"
     target.mkdir()
-    monkeypatch.setattr(_generation_private, "_RENAMEAT2", None)
-    monkeypatch.setattr(_generation_private, "_RENAMEX_NP", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEAT2", None)
+    monkeypatch.setattr(_generation_rename, "_RENAMEX_NP", None)
 
     with pytest.raises(
         click.ClickException, match="Could not quarantine apply-owned staging"
@@ -1095,7 +1098,7 @@ def test_f029_root_symlink_after_quarantine_is_not_followed(
     victim = backup / "victim"
     victim.mkdir()
     (victim / "file.txt").write_text("content\n")
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     injected: list[Path] = []
 
     def rename_then_link(source: Path, destination: Path) -> None:
@@ -1106,7 +1109,7 @@ def test_f029_root_symlink_after_quarantine_is_not_followed(
             Path(destination).symlink_to(outside, target_is_directory=True)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_link,
     )
@@ -1155,7 +1158,7 @@ def test_f003_replacement_between_inspection_and_removal_is_preserved(
     directory.mkdir()
     (directory / "late.txt").write_text("late\n")
     identity = (directory.stat().st_dev, directory.stat().st_ino)
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     replaced: list[int] = []
 
     def rename_then_replace(source: Path, destination: Path) -> None:
@@ -1166,7 +1169,7 @@ def test_f003_replacement_between_inspection_and_removal_is_preserved(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_replace,
     )
@@ -1189,7 +1192,7 @@ def test_f004_mode_restore_follows_a_moved_directory(
     directory.chmod(0o755)
     identity = (directory.stat().st_dev, directory.stat().st_ino)
     moved = tmp_path / "moved"
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     real_os_rename = os.rename
     moved_once: list[int] = []
 
@@ -1200,7 +1203,7 @@ def test_f004_mode_restore_follows_a_moved_directory(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_move,
     )
@@ -1262,7 +1265,7 @@ def test_f020_disposal_root_replacement_is_put_back(
     competitor = tmp_path / "competitor"
     competitor.mkdir()
     (competitor / "notes.txt").write_text("notes\n")
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     real_os_rename = os.rename
 
     def rename_then_replace(source: Path, destination: Path) -> None:
@@ -1272,7 +1275,7 @@ def test_f020_disposal_root_replacement_is_put_back(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_replace,
     )
@@ -1295,7 +1298,7 @@ def test_f029_root_symlink_during_disposal_is_not_traversed(
     root.mkdir()
     (root / "payload.txt").write_text("payload\n")
     identity = (root.stat().st_dev, root.stat().st_ino)
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
 
     def rename_then_link(source: Path, destination: Path) -> None:
         if Path(source) == root:
@@ -1304,7 +1307,7 @@ def test_f029_root_symlink_during_disposal_is_not_traversed(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_link,
     )
@@ -1323,7 +1326,7 @@ def test_f001_cleanup_replacement_at_the_copy_name_is_preserved(
     temporary = tmp_path / ".qs-copy-fixed"
     temporary.write_text("ours\n")
     identity = (temporary.stat().st_dev, temporary.stat().st_ino)
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
 
     def rename_then_replace(source: Path, destination: Path) -> None:
         if Path(source) == temporary:
@@ -1333,7 +1336,7 @@ def test_f001_cleanup_replacement_at_the_copy_name_is_preserved(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_replace,
     )
@@ -1351,7 +1354,7 @@ def test_f003_failed_put_back_preserves_the_quarantined_entry(
     path = tmp_path / "generated.txt"
     path.write_text("original\n")
     identity = (path.stat().st_dev, path.stat().st_ino)
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     step: list[int] = []
 
     def rename_then_compete(source: Path, destination: Path) -> None:
@@ -1366,7 +1369,7 @@ def test_f003_failed_put_back_preserves_the_quarantined_entry(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_compete,
     )
@@ -1812,7 +1815,7 @@ def test_f041_cancellation_after_rename_reconciles_the_replacement(
     source.chmod(0o755)
     moved = tmp_path / "moved"
     destination = tmp_path / "backup"
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     competitor_created: list[int] = []
 
     def rename_then_interrupt(source_path: Path, destination_path: Path) -> None:
@@ -1827,7 +1830,7 @@ def test_f041_cancellation_after_rename_reconciles_the_replacement(
             raise KeyboardInterrupt
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_interrupt,
     )
@@ -1998,7 +2001,7 @@ def test_f047_interrupted_quarantine_rename_puts_the_replacement_back(
     identity = (path.stat().st_dev, path.stat().st_ino)
     foreign = tmp_path / "foreign.txt"
     foreign.write_text("foreign\n")
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     raised: list[int] = []
 
     def rename_then_interrupt(source: Path, destination: Path) -> None:
@@ -2010,7 +2013,7 @@ def test_f047_interrupted_quarantine_rename_puts_the_replacement_back(
             raise KeyboardInterrupt
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_interrupt,
     )
@@ -2115,7 +2118,7 @@ def test_f048_real_post_rename_refusal_restores_prior_originals(
         return True
 
     monkeypatch.setattr(_generation, "_generate_project", staged_project)
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
     replaced: list[int] = []
 
     def rename_then_replace(source: Path, destination: Path) -> None:
@@ -2128,7 +2131,7 @@ def test_f048_real_post_rename_refusal_restores_prior_originals(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         rename_then_replace,
     )
@@ -2636,15 +2639,21 @@ def test_f067_failed_stale_cleanup_refuses_publication(
     staged.mkdir()
     (staged / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
 
+    failure = _generation_stale._DiscardOutcome(
+        False,
+        Path(".qs-publish-aaaaaaaaaaaaaaaa"),
+        owned=True,
+        cause="simulated cleanup failure",
+    )
     monkeypatch.setattr(
         _generation_private,
-        "_discard_private_directory",
-        lambda *_args, **_kwargs: False,
+        "_discard_private_directory_status",
+        lambda *_args, **_kwargs: failure,
     )
     monkeypatch.setattr(
         _generation_private,
         "_discard_private_directory_at",
-        lambda *_args, **_kwargs: False,
+        lambda *_args, **_kwargs: failure,
     )
 
     with pytest.raises(click.ClickException, match="Could not remove"):
@@ -3255,7 +3264,7 @@ def test_f120_copy_cleanup_falls_back_without_dev_fd(
     (output / ".quickscale").mkdir()
     stage = _write_copy_stage(output)
     monkeypatch.setattr(
-        _generation_stale,
+        _generation_stale_cleanup,
         "_bound_directory",
         lambda _descriptor: None,
     )
@@ -3280,7 +3289,7 @@ def test_f120_copy_cleanup_fallback_refuses_a_replaced_target(
     (output / ".quickscale").mkdir()
     replacement = _write_copy_stage(output)
     monkeypatch.setattr(
-        _generation_stale,
+        _generation_stale_cleanup,
         "_bound_directory",
         lambda _descriptor: None,
     )
@@ -3421,7 +3430,7 @@ def test_f120_copy_cleanup_fallback_preserves_a_successor(
         classify_then_replace,
     )
     monkeypatch.setattr(
-        _generation_stale,
+        _generation_stale_cleanup,
         "_bound_directory",
         lambda _descriptor: None,
     )
@@ -3552,18 +3561,23 @@ def test_f120_fallback_put_back_preserves_an_occupied_name(
 
     monkeypatch.setattr(_generation_private.os, "open", fail_quarantine_open)
     try:
-        with pytest.raises(click.ClickException, match="Could not put back"):
-            _generation_private._discard_private_directory_at(
-                dir_fd,
-                stage.name,
-                "copy_stage",
-                marker.name,
-                token,
-                identity,
-            )
+        outcome = _generation_private._discard_private_directory_at(
+            dir_fd,
+            stage.name,
+            "copy_stage",
+            marker.name,
+            token,
+            identity,
+        )
     finally:
         os.close(dir_fd)
 
+    assert not outcome.removed
+    assert outcome.owned
+    assert outcome.uncertain
+    assert outcome.retained is not None
+    assert outcome.retained.name.startswith(".qs-discard-")
+    assert "Could not put back" in (outcome.cause or "")
     assert (output / stage.name).is_dir()
     assert not list((output / stage.name).iterdir())
     quarantines = list(output.glob(".qs-discard-*"))
@@ -3582,7 +3596,7 @@ def test_f120_quarantine_rename_error_reports_the_stage(
     (backup / "original.txt").write_text("original\n")
     target = tmp_path / "target"
     target.mkdir()
-    real_rename = _generation_private._rename_no_replace
+    real_rename = _generation_rename._rename_no_replace
 
     def fail_quarantine(source: Path, destination: Path) -> None:
         if Path(source).name.startswith(".qs-publish-"):
@@ -3590,7 +3604,7 @@ def test_f120_quarantine_rename_error_reports_the_stage(
         real_rename(source, destination)
 
     monkeypatch.setattr(
-        _generation_private,
+        _generation_rename,
         "_rename_no_replace",
         fail_quarantine,
     )
@@ -3654,7 +3668,7 @@ def test_f120_failed_creation_retained_quarantine_releases_marker(
     target = tmp_path / "target"
     target.mkdir()
     real_fchmod = _generation_copy.os.fchmod
-    real_quarantine = _generation_private._quarantine_stage
+    real_quarantine = _generation_discard._quarantine_stage
     retained: list[Path] = []
 
     def fail_copy_fchmod(descriptor: int, mode: int) -> None:
@@ -3675,7 +3689,7 @@ def test_f120_failed_creation_retained_quarantine_releases_marker(
 
     monkeypatch.setattr(_generation_copy.os, "fchmod", fail_copy_fchmod)
     monkeypatch.setattr(
-        _generation_private,
+        _generation_discard,
         "_quarantine_stage",
         quarantine_then_occupy,
     )
@@ -3695,6 +3709,998 @@ def test_f120_failed_creation_retained_quarantine_releases_marker(
 
     assert (quarantine / "copy").read_text() == "foreign\n"
     assert source.read_text() == "original\n"
+
+
+def test_f120_failed_creation_quarantine_open_error_reports_retained_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a failed creation names the quarantine and keeps its marker."""
+    source = tmp_path / "original.txt"
+    source.write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_fchmod = _generation_copy.os.fchmod
+    real_quarantine = _generation_discard._quarantine_stage
+    real_open = _generation_private.os.open
+    retained: list[Path] = []
+    occupant: list[Path] = []
+
+    def fail_copy_fchmod(descriptor: int, mode: int) -> None:
+        if list(target.glob(".qs-publish-*/copy")):
+            raise OSError(errno.EIO, "injected copy failure")
+        real_fchmod(descriptor, mode)
+
+    def quarantine_then_occupy(root: Path) -> Path:
+        quarantine = real_quarantine(root)
+        root.mkdir()
+        (root / "notes.txt").write_text("occupant\n")
+        retained.append(quarantine)
+        occupant.append(root)
+        return quarantine
+
+    def fail_quarantine_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        if Path(path).name.startswith(".qs-discard-"):
+            raise OSError(errno.EIO, "input/output error")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_copy.os, "fchmod", fail_copy_fchmod)
+    monkeypatch.setattr(
+        _generation_discard,
+        "_quarantine_stage",
+        quarantine_then_occupy,
+    )
+    monkeypatch.setattr(_generation_private.os, "open", fail_quarantine_open)
+
+    with pytest.raises(OSError, match="injected copy failure"):
+        _generation_copy._create_private_copy(source, target)
+
+    assert retained and occupant
+    quarantine = retained[0]
+    error_output = capsys.readouterr().err
+    assert str(quarantine) in error_output
+    assert "The retained stage is" in error_output
+    assert "Re-run 'quickscale apply' to remove it." in error_output
+    assert list(quarantine.glob(".qs-owner-*"))
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+
+    monkeypatch.setattr(_generation_copy.os, "fchmod", real_fchmod)
+    monkeypatch.setattr(_generation_discard, "_quarantine_stage", real_quarantine)
+    monkeypatch.setattr(_generation_private.os, "open", real_open)
+
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert not quarantine.exists()
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+    assert source.read_text() == "original\n"
+
+
+def test_f120_shape_proof_inspection_error_keeps_marker_for_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a one-shot shape-proof error keeps the marker for ordinary retry."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "original.txt").write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_lstat = _generation_files.os.lstat
+    failed: list[int] = []
+
+    def fail_copy_lstat(path: object) -> os.stat_result:
+        candidate = Path(path)  # type: ignore[arg-type]
+        if (
+            candidate.name == "copy"
+            and candidate.parent.name.startswith(".qs-discard-")
+            and not failed
+        ):
+            failed.append(1)
+            raise OSError(errno.EIO, "input/output error")
+        return real_lstat(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_files.os, "lstat", fail_copy_lstat)
+
+    _generation_files._restore_backup_items(backup, target, no_overwrite=True)
+
+    assert failed
+    error_output = capsys.readouterr().err
+    assert "Could not remove apply's private restore copy stage" in error_output
+    assert "Could not inspect the staged entry at" in error_output
+    stages = list(target.glob(".qs-publish-*")) + list(target.glob(".qs-discard-*"))
+    assert len(stages) == 1
+    assert list(stages[0].glob(".qs-owner-*"))
+    assert (target / "original.txt").read_text() == "original\n"
+
+    monkeypatch.setattr(_generation_files.os, "lstat", real_lstat)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert not list(target.glob(".qs-publish-*"))
+    assert not list(target.glob(".qs-discard-*"))
+    assert (backup / "original.txt").read_text() == "original\n"
+
+
+def test_f120_quarantine_open_error_after_foreign_replacement_revokes_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a replaced payload behind a failed quarantine open is excluded."""
+    source = tmp_path / "original.txt"
+    source.write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_fchmod = _generation_copy.os.fchmod
+    real_quarantine = _generation_discard._quarantine_stage
+    real_open = _generation_private.os.open
+    retained: list[Path] = []
+    occupant: list[Path] = []
+
+    def fail_copy_fchmod(descriptor: int, mode: int) -> None:
+        if list(target.glob(".qs-publish-*/copy")):
+            raise OSError(errno.EIO, "injected copy failure")
+        real_fchmod(descriptor, mode)
+
+    def quarantine_then_replace(root: Path) -> Path:
+        quarantine = real_quarantine(root)
+        foreign = target / "foreign.txt"
+        foreign.write_text("foreign\n")
+        os.replace(foreign, quarantine / "copy")
+        root.mkdir()
+        (root / "notes.txt").write_text("occupant\n")
+        retained.append(quarantine)
+        occupant.append(root)
+        return quarantine
+
+    def fail_quarantine_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        if Path(path).name.startswith(".qs-discard-"):
+            raise OSError(errno.EIO, "input/output error")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_copy.os, "fchmod", fail_copy_fchmod)
+    monkeypatch.setattr(
+        _generation_discard,
+        "_quarantine_stage",
+        quarantine_then_replace,
+    )
+    monkeypatch.setattr(_generation_private.os, "open", fail_quarantine_open)
+
+    with pytest.raises(OSError, match="injected copy failure"):
+        _generation_copy._create_private_copy(source, target)
+
+    assert retained and occupant
+    quarantine = retained[0]
+    error_output = capsys.readouterr().err
+    assert str(quarantine) in error_output
+    assert "Manual inspection is required." in error_output
+    assert not list(quarantine.glob(".qs-owner-*"))
+    assert _generation_private._stale_apply_entry(quarantine) is None
+    assert (quarantine / "copy").read_text() == "foreign\n"
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+
+    monkeypatch.setattr(_generation_copy.os, "fchmod", real_fchmod)
+    monkeypatch.setattr(_generation_discard, "_quarantine_stage", real_quarantine)
+    monkeypatch.setattr(_generation_private.os, "open", real_open)
+
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert (quarantine / "copy").read_text() == "foreign\n"
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+    assert source.read_text() == "original\n"
+
+
+def test_f120_failed_creation_without_copy_identity_preserves_payload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a copy whose inode is never established is never deleted."""
+    source = tmp_path / "original.txt"
+    source.write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_fstat = _generation_copy.os.fstat
+    failed: list[int] = []
+
+    def fail_copy_fstat(descriptor: int) -> os.stat_result:
+        info = real_fstat(descriptor)
+        stages = list(target.glob(".qs-publish-*"))
+        if stat.S_ISREG(info.st_mode) and stages:
+            failed.append(1)
+            foreign = target / "foreign.txt"
+            foreign.write_text("foreign\n")
+            os.replace(foreign, stages[0] / "copy")
+            raise OSError(errno.EIO, "injected fstat failure")
+        return info
+
+    monkeypatch.setattr(_generation_copy.os, "fstat", fail_copy_fstat)
+
+    with pytest.raises(OSError, match="injected fstat failure"):
+        _generation_copy._create_private_copy(source, target)
+
+    assert failed
+    stages = list(target.glob(".qs-publish-*"))
+    assert len(stages) == 1
+    assert (stages[0] / "copy").read_text() == "foreign\n"
+    assert not list(stages[0].glob(".qs-owner-*"))
+    assert _generation_private._stale_apply_entry(stages[0]) is None
+    assert "Manual inspection is required." in capsys.readouterr().err
+    assert source.read_text() == "original\n"
+
+    monkeypatch.setattr(_generation_copy.os, "fstat", real_fstat)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert (stages[0] / "copy").read_text() == "foreign\n"
+    assert source.read_text() == "original\n"
+
+
+def test_f120_marker_release_inspection_fault_is_not_reported_as_released(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a marker read fault excludes the stage instead of faking release."""
+    stage = _write_copy_stage(tmp_path)
+    marker = stage / ".qs-owner-bbbbbbbbbbbb"
+    foreign = tmp_path / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, stage / "copy")
+    real_lstat = _generation_copy.os.lstat
+    real_unlink = _generation_copy.os.unlink
+    real_rename = _generation_copy.os.rename
+    real_open = _generation_copy.os.open
+    real_chmod = _generation_copy.os.chmod
+
+    def fail_marker_lstat(path: object) -> os.stat_result:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker lstat failed")
+        return real_lstat(path)
+
+    def fail_marker_unlink(path: object, *args: object, **kwargs: object) -> None:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker unlink failed")
+        real_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    def fail_marker_rename(source: object, destination: object) -> None:
+        if Path(source).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker rename failed")
+        real_rename(source, destination)
+
+    def fail_marker_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker open failed")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    def fail_marker_chmod(path: object, mode: int) -> None:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker chmod failed")
+        real_chmod(path, mode)
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", fail_marker_lstat)
+    monkeypatch.setattr(_generation_copy.os, "unlink", fail_marker_unlink)
+    monkeypatch.setattr(_generation_copy.os, "rename", fail_marker_rename)
+    monkeypatch.setattr(_generation_copy.os, "open", fail_marker_open)
+    monkeypatch.setattr(_generation_copy.os, "chmod", fail_marker_chmod)
+
+    _generation_copy._report_stage_outcome(
+        _generation_stale._DiscardOutcome(
+            False,
+            stage,
+            owned=False,
+            cause="the copy was foreign",
+        ),
+        marker_name=marker.name,
+        token=_VALID_TOKEN,
+    )
+    error_output = capsys.readouterr().err
+    assert "could not be revoked" in error_output
+    assert "Could not inspect the ownership marker" in error_output
+    assert "ownership marker was released" not in error_output
+    assert marker.exists()
+    assert not list(stage.glob(".qs-retained-*"))
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", real_lstat)
+    monkeypatch.setattr(_generation_copy.os, "unlink", real_unlink)
+    monkeypatch.setattr(_generation_copy.os, "rename", real_rename)
+    monkeypatch.setattr(_generation_copy.os, "open", real_open)
+    monkeypatch.setattr(_generation_copy.os, "chmod", real_chmod)
+
+    with pytest.raises(click.ClickException, match="Manual inspection"):
+        _generation_files._remove_stale_apply_staging(tmp_path)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+    assert not list(stage.glob(".qs-owner-*"))
+
+
+def test_f120_discard_root_inspection_fault_after_replacement_revokes_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a root inspection fault still excludes a replaced payload."""
+    target = tmp_path / "target"
+    target.mkdir()
+    stage = _write_copy_stage(target)
+    copy_path = stage / "copy"
+    copy_info = copy_path.lstat()
+    root_info = stage.lstat()
+    private_copy = _generation_copy._PrivateCopy(
+        stage,
+        copy_path,
+        (copy_info.st_dev, copy_info.st_ino),
+        ".qs-owner-bbbbbbbbbbbb",
+        _VALID_TOKEN,
+        (root_info.st_dev, root_info.st_ino),
+    )
+    foreign = target / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, copy_path)
+    real_lstat = _generation_copy.os.lstat
+    failed: list[int] = []
+
+    def fail_root_lstat(path: object) -> os.stat_result:
+        candidate = Path(path)  # type: ignore[arg-type]
+        if candidate == stage and not failed:
+            failed.append(1)
+            raise OSError(errno.EIO, "input/output error")
+        return real_lstat(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", fail_root_lstat)
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    assert failed
+    error_output = capsys.readouterr().err
+    assert "Manual inspection is required." in error_output
+    assert not list(stage.glob(".qs-owner-*"))
+    assert (stage / "copy").read_text() == "foreign\n"
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", real_lstat)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_f120_pre_quarantine_marker_fault_after_replacement_keeps_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: an unproven pre-quarantine fault keeps the stage for retry."""
+    target = tmp_path / "target"
+    target.mkdir()
+    stage = _write_copy_stage(target)
+    copy_path = stage / "copy"
+    copy_info = copy_path.lstat()
+    root_info = stage.lstat()
+    private_copy = _generation_copy._PrivateCopy(
+        stage,
+        copy_path,
+        (copy_info.st_dev, copy_info.st_ino),
+        ".qs-owner-bbbbbbbbbbbb",
+        _VALID_TOKEN,
+        (root_info.st_dev, root_info.st_ino),
+    )
+    foreign = target / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, copy_path)
+    real_lstat = _generation_copy.os.lstat
+
+    def fail_marker_lstat(path: object) -> os.stat_result:
+        if Path(path).name.startswith(".qs-owner-"):
+            raise OSError(errno.EIO, "marker lstat failed")
+        return real_lstat(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", fail_marker_lstat)
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    error_output = capsys.readouterr().err
+    assert "Manual inspection is required." in error_output
+    assert list(stage.glob(".qs-owner-*"))
+    assert (stage / "copy").read_text() == "foreign\n"
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", real_lstat)
+    with pytest.raises(click.ClickException, match="Manual inspection"):
+        _generation_files._remove_stale_apply_staging(target)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_f120_plain_retry_cleans_an_owned_stage_before_refusal(
+    tmp_path: Path,
+) -> None:
+    """F-120: a plain retry removes an owned stage, then still refuses."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "quickscale.yml").write_text("version: '1'\n")
+    (output / "original.txt").write_text("original\n")
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+
+    with pytest.raises(click.Abort):
+        _generation._check_output_directory(output, None, False)
+
+    assert not stage.exists()
+    assert (output / "original.txt").read_text() == "original\n"
+    assert _generation._check_output_directory(output, None, True) is None
+
+
+def test_f120_plain_retry_reports_a_stage_inspection_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a plain retry names a retained stage it cannot inspect."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "quickscale.yml").write_text("version: '1'\n")
+    (output / "original.txt").write_text("original\n")
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    real_lstat = _generation_files.os.lstat
+    failed: list[int] = []
+
+    def fail_stage_lstat(path: object) -> os.stat_result:
+        candidate = Path(path)  # type: ignore[arg-type]
+        if candidate.name == stage.name and not failed:
+            failed.append(1)
+            raise OSError(errno.EIO, "input/output error")
+        return real_lstat(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_files.os, "lstat", fail_stage_lstat)
+
+    with pytest.raises(
+        click.ClickException,
+        match="Could not inspect apply-owned staging",
+    ):
+        _generation._check_output_directory(output, None, False)
+
+    assert failed
+    assert stage.exists()
+    assert (output / "original.txt").read_text() == "original\n"
+
+
+def test_f120_descriptor_alias_is_not_reported(
+    tmp_path: Path,
+) -> None:
+    """F-120: a retained stage is named by its operator path, not /dev/fd."""
+    if not Path("/dev/fd").is_dir():
+        pytest.skip("this host has no traversable /dev/fd alias")
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    dir_fd = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+    bound_entry = Path(f"/dev/fd/{dir_fd}") / stage.name
+
+    def alias_outcome(*_args: object, **_kwargs: object) -> object:
+        return _generation_stale._DiscardOutcome(
+            False,
+            bound_entry,
+            owned=True,
+            cause=(
+                "Could not inspect apply-owned staging at "
+                f"{bound_entry}: input/output error"
+            ),
+        )
+
+    try:
+        with pytest.raises(click.ClickException) as error:
+            _generation_stale_cleanup._remove_stale_entry(
+                dir_fd,
+                output,
+                bound_entry,
+                False,
+                _generation_private._stale_apply_entry,
+                alias_outcome,
+                lambda *_args, **_kwargs: _generation_stale._DiscardOutcome(True),
+                lambda *_args, **_kwargs: True,
+                _generation_private._stale_shape_still_matches,
+            )
+    finally:
+        os.close(dir_fd)
+
+    message = str(error.value)
+    assert str(output / stage.name) in message
+    assert "/dev/fd/" not in message
+    assert stage.exists()
+
+
+def test_f120_same_shape_replacement_is_excluded(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a same-shape copy replacement is preserved and excluded."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    real_classify = _generation_private._stale_apply_entry
+    replaced: list[int] = []
+
+    def classify_then_replace(entry: Path) -> object:
+        recognised = real_classify(entry)
+        if recognised is not None and not replaced:
+            replaced.append(1)
+            foreign = output / "foreign.txt"
+            foreign.write_text("foreign\n")
+            os.replace(foreign, stage / "copy")
+        return recognised
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_stale_apply_entry",
+        classify_then_replace,
+    )
+
+    with pytest.raises(click.ClickException, match="Manual inspection"):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert replaced
+    assert (stage / "copy").read_text() == "foreign\n"
+    assert not list(stage.glob(".qs-owner-*"))
+
+    monkeypatch.setattr(_generation_private, "_stale_apply_entry", real_classify)
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+    assert stage.exists()
+
+
+def test_f120_symlinked_target_is_refused_before_cleanup(tmp_path: Path) -> None:
+    """F-120: a symlinked target is refused before any lock or probe write."""
+    referent = tmp_path / "referent"
+    referent.mkdir()
+    (referent / "quickscale.yml").write_text("version: '1'\n")
+    (referent / ".quickscale").mkdir()
+    stage = _write_copy_stage(referent)
+    link = tmp_path / "myapp"
+    link.symlink_to(referent, target_is_directory=True)
+
+    with pytest.raises(click.ClickException, match="symbolic link"):
+        _generation._check_output_directory(link, None, False)
+
+    assert stage.exists()
+    assert list(referent.glob(".qs-publish-*"))
+    assert not (referent / ".quickscale" / "state.lock").exists()
+
+
+def test_stale_unrecorded_copy_stage_is_preserved(tmp_path: Path) -> None:
+    """A copy stage without a recorded inode is not a removable stage."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = output / ".qs-publish-aaaaaaaaaaaaaaaa"
+    stage.mkdir()
+    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
+    (stage / "copy").write_text("foreign\n")
+
+    assert _generation_private._stale_apply_entry(stage) is None
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+    assert stage.exists()
+
+
+def test_f120_quarantine_rename_error_after_replacement_requires_manual(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a rename fault proves a replaced payload before retry advice."""
+    target = tmp_path / "target"
+    target.mkdir()
+    stage = _write_copy_stage(target)
+    copy_info = (stage / "copy").lstat()
+    root_info = stage.lstat()
+    private_copy = _generation_copy._PrivateCopy(
+        stage,
+        stage / "copy",
+        (copy_info.st_dev, copy_info.st_ino),
+        ".qs-owner-bbbbbbbbbbbb",
+        _VALID_TOKEN,
+        (root_info.st_dev, root_info.st_ino),
+    )
+    real_quarantine = _generation_discard._quarantine_stage
+
+    def replace_then_fail(root: Path) -> Path:
+        foreign = target / "foreign.txt"
+        foreign.write_text("foreign\n")
+        os.replace(foreign, stage / "copy")
+        raise click.ClickException("Could not quarantine apply-owned staging")
+
+    monkeypatch.setattr(
+        _generation_discard,
+        "_quarantine_stage",
+        replace_then_fail,
+    )
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    error_output = capsys.readouterr().err
+    assert "Could not quarantine apply-owned staging" in error_output
+    assert "Manual inspection is required." in error_output
+    assert not list(stage.glob(".qs-owner-*"))
+    assert (stage / "copy").read_text() == "foreign\n"
+
+    monkeypatch.setattr(_generation_discard, "_quarantine_stage", real_quarantine)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_f120_symlinked_state_directory_is_refused(tmp_path: Path) -> None:
+    """F-120: a symlinked .quickscale is refused before any lock or probe write."""
+    referent = tmp_path / "state"
+    referent.mkdir()
+    (referent / "canary.txt").write_text("canary\n")
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / "quickscale.yml").write_text("version: '1'\n")
+    (output / "original.txt").write_text("original\n")
+    (output / ".quickscale").symlink_to(referent, target_is_directory=True)
+    stage = _write_copy_stage(output)
+
+    with pytest.raises(
+        click.ClickException,
+        match="state directory is a symbolic link",
+    ):
+        _generation._check_output_directory(output, None, False)
+
+    assert stage.exists()
+    assert (referent / "canary.txt").read_text() == "canary\n"
+    assert not (referent / "state.lock").exists()
+
+
+def test_f120_retained_quarantine_revocation_targets_the_quarantine(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: revocation follows the quarantine when put-back is refused."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    foreign = output / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, stage / "copy")
+    real_quarantine = _generation_descriptor._quarantine_name_at
+    occupant: list[Path] = []
+
+    def quarantine_and_occupy(dir_fd: int, name: str) -> str:
+        quarantine = real_quarantine(dir_fd, name)
+        os.mkdir(name, dir_fd=dir_fd)
+        occupant_fd = os.open(
+            name,
+            os.O_RDONLY | os.O_DIRECTORY,
+            dir_fd=dir_fd,
+        )
+        try:
+            notes_fd = os.open(
+                "notes.txt",
+                os.O_CREAT | os.O_WRONLY,
+                0o600,
+                dir_fd=occupant_fd,
+            )
+            try:
+                os.write(notes_fd, b"occupant\n")
+            finally:
+                os.close(notes_fd)
+        finally:
+            os.close(occupant_fd)
+        occupant.append(output / name)
+        return quarantine
+
+    monkeypatch.setattr(
+        _generation_descriptor,
+        "_quarantine_name_at",
+        quarantine_and_occupy,
+    )
+    monkeypatch.setattr(
+        _generation_stale_cleanup,
+        "_bound_directory",
+        lambda _descriptor: None,
+    )
+
+    with pytest.raises(click.ClickException) as error:
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert occupant
+    message = str(error.value)
+    quarantines = list(output.glob(".qs-discard-*"))
+    assert len(quarantines) == 1
+    assert str(quarantines[0]) in message
+    assert "its ownership marker was released" in message
+    assert not list(quarantines[0].glob(".qs-owner-*"))
+    assert (quarantines[0] / "copy").read_text() == "foreign\n"
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+
+
+def test_f120_alias_revocation_targets_the_opened_quarantine(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: the /dev/fd branch revokes inside the opened target."""
+    if not Path("/dev/fd").is_dir():
+        pytest.skip("this host has no traversable /dev/fd alias")
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    foreign = output / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, stage / "copy")
+    real_quarantine = _generation_discard._quarantine_stage
+    occupant: list[Path] = []
+
+    def quarantine_and_occupy(root: Path) -> Path:
+        quarantine = real_quarantine(root)
+        root.mkdir()
+        (root / "notes.txt").write_text("occupant\n")
+        occupant.append(output / root.name)
+        return quarantine
+
+    monkeypatch.setattr(
+        _generation_discard,
+        "_quarantine_stage",
+        quarantine_and_occupy,
+    )
+
+    with pytest.raises(click.ClickException) as error:
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert occupant
+    message = str(error.value)
+    quarantines = list(output.glob(".qs-discard-*"))
+    assert len(quarantines) == 1
+    assert str(quarantines[0]) in message
+    assert "its ownership marker was released" in message
+    assert not list(quarantines[0].glob(".qs-owner-*"))
+    assert (quarantines[0] / "copy").read_text() == "foreign\n"
+    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+
+
+def test_f120_foreign_marker_stage_is_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a vanished or foreign marker still names the retained stage."""
+    target = tmp_path / "target"
+    target.mkdir()
+    stage = _write_copy_stage(target)
+    copy_info = (stage / "copy").lstat()
+    root_info = stage.lstat()
+    private_copy = _generation_copy._PrivateCopy(
+        stage,
+        stage / "copy",
+        (copy_info.st_dev, copy_info.st_ino),
+        ".qs-owner-bbbbbbbbbbbb",
+        _VALID_TOKEN,
+        (root_info.st_dev, root_info.st_ino),
+    )
+    next(stage.glob(".qs-owner-*")).unlink()
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    error_output = capsys.readouterr().err
+    assert str(stage) in error_output
+    assert "Manual inspection is required." in error_output
+    assert (stage / "copy").read_text() == "original\n"
+
+
+def test_f120_short_identity_record_is_not_advertised_as_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a short but parseable inode record is not retry proof."""
+    source = tmp_path / "original.txt"
+    source.write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    real_write = _generation_copy.os.write
+
+    def short_write(descriptor: int, data: bytes) -> int:
+        if b"\n" in data and len(data) > 2:
+            return real_write(descriptor, data[:-1])
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(_generation_copy.os, "write", short_write)
+    private_copy = _generation_copy._create_private_copy(source, target)
+    monkeypatch.setattr(_generation_copy.os, "write", real_write)
+
+    assert not _generation_copy._copy_proof_persisted(
+        private_copy.root,
+        private_copy.marker_name,
+    )
+    _generation_copy._report_stage_outcome(
+        _generation_stale._DiscardOutcome(
+            False,
+            private_copy.root,
+            owned=True,
+            cause="simulated cleanup failure",
+        ),
+        marker_name=private_copy.marker_name,
+        token=private_copy.token,
+    )
+
+    error_output = capsys.readouterr().err
+    assert "Manual inspection is required." in error_output
+    assert "Re-run 'quickscale apply' to remove it." not in error_output
+
+
+def test_f120_unrecorded_owned_stage_is_not_advertised_as_retryable(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a stage without a persisted inode proof is not called retryable."""
+    stage = tmp_path / ".qs-publish-aaaaaaaaaaaaaaaa"
+    stage.mkdir()
+    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
+    (stage / "copy").write_text("original\n")
+
+    _generation_copy._report_stage_outcome(
+        _generation_stale._DiscardOutcome(
+            False,
+            stage,
+            owned=True,
+            cause="simulated cleanup failure",
+        ),
+        marker_name=".qs-owner-bbbbbbbbbbbb",
+        token=_VALID_TOKEN,
+    )
+
+    error_output = capsys.readouterr().err
+    assert "Manual inspection is required." in error_output
+    assert "Re-run 'quickscale apply' to remove it." not in error_output
+    assert stage.exists()
+
+
+def test_f120_unopenable_target_refuses_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a target that cannot be opened refuses publication cleanup."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    real_open = _generation_stale_cleanup.os.open
+
+    def fail_output_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        if Path(path) == output and flags & os.O_DIRECTORY:
+            raise OSError(errno.EIO, "input/output error")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_stale_cleanup.os, "open", fail_output_open)
+
+    with pytest.raises(
+        click.ClickException, match="Could not inspect the apply target"
+    ):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert stage.exists()
+
+
+def test_f120_transient_marker_fault_keeps_stage_for_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: an unproven inspection fault keeps the stage for the next retry."""
+    target = tmp_path / "target"
+    target.mkdir()
+    stage = _write_copy_stage(target)
+    copy_info = (stage / "copy").lstat()
+    root_info = stage.lstat()
+    private_copy = _generation_copy._PrivateCopy(
+        stage,
+        stage / "copy",
+        (copy_info.st_dev, copy_info.st_ino),
+        ".qs-owner-bbbbbbbbbbbb",
+        _VALID_TOKEN,
+        (root_info.st_dev, root_info.st_ino),
+    )
+    real_lstat = _generation_copy.os.lstat
+    failed: list[int] = []
+
+    def fail_marker_lstat(path: object) -> os.stat_result:
+        if Path(path).name.startswith(".qs-owner-") and len(failed) < 2:
+            failed.append(1)
+            raise OSError(errno.EIO, "marker lstat failed")
+        return real_lstat(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", fail_marker_lstat)
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    assert len(failed) == 2
+    error_output = capsys.readouterr().err
+    assert "Could not inspect the ownership marker" in error_output
+    assert "Manual inspection is required." in error_output
+    assert list(stage.glob(".qs-owner-*"))
+
+    monkeypatch.setattr(_generation_copy.os, "lstat", real_lstat)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert not stage.exists()
+
+
+def test_f120_revocation_failure_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a refused marker revocation is reported, not hidden."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    foreign = output / "foreign.txt"
+    foreign.write_text("foreign\n")
+    os.replace(foreign, stage / "copy")
+    monkeypatch.setattr(
+        _generation_stale_cleanup,
+        "_revoke_marker_path",
+        lambda *_args, **_kwargs: "marker unlink failed",
+    )
+
+    with pytest.raises(click.ClickException) as error:
+        _generation_files._remove_stale_apply_staging(output)
+
+    message = str(error.value)
+    assert "could not be revoked" in message
+    assert "marker unlink failed" in message
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_f120_stale_classification_error_names_the_retained_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a classification error names the staging entry and preserves it."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+
+    def fail_classify(_entry: Path) -> object:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {stage}: input/output error"
+        )
+
+    monkeypatch.setattr(
+        _generation_private,
+        "_stale_apply_entry",
+        fail_classify,
+    )
+
+    with pytest.raises(click.ClickException, match="The retained stage is"):
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert stage.exists()
+    assert (stage / "copy").read_text() == "original\n"
 
 
 def test_f120_tree_enumeration_error_is_reported(
@@ -3776,15 +4782,21 @@ def test_f120_failed_stale_copy_stage_cleanup_refuses_publication(
     (output / ".quickscale").mkdir()
     stage = _write_copy_stage(output)
 
+    failure = _generation_stale._DiscardOutcome(
+        False,
+        Path(".qs-publish-aaaaaaaaaaaaaaaa"),
+        owned=True,
+        cause="simulated cleanup failure",
+    )
     monkeypatch.setattr(
         _generation_private,
-        "_discard_private_directory",
-        lambda *_args, **_kwargs: False,
+        "_discard_private_directory_status",
+        lambda *_args, **_kwargs: failure,
     )
     monkeypatch.setattr(
         _generation_private,
         "_discard_private_directory_at",
-        lambda *_args, **_kwargs: False,
+        lambda *_args, **_kwargs: failure,
     )
 
     with pytest.raises(click.ClickException, match="Could not remove"):
@@ -3828,8 +4840,12 @@ def _write_copy_stage(parent: Path, *, payload: str | None = None) -> Path:
     """Create one exact copy stage for the stale-entry tests."""
     stage = parent / ".qs-publish-aaaaaaaaaaaaaaaa"
     stage.mkdir()
-    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_TOKEN)
-    (stage / "copy").write_text("original\n")
+    copy = stage / "copy"
+    copy.write_text("original\n")
+    info = copy.stat()
+    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(
+        f"{_VALID_TOKEN}\n{info.st_dev}:{info.st_ino}"
+    )
     if payload is not None:
         (stage / payload).write_text("foreign\n")
     return stage
@@ -4000,7 +5016,7 @@ def test_stale_cleanup_is_bound_to_the_opened_target(
     identity = (output.stat().st_dev, output.stat().st_ino)
     moved = tmp_path / "moved"
     monkeypatch.setattr(
-        _generation_stale,
+        _generation_stale_cleanup,
         "_bound_directory",
         lambda descriptor: Path(f"/dev/fd/{descriptor}"),
     )

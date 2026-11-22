@@ -15,7 +15,7 @@ import errno
 import os
 import re
 import stat
-from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
@@ -30,6 +30,24 @@ _OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}\Z")
 _FIFO_NAME = re.compile(r"\.qs-fifo-[0-9a-f]{16}\Z")
 
 _Recognised = tuple[str, str | None, str | None]
+
+
+@dataclass(frozen=True)
+class _DiscardOutcome:
+    """Where one private staging entry actually remains after cleanup.
+
+    ``removed`` means the entry is gone.  Otherwise ``retained`` is the path or
+    entry name where it really is (relative when the descriptor fallback
+    produced it), ``owned`` says whether its ownership marker still belongs to
+    this operation -- so ordinary retry may remove it -- and ``cause`` carries
+    the inspection or removal error that stopped cleanup.
+    """
+
+    removed: bool
+    retained: Path | None = None
+    owned: bool = False
+    cause: str | None = None
+    uncertain: bool = False
 
 
 def _read_owner_marker(root: Path, marker_name: str) -> str | None:
@@ -52,19 +70,36 @@ def _read_owner_marker(root: Path, marker_name: str) -> str | None:
 
 
 def _empty_apply_shape(entry: Path) -> bool:
-    """Return whether the directory is empty or holds empty probe children."""
+    """Return whether the directory is empty or holds empty probe children.
+
+    A real inspection error raises, so cleanup preserves an unchanged owned
+    entry with a diagnostic instead of mistaking it for a foreign one.
+    """
     try:
         children = list(entry.iterdir())
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {entry}: {error}"
+        ) from error
     if not children:
         return True
     if not {child.name for child in children} <= {"source", "destination"}:
         return False
-    return all(
-        child.is_dir() and not child.is_symlink() and not any(child.iterdir())
-        for child in children
-    )
+    for child in children:
+        if not child.is_dir() or child.is_symlink():
+            return False
+        try:
+            if any(child.iterdir()):
+                return False
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not inspect the staged entry at {child}: {error}"
+            ) from error
+    return True
 
 
 def _valid_owner_token(token: str) -> bool:
@@ -72,12 +107,42 @@ def _valid_owner_token(token: str) -> bool:
     return token == "" or _OWNER_TOKEN.fullmatch(token) is not None
 
 
+def _marker_token(content: str | None) -> str | None:
+    """Return the token part of a marker that may also record a copy identity."""
+    if content is None:
+        return None
+    return content.partition("\n")[0]
+
+
+def _marker_copy_identity(content: str | None) -> tuple[int, int] | None:
+    """Return the copy inode a marker records, when it records one."""
+    if content is None:
+        return None
+    _, _, detail = content.partition("\n")
+    if not detail:
+        return None
+    device, _, inode = detail.partition(":")
+    try:
+        return int(device), int(inode)
+    except ValueError:
+        return None
+
+
+def _stage_children(entry: Path) -> list[Path]:
+    """List one staging entry, keeping absence apart from an inspection error."""
+    try:
+        return list(entry.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {entry}: {error}"
+        ) from error
+
+
 def _owned_marker(entry: Path) -> tuple[str, str] | None:
     """Return a valid marker name and token when the directory holds only it."""
-    try:
-        children = list(entry.iterdir())
-    except OSError:
-        return None
+    children = _stage_children(entry)
     if len(children) != 1:
         return None
     marker = children[0]
@@ -85,11 +150,15 @@ def _owned_marker(entry: Path) -> tuple[str, str] | None:
         return None
     try:
         info = os.lstat(marker)
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the ownership marker at {marker}: {error}"
+        ) from error
     if not stat.S_ISREG(info.st_mode):
         return None
-    token = _read_owner_marker(entry, marker.name)
+    token = _marker_token(_read_owner_marker_strict(entry, marker.name))
     if token is None or not _valid_owner_token(token):
         return None
     return marker.name, token
@@ -100,12 +169,10 @@ def _copy_stage_marker(entry: Path) -> tuple[str, str] | None:
 
     The stage is proven by its written token and the two exact children: the
     marker and the regular ``copy`` payload.  Any other payload, a symlink or
-    an unreadable marker leaves the directory to its owner.
+    a missing marker leaves the directory to its owner; an inspection error
+    raises so the caller can preserve the stage instead of excluding it.
     """
-    try:
-        children = list(entry.iterdir())
-    except OSError:
-        return None
+    children = _stage_children(entry)
     markers = [child for child in children if _OWNER_NAME.fullmatch(child.name)]
     copies = [child for child in children if child.name == _COPY_PAYLOAD]
     if len(children) != 2 or len(markers) != 1 or len(copies) != 1:
@@ -114,14 +181,51 @@ def _copy_stage_marker(entry: Path) -> tuple[str, str] | None:
     try:
         marker_info = os.lstat(marker)
         copy_info = os.lstat(copies[0])
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {entry}: {error}"
+        ) from error
     if not stat.S_ISREG(marker_info.st_mode) or not stat.S_ISREG(copy_info.st_mode):
         return None
-    token = _read_owner_marker(entry, marker.name)
+    content = _read_owner_marker_strict(entry, marker.name)
+    token = _marker_token(content)
     if token is None or _OWNER_TOKEN.fullmatch(token) is None:
         return None
+    if _marker_copy_identity(content) is None:
+        # A stage without a recorded copy inode cannot be proved ours on
+        # retry; leave it to its owner instead of deleting a replacement.
+        return None
     return marker.name, token
+
+
+def _copy_stage_token_matches(
+    entry: Path,
+    marker_name: str,
+    token: str,
+) -> bool:
+    """Prove marker+regular-copy shape and token without a recorded inode."""
+    children = _stage_children(entry)
+    markers = [child for child in children if _OWNER_NAME.fullmatch(child.name)]
+    copies = [child for child in children if child.name == _COPY_PAYLOAD]
+    if len(children) != 2 or len(markers) != 1 or len(copies) != 1:
+        return False
+    if markers[0].name != marker_name:
+        return False
+    try:
+        marker_info = os.lstat(markers[0])
+        copy_info = os.lstat(copies[0])
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {entry}: {error}"
+        ) from error
+    if not stat.S_ISREG(marker_info.st_mode) or not stat.S_ISREG(copy_info.st_mode):
+        return False
+    content = _read_owner_marker_strict(entry, marker_name)
+    return _marker_token(content) == token
 
 
 def _stale_apply_entry(entry: Path) -> _Recognised | None:
@@ -129,43 +233,36 @@ def _stale_apply_entry(entry: Path) -> _Recognised | None:
 
     ``None`` means the entry is not apply-owned.  A rollback-copy stage is the
     exact ``.qs-publish-*`` directory whose valid marker is accompanied only
-    by the regular ``copy`` payload.
+    by the regular ``copy`` payload.  A real inspection error raises so the
+    caller preserves the entry with a diagnostic instead of excluding it.
     """
-    try:
-        if _FIFO_NAME.fullmatch(entry.name):
+    if _FIFO_NAME.fullmatch(entry.name):
+        try:
             info = os.lstat(entry)
-            return ("fifo", None, None) if stat.S_ISFIFO(info.st_mode) else None
-        if not entry.is_dir() or entry.is_symlink():
+        except FileNotFoundError:
             return None
-        if _PROBE_NAME.fullmatch(entry.name):
-            return ("probe", None, None) if _empty_apply_shape(entry) else None
-        if _PUBLISH_NAME.fullmatch(entry.name):
-            marker = _owned_marker(entry)
-            if marker is not None:
-                return ("marker", *marker)
-            copy_stage = _copy_stage_marker(entry)
-            if copy_stage is not None:
-                return ("copy_stage", *copy_stage)
-            try:
-                children = list(entry.iterdir())
-            except OSError:
-                return None
-            return ("empty", None, None) if not children else None
-        if _DISCARD_NAME.fullmatch(entry.name):
-            marker = _owned_marker(entry)
-            if marker is not None:
-                return ("marker", *marker)
-            copy_stage = _copy_stage_marker(entry)
-            if copy_stage is not None:
-                return ("copy_stage", *copy_stage)
-            if _empty_apply_shape(entry):
-                try:
-                    has_children = any(entry.iterdir())
-                except OSError:
-                    return None
-                return ("probe", None, None) if has_children else ("empty", None, None)
-    except OSError:
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not inspect the staged FIFO at {entry}: {error}"
+            ) from error
+        return ("fifo", None, None) if stat.S_ISFIFO(info.st_mode) else None
+    if entry.is_symlink() or not entry.is_dir():
         return None
+    if _PROBE_NAME.fullmatch(entry.name):
+        return ("probe", None, None) if _empty_apply_shape(entry) else None
+    if not (_PUBLISH_NAME.fullmatch(entry.name) or _DISCARD_NAME.fullmatch(entry.name)):
+        return None
+    children = _stage_children(entry)
+    marker = _owned_marker(entry)
+    if marker is not None:
+        return ("marker", *marker)
+    copy_stage = _copy_stage_marker(entry)
+    if copy_stage is not None:
+        return ("copy_stage", *copy_stage)
+    if _PUBLISH_NAME.fullmatch(entry.name):
+        return ("empty", None, None) if not children else None
+    if _empty_apply_shape(entry):
+        return ("probe", None, None) if children else ("empty", None, None)
     return None
 
 
@@ -176,21 +273,38 @@ def _stale_shape_still_matches(
     token: str | None,
 ) -> bool:
     """Re-prove the recognised shape on the object moved into quarantine."""
-    try:
-        if shape == "marker":
-            if marker_name is None or token is None:
-                return False
-            return _owned_marker(entry) == (marker_name, token)
-        if shape == "copy_stage":
-            if marker_name is None or token is None:
-                return False
-            return _copy_stage_marker(entry) == (marker_name, token)
-        if shape == "probe":
-            return _empty_apply_shape(entry)
-        if shape == "empty":
+    if shape == "marker":
+        if marker_name is None or token is None:
+            return False
+        return _owned_marker(entry) == (marker_name, token)
+    if shape == "copy_stage":
+        if marker_name is None or token is None:
+            return False
+        if _copy_stage_marker(entry) != (marker_name, token):
+            return False
+        recorded = _marker_copy_identity(_read_owner_marker_strict(entry, marker_name))
+        if recorded is None:
+            return False
+        try:
+            info = os.lstat(entry / _COPY_PAYLOAD)
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not inspect the staged copy at {entry}: {error}"
+            ) from error
+        return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == recorded
+    if shape == "probe":
+        return _empty_apply_shape(entry)
+    if shape == "empty":
+        try:
             return not any(entry.iterdir())
-    except OSError:
-        return False
+        except FileNotFoundError:
+            return True
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not inspect the staged entry at {entry}: {error}"
+            ) from error
     return False
 
 
@@ -233,47 +347,49 @@ def _inspection_failure(error: OSError, what: str) -> bool:
     raise click.ClickException(f"Could not inspect {what}: {error}") from error
 
 
-def _shape_matches_at(
-    dir_fd: int,
-    shape: str,
-    marker_name: str | None,
-    token: str | None,
-) -> bool:
-    """Re-prove a recognised shape using descriptor-relative operations."""
+def _empty_or_probe_matches_at(dir_fd: int, shape: str) -> bool:
+    """Re-prove an empty or probe-shaped directory through the descriptor."""
     try:
         names = os.listdir(dir_fd)
     except OSError as error:
         return _inspection_failure(error, "the staged directory")
     if shape == "empty":
         return not names
-    if shape == "probe":
-        if not set(names) <= {"source", "destination"}:
-            return False
-        for name in names:
+    if not set(names) <= {"source", "destination"}:
+        return False
+    for name in names:
+        try:
+            child_fd = os.open(
+                name,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=dir_fd,
+            )
+        except OSError as error:
+            return _inspection_failure(error, f"the staged entry {name}")
+        try:
             try:
-                child_fd = os.open(
-                    name,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=dir_fd,
-                )
+                if os.listdir(child_fd):
+                    return False
             except OSError as error:
                 return _inspection_failure(error, f"the staged entry {name}")
-            try:
-                try:
-                    if os.listdir(child_fd):
-                        return False
-                except OSError as error:
-                    return _inspection_failure(
-                        error,
-                        f"the staged entry {name}",
-                    )
-            finally:
-                os.close(child_fd)
-        return True
-    if shape not in {"marker", "copy_stage"}:
-        return False
+        finally:
+            os.close(child_fd)
+    return True
+
+
+def _marker_matches_at(
+    dir_fd: int,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> bool:
+    """Re-prove a marker-owned shape, including a recorded copy inode."""
     if marker_name is None or token is None:
         return False
+    try:
+        names = os.listdir(dir_fd)
+    except OSError as error:
+        return _inspection_failure(error, "the staged directory")
     expected = {marker_name} if shape == "marker" else {marker_name, _COPY_PAYLOAD}
     if set(names) != expected:
         return False
@@ -286,30 +402,50 @@ def _shape_matches_at(
         )
     except OSError as error:
         return _inspection_failure(error, "the staged marker")
+    content: str | None = None
     try:
         if not stat.S_ISREG(marker_info.st_mode):
             return False
         try:
-            if os.read(marker_fd, 256).decode("utf-8", "replace") != token:
-                return False
+            content = os.read(marker_fd, 256).decode("utf-8", "replace")
         except OSError as error:
             raise click.ClickException(
                 f"Could not read the staged marker: {error}"
             ) from error
+        if _marker_token(content) != token:
+            return False
     finally:
         os.close(marker_fd)
-    if shape == "copy_stage":
-        try:
-            copy_info = os.stat(
-                _COPY_PAYLOAD,
-                dir_fd=dir_fd,
-                follow_symlinks=False,
-            )
-        except OSError as error:
-            return _inspection_failure(error, "the staged copy")
-        if not stat.S_ISREG(copy_info.st_mode):
-            return False
+    if shape == "marker":
+        return True
+    try:
+        copy_info = os.stat(
+            _COPY_PAYLOAD,
+            dir_fd=dir_fd,
+            follow_symlinks=False,
+        )
+    except OSError as error:
+        return _inspection_failure(error, "the staged copy")
+    if not stat.S_ISREG(copy_info.st_mode):
+        return False
+    recorded = _marker_copy_identity(content)
+    if recorded is None or (copy_info.st_dev, copy_info.st_ino) != recorded:
+        return False
     return True
+
+
+def _shape_matches_at(
+    dir_fd: int,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> bool:
+    """Re-prove a recognised shape using descriptor-relative operations."""
+    if shape in {"empty", "probe"}:
+        return _empty_or_probe_matches_at(dir_fd, shape)
+    if shape in {"marker", "copy_stage"}:
+        return _marker_matches_at(dir_fd, shape, marker_name, token)
+    return False
 
 
 def _unlink_at(dir_fd: int, name: str) -> bool:
@@ -353,174 +489,3 @@ def _unlink_stale_fifo(root: Path, identity: tuple[int, int]) -> bool:
     except OSError:
         return False
     return True
-
-
-def _remove_stale_entry(
-    descriptor: int,
-    output_path: Path,
-    entry: Path,
-    path_bound: bool,
-    classify: Callable[[Path], _Recognised | None],
-    discard_directory: Callable[..., bool],
-    discard_directory_at: Callable[
-        [int, str, str, str | None, str | None, tuple[int, int]],
-        bool,
-    ],
-    discard_fifo: Callable[[Path, tuple[int, int]], bool],
-    shape_matches: Callable[[Path, str, str | None, str | None], bool],
-) -> None:
-    """Classify and remove one stale entry through the selected binding."""
-    display = output_path / entry.name
-    try:
-        info = os.lstat(entry)
-    except OSError:
-        return
-    identity = (info.st_dev, info.st_ino)
-    recognised = classify(entry)
-    if recognised is None:
-        return
-    shape, marker_name, token = recognised
-    marker = token if shape in {"marker", "copy_stage"} else None
-    marker_key = marker_name if shape in {"marker", "copy_stage"} else None
-    if path_bound:
-        if shape == "fifo":
-            try:
-                fifo_info = os.lstat(entry.name, dir_fd=descriptor)
-            except OSError:
-                fifo_info = None
-            removed = (
-                fifo_info is not None
-                and (fifo_info.st_dev, fifo_info.st_ino) == identity
-                and stat.S_ISFIFO(fifo_info.st_mode)
-                and _unlink_at(descriptor, entry.name)
-            )
-        else:
-            removed = discard_directory_at(
-                descriptor,
-                entry.name,
-                shape,
-                marker_key,
-                marker,
-                identity,
-            )
-        if not removed:
-            raise click.ClickException(
-                "Could not remove apply-owned staging left by an "
-                f"interrupted run: {display}. Re-run 'quickscale apply' "
-                "or remove it manually."
-            )
-        return
-    if shape == "fifo":
-        removed = discard_fifo(entry, identity)
-        if not removed or os.path.lexists(entry):
-            raise click.ClickException(
-                "Could not remove apply-owned staging left by an "
-                f"interrupted run: {display}. Re-run 'quickscale apply' "
-                "or remove it manually."
-            )
-        return
-    removed = discard_directory(
-        entry,
-        marker,
-        marker_key,
-        identity=identity,
-        verify_shape=lambda candidate, shape=shape, marker_name=marker_name, token=token: (
-            shape_matches(candidate, shape, marker_name, token)
-        ),
-    )
-    if not removed or os.path.lexists(entry):
-        raise click.ClickException(
-            "Could not remove apply-owned staging left by an interrupted "
-            f"run: {display} (or its .qs-discard-* quarantine). Re-run "
-            "'quickscale apply' or remove it manually."
-        )
-
-
-def remove_stale_apply_staging(
-    output_path: Path,
-    verify: Callable[[], None] | None = None,
-    expected_identity: tuple[int, int] | None = None,
-    *,
-    classify: Callable[[Path], _Recognised | None],
-    discard_directory: Callable[..., bool],
-    discard_directory_at: Callable[
-        [int, str, str, str | None, str | None, tuple[int, int]],
-        bool,
-    ],
-    discard_fifo: Callable[[Path, tuple[int, int]], bool],
-    shape_matches: Callable[[Path, str, str | None, str | None], bool],
-) -> None:
-    """Remove apply-owned probe, staging and copy entries left by a cancelled run.
-
-    The admitted project directory is opened once and every inspection and
-    quarantine goes through that descriptor, so replacing the public pathname
-    cannot redirect cleanup into a successor.  The entry identity is recorded
-    before classification and the recognised shape is re-proved after the
-    atomic quarantine rename.
-    """
-    try:
-        descriptor = os.open(
-            output_path,
-            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-        )
-    except OSError:
-        return
-    try:
-        directory_info = os.fstat(descriptor)
-        if (
-            expected_identity is not None
-            and (
-                directory_info.st_dev,
-                directory_info.st_ino,
-            )
-            != expected_identity
-        ):
-            raise click.ClickException(
-                "The apply target changed while apply prepared its publication: "
-                f"{output_path}. Re-run 'quickscale apply'."
-            )
-        bound = _bound_directory(descriptor)
-        if bound is not None:
-            try:
-                entries = list(bound.iterdir())
-            except OSError as error:
-                raise click.ClickException(
-                    f"Could not bind the apply target for cleanup: {output_path}: {error}"
-                ) from error
-            path_bound = False
-        else:
-            try:
-                names = os.listdir(descriptor)
-            except OSError:
-                names = os.listdir(output_path)
-            entries = [output_path / name for name in names]
-            path_bound = True
-        for entry in entries:
-            if verify is not None:
-                verify()
-            if path_bound and expected_identity is not None:
-                try:
-                    current_identity = _path_identity(output_path)
-                except OSError as error:
-                    raise click.ClickException(
-                        "The apply target changed while apply prepared its "
-                        f"publication: {output_path}. Re-run 'quickscale apply'."
-                    ) from error
-                if current_identity != expected_identity:
-                    raise click.ClickException(
-                        "The apply target changed while apply prepared its "
-                        f"publication: {output_path}. Re-run 'quickscale apply'."
-                    )
-            _remove_stale_entry(
-                descriptor,
-                output_path,
-                entry,
-                path_bound,
-                classify,
-                discard_directory,
-                discard_directory_at,
-                discard_fifo,
-                shape_matches,
-            )
-    finally:
-        os.close(descriptor)

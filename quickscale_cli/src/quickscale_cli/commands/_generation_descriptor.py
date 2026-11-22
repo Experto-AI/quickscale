@@ -14,11 +14,12 @@ import errno
 import os
 import secrets
 import stat
+from pathlib import Path
 from typing import Any
 
 import click
 
-from quickscale_cli.commands._generation_stale import _shape_matches_at
+from quickscale_cli.commands._generation_stale import _DiscardOutcome, _shape_matches_at
 import quickscale_cli.commands._generation_tree as _tree
 
 _RENAME_NOREPLACE = 1
@@ -128,24 +129,202 @@ def _quarantine_name_at(dir_fd: int, name: str) -> str | None:
     )
 
 
-def _put_back_at(dir_fd: int, quarantine: str, name: str) -> None:
-    """Return a quarantine through the descriptor, never replacing an occupant."""
+def _put_back_at(dir_fd: int, quarantine: str, name: str) -> str | None:
+    """Return a quarantine through the descriptor, never replacing an occupant.
+
+    ``None`` means the entry is back at its public name; otherwise the returned
+    text names why it still sits at the quarantine.
+    """
     try:
         _rename_no_replace_at(dir_fd, quarantine, dir_fd, name)
     except OSError as error:
-        raise click.ClickException(
+        return (
             f"Could not put back apply-owned staging at {name}: {error}. "
             f"The retained stage is {quarantine}."
-        ) from error
+        )
+    return None
 
 
-def _open_quarantine_at(
+def _put_back_location_at(
+    dir_fd: int,
+    quarantine: str,
+    name: str,
+) -> tuple[Path, str | None]:
+    """Return where a stage actually remains after an attempted put-back."""
+    failure = _put_back_at(dir_fd, quarantine, name)
+    return (Path(quarantine) if failure is not None else Path(name)), failure
+
+
+def _proof_at(
+    dir_fd: int,
+    name: str | Path,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> tuple[str, str | None]:
+    """Re-prove one entry by opening it again through the admitted target."""
+    try:
+        child_fd = os.open(
+            name,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+            dir_fd=dir_fd,
+        )
+    except OSError as error:
+        return "unproven", f"Could not open apply-owned staging at {name}: {error}"
+    try:
+        try:
+            matches = _shape_matches_at(child_fd, shape, marker_name, token)
+        except click.ClickException as error:
+            return "unproven", str(error)
+        return ("owned" if matches else "foreign"), None
+    finally:
+        os.close(child_fd)
+
+
+def _state_outcome(
+    retained: Path,
+    state: str,
+    cause: str,
+) -> _DiscardOutcome:
+    """Build the outcome for a proved, foreign or unproven payload."""
+    if state == "owned":
+        return _DiscardOutcome(False, retained, owned=True, cause=cause)
+    if state == "foreign":
+        return _DiscardOutcome(False, retained, owned=False, cause=cause)
+    return _DiscardOutcome(
+        False,
+        retained,
+        owned=True,
+        cause=cause,
+        uncertain=True,
+    )
+
+
+def _kept_at(
+    dir_fd: int,
+    quarantine: str,
+    name: str,
+    cause: str,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> _DiscardOutcome:
+    """Put a stage back and decide ownership by re-proving its payload."""
+    retained, failure = _put_back_location_at(dir_fd, quarantine, name)
+    if failure is not None:
+        cause = f"{cause} {failure}"
+    state, proof = _proof_at(dir_fd, retained, shape, marker_name, token)
+    if proof:
+        cause = f"{cause} {proof}"
+    return _state_outcome(retained, state, cause)
+
+
+def _inspection_at(
+    dir_fd: int,
+    name: str,
+    cause: str,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> _DiscardOutcome:
+    """Return an outcome that keeps retry only for a proven payload."""
+    state, proof = _proof_at(dir_fd, name, shape, marker_name, token)
+    if proof:
+        cause = f"{cause} {proof}"
+    if state == "owned":
+        return _DiscardOutcome(False, Path(name), owned=True, cause=cause)
+    if state == "foreign":
+        return _DiscardOutcome(False, Path(name), owned=False, cause=cause)
+    return _DiscardOutcome(
+        False,
+        Path(name),
+        owned=True,
+        cause=cause,
+        uncertain=True,
+    )
+
+
+def _quarantine_entry_at(
+    dir_fd: int,
+    name: str,
+    identity: tuple[int, int],
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> tuple[str | None, _DiscardOutcome | None]:
+    """Move one checked entry to a descriptor-relative quarantine."""
+    try:
+        root_info = os.lstat(name, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None, _DiscardOutcome(True)
+    except OSError as error:
+        return None, _inspection_at(
+            dir_fd,
+            name,
+            f"Could not inspect apply-owned staging at {name}: {error}",
+            shape,
+            marker_name,
+            token,
+        )
+    if (
+        not stat.S_ISDIR(root_info.st_mode)
+        or (root_info.st_dev, root_info.st_ino) != identity
+    ):
+        return None, _DiscardOutcome(
+            False,
+            Path(name),
+            owned=False,
+            cause="the staged entry changed before cleanup",
+        )
+    try:
+        quarantine = _quarantine_name_at(dir_fd, name)
+    except click.ClickException as error:
+        return None, _inspection_at(
+            dir_fd,
+            name,
+            str(error),
+            shape,
+            marker_name,
+            token,
+        )
+    if quarantine is None:
+        return None, _DiscardOutcome(True)
+    try:
+        moved_info = os.lstat(quarantine, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None, _DiscardOutcome(True)
+    except OSError as error:
+        return None, _inspection_at(
+            dir_fd,
+            quarantine,
+            f"Could not inspect apply-owned staging at {quarantine}: {error}",
+            shape,
+            marker_name,
+            token,
+        )
+    if (moved_info.st_dev, moved_info.st_ino) != identity:
+        retained, failure = _put_back_location_at(dir_fd, quarantine, name)
+        return None, _DiscardOutcome(
+            False,
+            retained,
+            owned=False,
+            cause=(
+                failure or "the quarantined entry no longer holds the checked stage"
+            ),
+        )
+    return quarantine, None
+
+
+def _remove_quarantine_at(
     dir_fd: int,
     quarantine: str,
     name: str,
     identity: tuple[int, int],
-) -> int | None:
-    """Open and verify a quarantine, putting it back on a mismatch or error."""
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> _DiscardOutcome:
+    """Remove one verified quarantine, keeping the marker on a fault."""
     try:
         child_fd = os.open(
             quarantine,
@@ -153,37 +332,88 @@ def _open_quarantine_at(
             dir_fd=dir_fd,
         )
     except OSError as error:
-        try:
-            _put_back_at(dir_fd, quarantine, name)
-        except click.ClickException as put_back_error:
-            raise click.ClickException(
-                f"Could not open apply-owned staging at {quarantine}: {error}. "
-                f"{put_back_error}"
-            ) from error
-        raise click.ClickException(
-            f"Could not open apply-owned staging at {quarantine}: {error}. "
-            f"The retained stage is {name}."
-        ) from error
+        return _kept_at(
+            dir_fd,
+            quarantine,
+            name,
+            f"Could not open apply-owned staging at {quarantine}: {error}",
+            shape,
+            marker_name,
+            token,
+        )
     try:
-        info = os.fstat(child_fd)
-    except OSError as error:
-        os.close(child_fd)
         try:
-            _put_back_at(dir_fd, quarantine, name)
-        except click.ClickException as put_back_error:
-            raise click.ClickException(
-                f"Could not inspect apply-owned staging at {quarantine}: {error}. "
-                f"{put_back_error}"
-            ) from error
-        raise click.ClickException(
-            f"Could not inspect apply-owned staging at {quarantine}: {error}. "
-            f"The retained stage is {name}."
-        ) from error
-    if (info.st_dev, info.st_ino) != identity:
+            info = os.fstat(child_fd)
+        except OSError as error:
+            return _kept_at(
+                dir_fd,
+                quarantine,
+                name,
+                f"Could not inspect apply-owned staging at {quarantine}: {error}",
+                shape,
+                marker_name,
+                token,
+            )
+        if (info.st_dev, info.st_ino) != identity:
+            retained, failure = _put_back_location_at(dir_fd, quarantine, name)
+            return _DiscardOutcome(
+                False,
+                retained,
+                owned=False,
+                cause=failure or "the quarantined entry changed before removal",
+            )
+        try:
+            matches = _shape_matches_at(child_fd, shape, marker_name, token)
+        except click.ClickException as error:
+            return _kept_at(
+                dir_fd,
+                quarantine,
+                name,
+                str(error),
+                shape,
+                marker_name,
+                token,
+            )
+        if not matches:
+            retained, failure = _put_back_location_at(dir_fd, quarantine, name)
+            return _DiscardOutcome(
+                False,
+                retained,
+                owned=False,
+                cause=failure or "the staged payload changed",
+            )
+        try:
+            os.fchmod(child_fd, 0o700)
+        except OSError as error:
+            return _DiscardOutcome(
+                False,
+                Path(quarantine),
+                owned=True,
+                cause=f"Could not prepare apply-owned staging for removal: {error}",
+            )
+        try:
+            _tree.remove_tree_at(child_fd, marker_name)
+        except click.ClickException as error:
+            return _DiscardOutcome(
+                False,
+                Path(quarantine),
+                owned=True,
+                cause=f"Could not remove apply-owned staging: {error}",
+            )
+    finally:
         os.close(child_fd)
-        _put_back_at(dir_fd, quarantine, name)
-        return None
-    return child_fd
+    try:
+        os.rmdir(quarantine, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return _DiscardOutcome(True)
+    except OSError as error:
+        return _DiscardOutcome(
+            False,
+            Path(quarantine),
+            owned=False,
+            cause=f"Could not remove apply-owned staging: {error}",
+        )
+    return _DiscardOutcome(True)
 
 
 def _discard_private_directory_at(
@@ -193,68 +423,32 @@ def _discard_private_directory_at(
     marker_name: str | None,
     token: str | None,
     identity: tuple[int, int],
-) -> bool:
-    """Discard one staging entry with every operation bound to the target fd."""
-    try:
-        root_info = os.lstat(name, dir_fd=dir_fd)
-    except OSError:
-        return False
-    if not stat.S_ISDIR(root_info.st_mode):
-        return False
-    if (root_info.st_dev, root_info.st_ino) != identity:
-        return False
-    quarantine = _quarantine_name_at(dir_fd, name)
+) -> _DiscardOutcome:
+    """Discard one staging entry with every operation bound to the target fd.
+
+    An inspection error keeps the stage's ownership marker, marked uncertain;
+    a completed proof that no longer matches reports the entry as no longer
+    ours.  The next retry decides an uncertain stage once its payload can be
+    proved again.
+    """
+    quarantine, outcome = _quarantine_entry_at(
+        dir_fd,
+        name,
+        identity,
+        shape,
+        marker_name,
+        token,
+    )
+    if outcome is not None:
+        return outcome
     if quarantine is None:
-        return False
-    try:
-        moved_info = os.lstat(quarantine, dir_fd=dir_fd)
-    except FileNotFoundError:
-        return False
-    except OSError as error:
-        raise click.ClickException(
-            f"Could not inspect apply-owned staging at {quarantine}: {error}"
-        ) from error
-    if (moved_info.st_dev, moved_info.st_ino) != identity:
-        _put_back_at(dir_fd, quarantine, name)
-        return False
-    child_fd = _open_quarantine_at(dir_fd, quarantine, name, identity)
-    if child_fd is None:
-        return False
-    try:
-        try:
-            matches = _shape_matches_at(child_fd, shape, marker_name, token)
-        except click.ClickException as error:
-            try:
-                _put_back_at(dir_fd, quarantine, name)
-            except click.ClickException as put_back_error:
-                raise click.ClickException(f"{error} {put_back_error}") from error
-            raise click.ClickException(
-                f"{error} The retained stage is {name}."
-            ) from error
-        if not matches:
-            _put_back_at(dir_fd, quarantine, name)
-            return False
-        try:
-            os.fchmod(child_fd, 0o700)
-        except OSError as error:
-            raise click.ClickException(
-                f"Could not prepare apply-owned staging for removal at "
-                f"{quarantine}: {error}"
-            ) from error
-        try:
-            _tree.remove_tree_at(child_fd, marker_name)
-        except click.ClickException as error:
-            raise click.ClickException(
-                f"Could not remove apply-owned staging at {quarantine}: {error}"
-            ) from error
-    finally:
-        os.close(child_fd)
-    try:
-        os.rmdir(quarantine, dir_fd=dir_fd)
-    except FileNotFoundError:
-        return False
-    except OSError as error:
-        raise click.ClickException(
-            f"Could not remove apply-owned staging at {quarantine}: {error}"
-        ) from error
-    return True
+        return _DiscardOutcome(True)
+    return _remove_quarantine_at(
+        dir_fd,
+        quarantine,
+        name,
+        identity,
+        shape,
+        marker_name,
+        token,
+    )

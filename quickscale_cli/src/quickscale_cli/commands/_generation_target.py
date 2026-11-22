@@ -11,16 +11,29 @@ from pathlib import Path
 
 import click
 
+import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
+import quickscale_cli.commands._operation_admission as _operation_admission
 from quickscale_core.schema.state_schema import (
     QuickScaleState,
 )
+
+_APPLY_STAGING_PREFIXES = (".qs-probe-", ".qs-publish-", ".qs-discard-", ".qs-fifo-")
 
 
 def _check_output_directory(
     output_path: Path, existing_state: QuickScaleState | None, force: bool
 ) -> None:
     """Check if output directory is valid and handle existing content."""
+    if output_path.is_symlink():
+        raise click.ClickException(
+            f"The apply target is a symbolic link: {output_path}"
+        )
+    state_dir = output_path / ".quickscale"
+    if state_dir.is_symlink():
+        raise click.ClickException(
+            f"The apply target's state directory is a symbolic link: {state_dir}"
+        )
     if not output_path.exists() or not any(output_path.iterdir()):
         click.echo(f"\n📁 Output directory: {output_path}")
         return
@@ -34,7 +47,22 @@ def _check_output_directory(
         click.echo(f"\n📁 Output directory: {output_path}")
         return
 
+    if not force and _has_apply_staging_entry(output_path):
+        # A plain retry may remove a stage an interrupted apply left behind,
+        # but the cleanup never authorizes publication over a target that
+        # still holds other entries.
+        _remove_apply_staging_before_refusal(output_path)
+        if _target_is_publishable_empty(output_path, allow_config=True):
+            click.echo(f"\n📁 Output directory: {output_path}")
+            return
+
     if not force:
+        unproven = _unproven_stage_entry(output_path)
+        if unproven is not None:
+            raise click.ClickException(
+                "An apply staging entry could not be proven apply-owned: "
+                f"{unproven}. Inspect it before removing it."
+            )
         click.secho(
             f"\n❌ Directory already exists and is not empty: {output_path}",
             fg="red",
@@ -50,6 +78,60 @@ def _check_output_directory(
             f"\n⚠️  --force: Will overwrite existing content in {output_path}",
             fg="yellow",
         )
+
+
+def _unproven_stage_entry(output_path: Path) -> Path | None:
+    """Return an apply-named entry stale cleanup could not classify."""
+    try:
+        entries = list(output_path.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.startswith(_APPLY_STAGING_PREFIXES):
+            continue
+        try:
+            recognised = _files._stale_apply_entry(entry)
+        except click.ClickException:
+            return entry
+        if recognised is None:
+            return entry
+    return None
+
+
+def _has_apply_staging_entry(output_path: Path) -> bool:
+    """Return whether the target names an entry stale cleanup may own."""
+    try:
+        return any(
+            entry.name.startswith(_APPLY_STAGING_PREFIXES)
+            for entry in output_path.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _remove_apply_staging_before_refusal(output_path: Path) -> None:
+    """Run the owned-stage cleanup under the shared lock before a refusal.
+
+    This keeps the ordinary retry promised by a retained-stage diagnostic:
+    the verified apply-owned stage is removed, while every other entry stays
+    and still prevents publication.
+    """
+    identity = _files._directory_identity(output_path)
+    lock = _apply_lock._acquire_apply_lock(output_path)
+    try:
+        _files._verify_publication_lock(lock, output_path)
+        _operation_admission.enforce_project_admission(
+            output_path,
+            operation="apply",
+        )
+        _files._require_atomic_publication(output_path)
+        _files._remove_stale_apply_staging(
+            output_path,
+            verify=lambda: _files._verify_publication_lock(lock, output_path),
+            expected_identity=identity,
+        )
+    finally:
+        lock.release()
 
 
 def _target_is_publishable_empty(
@@ -80,7 +162,13 @@ def _target_is_publishable_empty(
             if any(child.name != "state.lock" for child in children):
                 return False
             continue
-        if _files._stale_apply_entry(entry) is not None:
+        try:
+            recognised = _files._stale_apply_entry(entry)
+        except click.ClickException:
+            # An entry that cannot be inspected is not publishable-empty; the
+            # cleanup path that owns it reports the retained stage and cause.
+            return False
+        if recognised is not None:
             continue
         return False
     return True

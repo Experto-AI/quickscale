@@ -45,6 +45,7 @@ from quickscale_cli.commands._generation_private import (
     _private_temp_parent as _private_temp_parent,
     _put_back as _put_back,
     _move_owned_item as _move_owned_item,
+    _marker_token as _marker_token,
     _read_owner_marker as _read_owner_marker,
     _reconcile_move as _reconcile_move,
     _remove_owned_tree_at as _remove_owned_tree_at,
@@ -329,7 +330,7 @@ def _install_directory(
     try:
         staged_info = os.lstat(staged)
         staged_identity = (staged_info.st_dev, staged_info.st_ino)
-        if _read_owner_marker(staged, marker_name) != token:
+        if _marker_token(_read_owner_marker(staged, marker_name)) != token:
             raise _changed_target(dest)
     except BaseException:
         _discard_private_directory(staged, token, marker_name)
