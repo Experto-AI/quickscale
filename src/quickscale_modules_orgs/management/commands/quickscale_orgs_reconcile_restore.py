@@ -28,6 +28,8 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from quickscale_core.runtime import redact_database_diagnostics
+
 from quickscale_core.runtime import PurgeAuthorityError
 from quickscale_modules_orgs._restore_reconciliation import (
     RestoreReconciliationReport,
@@ -148,7 +150,9 @@ class Command(BaseCommand):
                     "  Finished: " + _format_time(attempt.finished_at) + " UTC"
                 )
             if attempt.detail:
-                self.stdout.write(f"  Detail: {attempt.detail}")
+                self.stdout.write(
+                    f"  Detail: {redact_database_diagnostics(attempt.detail)}"
+                )
         self.stdout.write(
             "Commit probe: "
             + _PROBE_DESCRIPTIONS.get(report.probe_status, report.probe_status)
