@@ -208,6 +208,7 @@ operation or failed release proof that requires early delivery.
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503, SA397 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | SA505, SA397 | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA505, SA507, SA397 | Optional |
+| SA586 | Harden publication rollback against concurrent replacement | 3 | SA582, SA397 | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
@@ -281,7 +282,7 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
@@ -300,7 +301,8 @@ Next ready work: none ready
 | 3 | SA505+SA582 | in progress; resume from `76650fc2` in `quickscale-wt-track3` | yes: resume note `76650fc2` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
-SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
+SA505 and SA582 are one delivery and close together against criteria frozen on 2026-11-22;
+findings beyond them go to SA586 after release. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
 critical path to SA579 is about eight slots on each of Tracks 1, 3 and 4. Track 4 holds the restore
 path and migration-verification tooling before release. SA564 and SA557 wait for SA581 because all
@@ -805,12 +807,21 @@ docstrings, prose and file names only, never behavior.
   owner can resume. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
   **Progress** Checkpoint `76650fc2` on `wt-track3`, not merged, green: focused checks.
-  **Closure criteria** A retained-stage diagnostic advertises ordinary retry only when the marker
-  records the retained copy's full device and inode, verified against the actual copy; a short or
-  malformed record reports manual inspection instead. The fallback cleanup regressions patch and
-  assert the cleanup consumer's descriptor binding, and the alias-revocation regression makes the
-  descriptor and display paths diverge. Then the clean combined review of `01421590..HEAD` and the
-  task-tier gate pass with the named pre-existing reds excepted.
+  **Threat limit** Covered: an apply, publication or rollback interrupted at any point (crash,
+  signal, cancellation, I/O error) and a competing QuickScale operation on the same project. Out of
+  scope: another process deliberately replacing an entry in the project directory or its staging
+  between an ownership check and the action on it. Cleanup that cannot prove ownership keeps the
+  entry and reports it; it never deletes on an unproven claim.
+  **Closure criteria (frozen 2026-11-22)** Only these block closure. (1) The scope and acceptance
+  above and SA582's. (2) The three items open at `76650fc2`: a retained-stage diagnostic advertises
+  ordinary retry only when the marker records the retained copy's full device and inode, verified
+  against the actual copy, and a short or malformed record reports manual inspection instead; the
+  fallback cleanup regressions patch and assert the cleanup consumer's descriptor binding; the
+  alias-revocation regression makes the descriptor and display paths diverge. (3) The task-tier
+  gate with the named pre-existing reds excepted.
+  **Review rule** One combined Adaptive-mini review of `01421590..HEAD`. A finding blocks only when
+  it falls under the frozen criteria, sits inside the threat limit, and a failing test reproduces
+  it before any fix. Every other finding is recorded under SA586 and does not reopen this task.
   **Resume** Read `git log -1 76650fc2` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
@@ -878,8 +889,10 @@ docstrings, prose and file names only, never behavior.
   clean combined Adaptive-mini review. **Gate** Task tier.
   **Progress** Checkpoint `76650fc2` on `wt-track3`, not merged, green: focused checks; same
   copy-cleanup boundaries as SA505.
-  **Closure criteria** SA505's retry-proof and test-binding criteria and the clean combined review
-  above close SA582 together; the task-tier gate passes with the named pre-existing reds excepted.
+  **Threat limit** SA505's threat limit applies: "competing owner" means a competing QuickScale
+  operation or a target that appears before admission, not a process racing an ownership check.
+  **Closure criteria (frozen 2026-11-22)** SA505's frozen criteria and review rule close SA582
+  together; findings outside them are recorded under SA586.
   **Resume** Read `git log -1 76650fc2` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
@@ -955,6 +968,17 @@ docstrings, prose and file names only, never behavior.
   post-images on resume. Test legacy journals, partial mutation and later user edits. Keep manual
   reconciliation for unknown evidence. **Decision** D2.
   **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** SA505, SA507, SA397.
+
+- [ ] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 3.**
+  After release. **Plan first.** **Ownership** the `_generation_*` publication, rollback and stale
+  cleanup modules in `quickscale_cli/src/quickscale_cli/commands/`. **Scope** Collects what the
+  frozen SA505+SA582 review sets aside: races where another process replaces an entry between an
+  ownership check and the action on it, and any other finding outside those tasks' frozen
+  criteria. The planning cycle reproduces each recorded finding with a failing test, drops the ones
+  that do not reproduce, and weighs each remaining race against the mechanism its fix adds.
+  **Acceptance** Each kept finding has a regression that failed before the fix; cleanup still keeps
+  and reports any entry it cannot prove it owns. **Findings** None recorded yet.
+  **Dependencies** SA582, SA397. **Gate** Task tier.
 
 - [ ] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
   After release. **Plan first:** the planning cycle lists each remaining positional stage, its
