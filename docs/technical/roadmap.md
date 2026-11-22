@@ -295,15 +295,15 @@ Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA542 → SA543 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA575 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after review, serialized queue | — |
+| 1 | SA486 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA542 | in progress in `quickscale-wt-track2` | — | release tier (shared CI) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
-| 4 | SA575 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
