@@ -211,8 +211,10 @@ def _run_shell_command(
         executable = str(command[0]).strip() if command else "command"
         raise _missing_executable_backup_error(executable) from exc
     if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise BackupError(f"Command failed: {' '.join(command)} :: {stderr}")
+        raise BackupError(
+            f"Command failed: {command[0]} (exit {result.returncode}); "
+            "raw diagnostics are withheld."
+        )
 
 
 # ---------------------------------------------------------------------------

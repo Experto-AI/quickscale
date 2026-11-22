@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from quickscale_core.dr_engine.primitives import BackupError
 from quickscale_core.runtime.privilege import privileged_command_environment
+from quickscale_core.runtime.redaction import redact_database_diagnostics
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -421,7 +422,7 @@ def _run_post_restore_migration(
     if completed.returncode != 0:
         raise BackupError(
             f"Post-restore forward migration failed for target {target_identity} "
-            f"(exit {completed.returncode}). Output:\n{output or '<no output>'}"
+            f"(exit {completed.returncode}); raw diagnostics are withheld."
         )
     return output
 
@@ -446,8 +447,10 @@ def _run_post_restore_check(*, target_identity: str) -> str:
             check_stderr.getvalue(),
         )
         raise BackupError(
-            f"Post-restore system check failed for target {target_identity}: {exc}"
-            + (f"\nOutput:\n{output}" if output else "")
+            redact_database_diagnostics(
+                f"Post-restore system check failed for target {target_identity}: {exc}"
+                + (f"\nOutput:\n{output}" if output else "")
+            )
         ) from exc
     return _combined_command_output(
         check_stdout.getvalue(),

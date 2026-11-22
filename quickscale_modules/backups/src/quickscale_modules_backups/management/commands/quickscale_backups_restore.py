@@ -40,7 +40,11 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone as django_timezone
-from quickscale_core.runtime import ADAPTER_FUNCTIONS, mark_maintenance_job
+from quickscale_core.runtime import (
+    ADAPTER_FUNCTIONS,
+    mark_maintenance_job,
+    redact_database_diagnostics,
+)
 
 from quickscale_modules_backups._restore_gate import (
     restore_execution_allowed,
@@ -108,7 +112,7 @@ def _record_restore_failure(artifact: Any, exc: Exception) -> None:
         if artifact.status != BackupArtifact.Status.RESTORING:
             return
         artifact.status = BackupArtifact.Status.FAILED
-        artifact.restore_error = str(exc)
+        artifact.restore_error = redact_database_diagnostics(str(exc))
         artifact.save(
             update_fields=[
                 "status",
@@ -231,7 +235,7 @@ class Command(BaseCommand):
             )
         except Exception as exc:
             _record_restore_failure(artifact, exc)
-            raise CommandError(str(exc)) from exc
+            raise CommandError(redact_database_diagnostics(str(exc))) from None
 
         self.stdout.write(self.style.SUCCESS(result["message"]))
         for warning in result.get("warnings", []):

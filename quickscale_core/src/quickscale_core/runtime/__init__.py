@@ -29,9 +29,10 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.admin`` — the shared Django-admin mixin module admins reuse
   (read-only operational surfaces).  Loaded only when its symbol is requested,
   so a process without Django never imports it.
-* ``runtime.redaction`` — the shared anonymization-redaction helpers and
-  replacement sentinels (Module Conventions rules 47 and 48).  Pure string
-  functions, loaded only when one of their symbols is requested.
+* ``runtime.redaction`` — the shared anonymization-redaction helpers,
+  replacement sentinels, and the raw-diagnostic withholding/safe-message
+  filter used by restore failure output (Module Conventions rules 47 and 48).
+  Pure string functions, loaded only when one of their symbols is requested.
 * ``runtime.seo`` — the one SEO context builder shared by public views and
   sitemaps.  Loaded only when one of its symbols is requested.
 * ``runtime.purge_records`` — the durable organization-purge record surface
@@ -143,6 +144,8 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
     {
         "DELETED_ADDRESS",
         "REDACTED",
+        "redact_addresses",
+        "redact_database_diagnostics",
         "redact_names",
         "replace_address",
     }
@@ -333,6 +336,8 @@ __all__ = [
     # Anonymization redaction helpers and sentinels (from redaction)
     "DELETED_ADDRESS",
     "REDACTED",
+    "redact_addresses",
+    "redact_database_diagnostics",
     "redact_names",
     "replace_address",
     # SEO context builder (from seo)

@@ -1834,7 +1834,8 @@ def test_forward_restore_migration_failure_preserves_target_and_output(
     output = failed.stdout + failed.stderr
     assert "Post-restore forward migration failed" in output
     assert f"{parameters['host']}:{parameters['port']}/{database_name}" in output
-    assert "forward migration exploded" in output
+    assert "raw diagnostics are withheld" in output
+    assert "forward migration exploded" not in output
     assert _table_exists(database_url, "projectapp_projectnote") is True
     assert (
         _migration_recorded(database_url, "projectapp", "0002_projectnote_body")

@@ -687,8 +687,9 @@ class TestExecuteDatabaseRestore:
         message = str(exc_info.value)
         assert "Post-restore forward migration failed" in message
         assert "db.example:5432/appdb" in message
-        assert "permission denied for schema public" in message
-        assert "migration stdout detail" in message
+        assert "raw diagnostics are withheld" in message
+        assert "permission denied for schema public" not in message
+        assert "migration stdout detail" not in message
         assert "secret" not in message
         call_command.assert_not_called()
 
@@ -714,7 +715,7 @@ class TestExecuteDatabaseRestore:
         assert "Post-restore system check failed" in message
         assert "db.example:5432/appdb" in message
         assert "system check exploded" in message
-        assert "system check output detail" in message
+        assert "system check output detail" not in message
         assert "secret" not in message
 
     def test_post_restore_target_reuses_the_restore_guarded_connection(self) -> None:

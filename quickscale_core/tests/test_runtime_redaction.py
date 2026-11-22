@@ -13,6 +13,8 @@ import pytest
 from quickscale_core.runtime import (
     DELETED_ADDRESS,
     REDACTED,
+    redact_addresses,
+    redact_database_diagnostics,
     redact_names,
     replace_address,
 )
@@ -98,3 +100,72 @@ def test_redact_names_is_word_bounded(
     value: str, name: str, username: str, expected: str
 ) -> None:
     assert redact_names(value, name=name, username=username) == expected
+
+
+def test_redact_addresses_replaces_every_complete_address() -> None:
+    assert redact_addresses("Contact test@example.com now") == "Contact [redacted] now"
+    assert redact_addresses("no address here") == "no address here"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            'Command failed: pg_restore --single-transaction :: DETAIL: Key (username)=(rowan) already exists. Contact rowan@example.com. COPY quickscale_auth_user, line 1, column last_name: "Recoverable"',
+            "Command failed: pg_restore --single-transaction",
+        ),
+        (
+            "Post-restore forward migration failed for target db (exit 1); raw diagnostics are withheld.",
+            "Post-restore forward migration failed for target db (exit 1); raw diagnostics are withheld.",
+        ),
+        (
+            "Snapshot 'snapshot-1' is missing its authoritative restore file metadata.",
+            "Snapshot 'snapshot-1' is missing its authoritative restore file metadata.",
+        ),
+        (
+            "Backend container is not running. Start services with 'quickscale up' first.",
+            "Backend container is not running. Start services with 'quickscale up' first.",
+        ),
+        (
+            "System check identified some issues:\nERRORS:\nquickscale_orgs.E005: pending replay marker",
+            "System check identified some issues:\nERRORS:\nquickscale_orgs.E005: pending replay marker",
+        ),
+        (
+            "CommandError: DR adapter 'execute_database_restore' failed: Post-restore forward migration failed for target db (exit 1); raw diagnostics are withheld.",
+            "CommandError: DR adapter 'execute_database_restore' failed: Post-restore forward migration failed for target db (exit 1); raw diagnostics are withheld.",
+        ),
+        (
+            'pg_restore: error: ERROR: duplicate key value violates unique constraint "auth_user_username_key"\nDETAIL: Key (username)=(rowan) already exists.',
+            "[redacted]",
+        ),
+        (
+            "DETAIL: Key (username)=(rowan) already exists.\nWARNING: rowan\nCommand was: INSERT INTO auth_user (username) VALUES ('rowan')",
+            "[redacted]",
+        ),
+        (
+            'COPY quickscale_auth_user, line 1, column last_name: "Recoverable"',
+            "[redacted]",
+        ),
+        (
+            "Failing row contains (1, rowan,\nrowan@example.com).",
+            "[redacted]",
+        ),
+        (
+            'Traceback (most recent call last):\n  File "task.py", line 1, in <module>\ndjango.db.utils.IntegrityError: duplicate key value violates unique constraint "auth_user_username_key"',
+            "[redacted]",
+        ),
+        (
+            "Contact rowan@example.com for details.",
+            "[redacted]",
+        ),
+        (
+            'ERROR: relation "auth_user" does not exist',
+            "[redacted]",
+        ),
+        ("", ""),
+    ],
+)
+def test_redact_database_diagnostics_keeps_only_safe_messages(
+    value: str, expected: str
+) -> None:
+    assert redact_database_diagnostics(value) == expected

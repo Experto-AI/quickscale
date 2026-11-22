@@ -397,7 +397,7 @@ The operator MUST be told that the restore can bring back organizations deleted 
 recovery point. A separate copy of every purge record is optional. Each recovery plan MUST
 define a frequent backup schedule based on its acceptable data-loss window and include
 event-driven backups, including a capture after a completed organization purge. Use the
-existing backup workflow for those captures.
+existing backup workflow for those captures. A restore MUST bring back account data as held in the selected backup and MUST NOT replay account deletion or anonymization completed after that recovery point; the operator MUST accept that recovery point for account data, every recorded organization purge MUST still be replayed under the rule above, and operator-facing restore records MUST NOT contain an account's email address, username or display name. QuickScale MUST NOT include raw `pg_dump`/`pg_restore` child diagnostics in operator output or persisted records; it MUST report the stage, exit status and recovery-point identity, MAY retain QuickScale-authored preflight and system-check messages with email addresses redacted, and the documented read-only checks carry the detailed diagnosis.
 
 **Interrupted restore recovery.** QuickScale MUST provide a documented, operator-run check and
 reconciliation tool. The tool MAY clear the deploy-blocking replay marker under the target

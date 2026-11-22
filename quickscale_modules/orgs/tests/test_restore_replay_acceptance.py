@@ -9,13 +9,17 @@ the media-sync path still refuses an unreconciled recovery point.  The file
 journal is retired and the database history is the sole authority.
 
 The acceptance is deliberately split into the refusal scenario, the
-unavailable-history scenario, and the in-place restore re-application.  Each
-uses its own temporary project, media root and backup directory, and the real
-organization purge command with the suite's local default storage.
+unavailable-history scenario, the in-place restore re-application, and the
+account-data reversion that accompanies a replayed purge.  Each uses its own
+temporary project, media root and backup directory, and the real organization
+purge command with the suite's local default storage.
 """
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -33,6 +37,7 @@ import psycopg2
 import pytest
 from psycopg2 import sql
 from django.apps import apps
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import DatabaseError, connections, transaction
@@ -64,6 +69,7 @@ from quickscale_core.runtime import (
     PurgeAuthorityError,
     lifecycle_lease,
 )
+from quickscale_modules_auth._anonymization import anonymize_account
 from quickscale_modules_orgs._purge_history import (
     _PRESERVED_TABLE_MIGRATIONS,
     _PURGE_HISTORY_MIGRATIONS,
@@ -162,6 +168,20 @@ def _successful_dump_runner(
     )
 
 
+def _real_dump_runner(
+    command: list[str],
+    *,
+    env: dict[str, str] | None = None,
+) -> None:
+    """Run the real pg_dump command so the capture stores a real archive."""
+    subprocess.run(
+        command,
+        env={**os.environ, **(env or {})},
+        check=True,
+        capture_output=True,
+    )
+
+
 def _set_privileged_backup_url(monkeypatch: pytest.MonkeyPatch) -> None:
     """Point the capture's role check at the suite's PostgreSQL superuser.
 
@@ -192,7 +212,7 @@ def _connection_parameters() -> tuple[str, str]:
 
 
 @contextmanager
-def _source_database() -> Iterator[tuple[str, str]]:
+def _source_database(*, owner: str = "postgres") -> Iterator[tuple[str, str]]:
     """Create and drop a scratch source database beside the suite's database."""
     host, port = _connection_parameters()
     database_name = f"qs_cross_source_{uuid.uuid4().hex[:12]}"
@@ -206,11 +226,11 @@ def _source_database() -> Iterator[tuple[str, str]]:
     try:
         with admin.cursor() as cursor:
             cursor.execute(
-                sql.SQL("CREATE DATABASE {} OWNER postgres").format(
-                    sql.Identifier(database_name)
+                sql.SQL("CREATE DATABASE {} OWNER {}").format(
+                    sql.Identifier(database_name), sql.Identifier(owner)
                 )
             )
-        yield database_name, f"postgresql://postgres@{host}:{port}/{database_name}"
+        yield database_name, f"postgresql://{owner}@{host}:{port}/{database_name}"
     finally:
         with admin.cursor() as cursor:
             cursor.execute(
@@ -302,13 +322,14 @@ def _capture(
     superuser: object,
     *,
     now: datetime,
+    shell_runner: ShellCommandRunner = _successful_dump_runner,
 ) -> tuple[Any, Any]:
     """Capture a real local recovery point and return its artifact and snapshot."""
     artifact = create_backup(
         initiated_by=superuser,
         trigger="manual",
         policy=_backup_policy(backup_directory),
-        shell_runner=cast(ShellCommandRunner, _successful_dump_runner),
+        shell_runner=cast(ShellCommandRunner, shell_runner),
         now=now,
     )
     snapshot = get_authoritative_snapshot_for_artifact(artifact)
@@ -558,6 +579,263 @@ def test_in_place_restore_reapplies_the_database_purge_history(
         assert restored_history.completed_at == completed_at
         assert Organization.objects.filter(pk=unrelated.pk).exists()
         assert all(path.exists() for path in unrelated_media.values())
+
+
+def test_in_place_restore_replays_the_purge_but_restores_backup_account_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A pre-anonymization capture restores the account while the purge replays.
+
+    The account tables are dump-included and the purge-history table is
+    dump-excluded, so a restore replaces the anonymized account with the
+    backup's row and then re-applies the recorded organization purge. The
+    simulated executor writes exactly the rows that asymmetry preserves.
+    """
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, unrelated, _, _ = _seed_organizations_and_media(media_root)
+        user_model = get_user_model()
+        subject = user_model.objects.create_user(
+            username="restore-account-rowan",
+            email="rowan.recoverable@example.com",
+            password="RecoverablePass123!",
+            first_name="Rowan",
+            last_name="Recoverable",
+        )
+        subject.last_login = timezone.now() - timedelta(days=1)
+        subject.save(update_fields=["last_login"])
+        captured = {
+            "username": subject.username,
+            "email": subject.email,
+            "first_name": subject.first_name,
+            "last_name": subject.last_name,
+            "is_active": subject.is_active,
+            "password": subject.password,
+            "last_login": subject.last_login,
+        }
+        preserved_tables = set(registered_purge_history_tables()) | set(
+            registered_dump_excluded_tables()
+        )
+        assert OrganizationPurgeHistory._meta.db_table in preserved_tables
+        assert user_model._meta.db_table not in preserved_tables
+
+        artifact, snapshot = _capture(
+            backup_directory,
+            superuser,
+            now=timezone.now(),
+            shell_runner=_real_dump_runner,
+        )
+        archive_path = Path(snapshot.local_root_path) / "database" / artifact.filename
+        listing = subprocess.run(
+            ["pg_restore", "--list", str(archive_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        assert user_model._meta.db_table in listing
+        assert OrganizationPurgeHistory._meta.db_table not in listing
+
+        restored_target: dict[str, Any] = {}
+
+        anonymize_account(
+            subject,
+            captured["email"],
+            f"{captured['first_name']} {captured['last_name']}",
+            captured["username"],
+            email_verified=True,
+        )
+        subject.refresh_from_db()
+        assert subject.email != captured["email"]
+        assert subject.is_active is False
+
+        _purge(organization)
+        history = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        purge_id = history.purge_id
+        completed_at = history.completed_at
+
+        def archive_runner(
+            command: list[str],
+            *,
+            env: dict[str, str] | None = None,
+        ) -> None:
+            """Run the emitted pg_restore against a disposable target.
+
+            The command is the shipped engine's exact argv, rewritten only to
+            point at the scratch target.  The account row is read back from that
+            target, so an omitted table, a wrong archive, a table filter or a
+            schema-only command fails here.
+            """
+            rewritten = list(command)
+            forbidden_short = {"-t", "-T", "-s", "-n", "-a"}
+            assert not any(
+                flag in forbidden_short
+                or flag.startswith(
+                    ("--schema", "--table", "--exclude-table", "--data-only")
+                )
+                for flag in rewritten
+            )
+            local_archive = Path(rewritten[-1])
+            assert hashlib.sha256(local_archive.read_bytes()).hexdigest() == (
+                hashlib.sha256(archive_path.read_bytes()).hexdigest()
+            )
+            dbname_index = rewritten.index("--dbname")
+            rewritten[dbname_index + 1] = scratch_database_name
+            subprocess.run(
+                rewritten,
+                env={**os.environ, **(env or {})},
+                check=True,
+                capture_output=True,
+            )
+            with psycopg2.connect(scratch_database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        sql.SQL(
+                            "SELECT username, email, first_name, last_name, "
+                            "is_active, password, last_login FROM {} WHERE id = %s"
+                        ).format(sql.Identifier(user_model._meta.db_table)),
+                        (subject.pk,),
+                    )
+                    archived_row = cursor.fetchone()
+                    cursor.execute(
+                        sql.SQL("SELECT id, name, slug FROM {} WHERE id = %s").format(
+                            sql.Identifier(Organization._meta.db_table)
+                        ),
+                        (organization.pk,),
+                    )
+                    archived_organization = cursor.fetchone()
+                    cursor.execute(
+                        "SELECT to_regclass(%s)",
+                        (OrganizationPurgeHistory._meta.db_table,),
+                    )
+                    assert cursor.fetchone() == (None,)
+            assert archived_row is not None
+            assert archived_organization is not None
+            assert archived_organization[0] == organization.pk
+            archived_account = dict(
+                zip(
+                    (
+                        "username",
+                        "email",
+                        "first_name",
+                        "last_name",
+                        "is_active",
+                        "password",
+                        "last_login",
+                    ),
+                    archived_row,
+                    strict=True,
+                )
+            )
+            assert archived_account == captured
+            restored_target["account"] = archived_account
+            OrganizationTombstone.objects.filter(
+                organization_id=organization.pk
+            ).delete()
+            Organization.objects.create(
+                pk=archived_organization[0],
+                name=archived_organization[1],
+                slug=archived_organization[2],
+            )
+            user_model.objects.filter(pk=subject.pk).update(**archived_account)
+
+        with _source_database(
+            owner=str(connections["default"].settings_dict["USER"])
+        ) as (scratch_database_name, scratch_database_url):
+            with _patched_restore_target() as persist, caplog.at_level(logging.INFO):
+                result = restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    allow_restore=True,
+                    shell_runner=archive_runner,
+                )
+
+        archived_account = restored_target["account"]
+        assert result.executed is True
+        persist.assert_called_once()
+        assert "purge_history_reapplied" in {
+            warning.code for warning in result.warnings
+        }
+        assert not Organization.objects.filter(pk=organization.pk).exists()
+        assert OrganizationTombstone.objects.filter(
+            organization_id=organization.pk
+        ).exists()
+        restored_history = OrganizationPurgeHistory.objects.get(
+            organization_id=organization.pk,
+        )
+        assert restored_history.purge_id == purge_id
+        assert restored_history.completed_at == completed_at
+        assert Organization.objects.filter(pk=unrelated.pk).exists()
+
+        subject.refresh_from_db()
+        for field, value in archived_account.items():
+            assert getattr(subject, field) == value, field
+
+        operator_output = "\n".join(
+            [
+                result.message,
+                *(warning.message for warning in result.warnings),
+                *(str(warning.details) for warning in result.warnings),
+                caplog.text,
+                _reconcile_command(),
+            ]
+        )
+        for identifier in (
+            captured["email"],
+            captured["username"],
+            f"{captured['first_name']} {captured['last_name']}",
+        ):
+            assert identifier not in operator_output
+
+
+def test_failed_restore_report_redacts_subject_values(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """The persisted attempt detail and its report carry no subject values."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+
+        def failing_runner(
+            command: list[str],
+            *,
+            env: dict[str, str] | None = None,
+        ) -> None:
+            del command, env
+            raise BackupError(
+                "Command failed: pg_restore --single-transaction :: "
+                "DETAIL: Key (username)=(rowan) already exists. "
+                "Contact rowan@example.com. "
+                'COPY quickscale_auth_user, line 1, column last_name: "Recoverable"'
+            )
+
+        with _patched_restore_target():
+            with pytest.raises(BackupError, match="Key"):
+                restore_backup_artifact(
+                    artifact,
+                    confirmation=artifact.filename,
+                    allow_restore=True,
+                    shell_runner=failing_runner,
+                )
+
+        report = _reconcile_command()
+        assert "Command failed" in report
+        assert "rowan" not in report
+        assert "Recoverable" not in report
 
 
 def test_cross_database_restore_applies_the_source_purge_history(
@@ -2245,6 +2523,47 @@ def test_reconcile_restore_refuses_a_retry_chain_after_a_committed_attempt(
 
         assert _restore_check_ids() == ("quickscale_orgs.E005",)
         assert OrganizationRestoreAttempt.objects.count() == 2
+
+
+def test_reconciliation_report_redacts_a_legacy_attempt_detail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """An attempt stored by an earlier build cannot expose row values."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        media_root,
+        backup_directory,
+    ):
+        organization, _, _, _ = _seed_organizations_and_media(media_root)
+        artifact, _ = _capture(backup_directory, superuser, now=timezone.now())
+        _purge(organization)
+        _run_failed_restore_with_probe(artifact)
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        long_detail = (
+            "Post-restore forward migration failed for target db (exit 1). Output:\n"
+            "Traceback (most recent call last):\n"
+            + "".join(
+                f'  File "task_{index}.py", line {index}, in step\n'
+                for index in range(300)
+            )
+            + 'django.db.utils.IntegrityError: duplicate key value violates unique constraint "auth_user_username_key"\n'
+            "DETAIL: Key (username)=(rowan) already exists.\n"
+            'Command was: ALTER TABLE auth_user ADD CONSTRAINT "auth_user_username_key" UNIQUE (username);\n'
+        )
+        OrganizationRestoreAttempt.objects.filter(
+            attempt_id=attempt.attempt_id,
+        ).update(detail=long_detail)
+
+        report = _reconcile_command()
+
+        assert "Post-restore forward migration failed" in report
+        assert "Traceback" not in report
+        assert 'File "' not in report
+        assert "DETAIL:" not in report
+        assert "rowan" not in report
 
 
 @contextmanager

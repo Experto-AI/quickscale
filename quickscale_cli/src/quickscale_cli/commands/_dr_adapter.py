@@ -17,6 +17,7 @@ from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
 import quickscale_core.dr_engine.primitives as _primitives
 import quickscale_cli.utils.project_manager as _project_manager
+from quickscale_core.runtime import redact_database_diagnostics
 
 
 def _call_adapter(
@@ -58,13 +59,14 @@ def _call_adapter(
                 f"DR adapter '{function_name}' returned invalid JSON."
             ) from exc
 
-    error_output = _primitives._redact_database_connection_urls(
-        (result.stderr or result.stdout or "unknown error").strip()
-    )
-    if "No such container" in error_output or "is not running" in error_output:
+    raw_output = (result.stderr or result.stdout or "unknown error").strip()
+    if "No such container" in raw_output or "is not running" in raw_output:
         raise click.ClickException(
             "Backend container is not running. Start services with 'quickscale up' first."
         )
+    error_output = redact_database_diagnostics(
+        _primitives._redact_database_connection_urls(raw_output)
+    )
     raise click.ClickException(f"DR adapter '{function_name}' failed: {error_output}")
 
 

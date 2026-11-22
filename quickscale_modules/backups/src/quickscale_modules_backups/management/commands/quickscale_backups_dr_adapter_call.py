@@ -20,7 +20,11 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import ADAPTER_FUNCTIONS, mark_maintenance_job
+from quickscale_core.runtime import (
+    ADAPTER_FUNCTIONS,
+    mark_maintenance_job,
+    redact_database_diagnostics,
+)
 
 from quickscale_modules_backups._restore_gate import (
     restore_execution_allowed,
@@ -131,6 +135,7 @@ class Command(BaseCommand):
         try:
             result = func(**kwargs)
         except Exception as exc:
-            raise CommandError(f"DR adapter '{function_name}' failed: {exc}") from exc
+            message = f"DR adapter '{function_name}' failed: {exc}"
+            raise CommandError(redact_database_diagnostics(message)) from None
 
         self.stdout.write(json.dumps(result, indent=2, sort_keys=True, default=str))

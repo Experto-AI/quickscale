@@ -24,6 +24,7 @@ from quickscale_core.dr_engine.primitives import (
     _redact_database_connection_urls,
 )
 from quickscale_core._purge_authority_types import PurgeAuthorityError
+from quickscale_core.runtime.redaction import redact_database_diagnostics
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
     RestoreAttempt,
@@ -41,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 #: The longest failure detail an owner stores for an attempt.  The detail is a
 #: diagnostic, never a recovery decision, and the redaction pass has already
-#: removed database URLs from it.
+#: removed database URLs and raw child diagnostics from it.
 _RESTORE_ATTEMPT_DETAIL_LIMIT = 2000
 
 
@@ -114,7 +115,7 @@ def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str
     record it; nothing here clears the marker.  A recording failure logs a
     warning and returns a note for the original restore error.
     """
-    detail = _redact_database_connection_urls(str(error))[
+    detail = _redact_database_connection_urls(redact_database_diagnostics(str(error)))[
         :_RESTORE_ATTEMPT_DETAIL_LIMIT
     ]
     try:

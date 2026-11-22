@@ -4,7 +4,10 @@ The account-anonymization handlers rewrite a person's identity inside stored
 text and provider payloads.  They all need the same complete-address matcher,
 the same word-bounded name matcher, and the same replacement sentinels, so
 those live here and are re-exported through the ``quickscale_core.runtime``
-facade (Module Conventions rules 47 and 48).
+facade (Module Conventions rules 47 and 48).  The same address matcher and a
+safe-message filter serve operator-facing restore output: raw ``pg_dump`` and
+``pg_restore`` child diagnostics are not retained, and only QuickScale-authored
+stage, preflight and system-check lines survive.
 
 The helpers are pure string functions with no Django dependency: a module that
 only scrubs text does not need the ORM to import them.
@@ -14,7 +17,14 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["DELETED_ADDRESS", "REDACTED", "redact_names", "replace_address"]
+__all__ = [
+    "DELETED_ADDRESS",
+    "REDACTED",
+    "redact_addresses",
+    "redact_database_diagnostics",
+    "redact_names",
+    "replace_address",
+]
 
 #: Replaces one name or username inside stored text or a provider payload.
 REDACTED = "[redacted]"
@@ -30,6 +40,34 @@ _ADDRESS_PATTERN = re.compile(
 
 #: Quote delimiters an address is commonly wrapped in inside free text.
 _QUOTE_CHARS = "'\""
+
+#: A raw child-output line: its block and continuations are never retained.
+_RAW_PREFIX = re.compile(
+    r"(?i)^(?:"
+    r"pg_restore:|pg_dump:|psql:|ERROR:|WARNING:|NOTICE:|INFO:|"
+    r"DETAIL:|HINT:|CONTEXT:|COPY |Failing row contains|LINE \d+:|QUERY:|"
+    r"STATEMENT:|Command was:|Traceback \(|  File \"|    |"
+    r"[A-Za-z_][\w.]*\.(?:Error|Exception):"
+    r")"
+)
+#: A QuickScale-authored line: a stage, preflight refusal, transport
+#: classification, system-check result or check identifier.
+_QUICK_PREFIX = re.compile(
+    r"(?i)^(?:"
+    r"Post-restore|Unable|Command failed:|DR adapter|"
+    r"The |A |An |This |Snapshot|Backend|No such container|Error response|"
+    r"System check identified|SystemCheckError:|ERRORS:|WARNINGS:|CommandError:|"
+    r"Restore|Warning \[|Saved|Open|"
+    r"[A-Za-z_]\w*\.[A-Za-z]\w*:"
+    r")"
+)
+
+#: An inline value-bearing block after a safe prefix.  The prefix is retained
+#: and the raw remainder is not.
+_INLINE_RAW_MARKER = re.compile(
+    r"(?i)\s(?:DETAIL:|HINT:|CONTEXT:|COPY |Failing row contains|"
+    r"Command was:|STATEMENT:|QUERY:)"
+)
 
 
 def DELETED_ADDRESS(pk: object) -> str:
@@ -63,6 +101,58 @@ def replace_address(value: str, *, address: str, replacement: str) -> str:
         return f"{prefix}{replacement}"
 
     return _ADDRESS_PATTERN.sub(replace, value)
+
+
+def redact_addresses(value: str) -> str:
+    """Replace every complete email address in *value* with ``REDACTED``."""
+    return _ADDRESS_PATTERN.sub(REDACTED, value)
+
+
+def _line_ending(line: str) -> str:
+    """Return the line's trailing newline, if any."""
+    return line[len(line.rstrip("\r\n")) :]
+
+
+def redact_database_diagnostics(value: str) -> str:
+    """Keep only QuickScale-authored restore messages and redact addresses.
+
+    Raw ``pg_dump``/``pg_restore`` child output is never retained: a raw
+    ``ERROR``, ``DETAIL``, ``COPY``, failing-row, traceback or SQL statement
+    line is dropped whole, so a multiline or quoted restored value cannot
+    reach an operator or a stored record.  A recognized stage, preflight,
+    transport or system-check line is retained; a `` :: `` child suffix and an
+    inline value-bearing block are cut off, and every email address is
+    replaced.  A failed child therefore reports its stage, exit status and
+    recovery-point identity, while the documented read-only checks carry the
+    detailed diagnosis.
+    """
+    retained: list[str] = []
+    raw_block = False
+    for line in value.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if not stripped:
+            continue
+        if _RAW_PREFIX.match(stripped):
+            raw_block = True
+            continue
+        if raw_block:
+            if not _QUICK_PREFIX.match(stripped):
+                continue
+            raw_block = False
+        if not _QUICK_PREFIX.match(stripped):
+            continue
+        ending = _line_ending(line)
+        body = line[: len(line) - len(ending)]
+        if " :: " in body:
+            body = body.split(" :: ", 1)[0]
+        marker = _INLINE_RAW_MARKER.search(body)
+        if marker is not None:
+            body = body[: marker.start()]
+        retained.append(f"{redact_addresses(body)}{ending}")
+    text = "".join(retained)
+    if not text and value.strip():
+        return REDACTED
+    return text
 
 
 def redact_names(value: str, *, name: str = "", username: str = "") -> str:

@@ -376,6 +376,20 @@ Record the target service and environment, the source database name, the artifac
 and SHA-256, the snapshot ID, the capture time, the validation result, the rollback point, and
 the maintenance start and end. A restore without a named rollback owner is not an M5 restore.
 
+A restore also brings back account data as held in the selected restore artifact. This is the
+account state of the artifact selected for the restore, separately from the fallback rollback
+point recorded above. Account deletion or anonymization completed after that artifact's recovery
+point is not replayed, so the restored database carries those accounts as the backup captured
+them; record that consequence when the rollback owner accepts the selected artifact's recovery
+point. Every recorded organization purge is still replayed. Keep account identifiers out of the
+maintenance record, command transcripts and change tickets: record the recovery point, artifact
+and organization-level effects, never an account's email address, username or display name.
+QuickScale withholds raw `pg_dump`/`pg_restore` child diagnostics from operator output and
+persisted records; it reports the stage and exit status and keeps QuickScale-authored preflight
+and system-check messages with email addresses redacted. Run the read-only reconciliation report
+for detail and never paste raw child output into the record. See the
+[DR policy](../technical/decisions.md#backup-artifact-format-f5--m10).
+
 ### Before the window: prove the rollback point
 
 1. Capture immediately before the window, or identify the latest verified artifact:
