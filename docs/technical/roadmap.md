@@ -301,7 +301,7 @@ Next ready work: SA543 (Track 2)
 |---|---|---|---|---|---|---|
 | 1 | SA486 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after review, serialized queue | — |
 | 2 | SA543 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA505+SA582 | in progress; partial merged at `4723c2df` | — | open findings F-017–F-025; next base `4723c2df..HEAD` | after a clean combined review | — |
+| 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
@@ -886,9 +886,14 @@ docstrings, prose and file names only, never behavior.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  **Status** In progress. The narrowed SA505 delta and the partial SA582 delivery are merged into
-  `v90` at `4723c2df`; the round-5 fixes (F-025, F-028–F-030) remain unreviewed. Keep SA505 and
-  SA582 open until one clean combined Adaptive-mini review; see SA582's handoff.
+  **Progress** Checkpoint `dd183260` on `wt-track3`, not merged, green: focused checks.
+  **Closure criteria** An interrupted regular-file copy rollback leaves no retry-blocking
+  `.qs-copy-*` at its close, handoff and unlink boundaries, does not swallow a failed cleanup,
+  preserves the backup and foreign entries, and ordinary retry admission passes; the clean
+  combined review of `01421590..HEAD` passes; the task-tier gate passes with the named pre-existing
+  reds excepted.
+  **Resume** Read `git log -1 dd183260` first. The next delivery reviews `01421590..HEAD` as one
+  delta, checkpoint included.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
   Before migration. **Ownership** deployment_commands.py and CLI vintage adoption lock. **Scope and
@@ -952,16 +957,12 @@ docstrings, prose and file names only, never behavior.
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
   port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
   clean combined Adaptive-mini review. **Gate** Task tier.
-  **Handoff** In progress; partial delivery merged into `v90` at `4723c2df`. Open findings:
-  F-017 directory/symlink rollback records a replacement's identity.
-  F-020 cancellation after a successful directory install can leave it untracked.
-  F-021 force rollback deletes late files inside a moved tree.
-  F-022 lock verification can accept a detached lock descriptor.
-  F-023 the fresh lock can be unreachable between context clearing and local adoption.
-  F-024 restoring a populated 0555 directory fails or loses mode.
-  F-025 a completed move interrupted before recording leaves a staged tree and a restore collision.
-  The next review base is `4723c2df..HEAD`; the next cycle writes one reproduction test per finding
-  and fixes only the ones that fail.
+  **Progress** Checkpoint `dd183260` on `wt-track3`, not merged, green: focused checks.
+  **Closure criteria** The regular-file copy interruption boundary and clean combined review above
+  close SA505 and SA582 together; the task-tier gate passes with the named pre-existing reds
+  excepted.
+  **Resume** Read `git log -1 dd183260` first. The next delivery reviews `01421590..HEAD` as one
+  delta, checkpoint included.
 
 #### Post-release audit work
 
