@@ -15,3 +15,4 @@ WS_SRC_ui := quickscale_ui/src
 WS_TESTS_ui := quickscale_ui/tests
 WS_SRC_ALL := quickscale/src quickscale_core/src quickscale_cli/src quickscale_devtools/src quickscale_ui/src
 WS_TEST_ALL := quickscale_core/tests quickscale_cli/tests quickscale_ui/tests
+WS_RELEASE_DIRS := quickscale_core quickscale_ui quickscale_cli quickscale

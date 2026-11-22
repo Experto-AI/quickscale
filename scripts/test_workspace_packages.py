@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,6 +30,12 @@ RELEASE_STATIONS: tuple[str, ...] = (
 )
 # Stations still to move onto the roster.  SA430 emptied this tuple.
 PENDING_STATIONS: tuple[str, ...] = ()
+# The Make full build is a membership-bearing station, but only its membership
+# recipes carry a package set: the per-package lint, typecheck and test lanes
+# legitimately name one package per branch.  Guard those recipes, not the whole
+# file.
+MAKE_STATION = "Makefile"
+MAKE_MEMBERSHIP_TARGETS: tuple[str, ...] = ("build", "clean")
 _IDENTIFIER_RE_CACHE: dict[str, re.Pattern[str]] = {}
 # The generated E2E trigger-path allowlist in .github/workflows/e2e.yml
 # lists file paths, not distributions, and the generation gate owns that one
@@ -213,6 +224,307 @@ def test_dropping_a_release_entry_removes_it_from_the_export() -> None:
     assert "quickscale-ui" not in roster.release_distributions(packages)
     assert "./quickscale_ui/coverage.xml" not in roster.coverage_report_paths(packages)
     assert "quickscale_ui" not in roster.render_release_shell("name", packages)
+
+
+def _make_target_recipe(text: str, target: str) -> str:
+    """Return *target*'s recipe lines, stopping at the next top-level line."""
+    lines = text.splitlines()
+    start = next(
+        (index for index, line in enumerate(lines) if line.rstrip() == f"{target}:"),
+        None,
+    )
+    assert start is not None, f"Makefile has no {target} target"
+    recipe: list[str] = []
+    for line in lines[start + 1 :]:
+        if line and not line.startswith("\t"):
+            break
+        recipe.append(line)
+    return "\n".join(recipe)
+
+
+def _make_release_directories(packages: tuple[roster.Package, ...]) -> tuple[str, ...]:
+    """Return the release directories the generated include dispatches over."""
+    include = roster.render_make_include(packages)
+    line = next(
+        (line for line in include.splitlines() if line.startswith("WS_RELEASE_DIRS :=")),
+        None,
+    )
+    assert line is not None, "generated include has no release dispatch"
+    return tuple(line.split(":=", 1)[1].split())
+
+
+def _release_export(registry: Path, *arguments: str) -> str:
+    """Run the release export the peer build stations consume for *registry*."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(roster.ROOT / "scripts/workspace_packages.py"),
+            "--registry",
+            str(registry),
+            *arguments,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout
+
+
+def _disposable_make_workspace(
+    tmp_path: Path,
+    packages: tuple[roster.Package, ...],
+    *,
+    failing_rm: bool = False,
+) -> tuple[Path, Path, dict[str, str]]:
+    """Build a throwaway tree that runs the real Make build against *packages*."""
+    workspace = tmp_path / "workspace"
+    scripts = workspace / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(roster.ROOT / "Makefile", workspace / "Makefile")
+    for entry in (roster.ROOT / "scripts").iterdir():
+        (scripts / entry.name).symlink_to(entry)
+    (scripts / "build_core_wheel.sh").unlink()
+    (scripts / "build_core_wheel.sh").write_text(
+        '#!/bin/sh\nprintf "CORE\\n" >> "$BUILD_LOG"\n', encoding="utf-8"
+    )
+    (scripts / "build_core_wheel.sh").chmod(0o755)
+    (scripts / "workspace_packages.mk").unlink()
+    (scripts / "workspace_packages.mk").write_text(
+        roster.render_make_include(packages), encoding="utf-8"
+    )
+    for package in packages:
+        (workspace / package.name / "dist").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    poetry = bin_dir / "poetry"
+    poetry.write_text(
+        '#!/bin/sh\nprintf "POETRY %s\\n" "$(basename "$PWD")" >> "$BUILD_LOG"\n',
+        encoding="utf-8",
+    )
+    poetry.chmod(0o755)
+    if failing_rm:
+        rm = bin_dir / "rm"
+        rm.write_text(
+            '#!/bin/sh\nprintf "RM %s\\n" "$*" >> "$BUILD_LOG"\n'
+            'case "$*" in *quickscale_core*) exit 1;; *) exit 0;; esac\n',
+            encoding="utf-8",
+        )
+        rm.chmod(0o755)
+    log = tmp_path / "build.log"
+    return (
+        workspace,
+        log,
+        os.environ
+        | {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PYTHON": sys.executable,
+            "BUILD_LOG": str(log),
+        },
+    )
+
+
+def _run_make(
+    workspace: Path, environment: dict[str, str], *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["make", *arguments, f"PYTHON={sys.executable}"],
+        cwd=workspace,
+        env={**environment, "MAKEFLAGS": "", "MFLAGS": "", "GNUMAKEFLAGS": ""},
+        capture_output=True,
+        text=True,
+    )
+
+
+def _prepare_packages(registry: Path) -> tuple[str, ...]:
+    """Return the publish-preparation package list for *registry* in an isolated process."""
+    program = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {str(roster.ROOT / 'scripts')!r})\n"
+        "import workspace_packages\n"
+        "original = workspace_packages.load_packages\n"
+        f"workspace_packages.load_packages = lambda: original(Path({str(registry)!r}))\n"
+        "import prepare_publish\n"
+        "print(' '.join(prepare_publish.DEFAULT_PACKAGES))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return tuple(result.stdout.split())
+
+
+def _assert_release_dists_cleared(workspace: Path, packages: tuple[roster.Package, ...]) -> None:
+    release = set(roster.release_directories(packages))
+    for package in packages:
+        dist = workspace / package.name / "dist"
+        if package.name in release:
+            assert not dist.exists(), package.name
+        else:
+            assert dist.is_dir(), package.name
+
+
+def _seed_dists(workspace: Path, packages: tuple[roster.Package, ...]) -> None:
+    for package in packages:
+        (workspace / package.name / "dist").mkdir(parents=True, exist_ok=True)
+
+
+def test_make_include_release_dispatch_matches_the_roster() -> None:
+    """The full build reads the same ordered directories as every release station."""
+    assert _make_release_directories(roster.load_packages()) == roster.release_directories()
+
+
+def test_fixture_distribution_joins_and_leaves_the_full_build_dispatch(
+    tmp_path: Path,
+) -> None:
+    """Adding or removing a roster member changes every full build entry together."""
+    document = _registry_document()
+    document["packages"]["roots"].append(
+        {
+            "name": "quickscale_fixture",
+            "distribution": "quickscale-fixture",
+            "release_order": 15,
+            "section": "fixture",
+            "source": "quickscale_fixture/src",
+            "tests": None,
+            "version_file": None,
+            "version_style": None,
+            "excluded_from": {},
+        }
+    )
+    registry = tmp_path / "gate_registry.json"
+    registry.write_text(json.dumps(document), encoding="utf-8")
+    packages = roster.load_packages(registry)
+    expected = (
+        "quickscale_core",
+        "quickscale_fixture",
+        "quickscale_ui",
+        "quickscale_cli",
+        "quickscale",
+    )
+    assert roster.release_directories(packages) == expected
+    assert _make_release_directories(packages) == expected
+    assert tuple(roster.render_release_shell("name", packages).split()) == expected
+    assert tuple(json.loads(roster.render_release_json(packages))["release"]) == expected
+    assert tuple(_release_export(registry, "--format=shell").split()) == expected
+    assert tuple(json.loads(_release_export(registry, "--format=json"))["release"]) == expected
+    assert _prepare_packages(registry) == expected
+
+    workspace, log, environment = _disposable_make_workspace(tmp_path, packages)
+    result = _run_make(workspace, environment, "build")
+    assert result.returncode == 0, result.stderr
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        "CORE",
+        "POETRY quickscale_fixture",
+        "POETRY quickscale_ui",
+        "POETRY quickscale_cli",
+        "POETRY quickscale",
+    ]
+    _assert_release_dists_cleared(workspace, packages)
+    _seed_dists(workspace, packages)
+    cleaned = _run_make(workspace, environment, "clean")
+    assert cleaned.returncode == 0, cleaned.stderr
+    _assert_release_dists_cleared(workspace, packages)
+
+    removed_document = _registry_document()
+    for root in removed_document["packages"]["roots"]:
+        if root["name"] == "quickscale_ui":
+            root["release_order"] = None
+    removed_registry = tmp_path / "gate_registry_without_kit.json"
+    removed_registry.write_text(json.dumps(removed_document), encoding="utf-8")
+    remaining = roster.load_packages(removed_registry)
+    remaining_directories = ("quickscale_core", "quickscale_cli", "quickscale")
+    assert roster.release_directories(remaining) == remaining_directories
+    assert _make_release_directories(remaining) == remaining_directories
+    assert tuple(_release_export(removed_registry, "--format=shell").split()) == (
+        remaining_directories
+    )
+    assert tuple(json.loads(_release_export(removed_registry, "--format=json"))["release"]) == (
+        remaining_directories
+    )
+    assert _prepare_packages(removed_registry) == remaining_directories
+
+    removed_workspace, removed_log, removed_environment = _disposable_make_workspace(
+        tmp_path / "removed", remaining
+    )
+    removed_result = _run_make(removed_workspace, removed_environment, "build")
+    assert removed_result.returncode == 0, removed_result.stderr
+    assert removed_log.read_text(encoding="utf-8").splitlines() == [
+        "CORE",
+        "POETRY quickscale_cli",
+        "POETRY quickscale",
+    ]
+    _assert_release_dists_cleared(removed_workspace, remaining)
+    _seed_dists(removed_workspace, remaining)
+    removed_cleaned = _run_make(removed_workspace, removed_environment, "clean")
+    assert removed_cleaned.returncode == 0, removed_cleaned.stderr
+    _assert_release_dists_cleared(removed_workspace, remaining)
+
+
+def test_make_test_harness_isolates_parent_make_overrides(tmp_path: Path) -> None:
+    """Inherited Make control variables cannot break the disposable build probe."""
+    overrides = (
+        {"MAKEFLAGS": " -- PYTHON=poetry\\ run\\ python"},
+        {"GNUMAKEFLAGS": "--just-print"},
+    )
+    expected = ["CORE", "POETRY quickscale_ui", "POETRY quickscale_cli", "POETRY quickscale"]
+    for index, override in enumerate(overrides):
+        workspace, log, environment = _disposable_make_workspace(
+            tmp_path / str(index), roster.load_packages()
+        )
+        environment.update(override)
+        result = _run_make(workspace, environment, "build")
+        assert result.returncode == 0, (override, result.stderr)
+        assert log.read_text(encoding="utf-8").splitlines() == expected, override
+
+
+def test_make_dry_run_build_executes_nothing(tmp_path: Path) -> None:
+    """A dry run prints the plan without running cleanup or any build command."""
+    workspace, log, environment = _disposable_make_workspace(tmp_path, roster.load_packages())
+    rm = tmp_path / "bin" / "rm"
+    rm.write_text('#!/bin/sh\nprintf "RM %s\\n" "$*" >> "$BUILD_LOG"\n', encoding="utf-8")
+    rm.chmod(0o755)
+    result = _run_make(workspace, environment, "--dry-run", "build")
+    assert result.returncode == 0, result.stderr
+    assert not log.exists(), "make --dry-run build executed a command"
+
+
+def test_failed_release_cleanup_aborts_build_and_clean(tmp_path: Path) -> None:
+    """A failed removal for a non-final release member stops both targets."""
+    workspace, log, environment = _disposable_make_workspace(
+        tmp_path, roster.load_packages(), failing_rm=True
+    )
+    for target in ("build", "clean"):
+        log.unlink(missing_ok=True)
+        result = _run_make(workspace, environment, target)
+        assert result.returncode != 0, target
+        assert log.read_text(encoding="utf-8").splitlines() == ["RM -rf quickscale_core/dist/"], (
+            target
+        )
+
+    (tmp_path / "bin" / "rm").unlink()
+    log.unlink(missing_ok=True)
+    cleaned = _run_make(workspace, environment, "clean")
+    assert cleaned.returncode == 0, cleaned.stderr
+    _assert_release_dists_cleared(workspace, roster.load_packages())
+
+
+def test_make_full_build_dispatches_from_the_roster_and_core_step() -> None:
+    """The membership recipe names no package set and routes core through its step."""
+    recipe = _make_target_recipe((roster.ROOT / MAKE_STATION).read_text(encoding="utf-8"), "build")
+    assert "$(WS_RELEASE_DIRS)" in recipe
+    assert "$(MAKEFILE_ROOT)scripts/build_core_wheel.sh" in recipe
+    assert "# non-core wheel build" in recipe
+    assert _packages_in(recipe) == {"quickscale_core"}
+
+
+def test_make_membership_recipes_hold_no_literal_distribution_lists() -> None:
+    """A reintroduced hand-written package list fails at the Make station."""
+    text = (roster.ROOT / MAKE_STATION).read_text(encoding="utf-8")
+    for target in MAKE_MEMBERSHIP_TARGETS:
+        assert _shell_literal_lists(_make_target_recipe(text, target)) == [], target
 
 
 def test_migrated_release_stations_hold_no_literal_distribution_lists() -> None:
@@ -416,6 +728,21 @@ def test_registry_rejects_a_non_positive_release_order() -> None:
 def test_roster_and_generated_include_are_current() -> None:
     """Every workspace package is registered and the Make include is current."""
     assert roster.check_roster() == []
+
+
+def test_release_name_must_match_its_source_directory() -> None:
+    """The build directory and the roster name cannot drift apart."""
+    packages = tuple(
+        replace(package, name="quickscale_iu") if package.name == "quickscale_ui" else package
+        for package in roster.load_packages()
+    )
+    errors = roster.check_roster(
+        packages, root=roster.ROOT, make_include=roster.DEFAULT_MAKE_INCLUDE
+    )
+    assert any(
+        "quickscale_iu: name does not match the source package directory quickscale_ui" in error
+        for error in errors
+    )
 
 
 def test_every_gate_covers_the_kit() -> None:

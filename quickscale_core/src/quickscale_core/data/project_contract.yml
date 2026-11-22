@@ -2005,3 +2005,14 @@ steps:
       - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.resolve_runtime_database_url` now owns the local-development fallback and `process_serves_requests()` exposes the shared serving classification. The installed `quickscale-core` lockstep pin carries both; a project that keeps its own selection can adopt them one settings edit at a time."
       - "Compare and manually adopt the current settings/production.py: it passes the command-mode inputs to the one `resolve_runtime_database_url(...)` call and uses `process_serves_requests()` for the media-durability guard, so a serving process performs no direct `DATABASE_URL` lookup. The content check pins that gated read, not just the helper's presence; confirm no earlier line reads the superuser URL. `python-decouple` still reads the project `.env` or `settings.ini` for other settings, so keep the superuser URL out of any file available to the serving image."
       - "Compare and manually adopt the current settings/local.py: it calls the same `resolve_runtime_database_url(...)` with `allow_database_url_fallback=True` instead of its own if/elif, preferring `QS_RUNTIME_DB_URL` and falling back to `DATABASE_URL` for a plain local checkout. Adopt both this settings pair and the sibling `sa485-runtime-role-provisioning` launcher pair, update the dependency and lockfile, and commit those edits first. From that clean tree, run `quickscale update` when the project embeds modules, or `quickscale apply` otherwise, to record both verified steps before a plain `quickscale deploy railway`; the deploy refuses until both IDs are recorded."
+
+  - id: sa526-backups-catalog-identity-guard
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+      contains: "refusing to overwrite it"
+    minimum: "0.90.0"
+    title: "Adopt the backups catalog identity guard"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: after a restore replaces the database, the post-restore catalog write updates the artifact row only when its `(filename, checksum_sha256)` identity matches the restored artifact and raises instead of overwriting a different capture. The DR engine also refuses an artifact-backed restore before `pg_restore` when the archive's backup-catalog rows collide with the trusted artifact, so select the matching capture or the intended catalog owner; never edit catalog rows or the archive to bypass the refusal. No project-side file edit is needed."

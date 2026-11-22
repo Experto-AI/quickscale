@@ -96,6 +96,16 @@ from tests.media_obligation_app.apps import (
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+
+@pytest.fixture(autouse=True)
+def _stub_archive_catalog_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The placeholder artifact bytes are not a real custom archive."""
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._archive_catalog._archive_table_rows",
+        lambda *args, **kwargs: (),
+    )
+
+
 _BLOG_OBLIGATION = "quickscale_blog:organization-media"
 _LISTINGS_OBLIGATION = "quickscale_listings:organization-media"
 

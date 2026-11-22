@@ -50,7 +50,7 @@
 #   make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path - Run fresh-first website migration on a throwaway recipient
 #   make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path - Regenerate the recipient from the donor's quickscale.yml, then run fresh-first
 #                             BASELINE=1 migrates an existing plan + apply recipient in place instead of regenerating it
-#   make build                - Build all distribution packages
+#   make build                - Build every coordinated-release distribution (roster order)
 #   make build-core           - Build the quickscale_core wheel through the one shared core-build step
 #   make publish-build        - Build packages only (no publish)
 #   make publish-test         - Publish to TestPyPI
@@ -133,8 +133,9 @@ endif
 .DEFAULT_GOAL := help
 include $(MAKEFILE_ROOT)scripts/gates.mk
 # The workspace-package roster is declared once in scripts/gate_registry.json;
-# this generated include carries its Make section roots so every lane reads the
-# same list.  `make check` fails when the include is stale.
+# this generated include carries its gate section roots and coordinated-release
+# order so every lane and the full build read the same list.  `make check`
+# fails when the include is stale.
 include $(MAKEFILE_ROOT)scripts/workspace_packages.mk
 RUFF_CACHE_DIR ?= .ruff_cache/make
 # Unit-test worker count. Use ``0`` for a true serial run, ``auto`` for pytest's
@@ -341,7 +342,7 @@ help:
 	@echo "  make docs                 - Mirror docs/contrib guides into .cursor/rules"
 	@echo ""
 	@echo "Build & Publish:"
-	@echo "  make build                - Build all distribution packages"
+	@echo "  make build                - Build every coordinated-release distribution (roster order)"
 	@echo "  make build-core           - Build the quickscale_core wheel through the one shared core-build step"
 	@echo "  make publish-build        - Build packages only (no publish)"
 	@echo "  make publish-test         - Publish to TestPyPI"
@@ -1586,13 +1587,23 @@ docs:
 build-core:
 	@$(MAKEFILE_ROOT)scripts/build_core_wheel.sh
 
-# Build all distribution packages
+# Build every coordinated-release distribution in the shared roster's order.
+# The core wheel goes through the one shared core-build step, which materializes
+# the bundled module manifests; every other release package builds directly
+# from the repository tree.  Release-only README, version and dependency
+# preparation stays with the publish and install stations, not this local build.
 build:
-	@rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_ui/dist/ quickscale_cli/dist/
-	@cd quickscale && poetry build  # non-core wheel build
-	@$(MAKE) build-core
-	@cd quickscale_ui && poetry build  # non-core wheel build
-	@cd quickscale_cli && poetry build  # non-core wheel build
+	@if [ -z "$(strip $(WS_RELEASE_DIRS))" ]; then \
+		echo "Error: the release roster in scripts/gate_registry.json is empty."; \
+		exit 1; \
+	fi
+	@set -e; for package in $(WS_RELEASE_DIRS); do rm -rf "$$package/dist/"; done
+	@set -e; \
+	for package in $(WS_RELEASE_DIRS); do \
+		if [ "$$package" = "quickscale_core" ]; then \
+			$(MAKEFILE_ROOT)scripts/build_core_wheel.sh; \
+		else \
+			(cd "$$package" && poetry build); fi; done  # non-core wheel build
 	@echo "✅ Build complete! See dist/ in each package."
 
 # Build packages only (no upload)
@@ -1661,9 +1672,9 @@ seal-status:
 	@if [ "$(origin VERSION)" != "command line" ] || [ -z "$(VERSION)" ]; then echo "Error: VERSION is required explicitly (e.g. make seal-status VERSION=0.87.0)"; exit 1; fi
 	@scripts/publish_module.sh --status --version $(VERSION)
 
-# Clean build artifacts
+# Clean build artifacts, including every coordinated-release distribution.
 clean:
-	rm -rf quickscale/dist/ quickscale_core/dist/ quickscale_ui/dist/ quickscale_cli/dist/
+	@set -e; for package in $(WS_RELEASE_DIRS); do rm -rf "$$package/dist/"; done
 	rm -rf .pytest_cache/ .mypy_cache/ .ruff_cache/
 	rm -rf htmlcov/ htmlcov_*/ .coverage coverage.json
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

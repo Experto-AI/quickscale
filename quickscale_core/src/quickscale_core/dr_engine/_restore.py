@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from quickscale_core.dr_engine.persistence import PersistedBackupArtifact
 
 
+import quickscale_core.dr_engine._archive_catalog as _archive_catalog
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._cross_database as _cross_database
 from quickscale_core.dr_engine._recovery_compatibility import (
@@ -127,6 +128,14 @@ WHERE user_type.typtype IN ('e', 'd')
         AND dependency.deptype = 'e'
   )
 """
+
+
+#: The backup catalog table every PostgreSQL dump carries.  A restore compares
+#: the archive's rows with the trusted artifact's immutable identity before
+#: ``pg_restore`` so a divergent catalog overlap never rewrites an unrelated row.
+_ARCHIVE_CATALOG_SCHEMA = "public"
+_ARCHIVE_CATALOG_TABLE = "quickscale_backups_backupartifact"
+_ARCHIVE_CATALOG_IDENTITY_COLUMNS = ("id", "filename", "checksum_sha256")
 
 
 def _configured_base_dir() -> Path | None:
@@ -636,6 +645,108 @@ def _require_forward_restore_target_compatible(
         )
 
 
+def _require_restore_client_tooling() -> None:
+    """Raise the actionable client diagnostic when pg_restore cannot be used.
+
+    An unreadable ``pg_restore --list`` can mean either a malformed archive or
+    an absent or incompatible client.  The version check keeps the existing
+    installation and version guidance instead of masking it as unreadable
+    archive data.
+    """
+    tool_version = _primitives._get_postgresql_tool_version(
+        _primitives._PG_RESTORE_BINARY
+    )
+    tool_major = _primitives._extract_any_major_version(tool_version)
+    if tool_major is None:
+        raise _primitives.BackupError(
+            "PostgreSQL restore requires PostgreSQL "
+            f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
+            f"{_primitives._PG_RESTORE_BINARY} tooling, but the installed tool "
+            "version could not be determined."
+            + _primitives._postgresql_18_client_tooling_guidance()
+        )
+    if tool_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
+        raise _primitives.BackupError(
+            "PostgreSQL restore requires PostgreSQL "
+            f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
+            f"{_primitives._PG_RESTORE_BINARY} tooling, found '{tool_version}'."
+            + _primitives._postgresql_18_client_tooling_guidance()
+        )
+
+
+def _require_archive_catalog_identity(
+    *,
+    archive_path: Path,
+    backup_format: str,
+    current_engine: str,
+    artifact: Any,
+) -> None:
+    """Refuse a restore whose archive catalog would overwrite another capture.
+
+    ``pg_restore`` replaces the target database with the archive, including
+    the backup catalog rows the dump carried.  The post-restore metadata write
+    then selects the trusted artifact's row by primary key.  When the archive
+    carries a different capture at that key, or the artifact's filename under
+    another key, that write would rewrite an unrelated row after the data
+    restore had already committed.  This preflight reads the archive's own
+    catalog rows before the replay marker and ``pg_restore`` and refuses an
+    ambiguous overlap.  A file-backed restore has no trusted artifact row, so
+    it rewrites no catalog row and skips the check.  An archive whose rows
+    cannot be read refuses, because the collision cannot be ruled out.
+    """
+    if artifact is None:
+        return
+    if backup_format != "pg_dump_custom":
+        return
+    if _primitives._database_engine_family(current_engine) != "postgresql":
+        return
+    rows = _archive_catalog._archive_table_rows(
+        archive_path,
+        _ARCHIVE_CATALOG_SCHEMA,
+        _ARCHIVE_CATALOG_TABLE,
+        _ARCHIVE_CATALOG_IDENTITY_COLUMNS,
+    )
+    if rows is None:
+        _require_restore_client_tooling()
+        raise BackupRestoreBlocked(
+            "Restore blocked because the archive's backup catalog could not be "
+            "read, so an identity collision with the recorded artifact cannot be "
+            "ruled out."
+        )
+    artifact_pk = getattr(artifact, "pk", None)
+    artifact_filename = str(getattr(artifact, "filename", "") or "")
+    artifact_checksum = str(getattr(artifact, "checksum_sha256", "") or "")
+    for row in rows:
+        try:
+            row_pk = int(str(row.get("id")).strip())
+        except (TypeError, ValueError) as error:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the archive's backup catalog contains a "
+                "row whose primary key cannot be read, so an identity collision "
+                "with the recorded artifact cannot be ruled out."
+            ) from error
+        row_filename = row.get("filename")
+        row_checksum = row.get("checksum_sha256")
+        if artifact_pk is not None and row_pk == artifact_pk:
+            if row_filename != artifact_filename or row_checksum != artifact_checksum:
+                raise BackupRestoreBlocked(
+                    "Restore blocked because the archive's backup catalog row "
+                    f"{row_pk} records a different capture than the artifact being "
+                    f"restored: the archive has filename {row_filename!r} with "
+                    f"checksum {row_checksum!r}, while the artifact is "
+                    f"{artifact_filename!r} with checksum {artifact_checksum!r}. "
+                    "Restoring it would overwrite an unrelated catalog row."
+                )
+            continue
+        if row_filename is not None and row_filename == artifact_filename:
+            raise BackupRestoreBlocked(
+                "Restore blocked because the archive's backup catalog row "
+                f"{row_pk} already uses the artifact filename "
+                f"{artifact_filename!r} under a different primary key. Restoring "
+                "it would collide with an unrelated catalog row."
+            )
+
+
 def _validated_restore_source(
     restore_source: ResolvedRestoreSource,
     confirmation: str,
@@ -857,6 +968,12 @@ def _execute_restore_for_resolved_source(
             connection=backup_connection,
             current_engine=current_engine,
             allow_forward=allow_forward,
+        )
+        _require_archive_catalog_identity(
+            archive_path=execution_source.local_path,
+            backup_format=execution_source.backup_format,
+            current_engine=current_engine,
+            artifact=execution_source.artifact,
         )
         result = _core_execute_restore_for_resolved_source(
             execution_source,
