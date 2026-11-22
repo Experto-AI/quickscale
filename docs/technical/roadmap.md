@@ -290,14 +290,14 @@ Track 1: SA495 → SA496 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA495 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA495 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 1 | SA495 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA505+SA582 | in progress; resume from `4e1cda88` in `quickscale-wt-track3` | yes: resume note `4e1cda88` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
+| 3 | SA505+SA582 | in progress; resume from `033cf5c2` in `quickscale-wt-track3` | yes: resume note `033cf5c2` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
@@ -804,16 +804,14 @@ docstrings, prose and file names only, never behavior.
   apply and update consumers to it. A journal created after preflight blocks a sibling, and the
   owner can resume. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  **Progress** Checkpoint `4e1cda88` on `wt-track3`, not merged, green: focused checks.
-  **Closure criteria** At every failed-creation and cleanup path, carry the actual retained
-  location and ownership state across inspection errors; if the payload is foreign or cannot be
-  proven ours, revoke the ownership marker at the retained stage; the foreign copy, the occupant
-  and the backup survive retry; the diagnostic names the retained path without recommending its
-  deletion. Distinguish a transient inspection error from a confirmed ownership mismatch: an
-  unchanged owned stage survives with a diagnostic and is removed by ordinary retry without
-  `--force`; a confirmed foreign replacement stays excluded. Then the clean combined review of
-  `01421590..HEAD` and the task-tier gate pass with the named pre-existing reds excepted.
-  **Resume** Read `git log -1 4e1cda88` first. The next delivery reviews `01421590..HEAD` as one
+  **Progress** Checkpoint `033cf5c2` on `wt-track3`, not merged, green: focused checks.
+  **Closure criteria** A retained-stage diagnostic advertises ordinary retry only when the marker
+  records the retained copy's full device and inode, verified against the actual copy; a short or
+  malformed record reports manual inspection instead. The fallback cleanup regressions patch and
+  assert the cleanup consumer's descriptor binding, and the alias-revocation regression makes the
+  descriptor and display paths diverge. Then the clean combined review of `01421590..HEAD` and the
+  task-tier gate pass with the named pre-existing reds excepted.
+  **Resume** Read `git log -1 033cf5c2` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
 - [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 3.**
@@ -878,11 +876,11 @@ docstrings, prose and file names only, never behavior.
   lock reacquisition. **Source** `wt-track3-generation` at `bd22f4ac` (its message says SA581;
   port from it, never base on it). **Dependencies** SA505; delivered and closed with it after one
   clean combined Adaptive-mini review. **Gate** Task tier.
-  **Progress** Checkpoint `4e1cda88` on `wt-track3`, not merged, green: focused checks; same
+  **Progress** Checkpoint `033cf5c2` on `wt-track3`, not merged, green: focused checks; same
   copy-cleanup boundaries as SA505.
-  **Closure criteria** SA505's two copy-cleanup criteria and the clean combined review above close
-  SA582 together; the task-tier gate passes with the named pre-existing reds excepted.
-  **Resume** Read `git log -1 4e1cda88` first. The next delivery reviews `01421590..HEAD` as one
+  **Closure criteria** SA505's retry-proof and test-binding criteria and the clean combined review
+  above close SA582 together; the task-tier gate passes with the named pre-existing reds excepted.
+  **Resume** Read `git log -1 033cf5c2` first. The next delivery reviews `01421590..HEAD` as one
   delta, checkpoint included.
 
 #### Post-release audit work
