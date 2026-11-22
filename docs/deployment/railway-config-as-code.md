@@ -35,6 +35,9 @@ All QuickScale projects generated with `quickscale apply` include a railway.json
 - Loads `gunicorn.conf.py`, which writes access events through the application's shared JSON
   formatter and redaction policy (bounded route data; no query string, token-shaped path segment
   or referrer)
+- Refuses a service-level `GUNICORN_CMD_ARGS` logging override; the check is a conservative text
+  guard, so remove such overrides rather than quoting them, and record the adoption step before a
+  plain deploy
 - Gates the deployment on readiness (`/ready/`); `/healthcheck/` stays DB-free liveness
 - Configures restart policy for reliability
 

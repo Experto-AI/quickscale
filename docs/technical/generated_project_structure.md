@@ -251,6 +251,13 @@ artifact carries:
   request time and client address). The raw request line, query string, referrer and user agent
   are not emitted, and the shared policy redacts full UUIDs, token-shaped path segments and email
   addresses.
+- `start.sh` refuses a service-level `GUNICORN_CMD_ARGS` override of `--access-logformat`,
+  `--logger-class` or `--log-config` (including unambiguous abbreviations) at a token boundary.
+  The refusal is a conservative text check: a quoted value that Gunicorn's parser would turn into
+  one of those options can still bypass it, so remove such overrides rather than relying on
+  quoting; the generated config remains the authoritative policy. Record the contract step from a
+  clean tree (a plain deploy refuses until it is recorded), and use a local or staging run with the
+  production settings for the emitted-event check before the live deploy.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite
