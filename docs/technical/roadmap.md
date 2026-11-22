@@ -293,15 +293,15 @@ Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA565 → SA544 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA565 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA486 | in progress; resume from `f0fbba5c` in `quickscale-wt-track1` | yes: resume note `f0fbba5c` | task tier, generated-project lane | after a clean review of `8f5ecbc8..HEAD`, serialized queue | — |
-| 2 | SA565 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 2 | SA565 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
@@ -1158,12 +1158,26 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
   Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Scope and acceptance** Document that both sites restore account data from the selected backup
-  without reapplying later account erasure and accept the available recovery point. Keep replay of
-  verified organization purges. In scratch data, prove a post-backup account anonymization can
-  revert while a known post-backup organization purge is still replayed. Keep subject identifiers
-  out of operator logs. **Decisions** D4, D10.
-  **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
+  **Progress** Checkpoint `cf514cdb` on `wt-track4`, not merged; green: focused checks; the full
+  task gate is pending the existing restore-command test update (the `_lock.py:212` typecheck red
+  is pre-existing). **Scope and acceptance** Document that both sites restore account data from
+  the selected backup without reapplying later account erasure and accept the available recovery
+  point. Keep replay of verified organization purges. In scratch data, prove a post-backup account
+  anonymization can revert while a known post-backup organization purge is still replayed. Keep
+  subject identifiers out of operator logs. **Closure criteria** Withhold a legacy reconciliation
+  attempt detail wholly; prove the real `execute_database_restore` post-restore-migration failure
+  over 2,000 characters reaches the stored attempt and the direct, routed and report surfaces with
+  only the safe stage, exit status and target; preserve real row-backed and saved-report preflight
+  refusals (target-identity mismatch, missing source declaration, mistyped lost-source
+  acknowledgement) with their safe identifiers and instructions, raw values absent; preserve
+  object-qualified Django check codes and actionable reasons; update the existing
+  `quickscale_modules/backups/tests/test_restore_command.py` cases to the safe failure contract.
+  Raw child error class, statement and constraint stay withheld; the documented read-only checks
+  carry the detailed diagnosis. **Sizing** One fresh Tier 2-full delivery: the WIP checkpoint is
+  969 changed lines; the remaining edits are the five closure items, then one review of the
+  checkpoint delta. **Resume** Read `git log -1 cf514cdb` first. Merge `v90` after this salvage
+  commit into the worktree, then review `ca1c1869..HEAD` as one delta, checkpoint included.
+  **Decisions** D4, D10. **Audit** `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
