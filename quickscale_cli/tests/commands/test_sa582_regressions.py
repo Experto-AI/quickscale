@@ -3258,20 +3258,56 @@ def test_f120_copy_cleanup_falls_back_without_dev_fd(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-120: cleanup works where the host has no traversable /dev/fd alias."""
+    """F-120: the fallback binds to the cleanup consumer's admitted descriptor."""
     output = tmp_path / "myapp"
     output.mkdir()
     (output / ".quickscale").mkdir()
     stage = _write_copy_stage(output)
+    identity = (output.stat().st_dev, output.stat().st_ino)
     monkeypatch.setattr(
         _generation_stale_cleanup,
         "_bound_directory",
         lambda _descriptor: None,
     )
+    real_open = _generation_stale_cleanup.os.open
+    real_discard = _generation_private._discard_private_directory_at
+    opened: list[int] = []
+    consumed: list[tuple[int, tuple[int, int]]] = []
+
+    def record_consumer_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(path) == output and flags & os.O_DIRECTORY:
+            opened.append(descriptor)
+        return descriptor
+
+    def record_discard(
+        dir_fd: int,
+        *args: object,
+        **kwargs: object,
+    ) -> _generation_stale._DiscardOutcome:
+        info = os.fstat(dir_fd)
+        consumed.append((dir_fd, (info.st_dev, info.st_ino)))
+        return real_discard(dir_fd, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_generation_stale_cleanup.os, "open", record_consumer_open)
+    monkeypatch.setattr(
+        _generation_private,
+        "_discard_private_directory_at",
+        record_discard,
+    )
 
     _generation_files._remove_stale_apply_staging(output)
 
     assert not stage.exists()
+    assert opened
+    assert consumed
+    assert consumed[0][0] == opened[0]
+    assert consumed[0][1] == identity
 
 
 def test_f120_copy_cleanup_fallback_refuses_a_replaced_target(
@@ -3348,6 +3384,87 @@ def test_f120_marker_read_error_reports_the_retained_stage(
 
     assert not list(target.glob(".qs-publish-*"))
     assert (backup / "original.txt").read_text() == "original\n"
+
+
+def test_f120_marker_close_fault_reports_the_retained_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a marker close fault keeps the stage and names it."""
+    source = tmp_path / "original.txt"
+    source.write_text("original\n")
+    target = tmp_path / "target"
+    target.mkdir()
+    private_copy = _generation_copy._create_private_copy(source, target)
+    marker = next(private_copy.root.glob(".qs-owner-*"))
+    marker_info = marker.lstat()
+    real_close = _generation_copy.os.close
+
+    def fail_marker_close(descriptor: int) -> None:
+        try:
+            info = os.fstat(descriptor)
+        except OSError:
+            return real_close(descriptor)
+        real_close(descriptor)
+        if (info.st_dev, info.st_ino) == (marker_info.st_dev, marker_info.st_ino):
+            raise OSError(errno.EIO, "marker close failed")
+
+    monkeypatch.setattr(_generation_copy.os, "close", fail_marker_close)
+
+    assert not _generation_copy._discard_private_copy(private_copy)
+
+    error_output = capsys.readouterr().err
+    assert str(private_copy.root) in error_output
+    assert "Manual inspection is required." in error_output
+    assert private_copy.root.exists()
+    assert (private_copy.root / "copy").read_text() == "original\n"
+
+    monkeypatch.setattr(_generation_copy.os, "close", real_close)
+    _generation_files._remove_stale_apply_staging(target)
+
+    assert not private_copy.root.exists()
+
+
+def test_marker_reader_closes_the_descriptor_on_cancellation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancellation while reading a marker still closes its descriptor."""
+    root = tmp_path / "target"
+    root.mkdir()
+    marker_name = ".qs-owner-bbbbbbbbbbbb"
+    marker = root / marker_name
+    marker.write_text(_VALID_TOKEN)
+    real_open = _generation_stale.os.open
+    real_read = _generation_stale.os.read
+    opened: list[int] = []
+
+    def record_marker_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(path) == marker:
+            opened.append(descriptor)
+        return descriptor
+
+    def cancel_marker_read(descriptor: int, size: int) -> bytes:
+        if descriptor in opened:
+            raise KeyboardInterrupt
+        return real_read(descriptor, size)
+
+    monkeypatch.setattr(_generation_stale.os, "open", record_marker_open)
+    monkeypatch.setattr(_generation_stale.os, "read", cancel_marker_read)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_stale._read_owner_marker_strict(root, marker_name)
+
+    assert opened
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
 
 
 def test_f120_failed_marker_release_keeps_foreign_copy_out_of_retry(
@@ -3446,6 +3563,59 @@ def test_f120_copy_cleanup_fallback_preserves_a_successor(
     assert len(successor) == 1
     assert (successor[0] / "copy").read_text() == "original\n"
     assert moved.is_dir()
+
+
+def test_f120_fallback_marker_close_fault_reports_the_retained_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a fallback marker close fault keeps the stage and names it."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    stage = _write_copy_stage(output)
+    marker = next(stage.glob(".qs-owner-*"))
+    real_open = _generation_stale.os.open
+    real_close = _generation_stale.os.close
+    relative_marker_fds: set[int] = set()
+    failed: list[int] = []
+
+    def record_marker_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+        if kwargs.get("dir_fd") is not None and Path(path).name == marker.name:
+            relative_marker_fds.add(descriptor)
+        return descriptor
+
+    def fail_marker_close(descriptor: int) -> None:
+        is_relative_marker = descriptor in relative_marker_fds
+        relative_marker_fds.discard(descriptor)
+        real_close(descriptor)
+        if not failed and is_relative_marker:
+            failed.append(1)
+            raise OSError(errno.EIO, "marker close fault")
+
+    monkeypatch.setattr(_generation_stale.os, "open", record_marker_open)
+    monkeypatch.setattr(_generation_stale.os, "close", fail_marker_close)
+    monkeypatch.setattr(
+        _generation_stale_cleanup,
+        "_bound_directory",
+        lambda _descriptor: None,
+    )
+
+    with pytest.raises(click.ClickException) as error:
+        _generation_files._remove_stale_apply_staging(output)
+
+    assert failed
+    message = str(error.value)
+    assert str(stage) in message
+    assert "Re-run 'quickscale apply' to remove it." in message
+    assert stage.exists()
+    assert (stage / "copy").read_text() == "original\n"
 
 
 def test_f120_foreign_copy_after_link_survives_retry(
@@ -4181,8 +4351,8 @@ def test_f120_descriptor_alias_is_not_reported(
     tmp_path: Path,
 ) -> None:
     """F-120: a retained stage is named by its operator path, not /dev/fd."""
-    if not Path("/dev/fd").is_dir():
-        pytest.skip("this host has no traversable /dev/fd alias")
+    if not _alias_usable(tmp_path):
+        pytest.skip("no traversable /dev/fd alias on this host")
     output = tmp_path / "myapp"
     output.mkdir()
     (output / ".quickscale").mkdir()
@@ -4378,13 +4548,32 @@ def test_f120_retained_quarantine_revocation_targets_the_quarantine(
     output.mkdir()
     (output / ".quickscale").mkdir()
     stage = _write_copy_stage(output)
+    identity = (output.stat().st_dev, output.stat().st_ino)
     foreign = output / "foreign.txt"
     foreign.write_text("foreign\n")
     os.replace(foreign, stage / "copy")
     real_quarantine = _generation_descriptor._quarantine_name_at
+    real_open = _generation_stale_cleanup.os.open
+    real_revoke = _generation_stale_cleanup._revoke_marker_at
     occupant: list[Path] = []
+    opened: list[int] = []
+    consumed: list[tuple[int, tuple[int, int]]] = []
+    revoked: list[tuple[int, tuple[int, int]]] = []
+
+    def record_consumer_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(path) == output and flags & os.O_DIRECTORY:
+            opened.append(descriptor)
+        return descriptor
 
     def quarantine_and_occupy(dir_fd: int, name: str) -> str:
+        info = os.fstat(dir_fd)
+        consumed.append((dir_fd, (info.st_dev, info.st_ino)))
         quarantine = real_quarantine(dir_fd, name)
         os.mkdir(name, dir_fd=dir_fd)
         occupant_fd = os.open(
@@ -4408,6 +4597,15 @@ def test_f120_retained_quarantine_revocation_targets_the_quarantine(
         occupant.append(output / name)
         return quarantine
 
+    def record_revoke(
+        dir_fd: int,
+        *args: object,
+        **kwargs: object,
+    ) -> str | None:
+        info = os.fstat(dir_fd)
+        revoked.append((dir_fd, (info.st_dev, info.st_ino)))
+        return real_revoke(dir_fd, *args, **kwargs)  # type: ignore[arg-type]
+
     monkeypatch.setattr(
         _generation_descriptor,
         "_quarantine_name_at",
@@ -4418,11 +4616,20 @@ def test_f120_retained_quarantine_revocation_targets_the_quarantine(
         "_bound_directory",
         lambda _descriptor: None,
     )
+    monkeypatch.setattr(_generation_stale_cleanup.os, "open", record_consumer_open)
+    monkeypatch.setattr(
+        _generation_stale_cleanup,
+        "_revoke_marker_at",
+        record_revoke,
+    )
 
     with pytest.raises(click.ClickException) as error:
         _generation_files._remove_stale_apply_staging(output)
 
     assert occupant
+    assert opened
+    assert consumed == [(opened[0], identity)]
+    assert revoked == [(opened[0], identity)]
     message = str(error.value)
     quarantines = list(output.glob(".qs-discard-*"))
     assert len(quarantines) == 1
@@ -4437,44 +4644,52 @@ def test_f120_alias_revocation_targets_the_opened_quarantine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-120: the /dev/fd branch revokes inside the opened target."""
-    if not Path("/dev/fd").is_dir():
-        pytest.skip("this host has no traversable /dev/fd alias")
+    """F-120: revocation follows the descriptor when the display path is replaced."""
+    if not _alias_usable(tmp_path):
+        pytest.skip("no traversable /dev/fd alias on this host")
     output = tmp_path / "myapp"
     output.mkdir()
     (output / ".quickscale").mkdir()
     stage = _write_copy_stage(output)
+    marker_name = next(stage.glob(".qs-owner-*")).name
     foreign = output / "foreign.txt"
     foreign.write_text("foreign\n")
     os.replace(foreign, stage / "copy")
     real_quarantine = _generation_discard._quarantine_stage
-    occupant: list[Path] = []
+    moved = tmp_path / "moved"
+    quarantines: list[Path] = []
 
-    def quarantine_and_occupy(root: Path) -> Path:
+    def quarantine_then_replace_output(root: Path) -> Path:
         quarantine = real_quarantine(root)
+        quarantines.append(quarantine)
         root.mkdir()
         (root / "notes.txt").write_text("occupant\n")
-        occupant.append(output / root.name)
+        output.rename(moved)
+        output.mkdir()
+        decoy = output / quarantine.name
+        decoy.mkdir()
+        (decoy / marker_name).write_text(_VALID_TOKEN)
+        (decoy / "copy").write_text("decoy\n")
         return quarantine
 
     monkeypatch.setattr(
         _generation_discard,
         "_quarantine_stage",
-        quarantine_and_occupy,
+        quarantine_then_replace_output,
     )
 
     with pytest.raises(click.ClickException) as error:
         _generation_files._remove_stale_apply_staging(output)
 
-    assert occupant
+    assert quarantines
     message = str(error.value)
-    quarantines = list(output.glob(".qs-discard-*"))
-    assert len(quarantines) == 1
-    assert str(quarantines[0]) in message
+    assert str(output / quarantines[0].name) in message
     assert "its ownership marker was released" in message
-    assert not list(quarantines[0].glob(".qs-owner-*"))
-    assert (quarantines[0] / "copy").read_text() == "foreign\n"
-    assert (occupant[0] / "notes.txt").read_text() == "occupant\n"
+    assert not list((moved / quarantines[0].name).glob(".qs-owner-*"))
+    assert (moved / quarantines[0].name / "copy").read_text() == "foreign\n"
+    assert (output / quarantines[0].name / marker_name).read_text() == _VALID_TOKEN
+    assert (output / quarantines[0].name / "copy").read_text() == "decoy\n"
+    assert (moved / stage.name / "notes.txt").read_text() == "occupant\n"
 
 
 def test_f120_foreign_marker_stage_is_reported(
@@ -4564,6 +4779,35 @@ def test_f120_unrecorded_owned_stage_is_not_advertised_as_retryable(
             cause="simulated cleanup failure",
         ),
         marker_name=".qs-owner-bbbbbbbbbbbb",
+        token=_VALID_TOKEN,
+    )
+
+    error_output = capsys.readouterr().err
+    assert "Manual inspection is required." in error_output
+    assert "Re-run 'quickscale apply' to remove it." not in error_output
+    assert stage.exists()
+
+
+def test_f120_malformed_identity_record_is_not_advertised_as_retryable(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """F-120: a malformed inode record is not retry proof."""
+    stage = tmp_path / ".qs-publish-aaaaaaaaaaaaaaaa"
+    stage.mkdir()
+    marker_name = ".qs-owner-bbbbbbbbbbbb"
+    (stage / marker_name).write_text(f"{_VALID_TOKEN}\nnot-a-device")
+    (stage / "copy").write_text("original\n")
+
+    assert not _generation_copy._copy_proof_persisted(stage, marker_name)
+    _generation_copy._report_stage_outcome(
+        _generation_stale._DiscardOutcome(
+            False,
+            stage,
+            owned=True,
+            cause="simulated cleanup failure",
+        ),
+        marker_name=marker_name,
         token=_VALID_TOKEN,
     )
 
@@ -4834,6 +5078,70 @@ def test_f120_restored_target_keeps_the_force_requirement(tmp_path: Path) -> Non
 
     assert (output / "original.txt").read_text() == "original\n"
     assert _generation._check_output_directory(output, None, True) is None
+
+
+def test_f120_stale_marker_reader_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a missing, non-regular or unopenable marker reads as absent."""
+    marker_name = ".qs-owner-bbbbbbbbbbbb"
+    assert _generation_stale._read_owner_marker(tmp_path, marker_name) is None
+    (tmp_path / marker_name).symlink_to(tmp_path / "missing")
+    assert _generation_stale._read_owner_marker(tmp_path, marker_name) is None
+    (tmp_path / marker_name).unlink()
+    (tmp_path / marker_name).write_text(_VALID_TOKEN)
+    real_open = _generation_stale.os.open
+
+    def fail_open(*_args: object, **_kwargs: object) -> int:
+        raise OSError(errno.EIO, "open failed")
+
+    monkeypatch.setattr(_generation_stale.os, "open", fail_open)
+    assert _generation_stale._read_owner_marker(tmp_path, marker_name) is None
+    monkeypatch.setattr(_generation_stale.os, "open", real_open)
+
+
+def test_f120_stage_children_keeps_inspection_errors_explicit(
+    tmp_path: Path,
+) -> None:
+    """F-120: an unlistable stage raises instead of reading as empty."""
+    entry = tmp_path / ".qs-publish-aaaaaaaaaaaaaaaa"
+    entry.write_text("not a directory\n")
+
+    with pytest.raises(
+        click.ClickException, match="Could not inspect the staged entry"
+    ):
+        _generation_stale._stage_children(entry)
+
+    assert _generation_stale._stage_children(tmp_path / "missing") == []
+
+
+def test_f120_helper_shapes_reject_unprovable_inputs() -> None:
+    """F-120: unprovable helper inputs stay conservative."""
+    assert _generation_stale._marker_copy_identity(None) is None
+    assert (
+        _generation_stale._inspection_failure(
+            FileNotFoundError(errno.ENOENT, "missing"), "the entry"
+        )
+        is False
+    )
+    with pytest.raises(click.ClickException, match="the entry"):
+        _generation_stale._inspection_failure(OSError(errno.EIO, "io"), "the entry")
+    assert _generation_stale._shape_matches_at(0, "unknown", None, None) is False
+    assert _generation_stale._marker_matches_at(0, "marker", None, None) is False
+
+
+def test_f120_unlink_stale_fifo_refuses_unproven_entries(tmp_path: Path) -> None:
+    """F-120: FIFO cleanup deletes only a matching apply-owned FIFO."""
+    missing = tmp_path / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    assert _generation_stale._unlink_stale_fifo(missing, (0, 0)) is False
+    regular = tmp_path / ".qs-fifo-bbbbbbbbbbbbbbbb"
+    regular.write_text("user\n")
+    info = regular.stat()
+    assert (
+        _generation_stale._unlink_stale_fifo(regular, (info.st_dev, info.st_ino))
+        is False
+    )
 
 
 def _write_copy_stage(parent: Path, *, payload: str | None = None) -> Path:

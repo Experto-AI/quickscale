@@ -2460,7 +2460,7 @@ def test_atomic_probe_runs_after_the_target_lock(
     monkeypatch.setattr(
         _apply_lock,
         "_acquire_apply_lock",
-        lambda _path: (order.append("lock"), lock)[1],
+        lambda _path, *_args: (order.append("lock"), lock)[1],
     )
     monkeypatch.setattr(
         _generation_files,
@@ -2480,6 +2480,37 @@ def test_atomic_probe_runs_after_the_target_lock(
     )
 
     assert order == ["lock", "probe"]
+
+
+def test_cancellation_at_lock_handoff_leaves_it_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancellation at the acquisition handoff releases the apply lock."""
+    project = tmp_path / "project"
+    project.mkdir()
+    real_acquire = _AdvisoryLock.acquire
+    cancelled: list[int] = []
+
+    def acquire_then_cancel(lock: _AdvisoryLock) -> object:
+        metadata = real_acquire(lock)
+        if not cancelled:
+            cancelled.append(1)
+            raise KeyboardInterrupt
+        return metadata
+
+    monkeypatch.setattr(_AdvisoryLock, "acquire", acquire_then_cancel)
+
+    with pytest.raises(KeyboardInterrupt):
+        _apply_lock._acquire_apply_lock(project)
+
+    assert cancelled
+    retry = _AdvisoryLock(project, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
 
 
 def test_admission_refusal_leaves_stale_entries_untouched(
@@ -2524,7 +2555,7 @@ def test_fresh_target_replacement_before_cleanup_keeps_its_entries(
         (output / "manage.py").write_text("# generated\n")
         return True
 
-    def replace_then_lock(project: Path) -> _AdvisoryLock:
+    def replace_then_lock(project: Path, *_args: object) -> _AdvisoryLock:
         project.rename(moved)
         project.mkdir()
         (project / "sentinel.txt").write_text("keep\n")
@@ -3598,7 +3629,7 @@ def test_new_target_cleanup_preserves_a_replacement_with_an_empty_state_dir(
         (output / "manage.py").write_text("# generated\n")
         return True
 
-    def replace_then_abort(_project: Path) -> object:
+    def replace_then_abort(_project: Path, *_args: object) -> object:
         target.rename(moved)
         (target / ".quickscale").mkdir(parents=True)
         raise click.Abort()
@@ -3742,6 +3773,100 @@ def test_public_apply_cleans_up_after_losing_fresh_target_lock(
 
     assert second.exit_code == 0, second.output
     assert (target / "manage.py").exists()
+
+
+def test_public_apply_cancellation_at_lock_handoff_leaves_it_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fresh-target handoff cancellation publishes nothing and frees the lock."""
+    target = tmp_path / "myapp"
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    real_acquire_apply_lock = _apply_lock._acquire_apply_lock
+
+    def acquire_then_cancel(project: Path, *args: object, **kwargs: object) -> object:
+        real_acquire_apply_lock(project, *args, **kwargs)  # type: ignore[arg-type]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation._apply_lock,
+        "_acquire_apply_lock",
+        acquire_then_cancel,
+    )
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert not (target / "manage.py").exists()
+    retry = _AdvisoryLock(target, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
+
+
+def test_public_apply_cancellation_at_publication_return_leaves_lock_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publication-return cancellation leaves the completed target lock-free."""
+    target = tmp_path / "myapp"
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    real_generate_new = _generation._generate_new_project
+
+    def generate_then_cancel(*args: object, **kwargs: object) -> object:
+        real_generate_new(*args, **kwargs)  # type: ignore[arg-type]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation, "_generate_new_project", generate_then_cancel)
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert (target / "manage.py").exists()
+    retry = _AdvisoryLock(target, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
 
 
 def test_public_apply_retries_after_live_fresh_contention(

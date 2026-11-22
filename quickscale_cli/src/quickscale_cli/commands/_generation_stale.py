@@ -330,14 +330,28 @@ def _read_owner_marker_strict(root: Path, marker_name: str) -> str | None:
             f"Could not open the ownership marker at {marker}: {error}"
         ) from error
     try:
+        content = os.read(descriptor, 256).decode("utf-8", "replace")
+    except OSError as error:
         try:
-            return os.read(descriptor, 256).decode("utf-8", "replace")
-        except OSError as error:
-            raise click.ClickException(
-                f"Could not read the ownership marker at {marker}: {error}"
-            ) from error
-    finally:
+            os.close(descriptor)
+        except OSError:
+            pass
+        raise click.ClickException(
+            f"Could not read the ownership marker at {marker}: {error}"
+        ) from error
+    except BaseException:
+        try:
+            os.close(descriptor)
+        except OSError:
+            pass
+        raise
+    try:
         os.close(descriptor)
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not close the ownership marker at {marker}: {error}"
+        ) from error
+    return content
 
 
 def _inspection_failure(error: OSError, what: str) -> bool:
@@ -373,7 +387,12 @@ def _empty_or_probe_matches_at(dir_fd: int, shape: str) -> bool:
             except OSError as error:
                 return _inspection_failure(error, f"the staged entry {name}")
         finally:
-            os.close(child_fd)
+            try:
+                os.close(child_fd)
+            except OSError as error:
+                raise click.ClickException(
+                    f"Could not close the staged entry {name}: {error}"
+                ) from error
     return True
 
 
@@ -415,7 +434,12 @@ def _marker_matches_at(
         if _marker_token(content) != token:
             return False
     finally:
-        os.close(marker_fd)
+        try:
+            os.close(marker_fd)
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not close the staged marker: {error}"
+            ) from error
     if shape == "marker":
         return True
     try:

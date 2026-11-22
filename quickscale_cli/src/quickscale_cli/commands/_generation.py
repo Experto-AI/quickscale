@@ -154,6 +154,7 @@ def _generate_new_project(
     admit: Callable[[], None] | None = None,
     post_generation_check: Callable[[], None] | None = None,
     pre_publish_check: Callable[[], None] | None = None,
+    on_lock: Callable[[Any], None] | None = None,
 ) -> Any | None:
     """Generate a new project and return any lock acquired for publication.
 
@@ -162,7 +163,10 @@ def _generate_new_project(
     published; *post_generation_check* runs under that lock after generation
     proves its prerequisites and before any backup or staged move;
     *pre_publish_check* validates the desired snapshot immediately before a
-    staged move.  The returned lock is held; the caller releases it.
+    staged move.  *on_lock* receives a newly acquired lock as soon as it is
+    held, before any publication return boundary, so an outer cancellation
+    handler owns it even if the return value never arrives.  The returned lock
+    is held; the caller releases it.
     """
     # A pre-created empty destination is admitted and populated under the
     # lock, and preserved if rendering is cancelled.  Nothing is removed here;
@@ -176,6 +180,7 @@ def _generate_new_project(
         admit=admit,
         post_generation_check=post_generation_check,
         pre_publish_check=pre_publish_check,
+        on_lock=on_lock,
     )
 
 
@@ -220,6 +225,7 @@ def _publish_staged_project(
     admit: Callable[[], None] | None,
     post_generation_check: Callable[[], None] | None,
     pre_publish_check: Callable[[], None] | None,
+    on_lock: Callable[[Any], None] | None = None,
 ) -> Any | None:
     """Admit the actual destination under the lock before publication."""
     if pre_publish_check is not None:
@@ -255,8 +261,17 @@ def _publish_staged_project(
             )
             return None
 
-        lock = _apply_lock._acquire_apply_lock(output_path)
+        owned_lock = _apply_lock._advisory_lock.AdvisoryLock(
+            output_path, operation="apply"
+        )
         try:
+            lock = _apply_lock._acquire_apply_lock(output_path, owned_lock)
+        except BaseException:
+            owned_lock.release()
+            raise
+        try:
+            if on_lock is not None:
+                on_lock(lock)
             _verify_publication_lock(lock, output_path)
             if admit is not None:
                 # Admission proves no sibling record and refreshes the
@@ -287,6 +302,7 @@ def _publish_staged_project(
         admit=admit,
         post_generation_check=post_generation_check,
         pre_publish_check=pre_publish_check,
+        on_lock=on_lock,
     )
 
 
@@ -392,6 +408,7 @@ def _publish_new_target(
     admit: Callable[[], None] | None,
     post_generation_check: Callable[[], None] | None = None,
     pre_publish_check: Callable[[], None] | None = None,
+    on_lock: Callable[[Any], None] | None = None,
 ) -> Any:
     """Stage a new target, validate, then publish it under its own lock."""
     import tempfile
@@ -423,12 +440,16 @@ def _publish_new_target(
                 "Re-run 'quickscale apply'."
             ) from error
         created_identity = _files._directory_identity(output_path)
+        owned_lock = _apply_lock._advisory_lock.AdvisoryLock(
+            output_path, operation="apply"
+        )
         try:
-            lock = _apply_lock._acquire_apply_lock(output_path)
+            lock = _apply_lock._acquire_apply_lock(output_path, owned_lock)
         except BaseException:
             # A contender may have acquired and released first, leaving only
-            # an empty .quickscale; remove it only while the created identity
-            # still matches and no competing entry was written.
+            # an empty .quickscale; release any acquisition whose return value
+            # never arrived before removing the created empty target.
+            owned_lock.release()
             _files._remove_empty_apply_owned_target(output_path, created_identity)
             raise
 
@@ -436,6 +457,8 @@ def _publish_new_target(
             _verify_publication_lock(lock, output_path)
 
         try:
+            if on_lock is not None:
+                on_lock(lock)
             _verify()
             _require_created_target_identity(output_path, created_identity)
             if admit is not None:
@@ -529,6 +552,11 @@ def _prepare_apply_project(
     def _pre_publish() -> None:
         _config._verify_desired_config_unchanged(ctx)
 
+    def _register_late_lock(lock: Any) -> None:
+        # The outer step runner already owns the destination lock through the
+        # context, so a cancellation at the publication return cannot strand it.
+        ctx.late_apply_lock = lock
+
     late_lock = _generate_new_project(
         ctx.qs_config,
         ctx.output_path,
@@ -538,6 +566,7 @@ def _prepare_apply_project(
         admit=_admit,
         post_generation_check=_normalize,
         pre_publish_check=_pre_publish,
+        on_lock=_register_late_lock,
     )
     ctx.late_apply_lock = late_lock
     publication_lock = late_lock if late_lock is not None else apply_lock

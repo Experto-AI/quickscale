@@ -75,7 +75,14 @@ def _execute_apply_steps(
         # check.  Take the one apply lock first, then admit and refresh under
         # it, and keep that acquisition through generation, Git initialization
         # and the step runner.
-        lock = _apply_lock._acquire_apply_lock(ctx.output_path)
+        owned_lock = _apply_lock._advisory_lock.AdvisoryLock(
+            ctx.output_path, operation="apply"
+        )
+        try:
+            lock = _apply_lock._acquire_apply_lock(ctx.output_path, owned_lock)
+        except BaseException:
+            owned_lock.release()
+            raise
         try:
             _operation_admission.enforce_project_admission(
                 ctx.output_path, operation="apply"
@@ -128,7 +135,14 @@ def _execute_apply_steps(
         if late_lock is not None:
             ctx.late_apply_lock = None
         if lock is None:
-            lock = _apply_lock._acquire_apply_lock(ctx.output_path)
+            owned_lock = _apply_lock._advisory_lock.AdvisoryLock(
+                ctx.output_path, operation="apply"
+            )
+            try:
+                lock = _apply_lock._acquire_apply_lock(ctx.output_path, owned_lock)
+            except BaseException:
+                owned_lock.release()
+                raise
         _generation._verify_publication_lock(lock, ctx.output_path)
         _steps_lock._run_locked_apply_sequence(
             ctx,

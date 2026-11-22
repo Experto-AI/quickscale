@@ -117,7 +117,12 @@ def _remove_apply_staging_before_refusal(output_path: Path) -> None:
     and still prevents publication.
     """
     identity = _files._directory_identity(output_path)
-    lock = _apply_lock._acquire_apply_lock(output_path)
+    owned_lock = _apply_lock._advisory_lock.AdvisoryLock(output_path, operation="apply")
+    try:
+        lock = _apply_lock._acquire_apply_lock(output_path, owned_lock)
+    except BaseException:
+        owned_lock.release()
+        raise
     try:
         _files._verify_publication_lock(lock, output_path)
         _operation_admission.enforce_project_admission(

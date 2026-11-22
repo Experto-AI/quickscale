@@ -61,7 +61,7 @@ continuation:
     - {"id": "closure-reconciliation", "state": "complete", "runs_sampled": 0, "last_basis": "90fb85ef98f6159b0ba2729963b44a95ae33d25c", "note": "Both prior open IDs and 43 prior watchlist decisions evaluated"}
 items:
   - {"id": "apply-no-modules-wires-desired-set", "status": "open", "severity": "S2", "category": "I", "title": "Apply with --no-modules still wires modules it skipped", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_context.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
-  - {"id": "apply-update-journal-recheck", "status": "open", "severity": "S2", "category": "II", "title": "Apply can start while an interrupted update requires recovery", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/apply_command.py", "quickscale_cli/src/quickscale_cli/commands/_context_contract.py", "quickscale_cli/src/quickscale_cli/commands/_context.py", "quickscale_cli/src/quickscale_cli/commands/_steps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
+  - {"id": "apply-update-journal-recheck", "status": "resolved", "severity": "S2", "category": "II", "title": "Apply can start while an interrupted update requires recovery", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/apply_command.py", "quickscale_cli/src/quickscale_cli/commands/_context_contract.py", "quickscale_cli/src/quickscale_cli/commands/_context.py", "quickscale_cli/src/quickscale_cli/commands/_steps.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-22", "verification_basis": "SA505 rechecks the update journal under the shared lock before recording adoption and before both mutation entries; the focused admission tests and the public apply mutation/adoption controls pass"}
   - {"id": "backup-incomplete-capture-exits-success", "status": "open", "severity": "S2", "category": "VI", "title": "Scheduled backup reports success after a full snapshot fails", "effort": "Small", "confidence": "High", "reality": "backups", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_capture.py", "quickscale_core/src/quickscale_core/dr_engine/_sidecar.py", "quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "cli-dr-execute-failure-exit", "status": "open", "severity": "S2", "category": "VI", "title": "DR execute can exit successfully after a selected surface fails", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/dr_commands.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
   - {"id": "remove-interrupt-skips-rollback", "status": "open", "severity": "S2", "category": "IV", "title": "Interrupting module removal bypasses rollback", "effort": "Small", "confidence": "High", "reality": "CLI", "anchors": ["quickscale_cli/src/quickscale_cli/commands/remove_command.py"], "depends_on": [], "chain": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20"}
@@ -166,12 +166,11 @@ items:
 
 ## Summary table
 
-Open **S1 0 · S2 14 · S3 33 · S4 10**. Watchlist **44**. Accepted **1**.
+Open **S1 0 · S2 13 · S3 33 · S4 10**. Watchlist **44**. Accepted **1**.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 | --- | --- | --- | --- | --- | --- | --- |
 | `apply-no-modules-wires-desired-set` | S2 | I | Apply with --no-modules still wires modules it skipped | Small | High | new |
-| `apply-update-journal-recheck` | S2 | II | Apply can start while an interrupted update requires recovery | Small | High | new |
 | `backup-incomplete-capture-exits-success` | S2 | VI | Scheduled backup reports success after a full snapshot fails | Small | High | new |
 | `cli-dr-execute-failure-exit` | S2 | VI | DR execute can exit successfully after a selected surface fails | Small | High | new |
 | `remove-interrupt-skips-rollback` | S2 | IV | Interrupting module removal bypasses rollback | Small | High | new |
@@ -268,6 +267,7 @@ No open findings.
 - **Fix risk** Normal reconciliation must still resume through update.
 - **Detection signal** Changes staged while update-journal.yml is pending.
 - **Deliberate behavior and age** No justification found.
+- **Resolution** Resolved by SA505: apply rechecks the update journal under the shared lock before recording adoption and before both mutation entries; the focused admission tests and the public apply mutation/adoption controls pass. Deploy and remove retain the shared admission work under `cli-update-journal-check-at-operation` and `project-recovery-admission-procedural`.
 - **Depends on** None.
 
 #### Finding 22 · Scheduled backup reports success after a full snapshot fails
@@ -641,6 +641,8 @@ No open findings.
 - The temporary backup resolver can select source-only authority if no recognized remote target DB variables exist. Keep the prior watchlist until supported target configuration is evidenced. The companion Vite proxy route coverage was not shown to affect a supported Django-first route.
 
 ## Reconciliation log
+
+- 2026-11-22 — `apply-update-journal-recheck` · **Resolved** (SA505), verified in code: the shared apply lock is taken before adoption or regeneration, and `enforce_project_admission(..., operation="apply")` runs under it before the adopted-state write (`_context.py`) and before both mutation entries (`_steps.py`). The focused admission tests and the public apply mutation/adoption controls pin the journal refusal; the update command keeps its own journal owner. Deploy and remove retain the shared admission finding under `cli-update-journal-check-at-operation` and `project-recovery-admission-procedural`. Total open **S2 13** (S1 0 · S3 33 · S4 10); the watchlist stays **44**.
 
 - 2026-11-22 — `log-redaction-email-regex-quadratic`: **access-path exposure added** (SA493). The shared formatter now runs on every Gunicorn access event; a local probe measured about 23.5 ms for a near-limit 4,000-character non-token line. Budget/follow-up: keep access formatting under 50 ms at Gunicorn's shipped 4,094-byte default request-line limit (configurable up to 8,190; 0 means unlimited) on the reference worker, and measure representative worker CPU before promotion.
 
