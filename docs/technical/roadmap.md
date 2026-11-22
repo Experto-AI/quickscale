@@ -298,9 +298,9 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA493 | in progress in `quickscale-wt-track1` (SA486) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA565 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 2 | SA565 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
 
 SA505 and SA582 are one delivery and close together. SA509 shares `_steps.py` and `_context.py`
 with it, so SA509 stays queued behind it on Track 3 and Track 4's SA499 waits for SA509. The
