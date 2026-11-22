@@ -59,8 +59,9 @@ check-commit-testimony:
 check-project-contract-vintage:
 	@$(PYTHON) scripts/check_project_contract_vintage.py
 
-# Render showcase_react and prove the generated frontend toolchain without Docker
+# Render showcase_react, run the rendered lint proof used by branch CI, then prove the generated frontend toolchain without Docker
 frontend-proof:
+	@scripts/lint_frontend.sh
 	@scripts/frontend_proof.sh
 
 # Build wheels, install into throwaway venv outside source tree, and run

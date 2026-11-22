@@ -383,7 +383,7 @@
         },
         {
             "id": "frontend-proof",
-            "description": "Render showcase_react and run pnpm install/type-check/build",
+            "description": "Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build",
             "required_contexts": [
                 "publish",
                 "e2e-trigger"
@@ -397,8 +397,9 @@
                 "order": 15,
                 "step_name": "Run rendered frontend proof"
             },
-            "help": "Render showcase_react and prove the generated frontend toolchain without Docker",
+            "help": "Render showcase_react, run the rendered lint proof used by branch CI, then prove the generated frontend toolchain without Docker",
             "make_recipe": [
+                "@scripts/lint_frontend.sh",
                 "@scripts/frontend_proof.sh"
             ],
             "depends_on": [],
