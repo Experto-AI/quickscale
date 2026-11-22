@@ -2082,6 +2082,7 @@ steps:
       path: "start.sh"
       contains: "*[[:space:]]--logg*"
     minimum: "0.90.0"
+    prose_only: true
     title: "Adopt the token-boundary Gunicorn logging-override guard"
     adoption_steps:
-      - "Compare and manually adopt the current start.sh: the refusal matches `--access-logformat`, `--logger-class` and `--log-config` (and their unambiguous abbreviations such as `--logg`, `--logge`, `--access-logfo` and `--log-c`) only at the start of `GUNICORN_CMD_ARGS` or after whitespace, so a service-level override is refused while an unrelated option value that merely contains the same text remains accepted. Keep the guard active and confirm one JSON access event under the deployed settings; the content check proves the boundary pattern is present, not that the deployment executes it."
+      - "Compare and manually adopt the current start.sh: the refusal matches `--access-logformat`, `--logger-class` and `--log-config` (and their unambiguous abbreviations such as `--logg`, `--logge`, `--access-logfo` and `--log-c`) only at the start of `GUNICORN_CMD_ARGS` or after whitespace. It is a conservative text check over the raw variable: a quoted value that Gunicorn's parser would turn into one of those options can bypass it, and an unrelated quoted value containing whitespace followed by the same text can be refused; remove the override from the service environment rather than relying on quoting, because the generated config stays the authoritative policy. For the event check, use a local or staging run with the production settings before recording; after recording and deployment, confirm one live JSON access event. The content check proves the boundary pattern is present, not that the deployment executes it."

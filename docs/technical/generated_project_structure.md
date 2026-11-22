@@ -253,11 +253,13 @@ artifact carries:
   addresses.
 - `start.sh` refuses a service-level `GUNICORN_CMD_ARGS` override of `--access-logformat`,
   `--logger-class` or `--log-config` (including unambiguous abbreviations) at a token boundary.
-  The refusal is a conservative text check: a quoted value that Gunicorn's parser would turn into
-  one of those options can still bypass it, so remove such overrides rather than relying on
-  quoting; the generated config remains the authoritative policy. Record the contract step from a
-  clean tree (a plain deploy refuses until it is recorded), and use a local or staging run with the
-  production settings for the emitted-event check before the live deploy.
+  The refusal is a conservative text check over the raw variable: a quoted value that Gunicorn's
+  parser would turn into one of those options can bypass it, and an unrelated quoted value that
+  contains whitespace followed by the same text can be refused. Remove such overrides rather than
+  relying on quoting; the generated config remains the authoritative policy. Adoption order:
+  (1) in a local or staging run with the production settings, confirm the config loads and one JSON
+  access event is emitted; (2) record the contract step from a clean tree; (3) run the plain CLI
+  deploy, which refuses until the step is recorded; (4) confirm one live event after promotion.
 - `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
   migration is pending; Railway gates the deployment on it.
 - The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite
