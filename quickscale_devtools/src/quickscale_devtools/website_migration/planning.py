@@ -3,6 +3,7 @@
 from .classification import _classify_donor_files
 from .compatibility import (
     _validate_legacy_env_names,
+    _validate_package_owned_env_reads,
     _validate_runtime_compatibility,
 )
 from .constants import (
@@ -684,6 +685,7 @@ def _prepare_report_plan(report: WebsiteMigrationReport) -> None:
     _validate_project_app_targets(report)
     _validate_design_port_targets(report)
     _validate_legacy_env_names(report)
+    _validate_package_owned_env_reads(report)
     _validate_identity_reconciliation(report)
     if not report.blockers:
         _build_report_planned_actions(report)

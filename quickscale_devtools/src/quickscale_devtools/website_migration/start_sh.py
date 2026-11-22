@@ -17,6 +17,10 @@ from .constants import (
     _START_SH_INLINE_IMPORTS,
     _STATIC_MANAGE_COMMAND,
 )
+from ._start_sh_env_contract import (
+    _PACKAGE_OWNED_SUBSTITUTION_ASSIGNMENT,
+    _is_package_owned_env_command,
+)
 from .settings_facade import _static_string_expression
 from .shell import (
     _active_launcher_line,
@@ -167,7 +171,7 @@ def _start_sh_logical_lines(
 def _validate_start_sh_command_substitutions(
     launcher_path: Path, line_number: int, logical_line: str
 ) -> None:
-    """Allow only the generated, read-only ``$(which python)`` substitution."""
+    """Allow only the generated read-only substitutions the launcher needs."""
     cursor = 0
     while True:
         start = logical_line.find("$(", cursor)
@@ -181,12 +185,24 @@ def _validate_start_sh_command_substitutions(
             )
         depth = 1
         index = start + 2
+        quote_character: str | None = None
+        escaped = False
         while index < len(logical_line) and depth:
-            if logical_line.startswith("$(", index):
+            character = logical_line[index]
+            if escaped:
+                escaped = False
+            elif character == "\\" and quote_character != "'":
+                escaped = True
+            elif quote_character is not None:
+                if character == quote_character:
+                    quote_character = None
+            elif character in {'"', "'"}:
+                quote_character = character
+            elif logical_line.startswith("$(", index):
                 depth += 1
                 index += 2
                 continue
-            if logical_line[index] == ")":
+            elif character == ")":
                 depth -= 1
             index += 1
         if depth:
@@ -195,7 +211,7 @@ def _validate_start_sh_command_substitutions(
                 "outside the static literal start.sh grammar."
             )
         command = logical_line[start + 2 : index - 1].strip()
-        if command != "which python":
+        if command != "which python" and not _is_package_owned_env_command(command):
             raise ValueError(
                 f"{launcher_path}:{line_number}: command substitution {command!r} is "
                 "outside the static literal start.sh grammar for "
@@ -513,7 +529,11 @@ def _start_sh_executable_index(tokens: list[str], command_index: int) -> int | N
         command_index += 1
         while command_index < len(tokens):
             token = tokens[command_index]
-            if token.startswith("-") or _SHELL_ENV_ASSIGNMENT.fullmatch(token):
+            if (
+                token.startswith("-")
+                or _SHELL_ENV_ASSIGNMENT.fullmatch(token)
+                or token == "${runtime_database_url_env_name}="  # noqa: S105 - reference
+            ):
                 command_index += 1
                 continue
             break
@@ -595,9 +615,22 @@ def _validate_start_sh_grammar(launcher_path: Path, launcher_text: str) -> None:
                 f"{launcher_path}:{line_number}: backtick execution is outside the "
                 "static literal start.sh grammar."
             )
+        if logical_line.rstrip().endswith(("&&", "||", "|")):
+            raise ValueError(
+                f"{launcher_path}:{line_number}: a line ending in a shell control "
+                "operator is outside the static literal start.sh grammar for "
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
+            )
         _validate_start_sh_command_substitutions(
             launcher_path, line_number, logical_line
         )
+        substitution_assignment = _PACKAGE_OWNED_SUBSTITUTION_ASSIGNMENT.fullmatch(
+            logical_line.strip()
+        )
+        if substitution_assignment is not None and _is_package_owned_env_command(
+            substitution_assignment.group("command")
+        ):
+            continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\([^;&|`$]*\)", logical_line):
             continue
         if re.fullmatch(

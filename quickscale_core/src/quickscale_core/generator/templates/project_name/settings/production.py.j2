@@ -11,7 +11,9 @@ This file contains production-ready security and performance configurations:
 REQUIRED ENVIRONMENT VARIABLES:
 - SECRET_KEY: Django secret key (generate with: python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
 - DATABASE_URL: Superuser PostgreSQL connection string; the pre-deploy bootstrap and an operator maintenance job use it. The serving launcher strips it before Gunicorn starts.
-- QS_RUNTIME_DB_URL: Restricted NOSUPERUSER/NOBYPASSRLS role connection string; required for runtime serving
+- The restricted NOSUPERUSER/NOBYPASSRLS runtime-role connection string: required for runtime serving.
+  The operator names live in .env.example, README.md and OPERATIONS.md; this settings module
+  reads them through ``quickscale_core.runtime.env``.
 - ALLOWED_HOSTS: Comma-separated list of allowed hostnames
 - SENTRY_DSN: (optional) Sentry error tracking DSN
 
@@ -22,28 +24,34 @@ OPTIONAL ENVIRONMENT VARIABLES:
   deployments. Disabling it also stops ``X-Forwarded-Proto`` from being trusted, so the HTTPS
   redirect and secure cookies cannot be spoofed by a direct plaintext client.
 - TRUSTED_PROXY_COUNT: Defaults to ``1``; the number of reverse proxies in front of the app
-- QS_ALLOW_LOCAL_MEDIA: Defaults to ``False``. Set ``1`` only for a development or
+- The local-media allowance: defaults to ``False``. Set it to ``1`` only for a development or
   test deployment that deliberately accepts container-local media; production serving refuses
-  ``FileSystemStorage`` uploads without it.
+  ``FileSystemStorage`` uploads without it. See .env.example.
 - ADMIN_EMAIL: Address that receives Django error mail. A module that owns outbound email
   supplies its applied sender address as the default instead; without either, ``ADMINS`` stays
   empty rather than sending to an invented ``<project>.com`` mailbox.
 
-COMMAND-MODE ENVIRONMENT VARIABLES (mutually exclusive, one-shot):
-- QS_PRIVILEGED_COMMAND: Set by a launcher to ``migrate`` or
+COMMAND-MODE ENVIRONMENT VARIABLES (one-shot, set by the launchers):
+- The privileged-command selector: set by a launcher to ``migrate`` or
   ``createcachetable``
-  to run privileged DB commands with the superuser ``DATABASE_URL``. Requires
-  ``QS_RUNTIME_DB_URL=""`` (explicitly blank).
-- QS_NON_DB_COMMAND: Set by the launcher to ``collectstatic`` or
+  to run privileged DB commands with the superuser ``DATABASE_URL``. It also requires the
+  restricted runtime URL to be explicitly blank.
+- The non-database-command selector: set by the launcher to ``collectstatic`` or
   ``compilemessages`` to run DB-free bootstrap commands. Does not require
   a real database connection.
 """
 
-import os
 from typing import cast
 
 import dj_database_url
 from decouple import config
+from quickscale_core.runtime.env import (
+    allow_local_media,
+    non_db_command,
+    privileged_command,
+    runtime_database_url,
+)
+from quickscale_core.runtime.privilege import bypass_rls_enabled
 from quickscale_core.runtime.settings import (
     num_proxies_for,
     process_serves_requests,
@@ -149,25 +157,28 @@ REST_FRAMEWORK["NUM_PROXIES"] = num_proxies_for(  # noqa: F405
 #
 # Runtime role pattern (fail-closed):
 # ------------------------------------
-# Runtime serving requires QS_RUNTIME_DB_URL (restricted
-# NOSUPERUSER/NOBYPASSRLS role). When unset during serving, the app
-# raises a clear error instead of silently falling back to the privileged
-# superuser DATABASE_URL.
+# Runtime serving requires the restricted NOSUPERUSER/NOBYPASSRLS role
+# connection. When it is unset during serving, the app raises a clear error
+# instead of silently falling back to the privileged superuser DATABASE_URL.
 #
-# Privileged DB commands (migrate and createcachetable) are
-# launched with QS_PRIVILEGED_COMMAND and QS_RUNTIME_DB_URL=""
-# so the superuser DATABASE_URL is used instead (schema changes require
-# elevated privileges).
+# Privileged DB commands (migrate and createcachetable) are launched with the
+# privileged-command selector and an explicitly blank runtime URL so the
+# superuser DATABASE_URL is used instead (schema changes require elevated
+# privileges).
 #
-# Non-DB bootstrap commands (collectstatic, compilemessages) are launched
-# with QS_NON_DB_COMMAND when the database is not needed.
+# Non-database bootstrap commands (collectstatic, compilemessages) are launched
+# with the non-database-command selector when the database is not needed.
 #
-# QS_ALLOW_BYPASSRLS=1 is a non-serving development and test
-# allowance only. Production serving refuses it: provide the restricted
-# QS_RUNTIME_DB_URL instead of bridging to the privileged DATABASE_URL.
-_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
-_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")
-_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")
+# The bypass flag is a non-serving development and test allowance only.
+# Production serving refuses it: provide the restricted runtime URL instead of
+# bridging to the privileged DATABASE_URL.
+#
+# Every QuickScale variable above is read by quickscale_core.runtime.env (and
+# the bypass flag by quickscale_core.runtime.privilege), so renaming one is a
+# package change; .env.example and OPERATIONS.md keep the operator names.
+_runtime_db_url = runtime_database_url(config)
+_privileged_command = privileged_command()
+_non_db_command = non_db_command()
 
 # A serving process performs no direct DATABASE_URL lookup: the launcher
 # already removed the inherited value.  python-decouple still reads the project
@@ -187,20 +198,20 @@ _db_url = resolve_runtime_database_url(
     database_url=database_url,
     privileged_command=_privileged_command,
     non_db_command=_non_db_command,
-    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",
+    allow_bypass_rls=bypass_rls_enabled(),
 )
 
 # Media durability: a serving production process MUST NOT write uploads to a
 # container-local filesystem, because a redeploy replaces the container and the
 # files are lost. Configure the storage module (S3) in quickscale.yml, or set
-# QS_ALLOW_LOCAL_MEDIA=1 to mark a development or test deployment that
+# the local-media allowance to mark a development or test deployment that
 # deliberately accepts the loss. Bootstrap command modes (migrations,
 # collectstatic) are exempt because they never serve requests. The serving
 # classification is the shared runtime owner, so the media guard and the
 # database selection cannot disagree.
 require_production_media_backend(
     STORAGES,  # noqa: F405
-    allow_local_media=config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool),
+    allow_local_media=allow_local_media(config),
     serving=process_serves_requests(),
 )
 

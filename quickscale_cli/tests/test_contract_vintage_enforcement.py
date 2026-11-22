@@ -297,7 +297,7 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         "sa201-throttling",
         "sa206-runtime-settings-facade",
         "sa485-runtime-role-provisioning",
-        "sa485-runtime-database-selection",
+        "sa486-runtime-database-selection-v2",
     } <= set(steps)
     for step in steps.values():
         assert step.minimum in {"0.89.0", "0.90.0"}
@@ -319,7 +319,7 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
     assert "reset the disposable Compose database volume" in runtime_role
 
     selection = " ".join(
-        steps["sa485-runtime-database-selection"].manual_adoption_steps
+        steps["sa486-runtime-database-selection-v2"].manual_adoption_steps
     )
     assert "settings/production.py" in selection
     assert "settings/local.py" in selection
@@ -997,7 +997,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
-        if declared_step.id == "sa318-generated-tenant-isolation-lane"
+        if declared_step.id == "sa486-tenant-isolation-lane-v3"
     )
     monkeypatch.setattr(
         _contract_vintage,
@@ -1015,7 +1015,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
     record_contract_adoption(state, project)
 
     captured = capsys.readouterr()
-    assert "sa318-generated-tenant-isolation-lane" in captured.err
+    assert "sa486-tenant-isolation-lane-v3" in captured.err
     assert "does not contain the declared text" in captured.err
     assert state.project.adopted_contract_steps == []
 
@@ -1062,7 +1062,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
     )
     record_contract_adoption(state, project)
 
-    assert "sa318-generated-tenant-isolation-lane" in (
+    assert "sa486-tenant-isolation-lane-v3" in (
         state.project.adopted_contract_steps or ()
     )
     enforce_contract_vintage(
@@ -1077,7 +1077,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
 @pytest.mark.parametrize(
     "step_id",
     [
-        "sa318-generated-tenant-isolation-lane",
+        "sa486-tenant-isolation-lane-v3",
         "sa320c-project-blocks",
     ],
 )
@@ -1396,7 +1396,7 @@ def test_status_reports_a_recorded_step_whose_check_now_fails(
     diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
     assert diagnostics["content_check_failure_count"] >= 1
     assert {
-        "id": "sa318-generated-tenant-isolation-lane",
+        "id": "sa486-tenant-isolation-lane-v3",
         "targets": [
             {
                 "path": "Makefile",
@@ -1409,7 +1409,7 @@ def test_status_reports_a_recorded_step_whose_check_now_fails(
 
     assert text_result.exit_code == 0, text_result.output
     assert "Recorded steps failing their content check" in text_result.output
-    assert "sa318-generated-tenant-isolation-lane" in text_result.output
+    assert "sa486-tenant-isolation-lane-v3" in text_result.output
     assert "Makefile" in text_result.output
 
 
@@ -3353,20 +3353,20 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
     settings_dir = project / "example" / "settings"
     settings_dir.mkdir(parents=True)
     (settings_dir / "production.py").write_text(
-        'allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1"\n',
+        "allow_bypass_rls=bypass_rls_enabled()\n",
         encoding="utf-8",
     )
 
     # Neither region check has its marker pair: the sync skips both files, so
     # the preflight must refuse.
-    state = _state("0.89.0", modules=("orgs",), adopted_steps=("sa221-orgs-check-id",))
+    state = _state("0.90.0", modules=("orgs",), adopted_steps=("sa221-orgs-check-id",))
     with pytest.raises(click.Abort):
         enforce_shipped_contract_vintage(
             state,
             ("orgs",),
             operation="'quickscale apply'",
             acknowledged=False,
-            project_steps=(steps["sa318-generated-tenant-isolation-lane"],),
+            project_steps=(steps["sa486-tenant-isolation-lane-v3"],),
             project_path=project,
             writes_managed_files=True,
             records_verified_steps=True,
@@ -3386,7 +3386,7 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
             ("orgs",),
             operation="'quickscale apply'",
             acknowledged=False,
-            project_steps=(steps["sa318-generated-tenant-isolation-lane"],),
+            project_steps=(steps["sa486-tenant-isolation-lane-v3"],),
             project_path=project,
             writes_managed_files=True,
             records_verified_steps=True,
@@ -3404,7 +3404,7 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
         ("orgs",),
         operation="'quickscale apply'",
         acknowledged=False,
-        project_steps=(steps["sa318-generated-tenant-isolation-lane"],),
+        project_steps=(steps["sa486-tenant-isolation-lane-v3"],),
         project_path=project,
         writes_managed_files=True,
         records_verified_steps=True,

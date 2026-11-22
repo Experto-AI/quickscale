@@ -1,7 +1,7 @@
 """Static analysis of the versioned runtime settings facade."""
 
 from ._settings_facade_reads import (
-    _assignment_read_env_var,
+    _assignment_read_env_var_with_helpers,
     _canonical_read_env_var,
     _dotted_expression_name,
 )
@@ -121,6 +121,30 @@ def _is_facade_selection_call(
     if dotted is None or not dotted.endswith(".resolve_runtime_database_url"):
         return False
     return dotted[: -len(".resolve_runtime_database_url")] in facade_roots
+
+
+def _runtime_env_helper_imports(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Return the runtime env helper names and the bypass helper names."""
+    if not _module_binds_config(tree):
+        return set(), set()
+    runtime_helpers: set[str] = set()
+    bypass_helpers: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module == "quickscale_core.runtime.env":
+            for alias in node.names:
+                if alias.name in {
+                    "non_db_command",
+                    "privileged_command",
+                    "runtime_database_url",
+                }:
+                    runtime_helpers.add(alias.asname or alias.name)
+        elif node.module == "quickscale_core.runtime.privilege":
+            for alias in node.names:
+                if alias.name == "bypass_rls_enabled":
+                    bypass_helpers.add(alias.asname or alias.name)
+    return runtime_helpers, bypass_helpers
 
 
 def _is_canonical_selection_call(
@@ -268,13 +292,19 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
         direct_names,
         serving_names,
     ) = _facade_imports(tree)
+    runtime_env_helpers, bypass_helpers = _runtime_env_helper_imports(tree)
     if not facade_names and not facade_roots:
         return False
     if not module_aliases and not direct_names:
         return False
 
     bound: set[str] = (
-        set(facade_names) | set(facade_roots) | set(module_aliases) | set(direct_names)
+        set(facade_names)
+        | set(facade_roots)
+        | set(module_aliases)
+        | set(direct_names)
+        | runtime_env_helpers
+        | bypass_helpers
     )
     reads: dict[str, set[str]] = {}
     selected_name: str | None = None
@@ -295,7 +325,9 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
             # Rebinding an imported name or a validated read can replace the
             # contract source with anything.
             return False
-        env_var = _assignment_read_env_var(node.value, serving_names)
+        env_var = _assignment_read_env_var_with_helpers(
+            node.value, serving_names, runtime_env_helpers
+        )
         if env_var is not None:
             reads.setdefault(env_var, set()).add(name)
             bound.add(name)
@@ -644,17 +676,29 @@ def _render_facade_selection_block(reads: dict[str, str]) -> str:
         "_non_db_command",
     )
     lines = [
-        "from quickscale_core.runtime.settings import resolve_runtime_database_url",
-        f'{runtime_name} = config("QS_RUNTIME_DB_URL", default=None)',
-        f'{database_name} = config("DATABASE_URL", default=None)',
-        f'{privileged_name} = os.environ.get("QS_PRIVILEGED_COMMAND", "")',
-        f'{non_db_name} = os.environ.get("QS_NON_DB_COMMAND", "")',
+        "from quickscale_core.runtime.env import (",
+        "    allow_local_media,",
+        "    non_db_command,",
+        "    privileged_command,",
+        "    runtime_database_url,",
+        ")",
+        "from quickscale_core.runtime.privilege import bypass_rls_enabled",
+        "from quickscale_core.runtime.settings import (",
+        "    process_serves_requests,",
+        "    resolve_runtime_database_url,",
+        ")",
+        '_project_settings_probe = config("SECRET_KEY", default="")',
+        f"{database_name} = None if process_serves_requests() else config("
+        '"DATABASE_URL", default=None)',
+        f"{runtime_name} = runtime_database_url(config)",
+        f"{privileged_name} = privileged_command()",
+        f"{non_db_name} = non_db_command()",
         "_db_url = resolve_runtime_database_url(",
         f"    runtime_database_url={runtime_name},",
         f"    database_url={database_name},",
         f"    privileged_command={privileged_name},",
         f"    non_db_command={non_db_name},",
-        '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",',
+        "    allow_bypass_rls=bypass_rls_enabled(),",
         ")",
         "DATABASES = {",
         '    "default": dj_database_url.parse(',
@@ -663,21 +707,6 @@ def _render_facade_selection_block(reads: dict[str, str]) -> str:
         "}",
     ]
     return "\n".join(lines) + "\n"
-
-
-def _module_imports(tree: ast.Module, module: str) -> bool:
-    """Return whether *module* is bound under its own name at module scope.
-
-    An aliased ``import os as operating_system`` does not bind ``os``, so the
-    generated ``os.environ.get(...)`` reads would raise NameError unless the
-    rewrite adds its own import.
-    """
-    for node in tree.body:
-        if isinstance(node, ast.Import) and any(
-            alias.name == module and alias.asname is None for alias in node.names
-        ):
-            return True
-    return False
 
 
 def _module_binds_config(tree: ast.Module) -> bool:
@@ -719,15 +748,20 @@ def _plan_pre_facade_settings_rewrite(
         return None
     if not _module_binds_config(tree):
         return None
-    if not _module_imports(tree, "os"):
-        # The generated privileged/non-db reads need os; add the import to the
-        # replacement span when the donor never imported it.
-        block = "import os\n" + _render_facade_selection_block(reads)
-    else:
-        block = _render_facade_selection_block(reads)
+    block = _render_facade_selection_block(reads)
 
     lines = text.splitlines(keepends=True)
     rewritten = "".join(lines[: span[0] - 1]) + block + "".join(lines[span[1] :])
+    rewritten = rewritten.replace(
+        'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)',
+        "allow_local_media(config)",
+    )
+    if "allow_local_media(config)" not in rewritten:
+        rewritten = rewritten.replace(
+            "DATABASES = {",
+            "_allow_local_media = allow_local_media(config)\nDATABASES = {",
+            1,
+        )
     try:
         rewritten_tree = ast.parse(rewritten, filename=str(settings_path))
     except SyntaxError:

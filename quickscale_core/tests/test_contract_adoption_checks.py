@@ -842,11 +842,9 @@ def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> Non
     assert satisfied_package_step_ids(steps, tmp_path) == ("sa336-package",)
 
 
-def _write_sa372a_targets(
+def _write_env_name_targets(
     root: Path,
     *,
-    local_config: str = "QS_RUNTIME_DB_URL",
-    production_config: str = "QS_RUNTIME_DB_URL",
     make_test_env: str = "QS_TEST_ENV",
     vite_port: str = "QS_FRONTEND_HOST_PORT",
     base_template_origin: str = "QS_FRONTEND_ORIGIN",
@@ -854,21 +852,13 @@ def _write_sa372a_targets(
     frontend_port: str = "5173",
     frontend_origin: str = "http://localhost:5173",
 ) -> None:
-    """Write every target of the sa372a adoption step with chosen names."""
-    (root / "example" / "settings").mkdir(parents=True, exist_ok=True)
+    """Write every operator-interface target of the env-name adoption step."""
     (root / "tests").mkdir(exist_ok=True)
     (root / "templates").mkdir(exist_ok=True)
     (root / "frontend").mkdir(exist_ok=True)
     (root / ".env.example").write_text(
         "QS_RUNTIME_DB_URL=postgresql://runtime\n"
         f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
-        encoding="utf-8",
-    )
-    (root / "start.sh").write_text(
-        "critical_vars=(DATABASE_URL QS_RUNTIME_DB_URL)\n", encoding="utf-8"
-    )
-    (root / "predeploy.sh").write_text(
-        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate\n',
         encoding="utf-8",
     )
     (root / "Dockerfile").write_text(
@@ -879,16 +869,6 @@ def _write_sa372a_targets(
         "QS_RUNTIME_DB_URL=postgresql://runtime:password@db/app\n"
         f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
         encoding="utf-8",
-    )
-    (root / "example" / "settings" / "base.py").write_text(
-        'QS_RUNTIME_DB_ROLE = config("QS_RUNTIME_DB_ROLE", default="quickscale_runtime")\n',
-        encoding="utf-8",
-    )
-    (root / "example" / "settings" / "production.py").write_text(
-        f'config("{production_config}", default=None)\n', encoding="utf-8"
-    )
-    (root / "example" / "settings" / "local.py").write_text(
-        f'config("{local_config}", default=None)\n', encoding="utf-8"
     )
     (root / "tests" / "conftest.py").write_text(
         'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
@@ -914,22 +894,22 @@ def _write_sa372a_targets(
     )
 
 
-def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
-    """A project that keeps old local, Makefile or frontend reads cannot record."""
+def test_env_name_adoption_requires_the_operator_consumers(tmp_path: Path) -> None:
+    """A project that keeps old Makefile or frontend names cannot record."""
     from quickscale_core.manifest.loader import load_project_contract_vintage
 
     declaration = load_project_contract_vintage()
     step = next(
-        step for step in declaration.steps if step.id == "sa372a-env-var-rename-v2"
+        step for step in declaration.steps if step.id == "sa486-env-var-rename-v3"
     )
 
-    _write_sa372a_targets(tmp_path)
+    _write_env_name_targets(tmp_path)
     assert all(
         result.outcome == CHECK_PASSED
         for result in check_contract_content(step, tmp_path, package="example")
     )
 
-    _write_sa372a_targets(
+    _write_env_name_targets(
         tmp_path, frontend_port="6200", frontend_origin="http://localhost:6200"
     )
     assert all(
@@ -937,9 +917,8 @@ def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
         for result in check_contract_content(step, tmp_path, package="example")
     )
 
-    _write_sa372a_targets(
+    _write_env_name_targets(
         tmp_path,
-        local_config="RUNTIME_DATABASE_URL",
         make_test_env="QUICKSCALE_TEST_ENV",
         vite_port="QUICKSCALE_FRONTEND_HOST_PORT",
         base_template_origin="QUICKSCALE_FRONTEND_ORIGIN",
@@ -950,7 +929,6 @@ def test_sa372a_adoption_requires_the_renamed_consumers(tmp_path: Path) -> None:
         if result.outcome == CHECK_FAILED
     }
     assert failed == {
-        "example/settings/local.py",
         "Makefile",
         "templates/base.html",
         "frontend/vite.config.ts",

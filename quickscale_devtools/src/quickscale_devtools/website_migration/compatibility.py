@@ -1,5 +1,7 @@
 """Effective runtime launcher/settings compatibility checks."""
 
+import ast
+
 from .constants import (
     _GUNICORN_SHELL_WORD,
     _REQUIRED_RUNTIME_COMMANDS,
@@ -455,7 +457,186 @@ def _validate_legacy_env_names(report: WebsiteMigrationReport) -> None:
         report,
         f"{settings_path} still reads the retired environment names "
         f"{', '.join(legacy_names)}. Adopt the QS_ core, CLI and deploy names "
-        "(the sa372a-env-var-rename-v2 contract step) before migrating.",
+        "(the sa486-env-var-rename-v3 contract step) and replace the retired "
+        "launcher and settings reads (the sa486-launcher-environment-contract "
+        "and sa486-generated-settings-environment-contract steps) before "
+        "migrating.",
+    )
+
+
+def _is_serving_gate(node: ast.expr) -> bool:
+    """Return whether *node* calls the generated serving probe."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "process_serves_requests"
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _is_database_url_literal(node: ast.expr) -> bool:
+    """Return whether *node* is the literal DATABASE_URL key."""
+    return isinstance(node, ast.Constant) and node.value == "DATABASE_URL"
+
+
+def _config_database_url_key(node: ast.Call) -> bool:
+    """Return whether a config call names DATABASE_URL by position or option."""
+    if node.args and _is_database_url_literal(node.args[0]):
+        return True
+    return any(
+        keyword.arg == "option" and _is_database_url_literal(keyword.value)
+        for keyword in node.keywords
+    )
+
+
+def _is_config_database_url_call(node: ast.Call) -> bool:
+    """Return whether *node* reads DATABASE_URL through python-decouple."""
+    return (
+        isinstance(node.func, ast.Name)
+        and node.func.id == "config"
+        and _config_database_url_key(node)
+    )
+
+
+def _dotted_name(node: ast.expr) -> str | None:
+    """Return a plain dotted attribute chain, if static."""
+    parts: list[str] = []
+    current = node
+    while isinstance(current, ast.Attribute):
+        parts.append(current.attr)
+        current = current.value
+    if not isinstance(current, ast.Name):
+        return None
+    parts.append(current.id)
+    return ".".join(reversed(parts))
+
+
+def _is_database_url_environment_read(node: ast.expr) -> bool:
+    """Return whether *node* reads DATABASE_URL from the process environment."""
+    if isinstance(node, ast.Subscript):
+        return _dotted_name(node.value) == "os.environ" and _is_database_url_literal(
+            node.slice
+        )
+    if not isinstance(node, ast.Call) or not node.args:
+        return False
+    if not _is_database_url_literal(node.args[0]):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "getenv"
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and _dotted_name(node.func.value) == "os.environ"
+    )
+
+
+def _is_database_url_read(node: ast.expr) -> bool:
+    """Return whether *node* performs a direct DATABASE_URL lookup."""
+    if isinstance(node, ast.Call):
+        return _is_config_database_url_call(node) or _is_database_url_environment_read(
+            node
+        )
+    if isinstance(node, ast.Subscript):
+        return _is_database_url_environment_read(node)
+    return False
+
+
+def _is_serving_gated_database_url_read(node: ast.IfExp) -> bool:
+    """Return whether *node* is the canonical serving-gated read."""
+    return (
+        isinstance(node.body, ast.Constant)
+        and node.body.value is None
+        and _is_serving_gate(node.test)
+        and _is_database_url_read(node.orelse)
+    )
+
+
+def _direct_database_url_read_lines(text: str) -> list[int] | None:
+    """Return direct DATABASE_URL reads outside the canonical serving gate.
+
+    ``None`` means the settings could not be parsed; the caller refuses.
+    """
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    nodes = list(ast.walk(tree))
+    allowed = {
+        id(node.orelse)
+        for node in nodes
+        if isinstance(node, ast.IfExp) and _is_serving_gated_database_url_read(node)
+    }
+    return sorted(
+        node.lineno
+        for node in nodes
+        if _is_database_url_read(node) and id(node) not in allowed
+    )
+
+
+def _validate_package_owned_env_reads(report: WebsiteMigrationReport) -> None:
+    """Refuse a donor whose effective production settings lack SA486's reads.
+
+    A fresh-first recipient records the current adoption ids, so the
+    production settings it receives must carry every package-owned runtime-env
+    predicate the SA486 steps check.  A pre-facade file's planned rewrite is
+    checked instead of its current bytes; a facade-shaped file that still reads
+    literals is refused.  The refusal happens before any mutation.
+    """
+    from .settings_facade import _plan_pre_facade_settings_rewrite
+
+    donor = report.donor
+    if report.blockers or donor is None:
+        return
+    settings_path = donor.package_dir / "settings" / "production.py"
+    try:
+        settings_text = settings_path.read_text()
+    except OSError as exc:
+        _record_runtime_compatibility_failure(
+            report,
+            f"Unable to read effective production settings {settings_path}: {exc}",
+        )
+        return
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+    effective_text = rewrite.rewritten_text if rewrite is not None else settings_text
+    missing = [
+        marker
+        for marker in (
+            "runtime_database_url(config)",
+            "privileged_command()",
+            "non_db_command()",
+            "bypass_rls_enabled()",
+            "allow_local_media(config)",
+            'database_url = None if process_serves_requests() else config("DATABASE_URL", default=None)',
+        )
+        if marker not in effective_text
+    ]
+    if not missing:
+        direct_reads = _direct_database_url_read_lines(effective_text)
+        if direct_reads is None:
+            _record_runtime_compatibility_failure(
+                report,
+                f"Unable to parse the effective production settings {settings_path} "
+                "for the serving-read check.",
+            )
+            return
+        if direct_reads:
+            _record_runtime_compatibility_failure(
+                report,
+                f"{settings_path} performs a direct DATABASE_URL lookup at line(s) "
+                f"{', '.join(str(line) for line in direct_reads)} outside the "
+                "serving-gated selection. Adopt the "
+                "sa486-runtime-database-selection-v2 step before migrating.",
+            )
+        return
+    _record_runtime_compatibility_failure(
+        report,
+        f"{settings_path} does not carry the package-owned runtime-env reads "
+        f"({', '.join(missing)}). Adopt the "
+        "sa486-generated-settings-environment-contract step (and the "
+        "sa486-launcher-environment-contract step for the launchers) before "
+        "migrating; this preflight does not merge the current settings shape "
+        "into an adopted file.",
     )
 
 

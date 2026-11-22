@@ -89,7 +89,8 @@
       "sa480": "Regenerated 2026-11-20 \u2014 the generated Dockerfile copies poetry.lock as a required build input instead of an optional glob, matching generation's new fail-closed lock requirement (SA480). 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
       "sa487": "Regenerated 2026-11-20 \u2014 the generated theme emits the managed frontend/src/quickscaleRoutes.ts dev-proxy route list from each installed module's declared URL mount, and frontend/vite.config.ts imports QS_DEV_PROXY_ROUTES instead of hand-listing module mounts (SA487). New generated path in all three variants: frontend/src/quickscaleRoutes.ts; re-hashed per variant: frontend/vite.config.ts. All unrelated paths, hashes, and modes remain authoritative.",
       "sa494": "Regenerated 2026-11-20 \u2014 the generated .dockerignore and .gitignore derive their local-settings exclusions from the runtime's `LOCAL_SETTINGS_FILENAMES` (`settings.ini` and `.env`), excluding each from the three directories python-decouple searches while keeping `frontend/.env` for the Vite build (SA494). 2 fixture hashes updated per variant: .dockerignore and .gitignore. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa485": "Regenerated 2026-11-21 \u2014 the generated launchers move runtime-role provisioning into predeploy.sh, strip DATABASE_URL/DATABASE_PUBLIC_URL before serving, and route database selection through one runtime call that does not read the superuser URL while serving (SA485). 7 fixture hashes updated per variant: Dockerfile, OPERATIONS.md, README.md, predeploy.sh, start.sh, testproject/settings/local.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa485": "Regenerated 2026-11-21 \u2014 the generated launchers move runtime-role provisioning into predeploy.sh, strip DATABASE_URL/DATABASE_PUBLIC_URL before serving, and route database selection through one runtime call that does not read the superuser URL while serving (SA485). 7 fixture hashes updated per variant: Dockerfile, OPERATIONS.md, README.md, predeploy.sh, start.sh, testproject/settings/local.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "sa486": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL (SA486). 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -167,7 +168,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "158998fda4673afaf96e746c73ad88a10a05cc636d5ffae6ddb13336a09be2bb"
+      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -195,11 +196,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "c44b6172742b1bd8272f5d8207f483963e9b7900e0531166cb06bdb0fcfffc6d"
+      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "2b819d9e3541469335659a23d5cb905bd3749621d3d8df3d0189ac948951d09b"
+      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
     },
     "db/init.sql": {
       "mode": "644",
@@ -375,7 +376,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "ddfe474178c4b1780f9936d7fe4256eab7224306ddf66d7de553db13982ef35f"
+      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -395,7 +396,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "dfdb0d13231d2d91ea572e7dbddebcd686d77c5162977209cbc90350a10847d4"
+      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
     },
     "templates/404.html": {
       "mode": "644",
@@ -455,11 +456,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
+      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "61529494d19d2d7e9a093d75fe0fd1dc82b6441fafc3cd57394e95ecfd82cc10"
+      "sha256": "7fc755d64ff9394c13bce7d342e0e4a68699a96f5b23424bb0714d0b362c0170"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -467,7 +468,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "c86a33e72c186e4f01e961ff7ed79df2b80452473f5ae5e6abb0bd3edadd5e9b"
+      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -525,7 +526,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "158998fda4673afaf96e746c73ad88a10a05cc636d5ffae6ddb13336a09be2bb"
+      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -553,11 +554,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "c44b6172742b1bd8272f5d8207f483963e9b7900e0531166cb06bdb0fcfffc6d"
+      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "2b819d9e3541469335659a23d5cb905bd3749621d3d8df3d0189ac948951d09b"
+      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
     },
     "db/init.sql": {
       "mode": "644",
@@ -733,7 +734,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "ddfe474178c4b1780f9936d7fe4256eab7224306ddf66d7de553db13982ef35f"
+      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -753,7 +754,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "dfdb0d13231d2d91ea572e7dbddebcd686d77c5162977209cbc90350a10847d4"
+      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
     },
     "templates/404.html": {
       "mode": "644",
@@ -813,11 +814,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
+      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "61529494d19d2d7e9a093d75fe0fd1dc82b6441fafc3cd57394e95ecfd82cc10"
+      "sha256": "7fc755d64ff9394c13bce7d342e0e4a68699a96f5b23424bb0714d0b362c0170"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -825,7 +826,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "c86a33e72c186e4f01e961ff7ed79df2b80452473f5ae5e6abb0bd3edadd5e9b"
+      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -883,7 +884,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "158998fda4673afaf96e746c73ad88a10a05cc636d5ffae6ddb13336a09be2bb"
+      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -911,11 +912,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "c44b6172742b1bd8272f5d8207f483963e9b7900e0531166cb06bdb0fcfffc6d"
+      "sha256": "206680d91b4a273b4027b260b195c6f6184bf9b1d8a18dd8b058bf8084042c0b"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "2b819d9e3541469335659a23d5cb905bd3749621d3d8df3d0189ac948951d09b"
+      "sha256": "d01f220379e26d1dea36c30904588840057603ad34c3bd12e0d5c23f92e9f593"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1095,7 +1096,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "ddfe474178c4b1780f9936d7fe4256eab7224306ddf66d7de553db13982ef35f"
+      "sha256": "75539b35264dae81369ab1b350c68a987c41aaef480f93a75be63eedf6c41115"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -1115,7 +1116,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "dfdb0d13231d2d91ea572e7dbddebcd686d77c5162977209cbc90350a10847d4"
+      "sha256": "51a440073c80c2aac4e5aca972474bf2024addc4c9c0132c86ca0295484438d4"
     },
     "templates/404.html": {
       "mode": "644",
@@ -1175,11 +1176,11 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "1b02da8284f94b0361097a1ee81331b627d16a6e132b80452d36eb632307ed19"
+      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
     },
     "testproject/settings/local.py": {
       "mode": "644",
-      "sha256": "61529494d19d2d7e9a093d75fe0fd1dc82b6441fafc3cd57394e95ecfd82cc10"
+      "sha256": "7fc755d64ff9394c13bce7d342e0e4a68699a96f5b23424bb0714d0b362c0170"
     },
     "testproject/settings/modules.py": {
       "mode": "644",
@@ -1187,7 +1188,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "c86a33e72c186e4f01e961ff7ed79df2b80452473f5ae5e6abb0bd3edadd5e9b"
+      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
     },
     "testproject/urls.py": {
       "mode": "644",

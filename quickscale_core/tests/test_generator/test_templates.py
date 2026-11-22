@@ -458,6 +458,9 @@ class TestRuntimeDatabaseProvisioningContract:
             "predeploy.sh": _render_template(
                 jinja_env, "predeploy.sh.j2", test_context
             ),
+            "testproject/settings/base.py": _render_template(
+                jinja_env, "project_name/settings/base.py.j2", test_context
+            ),
             "testproject/settings/production.py": _render_template(
                 jinja_env,
                 "project_name/settings/production.py.j2",
@@ -475,7 +478,9 @@ class TestRuntimeDatabaseProvisioningContract:
         declaration = load_project_contract_vintage()
         for step_id in (
             "sa485-runtime-role-provisioning",
-            "sa485-runtime-database-selection",
+            "sa486-runtime-database-selection-v2",
+            "sa486-launcher-environment-contract",
+            "sa486-generated-settings-environment-contract",
         ):
             step = next(step for step in declaration.steps if step.id == step_id)
             results = check_contract_content(step, tmp_path, package="testproject")
@@ -1629,7 +1634,8 @@ class TestProductionReadyFeatures:
 
         # Runtime-role pattern note must survive rendering
         assert "Runtime role pattern" in output
-        assert "QS_RUNTIME_DB_URL" in output
+        assert "runtime_database_url(config)" in output
+        assert "QS_RUNTIME_DB_URL" not in output
         assert "NOSUPERUSER" in output or "NOBYPASSRLS" in output
 
 
@@ -3223,6 +3229,10 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         # The one runtime selection owns the runtime/fallback choice.
         assert "resolve_runtime_database_url(" in output
         assert "allow_database_url_fallback=True" in output
+        assert (
+            "QS_FRONTEND_HOST_PORT = _quickscale_validate_frontend_host_port("
+            "frontend_host_port(config))" in output
+        )
         assert "if _runtime_db_url:" not in output
         assert "elif _database_url:" not in output
         assert "sys.argv" not in output
@@ -3782,21 +3792,21 @@ class TestDevOpsTemplateRendering:
     def test_readme_production_checklist_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README production checklist migration command should use the one-shot privileged command pattern (SA68 Phase 2).
+        """README production checklist migration uses the privileged command mode.
 
-        The production checklist must use QS_PRIVILEGED_COMMAND=migrate
-        with QS_RUNTIME_DB_URL cleared so that production.py uses the
-        superuser DATABASE_URL instead of the restricted runtime role.
+        The production checklist must select the privileged migrate command
+        with the runtime URL cleared so that production.py uses the superuser
+        DATABASE_URL instead of the restricted runtime role.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "QS_PRIVILEGED_COMMAND=migrate" in output, (
-            "README production checklist migrate should use QS_PRIVILEGED_COMMAND"
+        assert "selects the privileged migrate" in output, (
+            "README should describe the privileged migrate command"
         )
-        assert 'QS_RUNTIME_DB_URL=""' in output, (
-            "README production checklist should show QS_RUNTIME_DB_URL cleared"
-        )
+        assert (
+            "one-shot privileged command mode that clears the runtime URL" in output
+        ), "README production checklist should describe the cleared runtime URL"
         assert "cannot run DDL" in output, (
             "README should explain why QS_RUNTIME_DB_URL must be cleared"
         )
@@ -4055,23 +4065,24 @@ class TestDevOpsTemplateRendering:
     def test_start_sh_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """predeploy.sh must clear QS_RUNTIME_DB_URL during migration (CR-T14-004).
+        """predeploy.sh must clear the runtime URL during migration (CR-T14-004).
 
-        The deployment environment has QS_RUNTIME_DB_URL set for the
+        The deployment environment has the restricted runtime URL set for the
         restricted runtime role.  Running ``migrate`` under that role would
         fail because the runtime role cannot run DDL.  The pre-deploy script
-        must unset QS_RUNTIME_DB_URL for the migration step so that the
-        superuser DATABASE_URL is used.
+        must clear the package-owned runtime URL for the migration step so
+        that the superuser DATABASE_URL is used.
         """
         template = jinja_env.get_template("predeploy.sh.j2")
         output = template.render(test_context)
 
-        assert 'QS_RUNTIME_DB_URL="" python manage.py migrate' in output, (
-            "predeploy.sh should unset QS_RUNTIME_DB_URL for migrations"
-        )
+        assert (
+            '"${runtime_database_url_env_name}=" python manage.py migrate' in output
+        ), "predeploy.sh should clear the runtime URL for migrations"
         assert "cannot run DDL" in output, (
-            "predeploy.sh should explain why QS_RUNTIME_DB_URL is cleared"
+            "predeploy.sh should explain why the runtime URL is cleared"
         )
+        assert "QS_RUNTIME_DB_URL" not in output
 
     def test_start_sh_superuser_setup(
         self, jinja_env: Environment, test_context: dict[str, str]
