@@ -47,10 +47,11 @@ def readiness(request: HttpRequest) -> HttpResponse:
     Returns HTTP 200 only while the database is reachable, every migration is
     applied, and — when the selected cache backend is Django's database-backed
     cache — its cache table exists. Returns HTTP 503 when the database is
-    unreachable, a migration is pending, or that cache table is missing; a
-    malformed cache configuration fails the request instead of reporting ready,
-    so a deployment never serves traffic against an unmet prerequisite. This
-    endpoint is exempt from SECURE_SSL_REDIRECT in production settings.
+    unreachable, a migration is pending, or that cache table is missing. An
+    unimportable cache backend or a database-cache entry without a usable
+    ``LOCATION`` fails the request instead of reporting ready, so a deployment
+    never serves traffic against an unmet prerequisite. This endpoint is exempt
+    from SECURE_SSL_REDIRECT in production settings.
     """
     try:
         connection = connections["default"]

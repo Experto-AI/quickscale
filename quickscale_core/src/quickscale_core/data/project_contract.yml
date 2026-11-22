@@ -2107,3 +2107,17 @@ steps:
       - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.settings.database_cache_table_missing` is the shared check the generated `/ready/` view uses, and the generated `predeploy.sh` lets Django's `createcachetable` read the effective `CACHES` setting instead of repeating a `REDIS_URL` condition. Compare and manually adopt the current `<package>/urls.py`: import `database_cache_table_missing` from `quickscale_core.runtime.settings` and return `503 NOT READY` while pending migrations exist or the selected database cache table is absent. A project whose readiness still checks only the database and migrations can be promoted before its cache table exists."
       - "Compare and manually adopt the current `predeploy.sh`: the cache step runs `python manage.py createcachetable` unconditionally with `QS_PRIVILEGED_COMMAND=createcachetable` and the cleared runtime URL. Django's command creates the table only for the database-backed cache and is a no-op for Redis, so the effective `CACHES` selection is the one prerequisite; remove the old `REDIS_URL` guard and its skip message. The content check proves the marker text is present and cannot prove the old branch is absent, so confirm by reading the step."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing."
+
+  - id: sa495-readiness-wording-v2
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/urls.py"
+          contains: "an unimportable cache backend or a database-cache entry without a usable"
+        - path: "OPERATIONS.md"
+          contains: "an unimportable cache backend or a database-cache entry without a usable"
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the qualified readiness cache-configuration wording"
+    adoption_steps:
+      - "Compare and manually adopt the current `<package>/urls.py` readiness docstring and `OPERATIONS.md` probes section: both tabulate the `503` cases and name the cache-configuration errors that fail the request instead of reporting ready. This is a wording-only step; the behavior is adopted through `sa495-readiness-cache-bootstrap`."
