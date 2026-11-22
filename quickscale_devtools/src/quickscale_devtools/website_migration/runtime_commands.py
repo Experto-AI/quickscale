@@ -110,6 +110,7 @@ def _command_prefix_assignments(
     launcher_path: Path,
     *,
     line_number: int,
+    active_line: str,
     package_owned_runtime_url_name: bool,
 ) -> dict[str, list[str]]:
     """Return the one-shot environment prefix assignments before python."""
@@ -132,6 +133,17 @@ def _command_prefix_assignments(
                 raise ValueError(
                     f"{launcher_path}:{line_number}: the runtime database URL alias must "
                     "come from the package-owned launcher name helper."
+                )
+            if '"${runtime_database_url_env_name}="' not in active_line:
+                # Line-wide proof: a contrived line that also carries the
+                # double-quoted spelling elsewhere would still pass.  The
+                # parser keeps no token-level quote spans, so the generated
+                # double-quoted prefix remains the only supported producer.
+                raise ValueError(
+                    f"{launcher_path}:{line_number}: the runtime database URL alias must "
+                    "use the expandable double-quoted form "
+                    '"${runtime_database_url_env_name}="; a single-quoted alias passes '
+                    "its text literally and does not clear the URL."
                 )
             prefix_assignments.setdefault("QS_RUNTIME_DB_URL", []).append("")
             continue
@@ -301,6 +313,7 @@ def _parse_runtime_command_line(
         python_index,
         launcher_path,
         line_number=line_number,
+        active_line=active_line,
         package_owned_runtime_url_name=package_owned_runtime_url_name,
     )
 

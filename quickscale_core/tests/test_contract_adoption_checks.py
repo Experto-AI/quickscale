@@ -1235,3 +1235,34 @@ def test_mixed_manifest_enabled_setting_declaration_is_refused() -> None:
                 ]
             }
         )
+
+
+def test_runtime_database_selection_accepts_any_database_binding(
+    tmp_path: Path,
+) -> None:
+    """The serving-gated read is not tied to the generated database_url name."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa486-runtime-database-selection-v3"
+    )
+    settings = tmp_path / "example" / "settings"
+    settings.mkdir(parents=True)
+    (settings / "production.py").write_text(
+        'admin_url = None if process_serves_requests() else config("DATABASE_URL", default=None)\n',
+        encoding="utf-8",
+    )
+    (settings / "local.py").write_text(
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=runtime_database_url(config),\n"
+        '    database_url=config("DATABASE_URL", default=None),\n'
+        "    allow_database_url_fallback=True,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )

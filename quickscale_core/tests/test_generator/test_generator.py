@@ -529,7 +529,7 @@ class TestGeneratedProjectSa63RegenerationEvidence:
     def test_emitted_launchers_and_settings_name_no_runtime_url(
         self, generated_project_path: Path
     ) -> None:
-        """SA486: a rename touches the package, never a generated file."""
+        """A rename touches the package, never a generated file."""
         for relative in (
             "start.sh",
             "predeploy.sh",

@@ -1,5 +1,6 @@
 """Static analysis of the versioned runtime settings facade."""
 
+from ._settings_facade_media import _rewrite_media_reads
 from ._settings_facade_reads import (
     _assignment_read_env_var_with_helpers,
     _canonical_read_env_var,
@@ -749,19 +750,9 @@ def _plan_pre_facade_settings_rewrite(
     if not _module_binds_config(tree):
         return None
     block = _render_facade_selection_block(reads)
-
-    lines = text.splitlines(keepends=True)
-    rewritten = "".join(lines[: span[0] - 1]) + block + "".join(lines[span[1] :])
-    rewritten = rewritten.replace(
-        'config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)',
-        "allow_local_media(config)",
-    )
-    if "allow_local_media(config)" not in rewritten:
-        rewritten = rewritten.replace(
-            "DATABASES = {",
-            "_allow_local_media = allow_local_media(config)\nDATABASES = {",
-            1,
-        )
+    rewritten = _rewrite_media_reads(text, tree, span, block)
+    if rewritten is None:
+        return None
     try:
         rewritten_tree = ast.parse(rewritten, filename=str(settings_path))
     except SyntaxError:

@@ -478,7 +478,7 @@ class TestRuntimeDatabaseProvisioningContract:
         declaration = load_project_contract_vintage()
         for step_id in (
             "sa485-runtime-role-provisioning",
-            "sa486-runtime-database-selection-v2",
+            "sa486-runtime-database-selection-v3",
             "sa486-launcher-environment-contract",
             "sa486-generated-settings-environment-contract",
         ):

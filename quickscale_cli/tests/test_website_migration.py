@@ -1194,6 +1194,7 @@ _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
     "else:\n"
     '    raise ValueError("QS_RUNTIME_DB_URL is required")\n'
     'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
 )
 
 
@@ -1240,6 +1241,46 @@ def test_inline_command_contract_is_rewritten_onto_the_facade(
     )
 
 
+def test_inline_command_contract_keeps_a_renamed_database_binding(
+    tmp_path: Path,
+) -> None:
+    """A donor's own binding name survives the rewrite and the preflight."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="fresh-donor",
+        package="fresh_donor",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    settings_path = donor / "fresh_donor" / "settings" / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "database_url = config", "admin_url = config"
+        ).replace("= database_url", "= admin_url")
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    assert any(
+        action.step == "rewrite-pre-facade-production-settings"
+        for action in report.planned_actions
+    )
+    assert report.changed_files == []
+
+
 def test_pre_facade_extra_database_configuration_is_refused(tmp_path: Path) -> None:
     """A donor DATABASES shape the rewrite would strip is still refused."""
     donor = _write_project(
@@ -1283,6 +1324,214 @@ def test_pre_facade_extra_database_configuration_is_refused(tmp_path: Path) -> N
         in blocker
         for blocker in report.blockers
     )
+
+
+def test_pre_facade_rewrite_preserves_unrelated_media_text(tmp_path: Path) -> None:
+    """Only executable media reads change; a matching string keeps its bytes."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + "RUNBOOK = 'config(\"QS_ALLOW_LOCAL_MEDIA\", default=False, cast=bool)'\n"
+    )
+
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+
+    assert rewrite is not None
+    assert (
+        "RUNBOOK = 'config(\"QS_ALLOW_LOCAL_MEDIA\", default=False, cast=bool)'"
+        in rewrite.rewritten_text
+    )
+    assert "_allow_local_media = allow_local_media(config)" in rewrite.rewritten_text
+
+
+def test_pre_facade_rewrite_replaces_a_multiline_media_read(tmp_path: Path) -> None:
+    """A multiline executable media read becomes the package-owned call."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + 'allow = config(\n    "QS_ALLOW_LOCAL_MEDIA",\n    default=False,\n    cast=bool,\n)\n'
+    )
+
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+
+    assert rewrite is not None
+    assert "allow = allow_local_media(config)" in rewrite.rewritten_text
+    assert '"QS_ALLOW_LOCAL_MEDIA"' not in rewrite.rewritten_text
+
+
+def test_pre_facade_rewrite_refuses_an_unsupported_media_read(tmp_path: Path) -> None:
+    """A media read with different semantics is refused, not approximated."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + 'allow = config("QS_ALLOW_LOCAL_MEDIA", default=True)\n'
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_donor_without_a_media_read(
+    tmp_path: Path,
+) -> None:
+    """A donor with no media policy is refused, never given a fabricated read."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n',
+            "",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_helper_binding(
+    tmp_path: Path,
+) -> None:
+    """A donor binding of the helper name would be called instead of the import."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nallow_local_media = False\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_conditional_media_helper_binding(
+    tmp_path: Path,
+) -> None:
+    """A module-level branch still binds the helper name at module scope."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nif True:\n    allow_local_media = False\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_ignores_an_unrelated_dotted_import(
+    tmp_path: Path,
+) -> None:
+    """``import pkg.allow_local_media`` binds pkg, not the helper."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nimport site_policy.allow_local_media\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is not None
+
+
+def test_pre_facade_rewrite_refuses_a_dotted_import_binding_the_helper(
+    tmp_path: Path,
+) -> None:
+    """``import allow_local_media.defaults`` binds the helper name."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nimport allow_local_media.defaults\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_inside_a_function(
+    tmp_path: Path,
+) -> None:
+    """A nested read can resolve the helper name to a donor parameter."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + "\ndef media_allowed(allow_local_media=False):\n"
+        '    return config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
+        "MEDIA_ALLOWED = media_allowed()\n"
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_under_a_type_alias(
+    tmp_path: Path,
+) -> None:
+    """A type-alias scope can bind the helper name as a type parameter."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + '\ntype MediaPolicy[allow_local_media] = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
+        + "MEDIA_ALLOWED = MediaPolicy.__value__\n"
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_before_the_contract(
+    tmp_path: Path,
+) -> None:
+    """An earlier read would run before the helper import the block emits."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\n"
+            'early = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n',
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
 
 
 def test_pre_facade_span_with_subscript_target_is_refused(tmp_path: Path) -> None:
@@ -1404,6 +1653,7 @@ def test_pre_facade_rewrite_preserves_named_command_reads(
         'privileged_mode = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
         'non_db_mode = os.environ.get("QS_NON_DB_COMMAND", "")\n'
         'DATABASES = {"default": dj_database_url.parse(database_url)}\n'
+        '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
         "\n"
         "CUSTOM_MIGRATION_MODE = privileged_mode\n"
         "CUSTOM_NON_DB_MODE = non_db_mode\n"
@@ -1538,8 +1788,8 @@ def test_rewritten_settings_find_the_project_dotenv(tmp_path: Path) -> None:
     assert result.stdout.strip() == "app"
 
 
-def test_inline_rewrite_satisfies_the_recorded_sa486_checks(tmp_path: Path) -> None:
-    """The migrated production settings pass the recorded SA486 predicates."""
+def test_inline_rewrite_satisfies_the_recorded_adoption_checks(tmp_path: Path) -> None:
+    """The migrated production settings pass the package-owned read predicates."""
     from quickscale_core.contracts.adoption_checks import (
         CHECK_PASSED,
         check_contract_content,
@@ -1559,7 +1809,7 @@ def test_inline_rewrite_satisfies_the_recorded_sa486_checks(tmp_path: Path) -> N
 
     declaration = load_project_contract_vintage()
     for step_id in (
-        "sa486-runtime-database-selection-v2",
+        "sa486-runtime-database-selection-v3",
         "sa486-generated-settings-environment-contract",
     ):
         step = next(step for step in declaration.steps if step.id == step_id)
@@ -1829,6 +2079,35 @@ def test_launcher_parser_refuses_the_dynamic_runtime_url_without_the_package_nam
         _extract_launcher_runtime_commands(predeploy, known_commands=known)
 
 
+def test_launcher_parser_refuses_a_single_quoted_runtime_url_alias(
+    tmp_path: Path,
+) -> None:
+    """A single-quoted alias is literal text, not an expanding URL clear."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    predeploy.write_text(
+        predeploy.read_text().replace(
+            'env "${runtime_database_url_env_name}="',
+            "env '${runtime_database_url_env_name}='",
+        )
+    )
+
+    with pytest.raises(ValueError, match="expandable double-quoted form"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
 _LEGACY_FACADE_PRODUCTION_SETTINGS = (
     '"""Base v0.90 facade-shaped settings with literal runtime reads."""\n'
     "import dj_database_url\n"
@@ -1858,6 +2137,11 @@ _LEGACY_FACADE_PRODUCTION_SETTINGS = (
         'EXTRA_DATABASE_URL = os.environ["DATABASE_URL"]\n',
         'EXTRA_DATABASE_URL = config(option="DATABASE_URL", default=None)\n',
         'EXTRA_DATABASE_URL = os.environ.get("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = os.getenv("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = read_environment("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = read_environment(name="DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = environment_keys["DATABASE_URL"]\n',
+        'EXTRA_DATABASE_URL = os.environ[None if process_serves_requests() else "DATABASE_URL"]\n',
     ],
 )
 def test_extra_serving_database_url_read_is_refused_before_mutation(

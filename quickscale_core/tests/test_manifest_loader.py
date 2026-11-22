@@ -3812,7 +3812,6 @@ class TestLoadProjectContractVintage:
             "sa348c-session-backed-org-selection",
             "sa349-org-list-pagination",
             "sa353-blank-optional-form-fields",
-            "sa372a-env-var-rename",
             "sa373-module-qs-settings",
             "sa373c-orgs-mode-setting",
             "sa373c-sa372a-merged-theme-settings",
@@ -3823,6 +3822,13 @@ class TestLoadProjectContractVintage:
             "sa391b-island-convention",
             "sa392b-dark-mode-shell",
         }
+        reissued_under_new_ids = {
+            "sa318-generated-tenant-isolation-lane": "sa486-tenant-isolation-lane-v3",
+            "sa372a-env-var-rename": "sa486-env-var-rename-v3",
+            "sa372a-sa373-merged-env-names": "sa486-merged-env-names-v3",
+            "sa485-runtime-database-selection": "sa486-runtime-database-selection-v3",
+        }
+        retired_ids = {"sa486-runtime-database-selection-v2"}
         reissued_again = {
             "sa377b-strict-csp-report-only",
             "sa377b-strict-csp-report-only-v2",
@@ -3833,6 +3839,10 @@ class TestLoadProjectContractVintage:
 
         assert reissued.isdisjoint(step_ids)
         assert {f"{step_id}-v2" for step_id in reissued} <= step_ids
+        for superseded, current in reissued_under_new_ids.items():
+            assert superseded not in step_ids
+            assert current in step_ids
+        assert retired_ids.isdisjoint(step_ids)
         assert reissued_again.isdisjoint(step_ids)
         assert {
             "sa377b-strict-csp-report-only-v3",

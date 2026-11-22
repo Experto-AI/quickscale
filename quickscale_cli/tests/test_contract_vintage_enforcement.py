@@ -297,7 +297,7 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         "sa201-throttling",
         "sa206-runtime-settings-facade",
         "sa485-runtime-role-provisioning",
-        "sa486-runtime-database-selection-v2",
+        "sa486-runtime-database-selection-v3",
     } <= set(steps)
     for step in steps.values():
         assert step.minimum in {"0.89.0", "0.90.0"}
@@ -319,7 +319,7 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
     assert "reset the disposable Compose database volume" in runtime_role
 
     selection = " ".join(
-        steps["sa486-runtime-database-selection-v2"].manual_adoption_steps
+        steps["sa486-runtime-database-selection-v3"].manual_adoption_steps
     )
     assert "settings/production.py" in selection
     assert "settings/local.py" in selection

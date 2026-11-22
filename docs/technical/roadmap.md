@@ -177,10 +177,9 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA505, SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA486 | Read launcher environment policy from the package | 1 | — | Required |
-| SA493 | Put access output under the shared log policy | 1 | SA486 | Required |
-| SA495 | Prove effective production bootstrap in readiness | 1 | SA486 | Required |
-| SA496 | Bind image policy to the configured media origin | 1 | SA486, SA495 | Required |
+| SA493 | Put access output under the shared log policy | 1 | — | Required |
+| SA495 | Prove effective production bootstrap in readiness | 1 | — | Required |
+| SA496 | Bind image policy to the configured media origin | 1 | SA495 | Required |
 | SA497 | Resolve starter account links from active routes | 1 | SA495 | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
@@ -283,14 +282,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA486 → SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA493 → SA495 → SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA543 → SA565 → SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA505+SA582 → SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA486 → SA493 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA493 → SA495 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA543 → SA565 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA505+SA582 → SA509 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
@@ -299,7 +298,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA486 | in progress; resume from `f0fbba5c` in `quickscale-wt-track1` | yes: resume note `f0fbba5c` | task tier, generated-project lane | after a clean review of `8f5ecbc8..HEAD`, serialized queue | — |
+| 1 | SA493 | in progress in `quickscale-wt-track1` (SA486) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA543 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA505+SA582 | in progress; resume from `dd183260` in `quickscale-wt-track3` | yes: resume note `dd183260` | task tier | after a clean review of `01421590..HEAD`, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
@@ -417,29 +416,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA485 — Keep the superuser credential out of the web process.**
 
-- [ ] **SA486 — Read launcher env checks and env names through the package. Tier 2-full, Track 1.**
-  Before migration. **Scope** The hard-coded `critical_vars` lists in the launchers and the remaining QuickScale env
-  reads in the settings templates become runtime calls, so a rename touches the package, not every
-  project's code. The operator interface keeps naming the variables it asks the operator to set:
-  `.env.example`, the Compose environment, README/OPERATIONS and test fixtures that set them. The
-  privileged/runtime database split is unchanged. **Files** `start.sh.j2`, `predeploy.sh.j2`,
-  `base.py.j2`/`production.py.j2`/`local.py.j2`, a runtime env module, `project_contract.yml`.
-  **Acceptance** No generated launcher or settings file names `QS_RUNTIME_DB_URL`; renaming it in a
-  scratch branch touches no launcher or settings template, only the operator interface above (paper
-  probe recorded in the task). **Dependencies** —. **Sizing** Launchers plus one runtime module;
-  the remaining edit is one preflight rule plus its regression, and the next delivery re-reviews
-  `8f5ecbc8..HEAD` (31 files, ~1.7k changed lines) as one delta. **Gate** Task
-  tier plus the generated-project lane and the vintage gate. why → arch `upgrade-path-manual-ledger` (env probe)
-  **Progress** Checkpoint `f0fbba5c` on `wt-track1`, not merged, green: focused checks (repo
-  `make typecheck` red only at the pre-existing `dr_engine/_lock.py:212`).
-  **Closure criteria** One authoritative direct-`DATABASE_URL` lookup rule refuses a module-qualified
-  `os.getenv("DATABASE_URL")` and every other `DATABASE_URL` constant used as a call argument,
-  keyword value or subscript outside the canonical `None if process_serves_requests() else ...`
-  gate; the parametrized regression covers `os.getenv`; the clean review of `8f5ecbc8..HEAD`
-  passes; the task-tier gate and generated-project/vintage lanes pass with the named pre-existing
-  reds excepted, or the helper-binding static limit is reported as a known limit.
-  **Resume** Read `git log -1 a6d8fe3f` first. The next delivery reviews `8f5ecbc8..HEAD` as one
-  delta, checkpoint included.
+- [x] **SA486 — Read launcher env checks and env names through the package.**
 
 - [ ] **SA476 — Verify the migration-bound audit fixes. Tier 2-full, Track 1.**
   Before migration. **Scope** Check current audit IDs and changed seams on the integrated migration candidate.
@@ -465,21 +442,21 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   acceptance** Use one formatter policy for access and app logging. Assert bounded route data
   without sensitive request targets or referrers in emitted access output. Keep access events
   useful.
-  **Audit** `generated-gunicorn-logs-sensitive-urls`, architecture access-log red flag. **Dependencies** SA486.
+  **Audit** `generated-gunicorn-logs-sensitive-urls`, architecture access-log red flag. **Dependencies** —.
 
 - [ ] **SA495 — Prove effective production bootstrap in readiness. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated URLconf, predeploy bootstrap and runtime readiness.
   **Scope and acceptance** Share the cache bootstrap prerequisite across initialization and
   readiness. Check missing database-cache table with current migrations, healthy database cache and
   Redis. Keep process liveness database-free. **Decision** D8.
-  **Audit** T `production-readiness-predeploy-cache` D8. **Dependencies** SA486.
+  **Audit** T `production-readiness-predeploy-cache` D8. **Dependencies** —.
 
 - [ ] **SA496 — Bind image policy to the configured media origin. Tier 2-full, Track 1.**
   Before migration. **Ownership** generated settings and storage runtime policy. **Scope and
   acceptance** Derive the exact allowed origin through the existing settings seam or document a
   required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
   D10.
-  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** SA486, SA495.
+  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** SA495.
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
@@ -838,8 +815,8 @@ docstrings, prose and file names only, never behavior.
   **Scope** Generator templates (for example `generator/templates/README.md.j2` and
   `themes/showcase_react/{README.md,vite.config.ts,e2e/public-pages.spec.ts}`), comments and step
   prose in `quickscale_core/src/quickscale_core/data/project_contract.yml` (prose edits carry the
-  reviewed marker under "Contract step identity"), and user-visible CLI strings. Skip files that
-  SA486 changes until it merges. **Files** found by `git grep` under `generator/templates/` plus
+  reviewed marker under "Contract step identity"), and user-visible CLI strings.
+  **Files** found by `git grep` under `generator/templates/` plus
   `project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
   prose; no behavior change. **Dependencies** —. **Gate** Task tier plus the generated-project lane
   and the vintage gate.

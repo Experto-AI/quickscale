@@ -129,9 +129,9 @@ def _fresh_first_actions(
                 step="rewrite-pre-facade-production-settings",
                 description=(
                     "Rewrite the donor's pre-facade database-selection contract onto the "
-                    "versioned QuickScale runtime settings facade in the recipient while "
-                    "carrying every other donor production setting unchanged and reporting "
-                    "the carried set."
+                    "versioned QuickScale runtime settings facade and its local-media read "
+                    "onto the package helper in the recipient while carrying the remaining "
+                    "donor production source unchanged and reporting the carried set."
                 ),
                 targets=[
                     str(donor_production_settings),

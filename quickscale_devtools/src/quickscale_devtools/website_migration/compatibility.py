@@ -475,111 +475,86 @@ def _is_serving_gate(node: ast.expr) -> bool:
     )
 
 
-def _is_database_url_literal(node: ast.expr) -> bool:
-    """Return whether *node* is the literal DATABASE_URL key."""
-    return isinstance(node, ast.Constant) and node.value == "DATABASE_URL"
+def _parent_nodes(tree: ast.AST) -> dict[int, ast.AST]:
+    """Return each node's parent in *tree*."""
+    parents: dict[int, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[id(child)] = parent
+    return parents
 
 
-def _config_database_url_key(node: ast.Call) -> bool:
-    """Return whether a config call names DATABASE_URL by position or option."""
-    if node.args and _is_database_url_literal(node.args[0]):
-        return True
-    return any(
-        keyword.arg == "option" and _is_database_url_literal(keyword.value)
-        for keyword in node.keywords
-    )
+def _gated_node_ids(tree: ast.AST) -> set[int]:
+    """Return the ids of every node inside a canonical serving gate's else branch.
+
+    The canonical gate is ``None if process_serves_requests() else ...``: its
+    else branch is evaluated only in a non-serving process.
+    """
+    gated: set[int] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.IfExp)
+            and isinstance(node.body, ast.Constant)
+            and node.body.value is None
+            and _is_serving_gate(node.test)
+        ):
+            gated.update(id(child) for child in ast.walk(node.orelse))
+    return gated
 
 
-def _is_config_database_url_call(node: ast.Call) -> bool:
-    """Return whether *node* reads DATABASE_URL through python-decouple."""
-    return (
-        isinstance(node.func, ast.Name)
-        and node.func.id == "config"
-        and _config_database_url_key(node)
-    )
-
-
-def _dotted_name(node: ast.expr) -> str | None:
-    """Return a plain dotted attribute chain, if static."""
-    parts: list[str] = []
-    current = node
-    while isinstance(current, ast.Attribute):
-        parts.append(current.attr)
-        current = current.value
-    if not isinstance(current, ast.Name):
-        return None
-    parts.append(current.id)
-    return ".".join(reversed(parts))
-
-
-def _is_database_url_environment_read(node: ast.expr) -> bool:
-    """Return whether *node* reads DATABASE_URL from the process environment."""
-    if isinstance(node, ast.Subscript):
-        return _dotted_name(node.value) == "os.environ" and _is_database_url_literal(
-            node.slice
-        )
-    if not isinstance(node, ast.Call) or not node.args:
-        return False
-    if not _is_database_url_literal(node.args[0]):
-        return False
-    if isinstance(node.func, ast.Name):
-        return node.func.id == "getenv"
-    return (
-        isinstance(node.func, ast.Attribute)
-        and node.func.attr == "get"
-        and _dotted_name(node.func.value) == "os.environ"
-    )
-
-
-def _is_database_url_read(node: ast.expr) -> bool:
-    """Return whether *node* performs a direct DATABASE_URL lookup."""
-    if isinstance(node, ast.Call):
-        return _is_config_database_url_call(node) or _is_database_url_environment_read(
-            node
-        )
-    if isinstance(node, ast.Subscript):
-        return _is_database_url_environment_read(node)
-    return False
-
-
-def _is_serving_gated_database_url_read(node: ast.IfExp) -> bool:
-    """Return whether *node* is the canonical serving-gated read."""
-    return (
-        isinstance(node.body, ast.Constant)
-        and node.body.value is None
-        and _is_serving_gate(node.test)
-        and _is_database_url_read(node.orelse)
-    )
+def _key_consumer_ids(node: ast.AST, parents: dict[int, ast.AST]) -> set[int]:
+    """Return the calls and subscripts that consume *node* as a lookup key."""
+    consumers: set[int] = set()
+    child = node
+    parent = parents.get(id(child))
+    while parent is not None:
+        if isinstance(parent, ast.Call) and (
+            any(child is argument for argument in parent.args)
+            or any(child is keyword for keyword in parent.keywords)
+            or any(child is keyword.value for keyword in parent.keywords)
+        ):
+            consumers.add(id(parent))
+        elif isinstance(parent, ast.Subscript) and child is parent.slice:
+            consumers.add(id(parent))
+        child, parent = parent, parents.get(id(parent))
+    return consumers
 
 
 def _direct_database_url_read_lines(text: str) -> list[int] | None:
-    """Return direct DATABASE_URL reads outside the canonical serving gate.
+    """Return DATABASE_URL lookup keys outside the canonical serving gate.
 
+    One rule: a ``DATABASE_URL`` string constant is a lookup key when it is a
+    call argument (positional or keyword value) or a subscript index.  The
+    constant is allowed only when every lookup that consumes it sits in a
+    non-serving branch, so a conditional key expression does not exempt the
+    unconditional lookup that receives it.  The rule is conservative: a gated
+    lookup passed on to another call (for example
+    ``str(None if process_serves_requests() else config("DATABASE_URL"))``) is
+    refused because the literal still sits inside that call's argument.
     ``None`` means the settings could not be parsed; the caller refuses.
     """
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return None
-    nodes = list(ast.walk(tree))
-    allowed = {
-        id(node.orelse)
-        for node in nodes
-        if isinstance(node, ast.IfExp) and _is_serving_gated_database_url_read(node)
-    }
-    return sorted(
-        node.lineno
-        for node in nodes
-        if _is_database_url_read(node) and id(node) not in allowed
-    )
+    parents = _parent_nodes(tree)
+    gated = _gated_node_ids(tree)
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and node.value == "DATABASE_URL"):
+            continue
+        consumers = _key_consumer_ids(node, parents)
+        if consumers and any(consumer not in gated for consumer in consumers):
+            lines.add(node.lineno)
+    return sorted(lines)
 
 
 def _validate_package_owned_env_reads(report: WebsiteMigrationReport) -> None:
-    """Refuse a donor whose effective production settings lack SA486's reads.
+    """Refuse a donor whose effective production settings lack the package-owned reads.
 
     A fresh-first recipient records the current adoption ids, so the
     production settings it receives must carry every package-owned runtime-env
-    predicate the SA486 steps check.  A pre-facade file's planned rewrite is
+    predicate the adoption steps check.  A pre-facade file's planned rewrite is
     checked instead of its current bytes; a facade-shaped file that still reads
     literals is refused.  The refusal happens before any mutation.
     """
@@ -607,7 +582,7 @@ def _validate_package_owned_env_reads(report: WebsiteMigrationReport) -> None:
             "non_db_command()",
             "bypass_rls_enabled()",
             "allow_local_media(config)",
-            'database_url = None if process_serves_requests() else config("DATABASE_URL", default=None)',
+            'None if process_serves_requests() else config("DATABASE_URL", default=None)',
         )
         if marker not in effective_text
     ]
@@ -626,7 +601,7 @@ def _validate_package_owned_env_reads(report: WebsiteMigrationReport) -> None:
                 f"{settings_path} performs a direct DATABASE_URL lookup at line(s) "
                 f"{', '.join(str(line) for line in direct_reads)} outside the "
                 "serving-gated selection. Adopt the "
-                "sa486-runtime-database-selection-v2 step before migrating.",
+                "sa486-runtime-database-selection-v3 step before migrating.",
             )
         return
     _record_runtime_compatibility_failure(
@@ -700,8 +675,9 @@ def _validate_runtime_compatibility(report: WebsiteMigrationReport) -> None:
         rewrite_note = (
             f" The migration rewrites the donor's pre-facade database selection "
             f"(lines {pre_facade_rewrite.contract_lines[0]}-{pre_facade_rewrite.contract_lines[1]}) "
-            f"through the QuickScale runtime settings facade and carries these donor "
-            f"settings unchanged: {carried}."
+            f"and its local-media read through the QuickScale runtime settings "
+            f"facade and helper; it retains these donor setting names outside "
+            f"the rewritten selection: {carried}."
         )
     _append_check(
         report,
