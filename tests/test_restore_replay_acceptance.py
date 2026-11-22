@@ -18,6 +18,7 @@ purge command with the suite's local default storage.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -33,6 +34,7 @@ from types import SimpleNamespace
 from typing import Any, Iterator, cast
 from unittest.mock import MagicMock, patch
 
+import click
 import psycopg2
 import pytest
 from psycopg2 import sql
@@ -45,8 +47,12 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import override_settings
 from django.utils import timezone
 
+from quickscale_cli.commands._dr_adapter import _call_adapter
 from quickscale_core.dr_engine import _lock, _media, _purge_barrier
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
+from quickscale_core.dr_engine._report import build_backup_snapshot_report
 from quickscale_core.dr_engine._restore import restore_backup_artifact
+from quickscale_core.dr_engine.adapter import execute_database_restore
 from quickscale_core.dr_engine.orchestration import create_backup
 from quickscale_core.dr_engine.persistence import (
     get_authoritative_snapshot_for_artifact,
@@ -54,6 +60,7 @@ from quickscale_core.dr_engine.persistence import (
 from quickscale_core.dr_engine.primitives import (
     BackupError,
     BackupPolicySnapshot,
+    BackupStageError,
     ShellCommandRunner,
 )
 from quickscale_core.dr_engine.purge_barrier import format_purge_replay_plan
@@ -65,9 +72,11 @@ from quickscale_core.purge_authority import (
     registered_purge_history_tables,
 )
 from quickscale_core.runtime import (
+    SAFE_DR_ERROR_MARKER,
     BackupLockError,
     PurgeAuthorityError,
     lifecycle_lease,
+    mark_safe_restore_detail,
 )
 from quickscale_modules_auth._anonymization import anonymize_account
 from quickscale_modules_orgs._purge_history import (
@@ -824,7 +833,7 @@ def test_failed_restore_report_redacts_subject_values(
             )
 
         with _patched_restore_target():
-            with pytest.raises(BackupError, match="Key"):
+            with pytest.raises(BackupError) as caught:
                 restore_backup_artifact(
                     artifact,
                     confirmation=artifact.filename,
@@ -832,8 +841,12 @@ def test_failed_restore_report_redacts_subject_values(
                     shell_runner=failing_runner,
                 )
 
+        assert "raw diagnostics are withheld" in str(caught.value)
         report = _reconcile_command()
-        assert "Command failed" in report
+        assert "Detail: Database restore failed for target" in report
+        assert "raw diagnostics are withheld" in report
+        assert "Key (username)" not in report
+        assert "Command failed" not in report
         assert "rowan" not in report
         assert "Recoverable" not in report
 
@@ -1495,6 +1508,13 @@ def _restore_check_ids() -> tuple[str, ...]:
     )
 
 
+@pytest.fixture(autouse=True)
+def _clean_restore_probe_rows() -> Iterator[None]:
+    """Remove a test's commit probe, which the migration recorder preserves."""
+    yield
+    MigrationRecorder.Migration.objects.filter(app=RESTORE_PROBE_APP).delete()
+
+
 def _suite_connection() -> SimpleNamespace:
     """Return the guarded connection the patched restore and leases resolve."""
     return SimpleNamespace(settings=dict(connections["default"].settings_dict))
@@ -1690,7 +1710,7 @@ def _run_failed_restore_with_probe(
     *,
     commit: bool = False,
     supported: bool = True,
-    failure: str = "Command failed: pg_restore --single-transaction :: connection lost",
+    failure: str = "Command failed: pg_restore (exit 1); raw diagnostics are withheld.",
 ) -> None:
     """Run a real restore that fails at the runner and leaves its probe."""
     MigrationRecorder.Migration.objects.filter(app=RESTORE_PROBE_APP).delete()
@@ -1708,7 +1728,7 @@ def _run_failed_restore_with_probe(
             MigrationRecorder.Migration.objects.filter(
                 app=RESTORE_PROBE_APP,
             ).delete()
-        raise BackupError(failure)
+        raise BackupStageError(failure)
 
     with patch(
         "quickscale_core.dr_engine.primitives._archive_table_names",
@@ -1778,8 +1798,8 @@ def test_failed_pg_restore_after_the_marker_stays_blocked_and_releases_the_lease
                 ):
                     pass
             lease_probes.append("held")
-            raise BackupError(
-                "Command failed: pg_restore --single-transaction :: connection lost"
+            raise BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
             )
 
         with _patched_restore_target() as persist:
@@ -1842,7 +1862,7 @@ def test_rolled_back_and_committed_restores_leave_the_same_durable_evidence(
         artifact_pk = artifact.pk
         unrelated.name = "Current name"
         unrelated.save(update_fields=["name"])
-        failure = "Command failed: pg_restore --single-transaction :: connection lost"
+        failure = "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
 
         def rolled_back_restore(*_args: object, **kwargs: object) -> RestoreResult:
             """Write the marker, then abort the replace's transaction."""
@@ -1854,7 +1874,7 @@ def test_rolled_back_and_committed_restores_leave_the_same_durable_evidence(
                     )
                     # The write must take effect inside the transaction before it aborts.
                     assert updated == 1
-                    raise BackupError(failure)
+                    raise BackupStageError(failure)
             except BackupError:
                 raise
 
@@ -1904,7 +1924,7 @@ def test_rolled_back_and_committed_restores_leave_the_same_durable_evidence(
             assert updated == 1
             # A real commit of this dump removes its own catalog row.
             type(artifact).objects.filter(pk=artifact_pk).delete()
-            raise BackupError(failure)
+            raise BackupStageError(failure)
 
         with _patched_restore_target() as persist:
             with patch(
@@ -2108,7 +2128,7 @@ def test_committed_but_unacknowledged_restore_stays_blocked_until_replay(
                 name="Restored committed copy",
                 slug="restored-committed-copy",
             )
-            raise BackupError("The connection was lost after pg_restore committed")
+            raise BackupStageError("The connection was lost after pg_restore committed")
 
         with _patched_restore_target() as persist:
             with patch(
@@ -2190,8 +2210,8 @@ def test_failed_cross_database_restore_raises_e006_from_source_history_rows(
                 *_args: object, **kwargs: object
             ) -> RestoreResult:
                 kwargs["before_restore"]()
-                raise BackupError(
-                    "Command failed: pg_restore --single-transaction :: connection lost"
+                raise BackupStageError(
+                    "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
                 )
 
             with _patched_restore_target():
@@ -2525,12 +2545,12 @@ def test_reconcile_restore_refuses_a_retry_chain_after_a_committed_attempt(
         assert OrganizationRestoreAttempt.objects.count() == 2
 
 
-def test_reconciliation_report_redacts_a_legacy_attempt_detail(
+def test_reconciliation_report_withholds_a_legacy_attempt_detail_wholly(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     superuser: object,
 ) -> None:
-    """An attempt stored by an earlier build cannot expose row values."""
+    """An attempt stored by an earlier build cannot expose any of its detail."""
     with _isolated_environment(tmp_path, monkeypatch) as (
         _base_dir,
         media_root,
@@ -2559,11 +2579,196 @@ def test_reconciliation_report_redacts_a_legacy_attempt_detail(
 
         report = _reconcile_command()
 
-        assert "Post-restore forward migration failed" in report
+        assert "Detail: withheld" in report
+        assert "Post-restore forward migration failed" not in report
         assert "Traceback" not in report
         assert 'File "' not in report
         assert "DETAIL:" not in report
         assert "rowan" not in report
+
+
+_RAW_POST_RESTORE_MIGRATION_FAILURE = (
+    "Traceback (most recent call last):\n"
+    + "".join(
+        f'  File "task_{index}.py", line {index}, in step\n' for index in range(300)
+    )
+    + 'django.db.utils.IntegrityError: duplicate key value violates unique constraint "auth_user_username_key"\n'
+    "DETAIL: Key (username)=(rowan) already exists.\n"
+    'Command was: ALTER TABLE auth_user ADD CONSTRAINT "auth_user_username_key" UNIQUE (username);\n'
+)
+
+
+def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: object,
+) -> None:
+    """The real adapter's >2,000-character failure stays safe on every surface."""
+    with _isolated_environment(tmp_path, monkeypatch) as (
+        _base_dir,
+        _media_root,
+        backup_directory,
+    ):
+        artifact, snapshot = _capture(backup_directory, superuser, now=timezone.now())
+        report = build_backup_snapshot_report(snapshot)
+        target = ResolvedBackupConnection(
+            settings=dict(connections["default"].settings_dict),
+            url=None,
+            source="default",
+        )
+        completed = subprocess.CompletedProcess(
+            args=[],
+            returncode=1,
+            stdout="",
+            stderr=_RAW_POST_RESTORE_MIGRATION_FAILURE,
+        )
+
+        def simulate_restore(*_args: object, **kwargs: object) -> RestoreResult:
+            cast(Any, kwargs["before_restore"])()
+            return RestoreResult(executed=True, dry_run=False, message="restored")
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=target,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                return_value=(),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._target_schema_object_names",
+                return_value=(frozenset(), {}),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._primitives"
+                "._archive_schema_object_names",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=simulate_restore,
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=completed,
+            ),
+            pytest.raises(BackupError) as caught,
+        ):
+            execute_database_restore(report, allow_restore=True)
+
+        message = str(caught.value)
+        assert isinstance(caught.value, BackupStageError)
+        settings_dict = connections["default"].settings_dict
+        engine = str(settings_dict.get("ENGINE") or "unknown engine").strip()
+        host = str(settings_dict.get("HOST") or "").strip() or "local"
+        port = str(settings_dict.get("PORT") or "").strip()
+        name = str(settings_dict.get("NAME") or "").strip() or "default database"
+        location = f"{host}:{port}" if port else host
+        expected = (
+            f"Post-restore forward migration failed for target "
+            f"{engine} {location}/{name} (exit 1); raw diagnostics are withheld."
+        )
+        assert message == expected
+        assert len(message) < 2000
+
+        attempt = current_attempt(read_attempts())
+        assert attempt is not None
+        assert attempt.detail == mark_safe_restore_detail(expected)
+        assert len(attempt.detail) <= 2000
+
+        report_text = _reconcile_command()
+        assert f"Detail: {expected}" in report_text
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        OrganizationRestoreAttempt.objects.all().delete()
+        OrganizationPurgeHistory.objects.all().delete()
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._connection"
+                ".resolve_guarded_backup_connection",
+                return_value=target,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
+                return_value=(),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._target_schema_object_names",
+                return_value=(frozenset(), {}),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._primitives"
+                "._archive_schema_object_names",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source",
+                side_effect=simulate_restore,
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=completed,
+            ),
+            pytest.raises(CommandError) as direct,
+        ):
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                "execute_database_restore",
+                args_json=json.dumps({"snapshot_report": report}),
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+        frame = str(direct.value)
+        assert frame.startswith(SAFE_DR_ERROR_MARKER)
+        direct_payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+        assert (
+            direct_payload["message"]
+            == f"DR adapter 'execute_database_restore' failed: {expected}"
+        )
+        second_attempt = current_attempt(read_attempts())
+        assert second_attempt is not None
+        assert second_attempt.detail == mark_safe_restore_detail(expected)
+        assert f"Detail: {expected}" in _reconcile_command()
+
+        with (
+            patch(
+                "quickscale_cli.commands._dr_adapter.subprocess.run",
+                return_value=subprocess.CompletedProcess(
+                    args=[],
+                    returncode=1,
+                    stdout="",
+                    stderr=f"CommandError: {direct.value}",
+                ),
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._project_manager"
+                ".get_backend_container_name",
+                return_value="backend",
+            ),
+            pytest.raises(click.ClickException) as routed,
+        ):
+            _call_adapter("execute_database_restore")
+        routed_message = str(routed.value)
+        assert expected in routed_message
+
+        for text in (
+            message,
+            attempt.detail,
+            report_text,
+            str(direct.value),
+            routed_message,
+        ):
+            assert "Traceback" not in text
+            assert "IntegrityError" not in text
+            assert "ALTER TABLE" not in text
+            assert "auth_user_username_key" not in text
+            assert "DETAIL:" not in text
+            assert "rowan" not in text
 
 
 @contextmanager
@@ -3111,6 +3316,93 @@ def test_e006_without_a_marker_gives_a_safe_next_step(
         )
         assert "escalate the purge-history inconsistency" in e006.msg
         assert "follow its next-step guidance" not in e006.msg
+
+
+def test_post_restore_check_preserves_a_real_django_check_payload() -> None:
+    """A real registered check keeps only verified object labels and codes."""
+    from django.core.checks import Error
+    from django.core.checks.registry import registry
+
+    from quickscale_core.dr_engine.adapter import _run_post_restore_check
+
+    subject = get_user_model().objects.create_user(
+        username="rowan-object",
+        email="rowan-object@example.com",
+        password="RecoverablePass123!",
+    )
+    email_field = subject._meta.get_field("email")
+
+    class _AttributeObject:
+        model = subject
+        name = "rowan-attribute"
+
+    def _probe(app_configs: object = None, **kwargs: object) -> list[Error]:
+        del app_configs, kwargs
+        return [
+            Error(
+                "field is too long",
+                hint="shorten the field.",
+                obj=email_field,
+                id="fields.E120",
+            ),
+            Error(
+                "restored username rowan appears here",
+                obj="accounts.Profile",
+                id="checkprobe.E900",
+            ),
+            Error(
+                "duplicate account",
+                obj=subject,
+                id="fields.E120",
+            ),
+            Error(
+                "attribute-shaped",
+                obj=_AttributeObject(),
+                id="fields.E120",
+            ),
+        ]
+
+    registry.register(_probe, "database")
+    try:
+        with pytest.raises(BackupError) as caught:
+            _run_post_restore_check(target_identity="db")
+    finally:
+        registry.registered_checks.discard(_probe)
+
+    model_label = f"{subject._meta.app_label}.{subject._meta.object_name}"
+    message = str(caught.value)
+    assert "Post-restore system check failed for target db." in message
+    assert f"{model_label}.email: (fields.E120)" in message
+    assert f"{model_label}: (fields.E120)" in message
+    assert "(checkprobe.E900)" in message
+    assert "see the documented read-only check output for the reason." in message
+    assert "field is too long" not in message
+    assert "shorten the field" not in message
+    assert "duplicate account" not in message
+    assert "accounts.Profile" not in message
+    assert "rowan" not in message
+
+
+def test_post_restore_check_success_drops_warning_text() -> None:
+    """A warning-only success returns a fixed summary, not its free text."""
+    from unittest.mock import patch
+
+    from quickscale_core.dr_engine.adapter import _run_post_restore_check
+
+    def _warning_check(*args: object, **kwargs: object) -> None:
+        del args
+        stderr = kwargs.get("stderr")
+        if stderr is not None:
+            stderr.write("restored username rowan-warning")  # type: ignore[attr-defined]
+
+    with patch(
+        "django.core.management.call_command",
+        side_effect=_warning_check,
+    ):
+        result = _run_post_restore_check(target_identity="db")
+
+    assert "rowan-warning" not in result
+    assert "run `manage.py check` for any warnings" in result
 
 
 def test_restore_probe_survives_a_rolled_back_archive() -> None:
