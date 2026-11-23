@@ -58,6 +58,7 @@ ROOT_URLCONF = "tests.urls"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 
 # Rule 41: the settings the module's adapter writes for the one shared
 # staff-guarded Markdownx editor mount.

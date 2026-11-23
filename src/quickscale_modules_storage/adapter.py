@@ -9,6 +9,7 @@ from quickscale_core.runtime.manifest import (
     ResolvedOptions,
     build_generic_manifest_spec,
 )
+from quickscale_modules_storage._public_url import django_media_url, media_url_suffix
 
 
 def _cloud_storage_settings(resolved: ResolvedOptions) -> dict[str, Any]:
@@ -75,15 +76,23 @@ def _storage_post_hook(
     The manifest declares every option's default, normalization rule, check,
     projection, and derived setting — MEDIA_URL included, through the
     ``path_or_absolute_url`` kind whose blank handling resolves through the
-    option's own declared default.  This hook contributes only what the
-    declarative resolver cannot express: the ordered ``STORAGES`` composite
-    and provider filtering. The manifest owns cloud-only scalar aliases.
+    option's own declared default.  This hook contributes what the declarative
+    resolver cannot express: the ordered ``STORAGES`` composite, provider
+    filtering, and the neutral public media projections (``PUBLIC_MEDIA_URL``,
+    Django's slash-terminated ``MEDIA_URL`` path and ``MEDIA_URL_SUFFIX``). The
+    manifest owns cloud-only scalar aliases.
     """
     settings = dict(spec.settings)
+    # Django requires MEDIA_URL to end in "/", so its setting carries only the
+    # slash-terminated path base; the authored query and fragment stay in the
+    # neutral suffix the public URL builder appends after the joined key.
+    media_url = str(resolved.media_url)
+    settings["MEDIA_URL"] = django_media_url(media_url)
+    settings["MEDIA_URL_SUFFIX"] = media_url_suffix(media_url)
     # The generated enforcing CSP reads this neutral public media base, so a
-    # core template names no module setting. It is a composite of the
-    # configured public base and the absolute MEDIA_URL fallback, which the
-    # declarative one-to-one projection cannot express (rule 12).
+    # core template names no module setting. It is the configured public base
+    # alone; the generated base settings add an absolute MEDIA_URL's origin
+    # beside it.
     settings["PUBLIC_MEDIA_URL"] = str(resolved.public_base_url).strip()
     if resolved.backend in {"s3", "r2"}:
         settings.update(_cloud_storage_settings(resolved))

@@ -15,7 +15,8 @@ Canonical contract:
 - Cloud storage is opt-in through module configuration and the package's `cloud` extra.
 - `public_base_url` is the only supported public media URL setting, and it is required for the
   `s3` and `r2` backends so helper-built URLs reach the stored objects.
-- If `public_base_url` is blank, helper-built URLs fall back to `MEDIA_URL`.
+- If `public_base_url` is blank, helper-built URLs use Django's effective `MEDIA_URL` path plus
+  the authored query/fragment suffix.
 - S3-compatible backends cover AWS S3 and Cloudflare R2.
 
 Package dependency contract:
@@ -42,7 +43,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 |--------|------|---------|----------------|-------------|
 | `enabled` | boolean | `true` | `QS_STORAGE_ENABLED` | Keep the module's vendor-credential startup check active. Off keeps the app, its settings, and its data untouched (the storage backend stays projected) and skips the check, so a project switching storage off is not refused startup by a half-configured credential pair. |
 | `backend` | string | `local` | `QS_STORAGE_BACKEND` | Storage backend: `local`, `s3`, or `r2`. |
-| `media_url` | string | `/media/` | `MEDIA_URL` | Base media URL for local/public delivery. |
+| `media_url` | string | `/media/` | `MEDIA_URL` | Base media URL for local/public delivery. Django's `MEDIA_URL` receives its slash-terminated path base; the authored value, query or fragment included, feeds helper-built URLs. |
 | `public_base_url` | string | `""` | `QS_STORAGE_PUBLIC_BASE_URL` | Absolute public media base; required for `s3`/`r2`. |
 | `bucket_name` | string | `""` | `AWS_STORAGE_BUCKET_NAME` | S3-compatible bucket name when cloud storage is enabled. |
 | `endpoint_url` | string | `""` | `AWS_S3_ENDPOINT_URL` | Optional S3 endpoint URL (required for Cloudflare R2). |
@@ -107,7 +108,9 @@ Modules that expose public uploaded media should depend on storage's public serv
 provider-specific URL behavior. Use `quickscale_modules_storage.services`:
 
 - `build_public_media_url()` for canonical public URLs; it resolves storage's own
-  `public_base_url` and `media_url` settings, so callers read none of them.
+  `public_base_url`, `MEDIA_URL` and `MEDIA_URL_SUFFIX` settings, so callers read none of them.
+- `join_media_url()` for the switched-off fallback; it joins a stored key into the effective
+  media path with the authored suffix and does not read the configured public base.
 - `build_upload_path()` for organization-owned, cache-friendly object keys; `organization` is
   required.
 - `build_user_upload_path()` for user-owned object keys; `user` is required.
@@ -206,10 +209,15 @@ URLs without signed-query churn. The storage adapter projects the configured
 `public_base_url` as the neutral `PUBLIC_MEDIA_URL` setting, the generated settings also derive an
 absolute `MEDIA_URL` fallback, and the enforcing CSP adds each exact origin to `img-src`, so the
 CDN host serves images without a wildcard. The builder joins the stored key into the base path
-before any query or fragment. A relative `media_url` keeps same-origin delivery; an invalid
-absolute `MEDIA_URL` fallback contributes no origin rather than blocking startup. Use a DNS
-hostname with a port between 1 and 65535 for the public base: a bracketed IPv6 literal, a wildcard
-or an out-of-range port is refused because browsers cannot express it as a CSP host source.
+before any query or fragment. Django's `MEDIA_URL` receives the slash-terminated path base, because
+Django requires the setting to end in `/`; the authored `media_url`'s query and fragment stay in
+the neutral `MEDIA_URL_SUFFIX` setting the builder appends after the joined key. A relative
+`MEDIA_URL` keeps same-origin delivery; an invalid absolute `MEDIA_URL` fallback contributes no
+origin rather than blocking startup. A `media_url` written as a network-path reference
+(`//host/...`) is not a supported public media base: a browser resolves it as another origin the
+generated image policy cannot allow, so use an absolute `https://` URL. Use a DNS hostname with a
+port between 1 and 65535 for the public base: a bracketed IPv6 literal, a wildcard or an
+out-of-range port is refused because browsers cannot express it as a CSP host source.
 
 ### Migration guide: local media to cloud-backed media
 
@@ -253,9 +261,10 @@ than accepted as an inert switch.
 
 ### Structured extension points
 
-The services `build_public_media_url()`, `build_upload_path()`, `build_user_upload_path()`,
-`delete_organization_media()`, `validate_file_upload()`, `make_cache_friendly_name()`,
-`select_storage_backend()`, and the `StorageError` base are the documented surface. A project
+The services `build_public_media_url()`, `join_media_url()`, `build_upload_path()`,
+`build_user_upload_path()`, `delete_organization_media()`, `validate_file_upload()`,
+`make_cache_friendly_name()`, `select_storage_backend()`, and the `StorageError` base are the
+documented surface. A project
 stores relative media keys and lets the service-backed URL resolution turn them into final public
 URLs; `public_base_url` is the one supported public media host setting. The manifest's `settings`
 options are the configuration surface.

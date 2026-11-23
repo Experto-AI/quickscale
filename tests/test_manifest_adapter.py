@@ -108,6 +108,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_ENABLED": True,
             "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
+            "MEDIA_URL_SUFFIX": "",
             "QS_STORAGE_PUBLIC_BASE_URL": "",
             "PUBLIC_MEDIA_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
@@ -145,6 +146,7 @@ class TestStorageManifestAdapter:
             "AWS_QUERYSTRING_AUTH",
             "QS_STORAGE_ACCESS_KEY_ID",
             "QS_STORAGE_SECRET_ACCESS_KEY",
+            "MEDIA_URL_SUFFIX",
             "PUBLIC_MEDIA_URL",
             "MARKDOWNX_MARKDOWN_EXTENSIONS",
             "MARKDOWNX_MEDIA_PATH",
@@ -223,6 +225,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_SECRET_ACCESS_KEY",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
+            "MEDIA_URL_SUFFIX",
             "PUBLIC_MEDIA_URL",
             "STORAGES",
             "MARKDOWNX_MARKDOWN_EXTENSIONS",
@@ -394,6 +397,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_ENABLED": True,
             "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
+            "MEDIA_URL_SUFFIX": "",
             "QS_STORAGE_PUBLIC_BASE_URL": "",
             "PUBLIC_MEDIA_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
@@ -437,15 +441,21 @@ class TestStorageMediaUrlContract:
     ) -> None:
         spec = _storage_manifest_adapter({"media_url": supplied})
 
-        assert spec.settings["MEDIA_URL"] == expected
+        expected_media = expected
+        for marker in ("?", "#"):
+            expected_media = expected_media.split(marker, 1)[0]
+        if not expected_media.endswith("/"):
+            expected_media += "/"
+        assert spec.settings["MEDIA_URL"] == expected_media
+        assert spec.settings["MEDIA_URL_SUFFIX"] == expected[len(expected_media) :]
 
     def test_omitted_and_blank_media_url_use_the_declared_default(self) -> None:
         assert _storage_manifest_adapter({}).settings["MEDIA_URL"] == "/media/"
+        assert _storage_manifest_adapter({}).settings["MEDIA_URL_SUFFIX"] == ""
         for supplied in ("", "   ", "\t\n"):
-            assert (
-                _storage_manifest_adapter({"media_url": supplied}).settings["MEDIA_URL"]
-                == "/media/"
-            )
+            spec = _storage_manifest_adapter({"media_url": supplied})
+            assert spec.settings["MEDIA_URL"] == "/media/"
+            assert spec.settings["MEDIA_URL_SUFFIX"] == ""
 
     @pytest.mark.parametrize("raw_value", [None, True, 1, ["/x/"], {"x": 1}])
     def test_non_string_media_url_is_refused(self, raw_value: object) -> None:
