@@ -2,17 +2,15 @@
 
 Listings declares ``storage`` in ``required_modules`` (rule 5), so the required
 module is imported directly and asked only ``is_enabled()`` (rule 43); call
-sites keep their own local fallback while storage is switched off, and never
-read a storage setting.  The deletion seam is separate because a purge has to
-delete the owner-scoped objects whether storage's public surface is on or off.
+sites keep their own local fallback while storage is switched off and never
+read a storage setting.  That fallback joins through storage's public join
+service.  The deletion seam is separate because a purge has to delete the
+owner-scoped objects whether storage's public surface is on or off.
 """
 
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlparse
-
-from django.conf import settings
 
 
 def storage_services() -> Any | None:
@@ -21,7 +19,7 @@ def storage_services() -> Any | None:
     The import stays lazy so listings stays importable without storage on the
     Python path, and the required module's ``is_enabled()`` is the only
     question (rule 43).  Call sites fall back to their own local behavior when
-    this returns ``None``, and never read a storage setting.
+    this returns ``None``, and never read a storage option.
     """
     import quickscale_modules_storage.services as services
 
@@ -31,31 +29,17 @@ def storage_services() -> Any | None:
 
 
 def build_public_media_url(stored_reference: str) -> str:
-    """Return a public media URL through storage's service, else ``MEDIA_URL``.
+    """Return a public media URL through storage's service, else the neutral fallback.
 
     Storage's service resolves its own public base and media settings; while
-    storage is switched off, the fallback reads only the project's
-    ``MEDIA_URL`` and no storage setting.
+    storage is switched off, the fallback joins the key through storage's
+    public join service, which reads the effective media path and its authored
+    suffix, so listings reads no storage setting.
     """
     services = storage_services()
     if services is not None:
         return services.build_public_media_url(stored_reference)
-
-    reference = (stored_reference or "").strip()
-    if not reference:
-        return ""
-    parsed = urlparse(reference)
-    if parsed.scheme and parsed.netloc:
-        return reference
-    if reference.startswith("/"):
-        return reference
-
-    media_url = str(settings.MEDIA_URL).strip()
-    if not media_url.startswith("/") and not media_url.startswith("http"):
-        media_url = "/" + media_url
-    if not media_url.endswith("/"):
-        media_url += "/"
-    return f"{media_url}{reference.lstrip('/')}"
+    return media_helpers().join_media_url(stored_reference)
 
 
 def media_helpers() -> Any:

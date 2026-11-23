@@ -369,6 +369,18 @@ class TestOwnerAwareMediaKeys:
             "https://cdn.example.com/media/listings/images/legacy.jpg"
         )
 
+    def test_featured_image_url_encodes_a_legacy_stored_key(
+        self, listing_factory, settings
+    ) -> None:
+        """A raw legacy key's delimiters stay part of the path, not a suffix."""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.MEDIA_URL = "/media/"
+        listing = listing_factory(featured_image="listings/images/legacy #1.jpg")
+
+        assert listing.get_featured_image_url() == (
+            "https://cdn.example.com/media/listings/images/legacy%20%231.jpg"
+        )
+
     def test_public_media_url_falls_back_to_media_url(self, settings) -> None:
         from quickscale_modules_listings import _storage
 
@@ -390,6 +402,13 @@ class TestOwnerAwareMediaKeys:
         with patch.object(_storage, "storage_services", return_value=None):
             assert _storage.build_public_media_url("listings/hero.png") == (
                 "https://cdn.example.com/media/listings/hero.png"
+            )
+
+        settings.MEDIA_URL = "/media/"
+        settings.MEDIA_URL_SUFFIX = "?x=1#f"
+        with patch.object(_storage, "storage_services", return_value=None):
+            assert _storage.build_public_media_url("listings/hero.png") == (
+                "/media/listings/hero.png?x=1#f"
             )
 
 
