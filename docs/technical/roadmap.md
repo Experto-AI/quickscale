@@ -285,14 +285,14 @@ Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA545 → SA546 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA510 (Track 4)
+Next ready work: SA509 (Track 3), SA510 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | in progress in `quickscale-wt-track1` | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
 | 2 | SA545 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA510 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -803,10 +803,10 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`; the A1-A4 ownership
-  criteria are covered by the focused suite, lint and CLI typecheck. The task-tier CLI suite meets
-  the coverage floor and keeps four failures that reproduce on clean `v90` (apply-backups
-  lifecycle and contract-vintage fixtures). Merge pending. Slice B remains.
+  **Progress** Slice A merged to `v90` from checkpoint `3a9e12bc`; the A1-A4 ownership criteria
+  are covered by the focused suite, lint and CLI typecheck. The task-tier CLI suite meets the
+  coverage floor and keeps four failures that reproduce on clean `v90` (apply-backups lifecycle
+  and contract-vintage fixtures). Slice B remains.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
   `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
   apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
