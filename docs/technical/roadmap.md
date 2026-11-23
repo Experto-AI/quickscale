@@ -293,10 +293,10 @@ Next ready work: SA516 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
 | 2 | SA577 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
@@ -422,20 +422,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   preflight to the admitted project snapshot and refuse a competing operation or changed input
   before dispatch. Exercise supported approval boundaries. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  **Progress** Deploy now takes the shared project lock before admission, re-reads the update journal
-  and the apply recovery ledger under it, admits the deployment files, declared contract-check
-  witnesses, frontend build metadata and lock, desired YAML and state as its snapshot, holds the
-  acquisition through the adoption write and remote phase, rechecks the lock and admitted inputs at
-  each mutating call, and publishes adoption only from the state writer's staged payload. Focused
-  deploy/contract-vintage suites, lint and the CLI typecheck pass. The review cycle stopped with the
-  state writer's permission policy correction open, so the task-tier suite and quality gate remain
-  unrun.
-  **Closure criteria** (1) Stage `state.yml` in an exclusively created, invocation-owned file that
-  lets the filesystem creation policy (umask and any default ACL) apply, verify after staging,
-  replace atomically, and prove a refusal neither deletes another writer's stage nor widens
-  permissions, including concurrent saves and a restrictive umask or default ACL. (2) Complete an
-  independent review with no open blocking finding, then run the task-tier CLI suite and the
-  roadmap, quality and core typecheck gates.
+  **Progress** Checkpoint `a55262c15` on `wt-track1`, not merged, green: focused deploy and
+  contract suites 468 passed, lint and CLI typecheck pass; the core typecheck is red only on the
+  pre-existing `_lock.py:212`. The review cycle stopped with the state-writer permission policy
+  correction open.
+  **Closure criteria** (1) Review the exclusive-create/no-chmod state staging and publication
+  verification, including concurrent saves and a restrictive umask or default ACL, and close the
+  final permission findings. (2) Complete an independent review with no open blocking finding, then
+  run the task-tier CLI suite, the quality gate and the roadmap/quality checks.
+  **Resume** Read `git log -1 a55262c15` first. The next delivery reviews `deff81112..HEAD` as one
+  delta, checkpoint included.
 
 - [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
   Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
@@ -974,9 +970,9 @@ SA476 starts or wait for SA397.
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config_write.py`, `_config.py` and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
   failure and reopen through the same parser.
-  **Progress** Checkpoint `781d784fe` on `wt-track4`, not merged, green: lint, CLI typecheck, 140 writer/theme and 1716 broader focused tests. Delivered: the atomic writer with parser re-open and prior-byte/mode/owner/ACL preservation, plan source/identity/link snapshots, inspected-source theme validation, apply's reread/post-move proofs and preserved link chains with scaffold-collision refusal. The task-tier `make test-unit -- --cli` gate and merge remain.
-  **Closure criteria** (1) a symlink target containing `..` must be resolved in Linux component order so an in-target link reached through it is preserved, or refused before generation and backup, with a swap regression; (2) add finite bound regressions at the last accepted and first refused hop that assert generation and backup are not reached on refusal; (3) the release note must state the supported layouts and the pre-mutation refusal for a chain beyond the bound once the layout decision lands.
-  **Resume** Read `git log -1 781d784fe` first. The next delivery reviews `1ee6093dd..HEAD` as one delta, checkpoint included.
+  **Progress** Checkpoint `4cad7e2e5` on `wt-track4`, not merged, green: lint, CLI typecheck, 178 writer/theme focused tests. Delivered: the atomic writer with parser re-open and prior-byte/mode/owner/ACL preservation, plan source/identity/link snapshots, inspected-source theme validation, apply's reread/post-move proofs, selected-config/publication-root handling, preserved target-root link chains and aliases, bounded component-order resolution, the pre-replacement reachability and referent-appearance proofs, the custom selected-config and alias/empty-target regressions, and the release-note/contract layout wording. The task-tier `make test-unit -- --cli` gate is red on five failures that reproduce on clean v90 (website-migration identity classification, two module-lifecycle backups fixtures, two contract-vintage readiness checks); the merge remains.
+  **Closure criteria** (1) the five pre-existing task-tier failures are repaired by their owning areas and `make test-unit -- --cli` is green on the merged candidate; (2) the delta is reviewed clean over `1ee6093dd..HEAD`, checkpoint included; (3) the release note, implementation contract, audit reconciliation and CHANGELOG line are restored on delivery and the delta is merged.
+  **Resume** Read `git log -1 4cad7e2e5` first. The next delivery reviews `1ee6093dd..HEAD` as one delta, checkpoint included.
   **Audit** T `desired-config-truncate-on-write-failure`. **Dependencies** —.
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
