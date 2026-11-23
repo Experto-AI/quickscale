@@ -278,14 +278,14 @@ Track 1: SA506 → SA579 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA513 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA506 (Track 1), SA577 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 2 | SA577 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 7804e7937 | task tier | after a clean review of v90..HEAD, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's five slots to SA513; Track 1 delivers SA506
@@ -727,24 +727,30 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A is merged to `v90`; slice B is checkpoint `58d051be5` on `wt-track3`, not
-  merged, green: focused CLI, Docker-utility and Compose-replay tests (675 passed), lint and CLI
-  typecheck. The checkpoint carries the effective Compose identity binding, the apply census digest
-  handoff, the frozen launch model, teardown and inspection proofs, port selection and the wrapper
-  fallbacks. The last review stopped with two test-isolation corrections applied but not yet
-  independently reviewed.
+  **Progress** Slice A is merged to `v90`; slice B1 is checkpoint `7804e7937` on `wt-track3`, not
+  merged, green: lint, CLI typecheck, focused CLI, Docker-utility and Compose-replay tests (362
+  passed) and the selector-contaminated reruns. The checkpoint carries the effective Compose
+  identity binding, the apply census digest handoff, the frozen launch model with the orphan and
+  env-file selectors stripped, explicit-unset entries preserved, teardown and inspection proofs,
+  port selection and the wrapper fallbacks. The last review stopped on the fallback teardown
+  model-load failure and the readable teardown network cleanup.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
-  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B
+  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B1
   (checkpointed): apply/startup identity binding and wrapper resilience in `_compose_identity.py`,
   `_runtime.py`, `_steps.py`, `_steps_docker.py`, `_development_identity.py`,
-  `development_commands.py`, `_development_up.py` and their tests.
-  **Closure criteria** (B1-B3 delivered in the checkpoint) An independent review of
-  the checkpoint delta (`v90..HEAD`; the branch already contains the base) confirms the frozen optional-dependency replay is daemon-free and still rejects
-  the uncorrected snapshot, and that every real-Compose test uses a controlled Compose environment
-  so an inherited selector cannot change its result. The task-tier CLI suite then matches the four
-  recorded base failures and the delta merges.
-  **Resume** Read `git log -1 58d051be5` first. The next delivery reviews the post-sync
-  `v90..HEAD` checkpoint delta as one delta, checkpoint included. **Audit**
+  `development_commands.py`, `_development_up.py` and their tests. B2 (pending, depends on B1): the
+  whole-delta review and merge.
+  **Closure criteria** B1: a fallback model-load failure never falls back to name-only teardown; a
+  valid model stops only its declared services, an empty model stops nothing, and a failed replay
+  never stops undeclared containers. Readable teardown keeps its existing network cleanup with a
+  real resolved model. The audit index evidence separates census resolution, child digest
+  validation and the launch name pin. The frozen optional-dependency replay stays daemon-free and
+  rejects the uncorrected snapshot, and every real-Compose test keeps a controlled Compose
+  environment. B2: the `v90..HEAD` review confirms those criteria and the task-tier CLI suite
+  matches the four recorded base failures; then the delta merges.
+  **Resume** Read `git log -1 7804e7937` first. The next delivery finishes slice B1 and reviews
+  its correction delta; slice B2 then reviews `v90..HEAD` as one delta, checkpoint included, and
+  merges. **Audit**
   `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
