@@ -271,23 +271,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA501 → SA579 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA546 → SA580 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA580 → SA547 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA501 (Track 1)
+Next ready work: SA580 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA501 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 1 | SA501 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 2 | SA580 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
