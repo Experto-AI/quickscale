@@ -262,7 +262,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True
@@ -346,7 +346,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True
@@ -387,7 +387,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True

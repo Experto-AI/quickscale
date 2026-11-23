@@ -131,6 +131,11 @@ only volumes whose project, logical-volume and physical-name labels are proven;
 it refuses when that census cannot be read or the identity is unresolved. Raw
 `docker compose down -v` has no such ownership check.
 
+`quickscale down` waits only for a fixed backend host port the effective Compose
+model publishes. A stack that publishes no fixed backend host port (including one
+that requests only a dynamic host port) skips that wait; `quickscale up` skips the
+matching port probe.
+
 ### Checking Status
 
 ```bash
@@ -266,6 +271,17 @@ lsof -i :8000
 # If another QuickScale project owns it, run 'quickscale down' in that project.
 # Otherwise stop the process, or set a different PORT in .env, then retry.
 ```
+
+### "Compose inputs changed after the volume check"
+
+**Cause**: When `quickscale apply` provisions a new project's Docker stack, it
+resolves the effective Compose model once, checks the project's existing volumes
+against it, and starts the backend and container migration only while that same
+model still resolves. Editing the Compose file, the project `.env`, or a file it
+includes between the check and startup produces this refusal.
+
+**Solution**: Re-run `quickscale apply` without changing the Compose inputs. An
+established project's stack re-uses its existing volumes and skips the census.
 
 ---
 

@@ -963,6 +963,211 @@ class TestApplyInputDrift:
         assert "Compose inputs changed" in captured.err + captured.out
 
 
+class TestApplyComposeModelHandoff:
+    """Startup and step 13 pin and revalidate the census Compose model."""
+
+    def test_start_docker_hands_over_the_census_digest_without_pinning(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.commands._runtime import _start_docker_impl
+
+        identity = ComposeIdentity(
+            "compose-declared", tmp_path, {}, {}, "census-digest"
+        )
+        captured: dict[str, str] = {}
+        seen: list[dict[str, str]] = []
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        def _resolve(project, *, environment=None):
+            seen.append(dict(environment or {}))
+            return identity
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands.apply_support._build_quickscale_env",
+            lambda: {"PYTHONPATH": "/checkout/src"},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            _resolve,
+        )
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
+        compose_environment = {
+            "QS_RESOURCE_PREFIX": "run-a",
+            "QS_BACKEND_IMAGE": "image",
+            "QS_BACKEND_IMAGE_DIGEST": "digest",
+        }
+
+        assert (
+            _start_docker_impl(
+                tmp_path,
+                build=False,
+                compose_fingerprint="census-digest",
+                compose_environment=compose_environment,
+            )
+            is True
+        )
+        assert captured["_QS_COMPOSE_CONFIG_DIGEST"] == "census-digest"
+        assert "COMPOSE_PROJECT_NAME" not in captured
+        assert seen
+        assert "COMPOSE_PROJECT_NAME" not in seen[0]
+        assert "_QS_COMPOSE_CONFIG_DIGEST" not in seen[0]
+
+    def test_migrations_refuse_changed_compose_inputs(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from quickscale_cli.commands._runtime import _run_migrations_in_docker_impl
+
+        project = _project(tmp_path)
+        changed = ComposeIdentity("changed", project, {}, {}, "changed-digest")
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: changed,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command",
+            lambda *args, **kwargs: pytest.fail(
+                "a changed model must not launch the migration child"
+            ),
+        )
+
+        assert (
+            _run_migrations_in_docker_impl(
+                project,
+                compose_fingerprint="census-digest",
+                compose_environment={},
+            )
+            is False
+        )
+        assert "Compose inputs changed after the volume check" in (
+            capsys.readouterr().err
+        )
+
+    def test_migrations_carry_the_census_model_to_the_child(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.commands._runtime import _run_migrations_in_docker_impl
+
+        project = _project(tmp_path)
+        identity = ComposeIdentity(
+            "compose-declared",
+            project,
+            {"backend": ComposeServiceIdentity("backend", "compose_declared_backend")},
+            {},
+            "census-digest",
+        )
+        captured: dict[str, str] = {}
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+
+        assert (
+            _run_migrations_in_docker_impl(
+                project,
+                compose_fingerprint="census-digest",
+                compose_environment={"QS_RESOURCE_PREFIX": "run-a"},
+            )
+            is True
+        )
+        assert "COMPOSE_PROJECT_NAME" not in captured
+        assert captured["_QS_COMPOSE_CONFIG_DIGEST"] == "census-digest"
+        assert captured["QS_RESOURCE_PREFIX"] == "run-a"
+
+    def test_startup_step_returns_its_census_preflight(self, tmp_path, monkeypatch):
+        from unittest.mock import Mock
+
+        from quickscale_cli.commands import _steps
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+
+        preflight = StaleVolumePreflight(True, _identity(), "census-digest", {})
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._should_check_stale_volumes",
+            lambda ctx: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
+            lambda *args, **kwargs: preflight,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._start_docker",
+            lambda *args, **kwargs: True,
+        )
+        ctx = Mock(output_path=tmp_path)
+        ctx.qs_config = Mock()
+        ctx.qs_config.docker = Mock(build=False)
+
+        docker_started, carried = _steps._run_docker_startup_step(
+            ctx,
+            post_embed_state=None,
+            checkpoint_tree_id="tree",
+            should_auto_start_docker=True,
+            verbose_docker=False,
+            should_run=lambda order: True,
+            checkpoint_step=lambda *args, **kwargs: None,
+        )
+
+        assert docker_started is True
+        assert carried is preflight
+
+    def test_migration_step_forwards_the_census_preflight(self, tmp_path, monkeypatch):
+        from unittest.mock import Mock
+
+        from quickscale_cli.commands import _steps
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+
+        calls: dict[str, object] = {}
+
+        def _migrate(path, **kwargs):
+            calls["path"] = path
+            calls.update(kwargs)
+            return True
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._run_migrations_in_docker",
+            _migrate,
+        )
+        preflight = StaleVolumePreflight(
+            True,
+            _identity(),
+            "census-digest",
+            {"QS_RESOURCE_PREFIX": "run-a"},
+        )
+        ctx = Mock(output_path=tmp_path)
+
+        _steps._run_migration_step(
+            ctx,
+            post_embed_state=None,
+            checkpoint_tree_id="tree",
+            should_auto_start_docker=True,
+            docker_started=True,
+            should_run_local_migrations=False,
+            should_run=lambda order: True,
+            checkpoint_step=lambda *args, **kwargs: None,
+            compose_preflight=preflight,
+        )
+
+        assert calls == {
+            "path": tmp_path,
+            "compose_fingerprint": "census-digest",
+            "compose_environment": {"QS_RESOURCE_PREFIX": "run-a"},
+        }
+
+
 class TestApplyChildEnvironment:
     """The apply handoff keeps the parent and nested CLI environments intact."""
 
@@ -1043,6 +1248,39 @@ class TestApplyChildEnvironment:
         assert "_QS_GENERATED_RESOURCE_PREFIX" not in captured
         assert captured["QS_BACKEND_IMAGE"] == "image"
         assert captured["QS_BACKEND_IMAGE_DIGEST"] == "digest"
+
+    def test_start_docker_marks_a_generated_prefix_without_a_census(
+        self, tmp_path, monkeypatch
+    ):
+        """An established project's startup keeps the generated-prefix marker."""
+        from quickscale_cli.commands._runtime import _start_docker_impl
+
+        captured: dict[str, str] = {}
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands.apply_support._build_quickscale_env", lambda: {}
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: {"QS_RESOURCE_PREFIX": "generated-prefix"},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: _identity(),
+        )
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.delenv("_QS_GENERATED_RESOURCE_PREFIX", raising=False)
+
+        assert _start_docker_impl(tmp_path, build=False) is True
+        assert captured["QS_RESOURCE_PREFIX"] == "generated-prefix"
+        assert captured["_QS_GENERATED_RESOURCE_PREFIX"] == "1"
 
     def test_start_docker_marks_a_generated_prefix(self, tmp_path, monkeypatch):
         """A generated prefix stays for interpolation but is not an operator constraint."""

@@ -20,13 +20,16 @@ from quickscale_cli.utils.docker_utils import (
     COMPOSE_IDENTITY_REFUSAL,
     ComposeIdentity,
     ComposeIdentityUnavailableError,
+    backend_host_port,
     compose_project_present,
     effective_backend_port,
+    expected_compose_config_digest,
     find_stale_project_volumes,
     is_docker_running,
     is_interactive,
     is_port_available,
     remove_volumes,
+    require_expected_compose_config_digest,
     resolve_compose_identity,
     wait_for_port_release,
 )
@@ -44,6 +47,7 @@ from quickscale_cli.utils.project_manager import (
 )
 from quickscale_cli.commands._development_identity import (
     _backend_compose_environment as _backend_compose_environment,
+    _prove_compose_identity as _prove_compose_identity,
     _port_owned_by_running_project as _port_owned_by_running_project,
     _require_docker_compose_command as _require_docker_compose_command,
     _show_compose_v2_required_error as _show_compose_v2_required_error,
@@ -51,6 +55,14 @@ from quickscale_cli.commands._development_identity import (
     _validate_theme_preflight_for_up as _validate_theme_preflight_for_up,
     _validated_verifier_compose_project as _validated_verifier_compose_project,
 )
+from quickscale_cli.commands._development_up import (
+    _SUPERUSER_SENTINEL as _SUPERUSER_SENTINEL,
+    _handle_superuser_after_up as _handle_superuser_after_up,
+    _run_docker_exec_command as _run_docker_exec_command,
+    _run_migrations_after_up as _run_migrations_after_up,
+    _superuser_exists_in_backend as _superuser_exists_in_backend,
+)
+
 from quickscale_cli.commands._development_up_errors import (
     _command_contains as _command_contains,
     _handle_up_error as _handle_up_error,
@@ -98,12 +110,22 @@ def _run_docker_compose_up(
     no_cache: bool,
     *,
     environment: dict[str, str] | None = None,
+    config_json: str | None = None,
+    project_name: str | None = None,
 ) -> None:
-    """Execute docker compose up with appropriate flags."""
-    project_name = _validated_verifier_compose_project()
+    """Execute docker compose up with appropriate flags.
+
+    When *config_json* is supplied, Compose reads that exact checked model from
+    stdin instead of re-reading the project's mutable inputs.  *project_name*
+    binds the launch namespace with the CLI flag, which outranks a dotenv
+    ``COMPOSE_PROJECT_NAME`` without changing interpolation.
+    """
+    selected_project = project_name or _validated_verifier_compose_project()
     compose_prefix = compose_cmd + (
-        ["--project-name", project_name] if project_name else []
+        ["--project-name", selected_project] if selected_project else []
     )
+    if config_json:
+        compose_prefix = [*compose_prefix, "-f", "-"]
     if build or no_cache:
         cmd = compose_prefix + ["--progress", "plain", "up", "-d"]
     else:
@@ -123,8 +145,14 @@ def _run_docker_compose_up(
             [*compose_prefix, "--progress", "plain", "build", "--no-cache"],
             show_output=True,
             environment=environment,
+            stdin_text=config_json,
         )
-    _execute_compose_up(cmd, show_output=show_output, environment=environment)
+    _execute_compose_up(
+        cmd,
+        show_output=show_output,
+        environment=environment,
+        stdin_text=config_json,
+    )
 
     click.secho("✅ Services started successfully!", fg="green", bold=True)
     click.echo("💡 Tip: Use 'quickscale logs' to view service logs")
@@ -135,11 +163,18 @@ def _execute_compose_up(
     *,
     show_output: bool,
     environment: dict[str, str] | None,
+    stdin_text: str | None = None,
 ) -> None:
     """Run one prepared Compose command with the requested output policy."""
     child_environment = dict(environment or os.environ)
     if show_output:
-        subprocess.run(cmd, check=True, text=True, env=child_environment)  # noqa: S603 - fixed argv list, shell disabled
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            text=True,
+            env=child_environment,
+            input=stdin_text,
+        )
         return
     subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         cmd,
@@ -147,113 +182,7 @@ def _execute_compose_up(
         capture_output=True,
         text=True,
         env=child_environment,
-    )
-
-
-def _run_migrations_after_up(identity: ComposeIdentity | None = None) -> None:
-    """Run Django migrations in backend container after services start"""
-    click.echo("⏳ Applying database migrations...")
-    container_name = get_backend_container_name(identity=identity)
-    _run_docker_exec_command(
-        container_name,
-        ["python", "manage.py", "migrate"],
-        capture=True,
-        privileged_command="migrate",
-    )
-    click.secho("✅ Database migrations applied", fg="green")
-
-
-_SUPERUSER_SENTINEL = "QS_SUPERUSER="
-
-
-def _superuser_exists_in_backend(container_name: str) -> bool | None:
-    """Check whether a Django superuser already exists.
-
-    The probe prints an explicit ``QS_SUPERUSER=1`` or ``=0`` sentinel
-    to stdout so that the reader can determine the result without relying on
-    exit codes or stream emptiness (Django 5.2+ emits an auto-import banner to
-    stdout on every ``manage.py shell`` invocation).
-
-    Returns:
-        True when at least one superuser exists
-        False when no superuser exists
-        None when status cannot be verified reliably
-    """
-    check_cmd = [
-        "docker",
-        "exec",
-        container_name,
-        "python",
-        "manage.py",
-        "shell",
-        "-c",
-        (
-            "from django.contrib.auth import get_user_model; "
-            "import sys; "
-            "exists = get_user_model().objects.filter(is_superuser=True).exists(); "
-            "print(f'QS_SUPERUSER={int(exists)}'); "
-            "sys.exit(0)"
-        ),
-    ]
-    result = subprocess.run(check_cmd, capture_output=True, text=True)  # noqa: S603 - fixed argv list, shell disabled
-    if result.returncode != 0:
-        return None
-
-    for line in reversed((result.stdout or "").splitlines()):
-        stripped = line.strip()
-        if stripped.startswith(_SUPERUSER_SENTINEL):
-            value = stripped[len(_SUPERUSER_SENTINEL) :]
-            if value == "1":
-                return True
-            if value == "0":
-                return False
-            return None
-    return None
-
-
-def _handle_superuser_after_up(
-    config: QuickScaleConfig | None,
-    identity: ComposeIdentity | None = None,
-) -> None:
-    """Create superuser if configured and one does not already exist"""
-    if config is None or config.docker is None:
-        return
-
-    if not getattr(config.docker, "create_superuser", False):
-        return
-
-    try:
-        container_name = get_backend_container_name(identity=identity)
-    except ProjectContainerNotFoundError as error:
-        click.secho(f"⚠️  {error}", fg="yellow")
-        click.echo("   Run: quickscale manage createsuperuser")
-        return
-    superuser_exists = _superuser_exists_in_backend(container_name)
-    interactive_session = is_interactive()
-
-    if superuser_exists is True:
-        click.echo("ℹ️  Superuser already exists. Skipping createsuperuser step.")
-        return
-
-    if superuser_exists is None:
-        click.secho("⚠️  Could not verify superuser status.", fg="yellow")
-        if not interactive_session:
-            click.echo("   Run: quickscale manage createsuperuser")
-            return
-        click.echo("   Proceeding with interactive superuser creation.")
-    elif not interactive_session:
-        click.secho(
-            "⚠️  Superuser creation is enabled but requires interactive input.",
-            fg="yellow",
-        )
-        click.echo("   Run: quickscale manage createsuperuser")
-        return
-
-    click.echo("👤 Creating Django superuser...")
-    _run_docker_exec_command(
-        container_name,
-        ["python", "manage.py", "createsuperuser"],
-        capture=False,
+        input=stdin_text,
     )
 
 
@@ -313,11 +242,17 @@ def _run_up_services(
                     err=True,
                 )
                 sys.exit(1)
+        compose_kwargs: dict[str, str] = {}
+        if identity is not None:
+            compose_kwargs["project_name"] = identity.project_name
+            if identity.config_json:
+                compose_kwargs["config_json"] = identity.config_json
         _run_docker_compose_up(
             compose_cmd,
             should_build,
             no_cache,
             environment=compose_environment,
+            **compose_kwargs,
         )
 
         # Update build timestamp if build was performed
@@ -358,9 +293,9 @@ def up(build: bool, no_cache: bool) -> None:
     _warn_about_changed_dependencies(should_build)
 
     # Resolve the effective Compose identity once and carry it through the
-    # port preflight, startup environment and post-start actions.  Pinning the
-    # project name and port in the child environment binds the invocation even
-    # if `.env` changes before Compose starts.
+    # port preflight, the frozen startup model and the post-start actions.
+    # The frozen model names the project, so no environment pin is injected;
+    # a pin would change any `.env` value that interpolates the project name.
     try:
         if compose_project_present(Path.cwd(), environment=compose_environment):
             identity = resolve_compose_identity(
@@ -372,20 +307,30 @@ def up(build: bool, no_cache: bool) -> None:
                 raise ComposeIdentityUnavailableError(COMPOSE_IDENTITY_REFUSAL)
         else:
             identity = None
+        # An inherited census digest requires a resolved matching model on
+        # every path, including a project directory that changed underneath
+        # the invocation.
+        require_expected_compose_config_digest(
+            identity,
+            environment=compose_environment,
+        )
     except ComposeIdentityUnavailableError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
         sys.exit(1)
 
-    port = effective_backend_port(identity, environment=compose_environment)
+    port: int | None
+    if identity is None:
+        port = effective_backend_port(None, environment=compose_environment)
+    else:
+        port = backend_host_port(identity)
     startup_environment = dict(compose_environment)
-    if identity is not None:
-        startup_environment.setdefault("COMPOSE_PROJECT_NAME", identity.project_name)
 
     # Check whether the required port is already published BEFORE calling
     # docker compose.  This project's own running backend is not a conflict:
     # Compose reconciles it by restarting or recreating the container.  Any
-    # other owner keeps the explicit refusal.
-    if not is_port_available(port):
+    # other owner keeps the explicit refusal.  A stack that publishes no
+    # fixed backend host port has no port to check.
+    if port is not None and not is_port_available(port):
         if _port_owned_by_running_project(port, identity):
             click.echo(
                 f"ℹ️  Port {port} is held by this project's running backend; "
@@ -406,10 +351,17 @@ def down(volumes: bool) -> None:
 
     try:
         compose_cmd = _require_docker_compose_command()
-        environment = _backend_compose_environment()
+        environment = _backend_compose_environment(require_image_inputs=False)
         identity = resolve_compose_identity(
             Path.cwd(),
             environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
+            require_volumes=volumes,
         )
         fingerprint = identity.config_digest if identity is not None else None
         volume_pairs: list[tuple[str, str]] = []
@@ -440,7 +392,11 @@ def down(volumes: bool) -> None:
             volume_pairs = inspected
             volume_project = identity.project_name
 
-        port = effective_backend_port(identity)
+        port: int | None
+        if identity is None:
+            port = effective_backend_port(None)
+        else:
+            port = backend_host_port(identity)
         cmd = list(compose_cmd)
         compose_project = (
             identity.project_name
@@ -499,16 +455,22 @@ def down(volumes: bool) -> None:
 
         # Wait for the same port the resolved stack published.  The identity
         # is carried from before teardown so a concurrent `.env` edit cannot
-        # switch the wait to another stack.
-        click.echo(f"⏳ Waiting for port {port} to be released...")
-        if not wait_for_port_release(port, timeout=5.0):
-            click.echo(
-                f"⚠️  Warning: Port {port} still in use after 5 seconds. "
-                f"Wait a moment before running 'quickscale up'.",
-                err=True,
-            )
+        # switch the wait to another stack.  A stack with no fixed backend
+        # host publication has no port to wait for.
+        if port is not None:
+            click.echo(f"⏳ Waiting for port {port} to be released...")
+            if not wait_for_port_release(port, timeout=5.0):
+                click.echo(
+                    f"⚠️  Warning: Port {port} still in use after 5 seconds. "
+                    f"Wait a moment before running 'quickscale up'.",
+                    err=True,
+                )
+            else:
+                click.echo(f"✅ Port {port} released")
         else:
-            click.echo(f"✅ Port {port} released")
+            click.echo(
+                "ℹ️  No fixed backend host port is published; skipping the port wait."
+            )
 
         click.secho("✅ Services stopped successfully!", fg="green")
 
@@ -522,52 +484,6 @@ def down(volumes: bool) -> None:
     except KeyboardInterrupt:
         click.echo("\n⚠️  Interrupted by user")
         sys.exit(130)
-
-
-def _run_docker_exec_command(
-    container_name: str,
-    cmd_args: list[str],
-    capture: bool = False,
-    privileged_command: str | None = None,
-) -> None:
-    """Run a command in a docker container with appropriate TTY handling.
-
-    Args:
-        container_name: Name of the target container.
-        cmd_args: Command and arguments to execute inside the container.
-        capture: When True, capture and echo output instead of streaming.
-        privileged_command: A sanctioned privileged Django command from the
-            runtime-owned ``PRIVILEGED_COMMANDS`` set.  Only then is
-            ``QS_RUNTIME_DB_URL`` cleared, so the command runs under the
-            superuser ``DATABASE_URL`` with the matching
-            ``QS_PRIVILEGED_COMMAND`` exemption.  Every other command
-            keeps the restricted runtime role: the orgs BYPASSRLS boot guard
-            rejects a superuser connection for anything outside that set.
-    """
-    docker_cmd = ["docker", "exec"]
-    if privileged_command is not None:
-        if privileged_command not in PRIVILEGED_COMMANDS:
-            raise ValueError(f"Not a privileged Django command: {privileged_command!r}")
-        docker_cmd.extend(
-            [
-                "-e",
-                "QS_RUNTIME_DB_URL=",
-                "-e",
-                f"QS_PRIVILEGED_COMMAND={privileged_command}",
-            ]
-        )
-    if is_interactive():
-        docker_cmd.append("-it")
-    docker_cmd.extend([container_name] + cmd_args)
-
-    if is_interactive() or not capture:
-        subprocess.run(docker_cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
-    else:
-        result = subprocess.run(docker_cmd, capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv list, shell disabled
-        if result.stdout:
-            click.echo(result.stdout, nl=False)
-        if result.stderr:
-            click.echo(result.stderr, nl=False, err=True)
 
 
 @click.command(cls=QuickScaleCommand)
@@ -618,6 +534,33 @@ def shell(cmd: str | None) -> None:
         sys.exit(0)
 
 
+def _resolve_manage_identity() -> ComposeIdentity | None:
+    """Resolve the Compose identity an apply child must validate first.
+
+    An ordinary interactive ``manage`` keeps its existing lookup: without an
+    inherited census digest the container lookup resolves the model itself.
+    A migration child started by ``apply`` inherits the digest and refuses
+    before addressing a container when the effective model differs.
+    """
+    if expected_compose_config_digest() is None:
+        return None
+    identity = resolve_compose_identity(Path.cwd(), environment=None)
+    try:
+        require_expected_compose_config_digest(identity, environment=None)
+    except ComposeIdentityUnavailableError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
+    return identity
+
+
+def _manage_backend_container() -> str:
+    """Return the backend container, honoring an inherited apply census."""
+    identity = _resolve_manage_identity()
+    if identity is None:
+        return get_backend_container_name()
+    return get_backend_container_name(identity=identity)
+
+
 @click.command(
     cls=PassThroughCommand,
     context_settings={"ignore_unknown_options": True},
@@ -640,7 +583,7 @@ def manage(args: tuple) -> None:
 
     if wants_help:
         try:
-            container_name = get_backend_container_name()
+            container_name = _manage_backend_container()
         except ProjectContainerNotFoundError as error:
             click.secho(f"❌ Error: {error}", fg="red", err=True)
             click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
@@ -650,7 +593,7 @@ def manage(args: tuple) -> None:
 
     try:
         try:
-            container_name = get_backend_container_name()
+            container_name = _manage_backend_container()
         except ProjectContainerNotFoundError as error:
             click.secho(f"❌ Error: {error}", fg="red", err=True)
             click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
@@ -691,10 +634,16 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
 
     try:
         compose_cmd = _require_docker_compose_command()
-        environment = _backend_compose_environment()
+        environment = _backend_compose_environment(require_image_inputs=False)
         identity = resolve_compose_identity(
             Path.cwd(),
             environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
         )
         if service is not None:
             raw_file = Path("docker-compose.yml").exists()
@@ -765,10 +714,16 @@ def ps() -> None:
 
     try:
         compose_cmd = _require_docker_compose_command()
-        environment = _backend_compose_environment()
+        environment = _backend_compose_environment(require_image_inputs=False)
         identity = resolve_compose_identity(
             Path.cwd(),
             environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
         )
         cmd = list(compose_cmd)
         compose_project = (

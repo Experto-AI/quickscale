@@ -7,6 +7,7 @@ so existing command and test patch targets keep working.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import click
@@ -15,21 +16,51 @@ from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
     validate_theme_preflight,
 )
-from quickscale_cli.utils.docker_utils import (
-    BackendImageIdentityError,
+from quickscale_cli.utils._compose_identity import (
     ComposeIdentity,
+    ComposeIdentityUnavailableError,
     DockerComposePluginRequiredError,
-    build_backend_compose_environment,
     get_compose_project_name,
     get_docker_compose_command,
-    port_published_by_compose_project,
     verifier_compose_project_name,
 )
+from quickscale_cli.utils.docker_utils import (
+    IMAGE_DIGEST_ENV_VAR,
+    IMAGE_REFERENCE_ENV_VAR,
+    BackendImageIdentityError,
+    build_backend_compose_environment,
+    port_published_by_compose_project,
+)
+
+
+IMAGE_INPUTS_UNREADABLE_ENV_VAR = "_QS_IMAGE_INPUTS_UNREADABLE"
 
 
 def _validated_verifier_compose_project() -> str | None:
     """Return the exact verifier-owned Compose identity, if present."""
     return verifier_compose_project_name()
+
+
+def _prove_compose_identity(
+    identity: ComposeIdentity | None,
+    project_path: Path,
+    environment: Mapping[str, str],
+    *,
+    resolver: Callable[..., ComposeIdentity | None],
+    require_volumes: bool = False,
+) -> None:
+    """Report and exit when an unreadable-input target cannot be proven."""
+    try:
+        _require_proven_compose_identity(
+            identity,
+            project_path,
+            environment,
+            resolver=resolver,
+            require_volumes=require_volumes,
+        )
+    except ComposeIdentityUnavailableError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
 
 
 def _show_port_conflict_error(port: int | str) -> None:
@@ -95,19 +126,128 @@ def _validate_theme_preflight_for_up() -> None:
         sys.exit(1)
 
 
-def _backend_compose_environment(project_path: Path | None = None) -> dict[str, str]:
-    """Build the isolated Compose environment for a generated project."""
+def _backend_compose_environment(
+    project_path: Path | None = None,
+    *,
+    require_image_inputs: bool = True,
+) -> dict[str, str]:
+    """Build the isolated Compose environment for a generated project.
+
+    ``require_image_inputs=False`` serves teardown and inspection commands:
+    they address the effective Compose project and never build an image, so
+    an unreadable Dockerfile, lockfile or module manifest must not block them.
+    """
     root = project_path or Path.cwd()
     try:
         return build_backend_compose_environment(root)
     except BackendImageIdentityError as error:
-        click.secho("❌ Error: Backend image identity is invalid", fg="red", err=True)
-        click.echo(str(error), err=True)
-        sys.exit(1)
+        if require_image_inputs:
+            click.secho(
+                "❌ Error: Backend image identity is invalid", fg="red", err=True
+            )
+            click.echo(str(error), err=True)
+            sys.exit(1)
+        # The build inputs cannot be read, but teardown and inspection address
+        # the effective Compose project only, so they use the prefix without
+        # the image values the strict environment would have supplied.
+        try:
+            environment = build_backend_compose_environment(
+                root,
+                require_image_identity=False,
+            )
+        except ValueError as prefix_error:
+            click.secho(
+                "❌ Error: Docker resource prefix is invalid", fg="red", err=True
+            )
+            click.echo(str(prefix_error), err=True)
+            sys.exit(1)
+        environment[IMAGE_INPUTS_UNREADABLE_ENV_VAR] = "1"
+        return environment
     except ValueError as error:
         click.secho("❌ Error: Docker resource prefix is invalid", fg="red", err=True)
         click.echo(str(error), err=True)
         sys.exit(1)
+
+
+_PROBE_IMAGE_VALUES = (
+    ("quickscale-probe-image-a", "a" * 64),
+    ("quickscale-probe-image-b", "b" * 64),
+)
+
+
+def _probe_compose_identities(
+    identity: ComposeIdentity | None,
+    project_path: Path,
+    environment: Mapping[str, str],
+    *,
+    resolver: Callable[..., ComposeIdentity | None],
+) -> list[ComposeIdentity] | None:
+    """Resolve the same sources under two different image values.
+
+    Compose owns the project-name, volume and interpolation precedence, so ask
+    Compose twice with two different synthetic image values.  Agreement
+    between those resolutions and the fallback identity means the current
+    sources derive the same model whatever the real values are; a different or
+    unresolvable result stays unproven.
+    """
+    if identity is None:
+        return None
+    probes: list[ComposeIdentity] = []
+    for reference, digest in _PROBE_IMAGE_VALUES:
+        probe_environment = dict(environment)
+        probe_environment[IMAGE_REFERENCE_ENV_VAR] = reference
+        probe_environment[IMAGE_DIGEST_ENV_VAR] = digest
+        probe_identity = resolver(
+            project_path,
+            environment=probe_environment,
+        )
+        if probe_identity is None:
+            return None
+        probes.append(probe_identity)
+    if any(probe.project_name != identity.project_name for probe in probes):
+        return None
+    return probes
+
+
+def _volume_signature(identity: ComposeIdentity) -> dict[str, tuple[str, bool]]:
+    """Return the logical-to-physical volume map that removal would trust."""
+    return {
+        logical_key: (volume.name, volume.external)
+        for logical_key, volume in identity.volumes.items()
+    }
+
+
+def _require_proven_compose_identity(
+    identity: ComposeIdentity | None,
+    project_path: Path,
+    environment: Mapping[str, str],
+    *,
+    resolver: Callable[..., ComposeIdentity | None],
+    require_volumes: bool = False,
+) -> None:
+    """Refuse an inspection target the unreadable image inputs cannot prove."""
+    if environment.get(IMAGE_INPUTS_UNREADABLE_ENV_VAR) != "1":
+        return
+    probes = _probe_compose_identities(
+        identity,
+        project_path,
+        environment,
+        resolver=resolver,
+    )
+    if probes is None:
+        raise ComposeIdentityUnavailableError(
+            "Could not prove this project's Compose namespace because the "
+            "image-build inputs cannot be read. Restore them or set "
+            "COMPOSE_PROJECT_NAME explicitly."
+        )
+    if require_volumes and identity is not None:
+        fallback = _volume_signature(identity)
+        if any(_volume_signature(probe) != fallback for probe in probes):
+            raise ComposeIdentityUnavailableError(
+                "Could not prove this project's Compose volume model because "
+                "the image-build inputs cannot be read. Restore them before "
+                "removing volumes."
+            )
 
 
 def _port_owned_by_running_project(port: int, identity: ComposeIdentity | None) -> bool:
