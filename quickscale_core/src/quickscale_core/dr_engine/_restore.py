@@ -37,6 +37,12 @@ if TYPE_CHECKING:
 import quickscale_core.dr_engine._archive_catalog as _archive_catalog
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._cross_database as _cross_database
+from quickscale_core.dr_engine._safe_failures import (
+    SOURCE_IDENTITY_WITHHELD,
+    safe_report_label,
+    safe_report_label_value,
+    safe_source_identity_text,
+)
 from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_manifest_version,
 )
@@ -254,11 +260,10 @@ class _SourceLostWindow:
     def describe(self) -> str:
         """Return the operator-facing boundary phrase."""
         if self.basis == "newest_retained_capture" and self.started_at is not None:
-            label = self.retained_report_label or "unknown"
             return (
                 "the newest retained capture of that source "
                 f"({self.started_at.astimezone(timezone.utc).isoformat()}, "
-                f"snapshot '{label}')"
+                f"snapshot {safe_report_label(self.retained_report_label)})"
             )
         if self.started_at is not None:
             return (
@@ -332,20 +337,30 @@ def _collect_source_lost_restore_warnings(
     """Warn that a lost source's post-window purges cannot be re-applied."""
     if history.source_lost_database is None:
         return ()
-    source_database = history.source_lost_database
+    source_database = safe_source_identity_text(history.source_lost_database)
+    source_label = (
+        f"'{source_database}'"
+        if source_database is not None
+        else f"({SOURCE_IDENTITY_WITHHELD})"
+    )
     details = {
-        "source_database": source_database,
+        "source_database": (
+            source_database if source_database is not None else SOURCE_IDENTITY_WITHHELD
+        ),
         "window_basis": window.basis,
     }
     if window.started_at is not None:
         details["window_start"] = window.started_at.astimezone(timezone.utc).isoformat()
     if window.retained_report_label is not None:
-        details["retained_report"] = window.retained_report_label
+        details["retained_report"] = (
+            safe_report_label_value(window.retained_report_label)
+            or SOURCE_IDENTITY_WITHHELD
+        )
     return (
         RestoreWarning(
             code="source_lost_purges_not_reapplied",
             message=(
-                f"The source database '{source_database}' was acknowledged lost; "
+                f"The source database {source_label} was acknowledged lost; "
                 f"purges completed on it after {window.describe()} cannot be "
                 "re-applied, so verify them before serving the restored database."
             ),
@@ -366,12 +381,18 @@ def _source_lost_restore_record(
     retained_capture = None
     if window.retained_report_label is not None and window.started_at is not None:
         retained_capture = {
-            "snapshot_id": window.retained_report_label,
+            "snapshot_id": (
+                safe_report_label_value(window.retained_report_label)
+                or SOURCE_IDENTITY_WITHHELD
+            ),
             "captured_at": window.started_at.astimezone(timezone.utc).isoformat(),
         }
     return {
         "source_lost_acknowledgement": {
-            "source_database": history.source_lost_database,
+            "source_database": (
+                safe_source_identity_text(history.source_lost_database)
+                or SOURCE_IDENTITY_WITHHELD
+            ),
             "acknowledged_at": restored_at.isoformat(),
             "warning_code": "source_lost_purges_not_reapplied",
             "window_start": (

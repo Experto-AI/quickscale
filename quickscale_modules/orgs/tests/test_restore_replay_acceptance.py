@@ -34,7 +34,6 @@ from types import SimpleNamespace
 from typing import Any, Iterator, cast
 from unittest.mock import MagicMock, patch
 
-import click
 import psycopg2
 import pytest
 from psycopg2 import sql
@@ -47,7 +46,6 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import override_settings
 from django.utils import timezone
 
-from quickscale_cli.commands._dr_adapter import _call_adapter
 from quickscale_core.dr_engine import _lock, _media, _purge_barrier
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine._report import build_backup_snapshot_report
@@ -2604,6 +2602,14 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
     superuser: object,
 ) -> None:
     """The real adapter's >2,000-character failure stays safe on every surface."""
+    try:
+        import click
+        from quickscale_cli.commands import _dr_adapter
+    except ImportError:
+        # The routed rendering lane owns the CLI dependency; this module's
+        # declared environment keeps the direct, stored and report assertions.
+        click = None
+        _dr_adapter = None
     with _isolated_environment(tmp_path, monkeypatch) as (
         _base_dir,
         _media_root,
@@ -2735,26 +2741,28 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
         assert second_attempt.detail == mark_safe_restore_detail(expected)
         assert f"Detail: {expected}" in _reconcile_command()
 
-        with (
-            patch(
-                "quickscale_cli.commands._dr_adapter.subprocess.run",
-                return_value=subprocess.CompletedProcess(
-                    args=[],
-                    returncode=1,
-                    stdout="",
-                    stderr=f"CommandError: {direct.value}",
+        routed_message = ""
+        if _dr_adapter is not None and click is not None:
+            with (
+                patch(
+                    "quickscale_cli.commands._dr_adapter.subprocess.run",
+                    return_value=subprocess.CompletedProcess(
+                        args=[],
+                        returncode=1,
+                        stdout="",
+                        stderr=f"CommandError: {direct.value}",
+                    ),
                 ),
-            ),
-            patch(
-                "quickscale_cli.commands._dr_adapter._project_manager"
-                ".get_backend_container_name",
-                return_value="backend",
-            ),
-            pytest.raises(click.ClickException) as routed,
-        ):
-            _call_adapter("execute_database_restore")
-        routed_message = str(routed.value)
-        assert expected in routed_message
+                patch(
+                    "quickscale_cli.commands._dr_adapter._project_manager"
+                    ".get_backend_container_name",
+                    return_value="backend",
+                ),
+                pytest.raises(click.ClickException) as routed,
+            ):
+                _dr_adapter._call_adapter("execute_database_restore")
+            routed_message = str(routed.value)
+            assert expected in routed_message
 
         for text in (
             message,

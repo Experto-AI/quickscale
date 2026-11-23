@@ -44,6 +44,14 @@ from quickscale_core.dr_engine import _connection
 from quickscale_core.dr_engine import _metadata
 from quickscale_core.dr_engine import _purge_replay
 from quickscale_core.dr_engine import primitives as _primitives
+from quickscale_core.dr_engine._safe_failures import (
+    SOURCE_IDENTITY_WITHHELD,
+    declared_source_mismatch_message,
+    missing_source_declaration_message,
+    safe_report_label,
+    safe_source_identity_description,
+    source_lost_mismatch_message,
+)
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core.purge_authority import _validate_purge_history_record
@@ -99,6 +107,18 @@ class CrossDatabaseHistory:
 def _empty_history() -> tuple[PurgeHistoryRecord, ...]:
     """Return no external history for an in-place restore without capture keys."""
     return ()
+
+
+def _safe_history_table_label(table_name: str) -> str:
+    """Render a history table name only when the code registers that table.
+
+    A captured purge history may name an arbitrary table, so its text is
+    untrusted metadata.  An unregistered name is withheld rather than echoed
+    into a classified refusal; the registered set is code-declared.
+    """
+    if table_name in registered_purge_history_tables():
+        return repr(table_name)
+    return "an unverified purge-history table"
 
 
 def _acknowledged_source_lost(confirmation: str | None) -> str | None:
@@ -243,9 +263,9 @@ def _retained_history(
         except BackupRestoreBlocked as exc:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records unreadable capture metadata; recover or "
-                "corroborate the retained record before restoring, or keep the "
-                "restore blocked and escalate."
+                f"{safe_report_label(label)} records unreadable capture "
+                "metadata; recover or corroborate the retained record before "
+                "restoring, or keep the restore blocked and escalate."
             ) from exc
         if identity is not None and not _same_database(identity, recorded_identity):
             continue
@@ -254,19 +274,19 @@ def _retained_history(
         except BackupRestoreBlocked as exc:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records unreadable capture metadata; recover or "
-                "corroborate the retained record before restoring, or keep the "
-                "restore blocked and escalate."
+                f"{safe_report_label(label)} records unreadable capture "
+                "metadata; recover or corroborate the retained record before "
+                "restoring, or keep the restore blocked and escalate."
             ) from exc
         if identity is None and history is None:
             continue
         if identity is None or history is None:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records only one of its source database identity "
-                "and captured purge history; recover or corroborate the "
-                "retained record before restoring, or keep the restore blocked "
-                "and escalate."
+                f"{safe_report_label(label)} records only one of its source "
+                "database identity and captured purge history; recover or "
+                "corroborate the retained record before restoring, or keep the "
+                "restore blocked and escalate."
             )
         histories.append(history)
         captured_at = _metadata._recorded_capture_time(metadata)
@@ -367,15 +387,11 @@ def _resolve_source_connection(
         allow_host_alias=allow_host_alias,
     ):
         raise BackupRestoreBlocked(
-            "Restore blocked because the declared source connection "
-            f"({SOURCE_DB_URL_ENV_VAR}) names database "
-            f"'{current_identity['name']}' at "
-            f"{current_identity['host'] or 'a local socket'}:"
-            f"{current_identity['port']}, but the backup artifact was captured "
-            f"from database '{recorded_identity['name']}' at "
-            f"{recorded_identity['host'] or 'a local socket'}:"
-            f"{recorded_identity['port']}. Point the declaration at the source "
-            "database the artifact records."
+            declared_source_mismatch_message(
+                environment_variable=SOURCE_DB_URL_ENV_VAR,
+                current_identity=current_identity,
+                recorded_identity=recorded_identity,
+            )
         )
     return _connection.ResolvedBackupConnection(
         settings=settings,
@@ -494,29 +510,29 @@ def resolve_cross_database_history(
         # source is gone; the explicit acknowledgement is the authority for
         # this restore and the declared connection is never opened.
         if source_lost_name != recorded_identity["name"]:
-            raise BackupRestoreBlocked(
-                "Restore blocked because the source-lost acknowledgement does "
-                "not match the source database the artifact records "
-                f"('{recorded_identity['name']}'). Type the recorded source "
-                "database name to acknowledge it is lost."
-            )
+            raise BackupRestoreBlocked(source_lost_mismatch_message(recorded_identity))
         return CrossDatabaseHistory(
             captured_and_retained,
             True,
             lambda: captured_and_retained,
-            source_lost_database=recorded_identity["name"],
+            # The exact-name acknowledgement is checked above.  The display
+            # value follows the same whole-identity rule as the refusals, so a
+            # plain name beside an unsafe host or engine is withheld too.
+            source_lost_database=(
+                recorded_identity["name"]
+                if safe_source_identity_description(recorded_identity) is not None
+                else SOURCE_IDENTITY_WITHHELD
+            ),
             newest_retained_capture=newest_retained_capture,
         )
 
     if not declared_url:
         raise BackupRestoreBlocked(
-            "Restore blocked because the backup artifact was captured from "
-            f"database '{recorded_identity['name']}' but this restore targets "
-            f"'{target_identity['name']}'. Declare the source database's "
-            f"read-only connection in {SOURCE_DB_URL_ENV_VAR} so its current "
-            "purge history can be read; without it a purge recorded after the "
-            "capture could return. If the source database is permanently lost, "
-            "acknowledge that explicitly instead."
+            missing_source_declaration_message(
+                environment_variable=SOURCE_DB_URL_ENV_VAR,
+                recorded_identity=recorded_identity,
+                target_identity=target_identity,
+            )
         )
 
     source_connection = _resolve_source_connection(
@@ -710,7 +726,7 @@ def _read_source_table(
     except pg_errors.UndefinedTable:
         raise BackupRestoreBlocked(
             "Restore blocked because the database has no reachable "
-            f"purge-history table {table_name!r} over "
+            f"purge-history table {_safe_history_table_label(table_name)} over "
             f"{label}; the history is unresolved, so a "
             "recorded purge could return. Install the same history-producing "
             "modules on that database and confirm the role can resolve its "
@@ -719,8 +735,8 @@ def _read_source_table(
     except Exception:
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
-            f"{table_name!r} could not be read over {label}; the source "
-            "history is unreadable."
+            f"{_safe_history_table_label(table_name)} could not be read over "
+            f"{label}; the source history is unreadable."
         ) from None
 
     return tuple(
@@ -738,9 +754,9 @@ def _record_from_row(
     if len(row) not in (3, 4):
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
-            f"{table_name!r} returned a row that does not carry an "
-            "organization, purge ID, completion time and optional effects "
-            "completion."
+            f"{_safe_history_table_label(table_name)} returned a row that does "
+            "not carry an organization, purge ID, completion time and optional "
+            "effects completion."
         )
     if len(row) == 3:
         organization_id, purge_id, completed_at = row
@@ -756,11 +772,13 @@ def _record_from_row(
     )
     try:
         return _validate_purge_history_record(record, table_name=table_name)
-    except PurgeAuthorityError as exc:
+    except PurgeAuthorityError:
         raise BackupRestoreBlocked(
             "Restore blocked because the source purge-history table "
-            f"{table_name!r} returned a malformed row: {exc}"
-        ) from exc
+            f"{_safe_history_table_label(table_name)} returned a malformed "
+            "row; recover or corroborate the retained evidence before "
+            "restoring."
+        ) from None
 
 
 __all__ = [

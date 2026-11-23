@@ -431,10 +431,19 @@ def _safe_object_label(obj: Any) -> str:
     from django.db import models
 
     if isinstance(obj, models.Field):
-        model = obj.model
+        model = getattr(obj, "model", None)
+        if model is None:
+            # An unbound field (a check fixture, for example) has no verified
+            # model label.  Omit the prefix and keep the check id.
+            return ""
         meta = model._meta
         return f"{meta.app_label}.{meta.object_name}.{obj.name}"
     if isinstance(obj, models.Model):
+        meta = obj._meta
+        return f"{meta.app_label}.{meta.object_name}"
+    if isinstance(obj, type) and issubclass(obj, models.Model):
+        # Django's standard model checks (for example models.E015) pass the
+        # model class itself, not an instance.
         meta = obj._meta
         return f"{meta.app_label}.{meta.object_name}"
     return ""

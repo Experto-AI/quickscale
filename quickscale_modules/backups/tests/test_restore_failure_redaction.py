@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import traceback
 from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import psycopg2
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -18,9 +23,13 @@ from quickscale_core.dr_engine.primitives import (
     BackupLookupError,
     BackupStageError,
 )
-from quickscale_core.dr_engine import _purge_replay
+from quickscale_core.dr_engine import _cross_database, _purge_replay
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
-from quickscale_core.runtime import BackupError, PurgeAuthorityError
+from quickscale_core.runtime import (
+    SAFE_DR_ERROR_MARKER,
+    BackupError,
+    PurgeAuthorityError,
+)
 from quickscale_modules_backups.models import BackupArtifact
 
 _SUBJECT_ERROR = (
@@ -434,3 +443,660 @@ def test_dr_bridge_preserves_a_preflight_refusal(refusal: BaseException) -> None
             )
 
     assert str(refusal) in str(caught.value)
+
+
+_UNSAFE_SOURCE_IDENTITIES = (
+    "postgresql://backup:plain-s3cr3t@prod.example/app",
+    "postgresql://backup:pa'ss-s3cr3t@prod.example/app",
+)
+_UNSAFE_IDENTITY_FRAGMENTS = (
+    "postgresql://",
+    "backup:",
+    "plain-s3cr3t",
+    "pa'ss-s3cr3t",
+    "prod.example/app",
+)
+
+
+def _real_unsafe_identity_refusal(credential_url: str) -> BackupRestoreBlocked:
+    """Return the real cross-database refusal for a credential-shaped identity."""
+    artifact = SimpleNamespace(
+        metadata_json={
+            "created_at": "2026-11-18T10:00:00+00:00",
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "prod.example",
+                "port": "5432",
+                "name": credential_url,
+            },
+            "source_purge_history": [],
+        }
+    )
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=artifact,
+            target_settings={
+                "ENGINE": "django.db.backends.postgresql",
+                "HOST": "db.example",
+                "PORT": "5432",
+                "NAME": "target_db",
+            },
+        )
+    return caught.value
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+@pytest.mark.parametrize(
+    "function_name",
+    ("build_database_plan", "execute_database_restore"),
+)
+def test_saved_report_credential_identity_is_withheld_by_both_bridge_plans(
+    function_name: str,
+    credential_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both bridge plan functions withhold an unsafe saved-report identity."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    failing = MagicMock(side_effect=_real_unsafe_identity_refusal(credential_url))
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {function_name: failing},
+    ):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                function_name,
+                args_json=json.dumps({"snapshot_report": {"snapshot_id": "snap-1"}}),
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    assert "raw diagnostics are withheld" not in message
+    rendered = "".join(traceback.format_exception(caught.value))
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+        assert fragment not in rendered
+
+
+def _bridge_snapshot_report(credential_url: str) -> dict[str, object]:
+    """Return a saved report whose identity is a credential URL."""
+    return {
+        "snapshot_id": "snap-1",
+        "authoritative_dump": {
+            "local_path": "/tmp/snap-1.dump",
+            "restore_scope": "full",
+            "restore_scope_label": "Full database",
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "prod.example",
+                "port": "5432",
+                "name": credential_url,
+            },
+            "source_purge_history": [],
+            "capture_started_at": "2026-11-18T10:00:00+00:00",
+        },
+        "confirmation_value": "snap-1",
+        "full_backup": {
+            "provenance": {
+                "authoritative_dump": {
+                    "module_versions": {},
+                    "migration_hashes": {},
+                    "manifest_version": 1,
+                    "project_migration_hashes": {},
+                }
+            }
+        },
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+@pytest.mark.parametrize(
+    "function_name",
+    ("build_database_plan", "execute_database_restore"),
+)
+def test_real_adapter_report_path_withholds_an_unsafe_identity(
+    function_name: str,
+    credential_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real adapter functions carry the withheld identity into the frame."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    report = _bridge_snapshot_report(credential_url)
+    forwarded_identity = report["authoritative_dump"]["source_database_identity"]
+
+    def refuse(**kwargs: object) -> None:
+        metadata = kwargs["recorded_source_metadata"]
+        assert isinstance(metadata, dict)
+        assert metadata["source_database_identity"] == forwarded_identity
+        raise _real_unsafe_identity_refusal(credential_url)
+
+    failing = MagicMock(side_effect=refuse)
+
+    with patch(
+        "quickscale_core.dr_engine.orchestration.restore_backup_source",
+        failing,
+    ):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                function_name,
+                args_json=json.dumps({"snapshot_report": report}),
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    failing.assert_called_once()
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "identity withheld" in message
+    assert "Traceback" not in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+    dr_adapter = pytest.importorskip("quickscale_cli.commands._dr_adapter")
+    click = pytest.importorskip("click")
+    completed = subprocess.CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {frame}",
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+        pytest.raises(click.ClickException) as routed,
+    ):
+        dr_adapter._call_adapter(function_name)
+
+    routed_message = str(routed.value)
+    assert "identity withheld" in routed_message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_preserves_the_migration_remediation(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real capture path keeps its classified preflight remediation."""
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._metadata._pending_migration_labels",
+        lambda _connection: ["app.0001"],
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json="{}",
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    assert "unapplied migrations: app.0001" in payload["message"]
+    assert "quickscale manage migrate" in payload["message"]
+
+
+def _real_unverified_table_refusal() -> BackupRestoreBlocked:
+    """Return the real read refusal for an unregistered history table name."""
+    cursor = MagicMock()
+    cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation missing")
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database._read_source_table(cursor, "rowan_account")
+    return caught.value
+
+
+@pytest.mark.django_db
+def test_unverified_history_table_name_is_withheld_from_the_bridge_frame() -> None:
+    """The bridge frame withholds an unregistered captured table name."""
+    failing = MagicMock(side_effect=_real_unverified_table_refusal())
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {"build_database_plan": failing},
+    ):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                "build_database_plan",
+                args_json="{}",
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "unverified purge-history table" in message
+    assert "rowan_account" not in message
+
+    dr_adapter = pytest.importorskip("quickscale_cli.commands._dr_adapter")
+    click = pytest.importorskip("click")
+    completed = subprocess.CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {frame}",
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+        pytest.raises(click.ClickException) as routed,
+    ):
+        dr_adapter._call_adapter("build_database_plan")
+
+    routed_message = str(routed.value)
+    assert "unverified purge-history table" in routed_message
+    assert "rowan_account" not in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_keeps_the_stage_status_and_snapshot_id(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A classified dump failure keeps its stage, status and snapshot id."""
+    stage = BackupStageError(
+        "Command failed: pg_dump (exit 1); raw diagnostics are withheld."
+    )
+
+    def fail_dump(*args: object, **kwargs: object) -> None:
+        raise stage
+
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._metadata._create_database_dump",
+        fail_dump,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json="{}",
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "pg_dump" in message
+    assert "(exit 1)" in message
+    assert "raw diagnostics are withheld" in message
+    assert re.search(r"snapshot '[^']+'", message)
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_keeps_the_already_complete_refusal(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The real capture bridge keeps the authored resume-complete refusal."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-ready",
+        status=BackupSnapshot.Status.READY,
+        source_environment="local",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._snapshot_capture_is_complete",
+        lambda snapshot: True,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-ready"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "already complete; resume is not needed" in message
+    assert "snap-ready" in message
+
+    dr_adapter = pytest.importorskip("quickscale_cli.commands._dr_adapter")
+    click = pytest.importorskip("click")
+    completed = subprocess.CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {frame}",
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+        pytest.raises(click.ClickException) as routed,
+    ):
+        dr_adapter._call_adapter("capture_snapshot")
+
+    routed_message = str(routed.value)
+    assert "already complete; resume is not needed" in routed_message
+    assert "snap-ready" in routed_message
+
+
+def _route_bridge_frame(frame: str, function_name: str) -> str:
+    """Feed one actual bridge frame through the routed CLI consumer."""
+    dr_adapter = pytest.importorskip("quickscale_cli.commands._dr_adapter")
+    click = pytest.importorskip("click")
+    completed = subprocess.CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {frame}",
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+        pytest.raises(click.ClickException) as routed,
+    ):
+        dr_adapter._call_adapter(function_name)
+    return str(routed.value)
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_withholds_an_unsafe_environment(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A resume refusal withholds an unsafe stored environment value."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-env",
+        status=BackupSnapshot.Status.READY,
+        source_environment="production rowan",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-env"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "does not match the active environment" in message
+    assert "rowan" not in message
+    routed_message = _route_bridge_frame(frame, "capture_snapshot")
+    assert "does not match the active environment" in routed_message
+    assert "rowan" not in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_withholds_media_inventory_details(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A resume refusal keeps the media reason but drops inventory details."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-media",
+        status=BackupSnapshot.Status.READY,
+        source_environment="local",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._capture._get_resume_media_issue",
+        lambda snapshot: "its captured media set is incomplete (customer-secret.jpg)",
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-media"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "its captured media set is incomplete" in message
+    assert "customer-secret" not in message
+    routed_message = _route_bridge_frame(frame, "capture_snapshot")
+    assert "its captured media set is incomplete" in routed_message
+    assert "customer-secret" not in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_keeps_the_deleted_snapshot_refusal(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A resume of a deleted snapshot keeps its authored refusal."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-deleted",
+        status=BackupSnapshot.Status.DELETED,
+        source_environment="local",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-deleted"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "already been deleted" in message
+    assert "snap-deleted" in message
+    routed_message = _route_bridge_frame(frame, "capture_snapshot")
+    assert "already been deleted" in routed_message
+    assert "snap-deleted" in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_keeps_the_missing_remote_root_refusal(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A resume without its private remote root keeps the authored refusal."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-remote",
+        status=BackupSnapshot.Status.READY,
+        source_environment="local",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._snapshot_uses_private_remote",
+        lambda snapshot: True,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-remote"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "private remote root is missing" in message
+    assert "snap-remote" in message
+    routed_message = _route_bridge_frame(frame, "capture_snapshot")
+    assert "private remote root is missing" in routed_message
+    assert "snap-remote" in routed_message
+
+
+@pytest.mark.django_db
+def test_real_capture_bridge_keeps_the_resume_dump_identity(
+    backup_policy: object,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A classified resume dump failure keeps its snapshot id and exit status."""
+    from quickscale_modules_backups.models import BackupSnapshot
+
+    (tmp_path / "database").mkdir()
+    BackupSnapshot.objects.create(
+        snapshot_id="snap-resume",
+        status=BackupSnapshot.Status.READY,
+        source_environment="local",
+        local_root_path=str(tmp_path),
+        child_descriptors_json={"database": {"status": "missing"}},
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+        lambda snapshot, policy: policy,
+    )
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._paths._snapshot_capture_is_complete",
+        lambda snapshot: False,
+    )
+
+    def fail_dump(*args: object, **kwargs: object) -> None:
+        raise BackupStageError(
+            "Command failed: pg_dump (exit 1); raw diagnostics are withheld."
+        )
+
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._metadata._create_database_dump",
+        fail_dump,
+    )
+
+    with pytest.raises(CommandError) as caught:
+        call_command(
+            "quickscale_backups_dr_adapter_call",
+            "capture_snapshot",
+            args_json=json.dumps({"resume_snapshot_id": "snap-resume"}),
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+    frame = str(caught.value)
+    assert frame.startswith(SAFE_DR_ERROR_MARKER)
+    payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
+    message = payload["message"]
+    assert "Snapshot resume failed for snapshot 'snap-resume'" in message
+    assert "pg_dump" in message
+    assert "(exit 1)" in message
+    routed_message = _route_bridge_frame(frame, "capture_snapshot")
+    assert "Snapshot resume failed for snapshot 'snap-resume'" in routed_message
+    assert "(exit 1)" in routed_message
+
+
+@pytest.mark.django_db
+def test_model_class_check_keeps_the_verified_model_label() -> None:
+    """A standard Django model-class check keeps its verified model label."""
+    from django.db import models
+    from django.test.utils import isolate_apps
+
+    from quickscale_core.dr_engine.adapter import _format_post_restore_check_message
+
+    with isolate_apps():
+
+        class ProbeModel(models.Model):
+            class Meta:
+                app_label = "probe"
+                ordering = ["missing_field"]
+
+        issues = ProbeModel.check()
+
+    ordering_issue = next(issue for issue in issues if issue.id == "models.E015")
+    assert _format_post_restore_check_message(ordering_issue) == (
+        "probe.ProbeModel: (models.E015) see the documented read-only check "
+        "output for the reason."
+    )

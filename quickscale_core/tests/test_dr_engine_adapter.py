@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -1189,3 +1190,15 @@ class TestClearRollbackPin:
         result = clear_rollback_pin(snapshot_id="snap-001")
         assert result == {"cleared": True}
         mock_orch.clear_backup_snapshot_rollback_pin.assert_called_once_with("snap-001")
+
+
+def test_unbound_field_check_keeps_the_check_id_without_a_label() -> None:
+    """An unbound check field omits the object label but keeps the check id."""
+    from django.db import models
+
+    from quickscale_core.dr_engine.adapter import _format_post_restore_check_message
+
+    check = SimpleNamespace(obj=models.CharField(max_length=0), id="fields.E121")
+    assert _format_post_restore_check_message(check) == (
+        "(fields.E121) see the documented read-only check output for the reason."
+    )

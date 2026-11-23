@@ -711,8 +711,10 @@ reconciliation report says `Replay marker: none`; `python manage.py check` passe
 already ran, so do not rerun it. For a row-backed restore, finalization is proved by the
 no-marker report, the retired attempt evidence and the recorded artifact. For a saved-report
 restore, use the no-marker report, the retired attempt evidence and the same invocation's exact
-`Post-restore system check failed for target <identity>: ...` diagnostic, carried directly or
-in the routed report's database error. That diagnostic is emitted after the restore returned and
+`Post-restore system check failed for target <identity>.` diagnostic, followed by its
+`<object>: (<check id>) see the documented read-only check output for the reason.` lines; an
+unbound field has no verified object label, so its line starts with `(<check id>)` instead. The
+diagnostic is carried directly or in the routed report's database error. That diagnostic is emitted after the restore returned and
 the finalizer cleared, so it proves the database was replaced even though the invocation exited
 nonzero; do not require a `status: completed` result from the failed invocation. A preflight
 refusal or any other error, even one that names the target, is not this evidence; reconcile and

@@ -415,3 +415,77 @@ def test_call_adapter_preserves_missing_container_guidance() -> None:
     message = str(caught.value)
     assert "Backend container is not running" in message
     assert "quickscale up" in message
+
+
+_UNSAFE_SOURCE_IDENTITIES = (
+    "postgresql://backup:plain-s3cr3t@prod.example/app",
+    "postgresql://backup:pa'ss-s3cr3t@prod.example/app",
+)
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_call_adapter_withholds_an_unmarked_credential_url_whole(
+    credential_url: str,
+) -> None:
+    """An unmarked child line carrying a credential URL is withheld whole."""
+    completed = CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=(
+            "CommandError: DR adapter 'build_database_plan' failed: could not "
+            f"read {credential_url}"
+        ),
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(click.ClickException) as caught:
+            _call_adapter("build_database_plan")
+
+    message = str(caught.value)
+    assert "raw diagnostics are withheld" in message
+    for fragment in ("postgresql://", "s3cr3t", "prod.example/app", "backup:"):
+        assert fragment not in message
+
+
+def test_call_adapter_renders_a_withheld_identity_frame() -> None:
+    """The bridge's marked message keeps its withheld identity marker."""
+    safe = (
+        "DR adapter 'build_database_plan' failed: Restore blocked because the "
+        "backup artifact was captured from a different database than this "
+        "restore targets, and one identity cannot be shown safely "
+        "(identity withheld)."
+    )
+    completed = CompletedProcess(
+        args=[],
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {_frame(safe)}",
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(click.ClickException) as caught:
+            _call_adapter("build_database_plan")
+
+    assert "identity withheld" in str(caught.value)
+    assert "postgresql://" not in str(caught.value)

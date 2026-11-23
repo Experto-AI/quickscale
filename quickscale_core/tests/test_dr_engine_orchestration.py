@@ -251,16 +251,21 @@ class TestMetadataOrchestration:
             }
         ]
 
-    def test_source_purge_history_refusal_names_the_capture(self) -> None:
+    def test_source_purge_history_refusal_withholds_the_database_text(self) -> None:
         with patch(
             "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
-            side_effect=PurgeAuthorityError("table unavailable"),
+            side_effect=PurgeAuthorityError("raw row value rowan@example.com"),
         ):
             with pytest.raises(
                 BackupConfigurationError,
                 match="purge history could not be read",
-            ):
+            ) as caught:
                 _metadata._collect_source_purge_history()
+
+        message = str(caught.value)
+        assert "Run the documented read-only purge-history checks" in message
+        assert "raw row value" not in message
+        assert "rowan" not in message
 
     def test_backup_metadata_records_capture_carried_purge_state(self) -> None:
         identity = {

@@ -319,6 +319,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     attempt, a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence
     and the marker, and `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it
     cannot prove rolled back.
+  - **Restore diagnostics withhold untrusted text.** A restore failure, stored attempt detail,
+    saved-report source identity and retained-report label are shown only when QuickScale authored
+    the message or the identity is provably plain; anything else becomes a fixed withheld message
+    or a withheld-identity marker, and a retained record with unreadable evidence keeps the restore
+    blocked and asks the operator to recover or corroborate it rather than delete it.
   - **Purge-journal variables are retired.** Fresh projects declare neither
     `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
     generated settings at startup, and an existing file journal imports once with

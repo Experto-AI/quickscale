@@ -180,8 +180,7 @@ operation or failed release proof that requires early delivery.
 | SA497 | Resolve starter account links from active routes | 1 | — | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
 | SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
-| SA575 | Document and verify the account and organization restore policy | 4 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA520, SA575, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA520, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -280,23 +279,23 @@ a join and reads the merged files.
 | 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
-Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA496 (Track 1), SA509 (Track 3)
+Track 4: SA520 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA544 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 2 | SA544 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 4 | SA520 | in progress in `quickscale-wt-track4` (SA575) | yes | task tier | after review, serialized queue | — |
 
 SA509 shares `_steps.py` and `_context.py` with the closed SA505+SA582 delivery, and Track 4's
 SA499 waits for SA509. The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -444,7 +443,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
   that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
   required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA520, SA575, SA506.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA520, SA506.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
@@ -1042,31 +1041,7 @@ docstrings, prose and file names only, never behavior.
 
 #### Migration-bound audit work
 
-- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
-  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Progress** Checkpoint `7169b974` on `wt-track4`, not merged; red: `project-contract-vintage`
-  hook (the three changed diagnostic steps need new step ids or the prose-only/embedded-module
-  evidence); focused checks green; full backups/orgs/unit suites green except the named base reds
-  (`_lock.py:212` typecheck and the two CLI lifecycle tests). **Scope and acceptance** Document
-  that both sites restore account data from the selected backup without reapplying later account
-  erasure and accept the available recovery point. Keep replay of verified organization purges.
-  In scratch data, prove a post-backup account anonymization can revert while a known post-backup
-  organization purge is still replayed. Keep subject identifiers out of operator logs.
-  **Closure criteria** Withhold the whole unsafe saved-report source identity, not only a URL
-  substring (redaction stops at a libpq apostrophe password); prove plain and apostrophe
-  credential URLs through both bridge plan functions and routed rendering. Leave the restore
-  recorder in place; inject real refresh and FAILED-save failures and assert the safe primary
-  `CommandError`, the fixed failed-write warning, and no raw text in output or traceback. Change
-  both retained-report loader refusals in `_report.py` to recover or corroborate the evidence or
-  keep the restore blocked and escalate; add regressions. Resolve the `project-contract-vintage`
-  hook: give the three changed diagnostic steps new ids or the prose-only/embedded-module evidence,
-  so the checkpoint verifies without `--no-verify`. **Sizing** One fresh Tier 2-full delivery:
-  the four closure items plus one re-review of `ca1c1869..HEAD` (checkpoint and WIP included).
-  **Resume** Read `git log -1 7169b974` first. The next delivery reviews `ca1c1869..HEAD` as one
-  delta, checkpoint included. Merge `v90`; `git merge-tree` currently conflicts only in the
-  append-only `project_contract.yml`—keep both sides and re-check the vintage ids.
-  **Decisions** D4, D10. **Audit**
-  `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
+- [x] **SA575 — Document and verify the account and organization restore policy.**
 
 - [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
   Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have

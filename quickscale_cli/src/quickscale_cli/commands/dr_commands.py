@@ -42,6 +42,9 @@ from quickscale_cli.commands._dr_context import (
 )
 import quickscale_cli.commands.dr_output as _dr_output
 import quickscale_core.dr_engine.primitives as _primitives
+from quickscale_core.dr_engine._safe_failures import (
+    safe_backup_failure_message,
+)
 import quickscale_cli.commands._dr_context as _dr_context
 import quickscale_cli.commands._dr_adapter as _dr_adapter
 import quickscale_cli.commands._dr_env_sync as _dr_env_sync
@@ -296,6 +299,8 @@ def _execute_selected_surfaces(
                 source_lost_confirmation=source_lost_confirmation,
             )
         except click.ClickException as exc:
+            # The bridge already classified its child output; the redaction is
+            # a defence-in-depth pass for a CLI-authored message.
             execute_payload[surface_name] = {
                 "status": "failed",
                 "error": _primitives._redact_database_connection_urls(str(exc)),
@@ -303,9 +308,11 @@ def _execute_selected_surfaces(
             }
             surface_failure = True
         except Exception as exc:
+            # An arbitrary exception is untrusted: withhold it whole instead
+            # of echoing a URL-shaped fragment of its text.
             execute_payload[surface_name] = {
                 "status": "failed",
-                "error": _primitives._redact_database_connection_urls(str(exc)),
+                "error": safe_backup_failure_message(exc),
                 "error_type": exc.__class__.__name__,
             }
             surface_failure = True

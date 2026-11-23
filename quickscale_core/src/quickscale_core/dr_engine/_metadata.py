@@ -470,10 +470,14 @@ def _collect_source_purge_history() -> list[dict[str, str]]:
     try:
         records = _purge_authority.read_purge_history()
     except PurgeAuthorityError as exc:
+        # The owner's error can embed a database diagnostic and a restored row
+        # value.  Keep the authored remediation fixed so the classified class
+        # cannot promote that suffix into an operator-facing message.
         raise _primitives.BackupConfigurationError(
             "Backup capture refused: the source database purge history could "
             "not be read, so the recovery point cannot prove which recorded "
-            f"purges it carries: {exc}"
+            "purges it carries. Run the documented read-only purge-history "
+            "checks before capturing again."
         ) from exc
     history: list[dict[str, str]] = []
     for record in records:
