@@ -183,13 +183,12 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | — | Required |
-| SA577 | Attest exact release bytes at closeout | 2 | SA547 | Required |
+| SA577 | Attest exact release bytes at closeout | 2 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475, SA397 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
-| SA490 | Retire redundant gate literals and expired tooling | 1 | SA547, SA397 | Optional |
+| SA490 | Retire redundant gate literals and expired tooling | 1 | SA397 | Optional |
 | SA583 | Define the target-bound writer authority contract | 3 | SA482, SA397 | Optional |
 | SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA583, SA397 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490, SA397 | Optional |
@@ -200,7 +199,7 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA548 | Use shared prep in developer wheel consumers | 2 | SA547, SA397 | Optional |
+| SA548 | Use shared prep in developer wheel consumers | 2 | SA397 | Optional |
 | SA549 | Derive the generated core floor from the released version | 1 | SA397 | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | SA397 | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | SA397 | Optional |
@@ -269,25 +268,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA547 → SA577 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA577 → QST4 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA547 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | no: SA500, SA513, SA506 | yes | task tier | after review, serialized queue | SA500, SA513, SA506 |
-| 2 | SA547 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (SA547) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -453,7 +452,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   an owner and an expiry); replace `EXPECTED_GATE_COUNT` with the count derived from
   `gate_registry.json`; delete parity tests that derivation replaced. **Files** the SA117 scripts, `Makefile`, the gate
   registry tooling and generated CI. **Acceptance** Every remaining gate is in the registry; no
-  hand-pinned gate count; the deleted tooling has no caller. **Dependencies** SA547, SA397. Consume the final promotion gate layout. **Sizing**
+  hand-pinned gate count; the deleted tooling has no caller. **Dependencies** SA397. Consume the final promotion gate layout. **Sizing**
   Deletions plus one derived count. **Gate** Release tier (shared build and CI).
   why → arch `parity-gates-instead-of-single-source`
 
@@ -588,13 +587,7 @@ deletion is operator-gated.
 
 - [x] **SA580 — Record package and generated-install coverage for the verified candidate.**
 
-- [ ] **SA547 — Require TestPyPI verification before normal PyPI promotion. Tier 2-full, Track 2.**
-  Before publication. **Ownership** publish workflow promotion jobs. **Scope and acceptance**
-  Gate the normal production publisher on exact-bundle install proof and successful TestPyPI
-  verification of the same filenames and digests. Reject changed files, failed staging or
-  missing evidence. Preserve the documented manual production-only route under its verified-candidate
-  exact-file check and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
-  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** —.
+- [x] **SA547 — Require TestPyPI verification before normal PyPI promotion. Tier 2-full, Track 2.**
 
 - [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
   Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
@@ -602,7 +595,7 @@ deletion is operator-gated.
   revision, candidate manifest, install result and each index’s observed filename, version and
   digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
   the actual tag and published files. Keep existing approval gates.
-  **Audit** `independently-rebuilt-release-candidates`. **Dependencies** SA547.
+  **Audit** `independently-rebuilt-release-candidates`. **Dependencies** —.
 
 #### Post-release audit work
 
@@ -638,7 +631,7 @@ deletion is operator-gated.
   After release. **Ownership** E2E workflow, global install and wheel input filter. **Scope and
   acceptance** Replace the remaining independent rewrite scripts and derive the E2E trigger from
   staged build inputs. Exercise changes only in the manifest, helper or package README.
-  **Audit** `release-wheel-dependency-rewrite-parity` T `e2e-wheel-transitive-input-trigger-gap`. **Dependencies** SA547, SA397.
+  **Audit** `release-wheel-dependency-rewrite-parity` T `e2e-wheel-transitive-input-trigger-gap`. **Dependencies** SA397.
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
