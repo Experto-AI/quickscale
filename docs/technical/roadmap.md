@@ -284,7 +284,7 @@ Next ready work: SA506 (Track 1)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA506 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (SA547) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (SA547) | yes | task tier | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
