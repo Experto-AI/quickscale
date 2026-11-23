@@ -287,15 +287,15 @@ Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA520 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA520 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA520 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 4 | SA520 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -804,23 +804,22 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Scope** Resolve one effective Compose project, service, port and volume target for lookup, port
-  preflight, apply startup, post-start migration and cleanup.
-  **Progress** Uncommitted delta in `quickscale-wt-track3`; focused CLI suites, lint and CLI
-  typecheck are green; the full task gate has not run; the claim is released; nothing was merged.
-  **Closure criteria** (1) `down --volumes` deletes only volumes whose project, logical key and
-  physical name were proven at the census, and preserves a foreign-named volume; (2) the apply
-  child `up` and step-13 migration validate the exact effective Compose digest the census inspected,
-  including a Compose-derived project name, and refuse a mismatch; (3) wrapper lookup refuses an
-  unresolved Compose project or a failed ownership query instead of guessing a directory namespace
-  or a name; (4) one-off Compose containers never satisfy a persistent service lookup; (5) each
-  volume removal re-proves ownership immediately before deletion; (6) `down`, `logs` and `ps` work
-  without readable image-build inputs; (7) a stack with no fixed backend host publication skips the
-  port probe and wait instead of inventing 8000.
-  **Resume** Treat the uncommitted worktree delta as WIP: reconcile the seven closure criteria,
-  rerun review, then merge only after a clean result.
+  **Progress** Checkpoint `3a9e12bc` on `wt-track3`, not merged; focused CLI suite, lint and CLI
+  typecheck green; full task gate not run. **Slices** A (next): teardown and ownership safety in
+  `_compose_volumes.py`, `docker_utils.py`, `project_manager.py`, `development_commands.py` and
+  their tests. B (after A): apply/startup identity binding and wrapper resilience in
+  `_compose_identity.py`, `_runtime.py`, `_steps.py`, `_development_identity.py` and their tests.
+  **Closure criteria** (A1) `down --volumes` deletes only volumes whose project, logical key and
+  physical name were proven, and preserves a foreign-named volume; (A2) wrapper lookup refuses an
+  unresolved Compose project or a failed ownership query instead of guessing a name; (A3) one-off
+  Compose containers never satisfy a persistent service lookup; (A4) each removal re-proves
+  ownership immediately before deletion. (B1) apply child `up` and step-13 migration validate the
+  exact effective Compose digest the census inspected, including a Compose-derived project name;
+  (B2) `down`, `logs` and `ps` work without readable image-build inputs; (B3) a stack with no fixed
+  backend host publication skips the port probe and wait instead of inventing 8000.
+  **Resume** Read `git log -1 3a9e12bc` first. The next delivery reviews `faa41049..HEAD` as one
+  delta, checkpoint included. Implement slice A, review, merge only if clean; then slice B.
   **Audit** `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
-
 - [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 3.**
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config.py` and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
