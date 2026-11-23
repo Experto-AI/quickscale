@@ -7,7 +7,6 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -167,15 +166,6 @@ def _preflight_stale_docker_volumes(
     """
     try:
         environment = _docker_utils.build_backend_compose_environment(project_path)
-        for key in (
-            "COMPOSE_PROJECT_NAME",
-            "QS_RESOURCE_PREFIX",
-            "QS_BACKEND_IMAGE",
-            "QS_BACKEND_IMAGE_DIGEST",
-        ):
-            value = environment.get(key)
-            if value:
-                os.environ[key] = value
     except (_docker_utils.BackendImageIdentityError, ValueError) as error:
         click.secho(
             f"❌ Error: Could not build this project's Docker identity: {error}",
@@ -326,7 +316,16 @@ def _start_docker_impl(
     try:
         child_environment = _apply_support._build_quickscale_env()
         if compose_environment is not None:
-            child_environment.update(compose_environment)
+            # Keep the nested CLI's import path and other prepared values;
+            # carry only the Compose identity the census inspected.
+            for key in (
+                _docker_utils.IMAGE_REFERENCE_ENV_VAR,
+                _docker_utils.IMAGE_DIGEST_ENV_VAR,
+                _docker_utils.RESOURCE_PREFIX_ENV_VAR,
+            ):
+                value = compose_environment.get(key)
+                if value is not None:
+                    child_environment[key] = value
         else:
             child_environment = _docker_utils.build_backend_compose_environment(
                 project_path,

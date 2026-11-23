@@ -95,6 +95,16 @@ def _show_inconsistent_migration_history_help(
         "   any earlier project with the same namespace.",
         err=True,
     )
+    if stale_volumes is None:
+        click.echo(
+            "\n   Could not inspect this project's Docker volumes, so no removal "
+            "target is assumed.\n"
+            "   After Docker is available, run 'quickscale down --volumes'; it "
+            "removes only\n   volumes whose Compose project, logical key and "
+            "physical name are proven.",
+            err=True,
+        )
+        return
     if stale_volumes:
         click.echo(
             "\n   Volumes currently attached to this project's Compose namespace:",
@@ -102,17 +112,22 @@ def _show_inconsistent_migration_history_help(
         )
         for _logical_key, physical_name in stale_volumes:
             click.echo(f"     • {physical_name}", err=True)
-    click.echo(
-        "\n   To start from a clean database (destroys its contents):\n"
-        "     quickscale down\n"
-        "     docker volume rm "
-        + (
-            " ".join(name for _, name in stale_volumes)
-            if stale_volumes
-            else "<project>_postgres_data"
+        click.echo(
+            "\n   To start from a clean database (destroys its contents):\n"
+            "     quickscale down --volumes\n"
+            "     quickscale up\n"
+            "\n   The command removes only the proven volumes listed above.",
+            err=True,
         )
-        + "\n"
-        "     quickscale up\n"
+    else:
+        click.echo(
+            "\n   No volumes are currently attached to this project's Compose "
+            "namespace.\n"
+            "   If you need to clear the database, run 'quickscale down --volumes'\n"
+            "   and then 'quickscale up'.",
+            err=True,
+        )
+    click.echo(
         "\n   To keep the data instead, inspect it with 'quickscale logs backend' "
         "and reconcile\n   the migration history manually.",
         err=True,

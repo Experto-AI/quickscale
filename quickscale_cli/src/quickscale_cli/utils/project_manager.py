@@ -7,6 +7,7 @@ from typing import Any
 
 from quickscale_core.schema.config_schema import QuickScaleConfig, validate_config
 from .docker_utils import (
+    RESOURCE_PREFIX_ENV_VAR,
     ComposeIdentity,
     BackendImageIdentityError,
     build_backend_compose_environment,
@@ -99,6 +100,9 @@ def _owned_service_container(
     if owned:
         return owned[0]
     if resolved_name is not None and resolved_name in containers:
+        ownership = container_compose_ownership(resolved_name)
+        if ownership == (identity.project_name, service):
+            return resolved_name
         raise ProjectContainerNotFoundError(
             f"The running {resolved_name!r} container does not belong to "
             f"Compose project {identity.project_name!r} service {service!r}."
@@ -136,14 +140,18 @@ def _get_service_container_name(
     """Resolve one service without substring or cross-project matching.
 
     The running container is selected by its Compose project and service
-    labels, so another checkout's same-named stack is never chosen.  When
-    Compose cannot resolve a project, or Docker cannot answer the ownership
-    query, the lookup refuses instead of guessing a directory-derived name.
-    The Compose-declared container name wins within a resolved project, and
-    the resource-prefix candidates remain the fallback for stacks the CLI
-    started with its managed prefix.
+    labels, so another checkout's same-named stack is never chosen.  An
+    explicit ``QS_RESOURCE_PREFIX`` restricts the lookup to that scope.  When
+    Compose cannot resolve a project, Docker cannot answer the ownership
+    query, or no persistent container can be proven, the lookup refuses
+    instead of guessing a directory-derived name.
     """
     root = project_path if project_path is not None else Path.cwd()
+    explicit_prefix = (
+        environment.get(RESOURCE_PREFIX_ENV_VAR)
+        if environment is not None
+        else os.environ.get(RESOURCE_PREFIX_ENV_VAR)
+    )
     if environment is None:
         try:
             environment = build_backend_compose_environment(root)
@@ -166,13 +174,27 @@ def _get_service_container_name(
             "config' in the project directory, fix the reported error, and retry."
         )
 
+    if explicit_prefix is not None:
+        candidate = _candidate_service_container(
+            _container_name_candidates(prefix, service),
+            resolved_identity.project_name,
+            service,
+            containers,
+        )
+        if candidate is not None:
+            return candidate
+        raise ProjectContainerNotFoundError(
+            f"Could not prove a running persistent {service!r} container in "
+            f"the explicit resource scope {explicit_prefix!r}; refusing to "
+            "use another Compose container."
+        )
+
     owned = _owned_service_container(resolved_identity, service, containers)
     if owned is not None:
         return owned
 
-    candidates = _container_name_candidates(prefix, service)
     candidate = _candidate_service_container(
-        candidates,
+        _container_name_candidates(prefix, service),
         resolved_identity.project_name,
         service,
         containers,
@@ -184,13 +206,16 @@ def _get_service_container_name(
         resolved_identity.container_name(service)
         or f"{resolved_identity.project_name}-{service}-1"
     )
-    if fallback in containers:
-        raise ProjectContainerNotFoundError(
-            f"The running {fallback!r} container does not belong to "
-            f"Compose project {resolved_identity.project_name!r} service "
-            f"{service!r}."
-        )
-    return fallback
+    if fallback in containers and container_compose_ownership(fallback) == (
+        resolved_identity.project_name,
+        service,
+    ):
+        return fallback
+    raise ProjectContainerNotFoundError(
+        f"Could not prove a running persistent {service!r} container for "
+        f"Compose project {resolved_identity.project_name!r}; refusing to guess "
+        f"{fallback!r}."
+    )
 
 
 def get_backend_container_name(

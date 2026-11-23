@@ -55,9 +55,9 @@ def _project_volume_pairs(project_name: str) -> list[tuple[str, str]] | None:
         if not row.strip():
             continue
         name, separator, logical_key = row.partition("\t")
-        if separator != "\t" or not logical_key.strip() or not name.strip():
+        if separator != "\t" or not logical_key or not name:
             return None
-        pairs.append((logical_key.strip(), name.strip()))
+        pairs.append((logical_key, name))
     return pairs
 
 
@@ -92,9 +92,11 @@ def remove_volumes(
     """Remove volumes whose exact project, key and physical name still match.
 
     Ownership is rechecked for every candidate immediately before its
-    deletion, so a volume replaced or relabelled after the census is reported
-    failed and left in place.  Returns ``(removed, failed)`` physical-name
-    lists.
+    deletion, so a volume relabelled after the census is reported failed and
+    left in place.  Docker's removal request carries only the physical name,
+    so a volume replaced between that check and the daemon handling the
+    request is outside what this control can detect.  Returns
+    ``(removed, failed)`` physical-name lists.
     """
     unique_pairs = list(dict.fromkeys(pairs))
     removed: list[str] = []

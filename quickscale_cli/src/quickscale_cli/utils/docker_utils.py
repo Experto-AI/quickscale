@@ -708,7 +708,9 @@ def find_stale_project_volumes(
     never eligible, and an unreadable identity or Docker query returns
     ``None`` so cleanup refuses instead of treating a failed census as empty.
     An explicit identity stands on its own, including a ``COMPOSE_FILE``
-    project without a local ``docker-compose.yml``.
+    project without a local ``docker-compose.yml``.  The effective model
+    covers Compose's active profile set; an external alias declared only by
+    a disabled profile is outside this census.
     """
     if identity is None:
         if not compose_project_present(project_path):

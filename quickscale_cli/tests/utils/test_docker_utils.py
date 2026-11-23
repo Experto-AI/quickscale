@@ -650,11 +650,28 @@ def _compose_config_payload(
     }
 
 
+def _docker_compose_available() -> bool:
+    """Return whether a real Docker Compose plugin can run the gated probe."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0
+
+
 class TestTwoCheckoutComposeTargets:
     """Two checkouts of one generated slug resolve distinct startup targets."""
 
     @pytest.mark.skipif(
-        shutil.which("docker") is None,
+        not _docker_compose_available(),
         reason="docker compose is unavailable",
     )
     def test_same_slug_checkouts_get_distinct_projects_containers_and_ports(

@@ -442,8 +442,13 @@ def down(volumes: bool) -> None:
 
         port = effective_backend_port(identity)
         cmd = list(compose_cmd)
-        if identity is not None:
-            cmd.extend(["--project-name", identity.project_name])
+        compose_project = (
+            identity.project_name
+            if identity is not None
+            else _validated_verifier_compose_project()
+        )
+        if compose_project:
+            cmd.extend(["--project-name", compose_project])
         cmd.extend(["down", "--remove-orphans"])
 
         if volumes:
@@ -699,7 +704,7 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
             except click.BadParameter:
                 raw_declared = False
             if identity is not None:
-                accepted = service in identity.services or raw_declared
+                accepted = service in identity.services
             else:
                 accepted = raw_declared or not raw_file
             if not accepted:
@@ -714,8 +719,13 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
                     param_hint="SERVICE",
                 )
         cmd = list(compose_cmd)
-        if identity is not None:
-            cmd.extend(["--project-name", identity.project_name])
+        compose_project = (
+            identity.project_name
+            if identity is not None
+            else _validated_verifier_compose_project()
+        )
+        if compose_project:
+            cmd.extend(["--project-name", compose_project])
         cmd.append("logs")
 
         if follow:
@@ -761,8 +771,13 @@ def ps() -> None:
             environment=environment,
         )
         cmd = list(compose_cmd)
-        if identity is not None:
-            cmd.extend(["--project-name", identity.project_name])
+        compose_project = (
+            identity.project_name
+            if identity is not None
+            else _validated_verifier_compose_project()
+        )
+        if compose_project:
+            cmd.extend(["--project-name", compose_project])
         cmd.append("ps")
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             cmd,

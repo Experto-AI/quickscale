@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from quickscale_cli.cli_help import ARGUMENT_HELP, EXAMPLES, TAIL_LINES
 from quickscale_cli.commands import development_commands
 from quickscale_cli.main import cli
+from quickscale_cli.utils.docker_utils import ComposeIdentity, ComposeServiceIdentity
 
 
 def _invoke(runner: CliRunner, args: list[str]):
@@ -204,9 +205,22 @@ def test_logs_rejects_a_service_the_compose_file_lacks(
     monkeypatch.setattr(
         development_commands, "_validate_project_and_docker", lambda: True
     )
+    monkeypatch.setattr(
+        development_commands, "_backend_compose_environment", lambda: {}
+    )
+    identity = ComposeIdentity(
+        "app",
+        tmp_path,
+        {"backend": ComposeServiceIdentity("backend", "app_backend")},
+    )
+    monkeypatch.setattr(
+        development_commands,
+        "resolve_compose_identity",
+        lambda *args, **kwargs: identity,
+    )
     result = _invoke(cli_runner, ["logs", "worker"])
     assert result.exit_code == 2
-    assert "is not declared in docker-compose.yml" in result.output
+    assert "is not declared by the effective Compose configuration" in result.output
 
 
 def test_logs_tail_rejects_a_non_integer(cli_runner: CliRunner) -> None:

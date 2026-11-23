@@ -814,8 +814,10 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`, merged to `v90`;
-  focused CLI suite, lint, CLI typecheck and the task-tier CLI suite green. Slice B remains.
+  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`; focused CLI suite,
+  lint and CLI typecheck green. The task-tier CLI suite meets the coverage floor and keeps four
+  failures that reproduce on clean `v90` (apply-backups lifecycle and contract-vintage fixtures).
+  Merge pending. Slice B remains.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
   `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
   apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
@@ -825,7 +827,7 @@ docstrings, prose and file names only, never behavior.
   image-build inputs; (B3) a stack with no fixed backend host publication skips the port probe and
   wait instead of inventing 8000. **Resume** Read
   `git log -1 --grep 'SA509 — close slice A'` on `wt-track3` first. The next delivery implements
-  slice B against the merged slice-A tree. **Audit**
+  slice B against the slice-A tree. **Audit**
   `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 - [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 3.**
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config.py` and plan writers. **Scope and acceptance** Stage
@@ -1274,6 +1276,7 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - Five files remain below the 80% per-file coverage floor (`quickscale_cli/commands/_module_update_ownership.py`, `quickscale_core/_purge_authority_registration.py`, `quickscale_core/_purge_authority_types.py`, `quickscale_core/_recorded_purge_registry.py`, `quickscale_core/purge_authority.py`), so the required coverage stage stays red until their owning Track 3 deliveries (`SA411`, `SA444b`, `SA470`, `SA479`) add the missing tests; `make ci` cannot pass before then. The SA505+SA582 publication tests raised `quickscale_cli/commands/_generation_files.py` above the floor. (found in SA502)
 - `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)
 - Release-tier checks on the merged tree remain red outside this task's surface and reproduce on clean `c8ec92f9`: security static-analysis (two Bandit B105 findings in the SA486 website-migration helpers), website-migration smoke (`.dockerignore` scaffold identity), split-facade imports (two core DR re-export imports), quality (17 fail-column findings) and secret scanning (four history findings); the typecheck, module-conventions and coverage reds are recorded above, and the vintage range checker passes directly but exceeds its focused test's 180s budget at a merge-commit HEAD. (found in SA565)
+- External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

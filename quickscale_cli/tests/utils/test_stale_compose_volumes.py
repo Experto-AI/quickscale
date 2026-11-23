@@ -293,6 +293,20 @@ class TestListProjectVolumes:
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
         assert list_project_volumes("test87", {}) == []
 
+    def test_label_whitespace_is_not_normalized(self, monkeypatch):
+        """A logical label with trailing space is a different Docker label."""
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.subprocess.run",
+            lambda *args, **kwargs: subprocess.CompletedProcess(
+                args, 0, stdout="test87_postgres_data\tpostgres_data \n", stderr=""
+            ),
+        )
+
+        assert (
+            list_project_volumes("test87", {"postgres_data": "test87_postgres_data"})
+            == []
+        )
+
 
 class TestRemoveVolumes:
     """Volume removal reporting and ownership enforcement."""
@@ -369,6 +383,21 @@ class TestRemoveVolumes:
         removed, failed = remove_volumes("test87", [("first", "foreign_volume")])
         assert removed == []
         assert failed == ["foreign_volume"]
+
+    def test_rejects_a_logical_label_with_trailing_whitespace(self, monkeypatch):
+        """An inexact logical label never reaches the removal command."""
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
+            lambda project_name: [("postgres_data ", "shared_data")],
+        )
+
+        def _fail(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("docker volume rm must not run")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
+        removed, failed = remove_volumes("test87", [("postgres_data", "shared_data")])
+        assert removed == []
+        assert failed == ["shared_data"]
 
     def test_reproves_each_removal_at_its_own_boundary(self, monkeypatch):
         """A volume relabelled after the first removal is not deleted."""
@@ -454,6 +483,12 @@ class TestUpMigrationFailureRemediation:
         )
         monkeypatch.setattr(f"{module}.is_port_available", lambda port: True)
         monkeypatch.setattr(
+            f"{module}.compose_project_present", lambda *args, **kwargs: False
+        )
+        monkeypatch.setattr(
+            f"{module}.resolve_compose_identity", lambda *args, **kwargs: None
+        )
+        monkeypatch.setattr(
             f"{module}._require_docker_compose_command", lambda: ["docker", "compose"]
         )
         monkeypatch.setattr(
@@ -475,9 +510,30 @@ class TestUpMigrationFailureRemediation:
         assert result.exit_code == 1
         assert "database migration failed" in result.output
         assert "test87_postgres_data" in result.output
-        assert "docker volume rm" in result.output
+        assert "quickscale down --volumes" in result.output
         # The generic tip must not be the only guidance offered.
         assert "database predates the modules embedded" in result.output
+
+    def test_inconsistent_migration_help_without_census_does_not_guess(
+        self, monkeypatch, capsys
+    ):
+        """An unreadable census never prints a guessed removal target."""
+        from quickscale_cli.commands._development_up_errors import (
+            _show_inconsistent_migration_history_help,
+        )
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._development_up_errors.find_stale_project_volumes",
+            lambda *args, **kwargs: None,
+        )
+
+        _show_inconsistent_migration_history_help()
+        output = capsys.readouterr().err
+
+        assert "Could not inspect" in output
+        assert "quickscale down --volumes" in output
+        assert "docker volume rm" not in output
+        assert "<project>_postgres_data" not in output
 
 
 class TestApplyStaleVolumePreflight:
@@ -724,6 +780,86 @@ class TestApplyInputDrift:
         assert _start_docker_impl(project, compose_fingerprint="checked") is False
         captured = capsys.readouterr()
         assert "Compose inputs changed" in captured.err + captured.out
+
+
+class TestApplyChildEnvironment:
+    """The apply handoff keeps the parent and nested CLI environments intact."""
+
+    def test_preflight_does_not_export_identity_to_parent(self, tmp_path, monkeypatch):
+        """The census identity stays in the returned child environment."""
+        from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
+
+        keys = (
+            "COMPOSE_PROJECT_NAME",
+            "QS_RESOURCE_PREFIX",
+            "QS_BACKEND_IMAGE",
+            "QS_BACKEND_IMAGE_DIGEST",
+        )
+        original = {key: os.environ.get(key) for key in keys}
+        environment = {key: f"value-{key}" for key in keys}
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: environment,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: _identity(),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
+            lambda path, *, identity=None: [],
+        )
+
+        try:
+            assert _preflight_stale_docker_volumes(tmp_path).safe is True
+            assert {key: os.environ.get(key) for key in keys} == original
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    def test_start_docker_preserves_nested_pythonpath(self, tmp_path, monkeypatch):
+        """The census snapshot cannot overwrite the nested CLI import path."""
+        from quickscale_cli.commands._runtime import _start_docker_impl
+
+        captured: dict[str, str] = {}
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands.apply_support._build_quickscale_env",
+            lambda: {"PYTHONPATH": "/checkout/src"},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: _identity(),
+        )
+        compose_environment = {
+            "PYTHONPATH": "/original",
+            "QS_RESOURCE_PREFIX": "run-a",
+            "QS_BACKEND_IMAGE": "image",
+            "QS_BACKEND_IMAGE_DIGEST": "digest",
+        }
+
+        assert (
+            _start_docker_impl(
+                tmp_path,
+                build=False,
+                compose_environment=compose_environment,
+            )
+            is True
+        )
+        assert captured["PYTHONPATH"] == "/checkout/src"
+        assert captured["QS_RESOURCE_PREFIX"] == "run-a"
+        assert captured["QS_BACKEND_IMAGE"] == "image"
+        assert captured["QS_BACKEND_IMAGE_DIGEST"] == "digest"
 
 
 class TestStaleVolumeCheckScope:
