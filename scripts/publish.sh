@@ -1022,11 +1022,11 @@ publish_to_pypi() {
 
     publish_candidate "pypi"
 
-    log_success "Candidate files are present on PyPI (already-present files were skipped)"
-
+    log_info "Candidate upload finished; reconciling the indexed bytes..."
     if ! verify_published_release; then
         exit 1
     fi
+    log_success "Candidate files are present on PyPI with matching SHA-256 digests"
 
     local version
     version=$(read_version)
@@ -1045,11 +1045,25 @@ publish_to_pypi() {
 verify_published_release() {
     # Post-publish gate: a generated project pins quickscale-core from the
     # module manifests, so shipping the CLI while that distribution is missing
-    # from PyPI breaks every `apply` run at `poetry lock`.
+    # from PyPI breaks every `apply` run at `poetry lock`.  When this run
+    # selected a candidate, the same check reconciles every candidate filename
+    # and SHA-256 against PyPI, including a file an earlier attempt uploaded.
     log_info "Verifying published releases on PyPI..."
+    local -a verify_args=(
+        --repo-root "$ROOT"
+        --retries 5
+        --retry-delay 30
+    )
+    if [[ -n "$CANDIDATE_MANIFEST" ]]; then
+        verify_args+=(--manifest "$CANDIDATE_MANIFEST")
+    fi
     if (cd "$ROOT" && poetry run python "$ROOT/scripts/check_release_published.py" \
-            --repo-root "$ROOT"); then
-        log_success "All pinned QuickScale distributions are published"
+            "${verify_args[@]}"); then
+        if [[ -n "$CANDIDATE_MANIFEST" ]]; then
+            log_success "All pinned QuickScale distributions and candidate files are published"
+        else
+            log_success "All pinned QuickScale distributions are published"
+        fi
         return 0
     fi
     log_error "Published-release verification failed (see above)"
@@ -1132,7 +1146,7 @@ Commands:
   test     Build/verify a candidate, smoke it, publish to TestPyPI only
   prod     Build/verify a candidate, smoke it, publish to production PyPI
   full     Build/verify a candidate, smoke it, publish TestPyPI, confirm, PyPI
-  verify   Verify the current VERSION is fully published on PyPI
+  verify   Verify the current VERSION and pinned distributions are on PyPI
 
 Candidate input:
   --manifest PATH   Publish an explicitly supplied, already-verified candidate
@@ -1161,6 +1175,8 @@ Workflow:
   4. Verifies the candidate manifest and its checksum companion
   5. Smokes the exact candidate artifacts
   6. Publishes those same files to TestPyPI and/or PyPI
+  7. For prod/full, verifies PyPI has every pinned distribution and each
+     candidate file's SHA-256
 
 Maintainer-only packages (e.g. quickscale_devtools):
   - This script publishes ONLY the coordinated release entries in

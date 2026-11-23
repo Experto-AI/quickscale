@@ -185,7 +185,14 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         ),
     )
     (scripts / "check_release_published.py").write_text(
-        "import sys\nsys.exit(0)\n", encoding="utf-8"
+        "import os\n"
+        "import sys\n"
+        "log = os.environ.get('FAKE_PUBLISHED_CHECK_LOG')\n"
+        "if log:\n"
+        "    with open(log, 'a', encoding='utf-8') as handle:\n"
+        "        handle.write(' '.join(sys.argv[1:]) + '\\n')\n"
+        "sys.exit(int(os.environ.get('FAKE_PUBLISHED_CHECK_EXIT', '0')))\n",
+        encoding="utf-8",
     )
 
     fake_bin = tmp_path / "fake-bin"
@@ -200,7 +207,12 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     (fake_venv / "bin").mkdir(parents=True)
     (fake_venv / "bin" / "python").symlink_to(sys.executable)
 
-    for name in ("FAKE_POETRY_LOG", "FAKE_BUILD_LOG", "FAKE_SMOKE_LOG"):
+    for name in (
+        "FAKE_POETRY_LOG",
+        "FAKE_BUILD_LOG",
+        "FAKE_SMOKE_LOG",
+        "FAKE_PUBLISHED_CHECK_LOG",
+    ):
         path = tmp_path / f"{name.lower()}.log"
         path.write_text("", encoding="utf-8")
     env = dict(os.environ)
@@ -213,6 +225,7 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
             "FAKE_POETRY_LOG": str(tmp_path / "fake_poetry_log.log"),
             "FAKE_BUILD_LOG": str(tmp_path / "fake_build_log.log"),
             "FAKE_SMOKE_LOG": str(tmp_path / "fake_smoke_log.log"),
+            "FAKE_PUBLISHED_CHECK_LOG": str(tmp_path / "fake_published_check_log.log"),
             "FAKE_SEED": str(seed),
             "FAKE_VENV": str(fake_venv),
         }
@@ -261,6 +274,10 @@ def _smoke_digests(tmp_path: Path) -> set[tuple[str, str]]:
         for line in _lines(tmp_path / "fake_smoke_log.log")
         if line.startswith("digest ")
     }
+
+
+def _published_checks(tmp_path: Path) -> list[str]:
+    return _lines(tmp_path / "fake_published_check_log.log")
 
 
 def _manifest(repo: Path) -> Path:
@@ -365,6 +382,21 @@ def test_prod_with_a_supplied_manifest_skips_the_build(tmp_path: Path) -> None:
         for entry in json.loads(manifest.read_text(encoding="utf-8"))["files"]
     }
     assert _smoke_digests(tmp_path) == expected
+
+
+def test_verify_command_reports_version_presence_only(tmp_path: Path) -> None:
+    repo, env = _publish_repo(tmp_path)
+
+    result = _run(repo, env, "verify")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "All pinned QuickScale distributions are published" in result.stdout
+    assert "candidate files" not in result.stdout
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 1
+    tokens = shlex.split(checks[0])
+    assert "--manifest" not in tokens
+    assert "--retries" in tokens
 
 
 def test_smoke_failure_blocks_publication(tmp_path: Path) -> None:
@@ -474,6 +506,56 @@ def test_full_uses_one_candidate_for_both_indexes(tmp_path: Path) -> None:
     assert core_digests | cli_digests == _smoke_digests(tmp_path)
 
 
+def test_prod_verification_reconciles_the_published_candidate(tmp_path: Path) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+
+    result = _run(
+        repo,
+        env,
+        "prod",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+        stdin="yes\n",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    smoke = _smoke_lines(tmp_path)
+    assert len(smoke) == 1
+    pinned_manifest = smoke[0].split("manifest=", 1)[1].split(" ", 1)[0]
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 1
+    tokens = shlex.split(checks[0])
+    assert "--manifest" in tokens
+    assert tokens[tokens.index("--manifest") + 1] == pinned_manifest
+    assert "--retries" in tokens
+    assert tokens[tokens.index("--retries") + 1] == "5"
+
+
+def test_failed_published_verification_fails_the_manual_run(tmp_path: Path) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+    env["FAKE_PUBLISHED_CHECK_EXIT"] = "1"
+
+    result = _run(
+        repo,
+        env,
+        "prod",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+        stdin="yes\n",
+    )
+
+    assert result.returncode == 1
+    assert "Published-release verification failed" in result.stdout
+    assert "Candidate files are present on PyPI" not in result.stdout
+    assert _published(tmp_path)
+
+
 def test_full_keeps_the_smoked_snapshot_when_the_source_changes(tmp_path: Path) -> None:
     repo, env = _publish_repo(tmp_path)
     env.update(
@@ -516,6 +598,14 @@ def test_full_keeps_the_snapshot_when_a_valid_workspace_candidate_replaces_it(
     assert (repo / "release-candidate.json").read_bytes() == (
         alternate / "release-candidate.json"
     ).read_bytes()
+    smoke = _smoke_lines(tmp_path)
+    assert len(smoke) == 1
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 1
+    tokens = shlex.split(checks[0])
+    assert (
+        tokens[tokens.index("--manifest") + 1] == smoke[0].split("manifest=", 1)[1].split(" ", 1)[0]
+    )
     published = _published(tmp_path)
     assert len(published) == 4
     assert _publish_digests(published[0]) == _publish_digests(published[2])
@@ -1002,8 +1092,8 @@ def test_already_present_files_are_distinguished_from_uploads(tmp_path: Path) ->
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "already-present" in result.stdout
     assert "version already exists" in result.stdout
+    assert "Candidate files are present on PyPI with matching SHA-256" in result.stdout
 
 
 def test_default_publication_route_provisions_without_python3_on_path(tmp_path: Path) -> None:

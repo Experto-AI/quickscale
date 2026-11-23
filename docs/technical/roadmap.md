@@ -185,9 +185,8 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA546 | Reconcile publication against exact indexed bytes | 2 | — | Required |
 | SA580 | Record package and generated-install coverage for the verified candidate | 2 | — | Required |
-| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA546, SA580 | Required |
+| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA580 | Required |
 | SA577 | Attest exact release bytes at closeout | 2 | SA547 | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
@@ -308,7 +307,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA546–SA547 bind index verification to the verified candidate's filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA546 reconciles indexed filenames and SHA-256 with the verified candidate, SA547 gates promotion on that evidence, and SA577/SA580 carry it to closeout. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -596,12 +595,7 @@ deletion is operator-gated.
 
 - [x] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
 
-- [ ] **SA546 — Reconcile publication against exact indexed bytes. Tier 2-full, Track 2.**
-  Before publication. **Ownership** index verifier and shared bundle manifest. **Scope and
-  acceptance** Compare expected filename, version and SHA-256 on every retry, including
-  already-present files. Retry transient index errors within one budget and keep terminal mismatches
-  visible. Exercise network failure, partial upload and differing digests with fixtures.
-  **Audit** `publish-artifact-index-divergence`,`publish-index-retries-skip-outages` `independently-rebuilt-release-candidates`. **Dependencies** —.
+- [x] **SA546 — Reconcile publication against exact indexed bytes. Tier 2-full, Track 2.**
 
 - [ ] **SA580 — Record package and generated-install coverage for the verified candidate. Tier 2-full, Track 2.**
   Before publication. **Ownership** installed release-artifact smoke, generated output and adoption
@@ -616,7 +610,7 @@ deletion is operator-gated.
   verification of the same filenames and digests. Reject changed files, failed staging or
   missing evidence. Preserve the documented manual production-only route under its verified-candidate
   exact-file check and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
-  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA546, SA580.
+  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA580.
 
 - [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
   Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and

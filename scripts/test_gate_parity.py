@@ -3197,10 +3197,10 @@ class TestPublishWorkflowGeneration:
         assert env["_QS_CANDIDATE_MANIFEST"].endswith("/candidate/release-candidate.json")
         assert env["PYTHON"] == "python"
         text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
-        assert text.count("artifact-ids: ${{ needs.build.outputs.artifact_id }}") == 4
-        assert text.count("sha256sum -c ../release-candidate.sha256") == 2
-        assert text.count("diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)") == 2
-        assert text.count("<(ls -A1 | sort)") == 2
+        assert text.count("artifact-ids: ${{ needs.build.outputs.artifact_id }}") == 5
+        assert text.count("sha256sum -c ../release-candidate.sha256") == 3
+        assert text.count("diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)") == 3
+        assert text.count("<(ls -A1 | sort)") == 3
 
     def test_publish_path_runs_app_declaration_and_gate_suites(self) -> None:
         """The exact publication path executes both newly covered commands."""
