@@ -287,13 +287,13 @@ Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA545 → SA546 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: none ready
+Next ready work: SA545 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA545 | in progress in `quickscale-wt-track2` (SA544) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 2 | SA545 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
