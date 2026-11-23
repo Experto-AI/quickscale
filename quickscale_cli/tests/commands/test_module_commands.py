@@ -2395,6 +2395,7 @@ class TestUpdateCommand:
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=list(_ADOPTED_CONTRACT_STEPS),
             ),

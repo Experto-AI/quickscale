@@ -184,6 +184,18 @@ class TestStorageResolution:
         resolved = resolve_manifest_module_options("storage", {"backend": "  S3  "})
         assert resolved["backend"] == "s3"
 
+    def test_absolute_url_suffixes_keep_their_own_trailing_slash(self) -> None:
+        """The url rule strips only the path slash, never query or fragment text."""
+        resolved = resolve_manifest_module_options(
+            "storage",
+            {
+                "public_base_url": " https://cdn.example.com/media?token=abc/ ",
+                "endpoint_url": " https://s3.example.com/?token=abc/ ",
+            },
+        )
+        assert resolved["public_base_url"] == "https://cdn.example.com/media?token=abc/"
+        assert resolved["endpoint_url"] == "https://s3.example.com?token=abc/"
+
     def test_free_text_values_are_stripped(self) -> None:
         resolved = resolve_manifest_module_options(
             "storage",
@@ -238,11 +250,18 @@ class TestStorageResolution:
     ) -> None:
         options = {} if supplied is None else {"media_url": supplied}
         persisted = {} if supplied is None else {"media_url": expected}
+        expected_media = expected
+        for marker in ("?", "#"):
+            expected_media = expected_media.split(marker, 1)[0]
+        if not expected_media.endswith("/"):
+            expected_media += "/"
+        expected_suffix = expected[len(expected_media) :]
         adapter = load_managed_adapter_module("storage").get_manifest_adapter()
         assert (
             resolve_manifest_module_options("storage", options)["media_url"] == expected
         )
-        assert adapter(options).settings["MEDIA_URL"] == expected
+        assert adapter(options).settings["MEDIA_URL"] == expected_media
+        assert adapter(options).settings["MEDIA_URL_SUFFIX"] == expected_suffix
         assert sanitize_module_options("storage", options) == persisted
         state = QuickScaleState(
             version="1",
@@ -260,7 +279,8 @@ class TestStorageResolution:
         assert (
             resolve_manifest_module_options("storage", reapply)["media_url"] == expected
         )
-        assert adapter(reapply).settings["MEDIA_URL"] == expected
+        assert adapter(reapply).settings["MEDIA_URL"] == expected_media
+        assert adapter(reapply).settings["MEDIA_URL_SUFFIX"] == expected_suffix
         manager.save(loaded)
         assert manager.state_file.read_bytes() == first
 
@@ -285,6 +305,7 @@ class TestStorageResolution:
             ),
         ):
             assert adapter(options).settings["MEDIA_URL"] == "/assets/"
+            assert adapter(options).settings["MEDIA_URL_SUFFIX"] == ""
             assert (
                 resolve_manifest_module_options("storage", options)["media_url"]
                 == "/assets/"

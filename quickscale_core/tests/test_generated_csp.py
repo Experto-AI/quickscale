@@ -156,7 +156,8 @@ def _storage_wired_project(
 
 
 def _booted_settings(project: Path, *, asset: bool = False) -> dict[str, object]:
-    """Boot the generated settings and optionally build an asset through storage."""
+    """Boot the generated settings, run URL checks and optionally build an asset."""
+    (project / "logs").mkdir(exist_ok=True)
     env = dict(os.environ)
     env["DJANGO_SETTINGS_MODULE"] = "csp_project.settings.base"
     asset_code = (
@@ -171,12 +172,17 @@ def _booted_settings(project: Path, *, asset: bool = False) -> dict[str, object]
             "-c",
             (
                 "import json\n"
+                "import django\n"
+                "django.setup()\n"
                 "from django.conf import settings\n"
+                "from django.core.checks import run_checks\n"
                 + asset_code
                 + "print(json.dumps({\n"
                 "    'policy': settings.SECURE_CSP,\n"
                 "    'public_media_url': getattr(settings, 'PUBLIC_MEDIA_URL', None),\n"
                 "    'media_url': settings.MEDIA_URL,\n"
+                "    'media_url_suffix': getattr(settings, 'MEDIA_URL_SUFFIX', None),\n"
+                "    'check_ids': [error.id for error in run_checks(tags=['urls'])],\n"
                 "    'asset_url': asset_url,\n"
                 "}))\n"
             ),
@@ -251,6 +257,30 @@ def test_generated_cloud_media_origin_reaches_the_image_policy(
     assert asset_origin in booted["policy"]["img-src"]
 
 
+def test_generated_cloud_media_base_keeps_query_and_fragment(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A public media base's query and fragment survive into the asset URL."""
+    public_base_url = "https://cdn.example.com/media?build=1#release"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        media_url="/media/",
+        public_base_url=public_base_url,
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["public_media_url"] == public_base_url
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://cdn.example.com",
+    ]
+    assert booted["asset_url"] == (
+        "https://cdn.example.com/media/blog/uploads/hero.png?build=1#release"
+    )
+
+
 def test_generated_invalid_media_fallback_is_ignored(
     generated_project: Path, tmp_path: Path
 ) -> None:
@@ -292,6 +322,34 @@ def test_generated_absolute_media_url_origin_reaches_the_image_policy(
     asset_origin = f"{parsed.scheme}://{parsed.netloc}"
     assert asset_origin == "https://media.example.com"
     assert asset_origin in booted["policy"]["img-src"]
+    assert booted["check_ids"] == []
+
+
+def test_generated_absolute_media_fallback_keeps_query_and_fragment(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The authored fallback survives while Django's MEDIA_URL stays valid."""
+    media_url = "https://media.example.com/uploads?x=1#f"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        backend="local",
+        media_url=media_url,
+        public_base_url="",
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["media_url"] == "https://media.example.com/uploads/"
+    assert booted["media_url_suffix"] == "?x=1#f"
+    assert booted["asset_url"] == (
+        "https://media.example.com/uploads/blog/uploads/hero.png?x=1#f"
+    )
+    assert booted["check_ids"] == []
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://media.example.com",
+    ]
 
 
 def test_local_development_keeps_the_policy_report_only(

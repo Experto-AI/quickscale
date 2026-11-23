@@ -176,9 +176,8 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA496 | Bind image policy to the configured media origin | 1 | — | Required |
 | SA497 | Resolve starter account links from active routes | 1 | — | Required |
-| SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
+| SA501 | Give the starter landing page an explicit metadata classification | 1 | SA497 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
@@ -275,14 +274,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA497 → SA501 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA499 → SA500 ► — ► SA556 → SA530 … SA576
@@ -291,10 +290,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
+| 1 | SA497 | in progress in `quickscale-wt-track1` (SA496) | yes | task tier | after review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA499 | no: SA509 | yes | task tier | after review, serialized queue | SA509 |
+| 4 | SA499 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | SA509 |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -411,23 +410,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA495 — Prove effective production bootstrap in readiness.**
 
-- [ ] **SA496 — Bind image policy to the configured media origin. Tier 2-full, Track 1.**
-  Before migration. **Ownership** generated settings and storage runtime policy. **Scope and
-  acceptance** Derive the exact allowed origin through the existing settings seam or document a
-  required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
-  D10.
-  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** —.
-  **Progress** Checkpoint `c90c3ad7` on `wt-track1`, not merged; green: focused core/CLI/browser
-  checks and both module integration suites; the recorded base reds remain `make typecheck` at
-  `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` and the backups module-convention
-  diagnostics. Blocked on the three open closure criteria below.
-  **Closure criteria** Preserve query and fragment content through media URL normalization and the
-  storage URL builder on both the public-base and absolute-media paths, with full-URL regressions;
-  return `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py` below the
-  800-line quality limit; keep the S3 endpoint URL contract independent of the stricter public-base
-  pattern so `endpoint_url: http://localhost:09000` remains accepted.
-  **Resume** Read `git log -1 c90c3ad7` first. The next delivery reviews `faa41049..HEAD` as one
-  delta, checkpoint included, resolves the closure criteria, and runs the task and module gates.
+- [x] **SA496 — Bind image policy to the configured media origin.**
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
@@ -440,7 +423,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Wire one package-owned policy hook into the generated shell and classify the starter landing page.
   Prove missing context fails on required routes and project-owned pages have an explicit
   classification path. Embedded page adoption follows after release.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA496, SA497.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA497.
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and

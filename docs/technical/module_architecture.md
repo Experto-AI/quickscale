@@ -129,14 +129,16 @@ Retired keys fail hard in `.quickscale/state.yml` as well
 
 **Storage URL rule:** `modules.storage.public_base_url` is the sole
 public media URL setting for storage-backed assets. Helper-built blog/storage
-URLs must use `public_base_url` when configured and fall back to `MEDIA_URL`
-behavior in local development when it is blank, and it is required for the
-`s3` and `r2` backends. `custom_domain` is not part of the supported storage
-contract. The storage adapter projects the configured
+URLs must use `public_base_url` when configured and fall back to Django's
+effective `MEDIA_URL` path with the authored query/fragment suffix in local
+development when it is blank, and it is required for the `s3` and `r2`
+backends. `custom_domain` is not part of the
+supported storage contract. The storage adapter projects the configured
 `public_base_url` (when set) as the neutral `PUBLIC_MEDIA_URL` setting for the
-generated enforcing CSP image policy, and the generated settings also derive an
-absolute `MEDIA_URL` fallback; it is a derived read-only setting, not an
-operator setting.
+generated enforcing CSP image policy; its own `MEDIA_URL` projection carries
+the slash-terminated path and the neutral `MEDIA_URL_SUFFIX` carries the
+authored query and fragment. Both are derived read-only settings, not operator
+settings.
 
 **Backups contract rule:** `modules.backups` artifacts are private operational
 files.
@@ -319,10 +321,12 @@ with a type or attribute error, and no detector polices the hook bodies.
 relative-or-absolute path URL such as `MEDIA_URL`: strip whitespace; a blank
 result substitutes the owning option's declared string default and strips its
 whitespace through the same transformation; prepend `/` unless the value
-already starts with `/` or the literal `http`; append `/` when absent; and
+already starts with `/` or the literal `http`; append `/` to the path when
+absent, before any query or fragment, so their text is preserved unchanged; and
 preserve every other byte — repeated slashes, query/fragment text, and case
 included. It is distinct from `url`, which prepends `https://` to a scheme-less
-value and strips a trailing slash, and it never lowercases or collapses a path.
+value and strips a trailing path slash before any query or fragment, and it
+never lowercases or collapses a path.
 The default comes from the option's own declaration through shared
 normalization; no core or adapter constant supplies a media default, and a
 low-level normalization call with no declared default available must not invent

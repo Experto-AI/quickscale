@@ -110,6 +110,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     and carries the SPA runtime seam in a non-executable JSON data block hydrated by
     `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
     projects adopt it as a manual contract step.
+  - **Configured cloud media loads under the enforcing image policy.** A generated project's
+    `img-src` adds the exact origin of the configured public media base or an absolute
+    `MEDIA_URL`, and helper-built media URLs keep the base's query and fragment after the joined
+    object key.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
     depend on JavaScript, when a page raises an uncaught exception or console error, when a

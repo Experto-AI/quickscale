@@ -1397,6 +1397,42 @@ steps:
       - "Update the embedded storage module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: its adapter projects the configured `public_base_url` as the neutral `PUBLIC_MEDIA_URL` in the managed `<package>/settings/modules.py`, so the generated base settings' enforcing image policy can allow that exact origin without naming a module setting. A project without storage does not need this step."
       - "Run `quickscale apply` or `quickscale update` to record the step once `settings/modules.py` carries `PUBLIC_MEDIA_URL`, then confirm a cloud-backed image loads without a CSP violation and an unrelated origin is still blocked. An IPv6 literal public media host, a wildcard, an empty DNS label or an out-of-range port is refused at config validation and settings startup because browsers cannot express it as a CSP host source; use an exact DNS hostname and a port between 1 and 65535."
 
+  - id: sa496b-storage-media-query-fragment
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/_public_url.py"
+          contains: "def _join_media_reference"
+        - path: "modules/storage/src/quickscale_modules_storage/_helpers.py"
+          contains: "from quickscale_modules_storage._public_url import build_public_media_url"
+        - path: "modules/storage/src/quickscale_modules_storage/adapter.py"
+          contains: 'settings["MEDIA_URL_SUFFIX"] ='
+        - path: "modules/storage/src/quickscale_modules_storage/services.py"
+          contains: "MEDIA_URL_SUFFIX"
+        - path: "{package}/settings/modules.py"
+          contains: "MEDIA_URL_SUFFIX"
+    minimum: "0.90.0"
+    title: "Keep query and fragment text in public media URLs"
+    adoption_steps:
+      - "Update the embedded storage module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: the public media builder lives in `_public_url.py` and appends a missing trailing slash to the base's path before any query or fragment, so a base such as `https://cdn.example.com/media?build=1#release` keeps its query and fragment on every built asset URL on both the public-base and absolute-`MEDIA_URL` paths. The adapter projects Django's `MEDIA_URL` as the slash-terminated path base, because Django requires the setting to end in `/`, and keeps the authored query and fragment in the neutral `MEDIA_URL_SUFFIX` setting the public URL service appends after the joined key. A project without storage does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once `settings/modules.py` carries `MEDIA_URL_SUFFIX`, then confirm a media URL built from a base with a query or fragment keeps both after the joined object key and `manage.py check` still passes."
+
+  - id: sa496c-listings-media-fallback
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/_storage.py"
+          contains: "join_media_url"
+        - path: "modules/listings/src/quickscale_modules_listings/models.py"
+          contains: 'quote(str(self.featured_image.name), safe="/")'
+    minimum: "0.90.0"
+    title: "Keep listings media paths encoded through the switched-off fallback"
+    adoption_steps:
+      - "Update the embedded listings module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: its featured-image URL percent-encodes the raw stored key, so a legacy name containing a space or a delimiter stays part of the path, and its switched-off fallback joins the key through storage's public join service before any query or fragment. A project without listings does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once the module carries both changes, then confirm a legacy featured-image name renders as its encoded path and a fallback base keeps its query and fragment."
+
   - id: sa496-listings-public-media-url
     class: manual
     content_check:

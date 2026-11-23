@@ -372,6 +372,16 @@ class TestValidateModules:
             "    bucket_name: bucket\n    region_name: us-east-1\n"
         )
 
+    def test_storage_endpoint_url_keeps_the_provider_port_contract(self) -> None:
+        """The endpoint URL accepts a provider port the stricter public base refuses."""
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            "    public_base_url: https://cdn.example.com/media\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+            "    endpoint_url: http://localhost:09000\n"
+        )
+
     @pytest.mark.parametrize(
         "public_base_url",
         [
