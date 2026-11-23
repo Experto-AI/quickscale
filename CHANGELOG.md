@@ -756,6 +756,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `createcachetable` create that table from the effective `CACHES` selection instead of
     repeating a `REDIS_URL` check; an existing project adopts both through one manual contract
     step.
+  - **The tag publish path ships one verified release candidate.** The hosted workflow builds every
+    release artifact once in an unprivileged job and records each file's size and SHA-256 in a
+    candidate manifest, then an isolated job verifies that manifest, builds each archived sdist and
+    installs exactly the recorded wheels before either index upload; a mutated or extra artifact is
+    refused.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

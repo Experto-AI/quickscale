@@ -420,7 +420,7 @@
         },
         {
             "id": "smoke-install",
-            "description": "Build wheels, install into throwaway venv, run non-mutating CLI smoke tests",
+            "description": "Build wheels or consume a verified release candidate, install into throwaway venv, and run non-mutating CLI smoke tests (candidate mode also verifies sdist buildability)",
             "required_contexts": [
                 "publish",
                 "e2e-trigger"
@@ -432,9 +432,10 @@
             },
             "publish": {
                 "order": 16,
-                "step_name": "Run installed-artifact smoke gate (SA110)"
+                "step_name": "Run installed-artifact smoke gate (SA110)",
+                "job": "candidate-smoke"
             },
-            "help": "Build wheels, install into throwaway venv outside source tree, and run\nnon-mutating CLI smoke tests (SA110 installed-artifact smoke gate).\nMust run from the repository root with Poetry and a compatible Python.",
+            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.",
             "make_recipe": [
                 "@scripts/smoke_install.sh"
             ],
@@ -446,6 +447,7 @@
                 "README.md",
                 "scripts/workspace_packages.py",
                 "scripts/gate_registry.json",
+                "scripts/release_candidate.py",
                 "quickscale_cli/pyproject.toml",
                 "quickscale/pyproject.toml"
             ]
