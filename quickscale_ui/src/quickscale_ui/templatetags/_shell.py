@@ -7,6 +7,11 @@ without a hand edit in every existing project.  The shell now renders them
 through two tags, so the user file keeps one-line references and the wiring
 ships with the lockstep kit.
 
+``qs_page_metadata`` applies the page classification policy: a public page
+must supply the ``seo`` object, while a noindex page, or one with no usable
+metadata, renders the explicit noindex tag instead of an accidentally
+indexable head.  A non-empty ``seo`` object without a classification keeps its
+own public metadata.
 ``qs_shell_head`` renders the head wiring: the bootstrap on pages without an
 SEO head (pages with one receive the same fixed text from ``{% qs_head %}``),
 the CSRF meta token on pages a public cache may not serve, and the kit failure
@@ -20,20 +25,59 @@ not installed.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, cast
 
 from django.apps import apps
 from django.middleware.csrf import get_token
-from django.template import Context
+from django.template import Context, TemplateSyntaxError
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
 
 from quickscale_ui.cache import may_serve_public_cache
-from quickscale_ui.templatetags._core import _render, register
+from quickscale_ui.pages import NOINDEX_PAGE, PUBLIC_PAGE
+from quickscale_ui.templatetags._core import _render, _truthy, register
 from quickscale_ui.theme import theme_bootstrap_script
 
 _ORGS_APP = "quickscale_modules_orgs"
 _VIEW_AS_BANNER_TEMPLATE = "quickscale_orgs/_debug_banner.html"
+
+
+@register.simple_tag(takes_context=True)
+def qs_page_metadata(context: Context) -> SafeString:
+    """Apply the page classification policy for the document head.
+
+    A page classified public must supply the ``seo`` object that
+    ``{% qs_head %}`` renders; a page classified noindex, or one with no usable
+    metadata, renders one explicit noindex tag instead.  A non-empty ``seo``
+    object without a classification keeps the existing public behavior, so the
+    Blog and Listings views remain indexable until they adopt a classification.
+    A classification that contradicts the object's own ``noindex`` flag is a
+    template error, so the head cannot claim two different intents.
+    """
+    seo = context.get("seo")
+    classification = context.get("page_classification")
+    if classification not in (None, PUBLIC_PAGE, NOINDEX_PAGE):
+        raise TemplateSyntaxError(
+            f"qs_page_metadata: unknown page classification {classification!r}"
+        )
+    if classification == PUBLIC_PAGE and not seo:
+        raise TemplateSyntaxError(
+            "qs_page_metadata: a public page must supply the seo context object"
+        )
+    if seo and isinstance(seo, Mapping):
+        noindex = _truthy(seo.get("noindex", False))
+        if classification == PUBLIC_PAGE and noindex:
+            raise TemplateSyntaxError(
+                "qs_page_metadata: a public page cannot carry a noindex seo object"
+            )
+        if classification == NOINDEX_PAGE and not noindex:
+            raise TemplateSyntaxError(
+                "qs_page_metadata: a noindex page must carry a noindex seo object"
+            )
+    if seo:
+        return SafeString("")
+    return SafeString('<meta name="robots" content="noindex">')
 
 
 @register.simple_tag(takes_context=True)

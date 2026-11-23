@@ -130,7 +130,9 @@ candidate in an unprivileged job: one wheel and one sdist per coordinated releas
 `release-candidate.json` beside a `sha256sum -c` compatible `release-candidate.sha256`. An isolated
 install job verifies that manifest, builds a wheel from each archived sdist, installs exactly the
 wheels the manifest lists, and runs the installed-artifact smoke probes; the publish jobs verify the
-checksum file and consume only that verified artifact.
+checksum file and consume only that verified artifact. After PyPI accepts the upload, the release
+gate compares every candidate filename and SHA-256 with the index and fails before the GitHub
+Release is created when an already-present file carries different bytes.
 
 The manual path follows the same rule. `scripts/publish.sh build` writes a fresh candidate in `dist/`
 with `release-candidate.json` and `release-candidate.sha256`. `scripts/publish.sh test|prod|full`
@@ -145,8 +147,10 @@ project environment, Poetry's own interpreter, or `python3`; if none imports `pa
 `poetry-core` within the project's Python range, the path provisions a temporary smoke venv with
 those packages and fails closed only when no compatible provisioning route is available. A retry
 reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
-present, so those files remain the earlier index uploads and exact-byte reconciliation of an
-already-present file is a separate publication check. A locally built candidate can be checked with
+present, and `prod`/`full` reconcile every already-present file's indexed PyPI SHA-256 against the
+candidate, so a retry that skipped a file built with different bytes fails the run instead of
+reporting success. A `test`-only run publishes to TestPyPI and does not establish PyPI byte
+equality. A locally built candidate can be checked with
 `poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
 coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
@@ -194,8 +198,9 @@ trust upstream. A gate failing there is a real defect; close it by fixing the ca
 declaring an exclusion. The workflow's build job applies the canonical metadata preparation, builds
 the candidate and writes its file/SHA-256 manifest; a separate unprivileged job verifies that
 manifest and installs its exact wheels before either index publisher runs. Each index publisher
-also checks the extracted files and their exact inventory against the checksum list, and the release
-job verifies the same artifact before attaching it. The SA202 supply-chain gates join that set: `check-workflow-security` fails
+also checks the extracted files and their exact inventory against the checksum list, the release
+job verifies the same artifact before attaching it, and the post-publish job reconciles every
+candidate filename and SHA-256 with the index before that attachment. The SA202 supply-chain gates join that set: `check-workflow-security` fails
 on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` block, and
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural
@@ -540,8 +545,9 @@ git push origin X.Y.Z
 **This is the irreversible step.** The tag push triggers `publish.yml`, which verifies the tag
 against `VERSION`, re-runs the full gate set, builds one candidate with path dependencies rewritten
 to `^X.Y.Z`, verifies its file/SHA-256 manifest and installs its exact wheels in an isolated job,
-publishes that verified artifact to TestPyPI and PyPI via Trusted Publishing, verifies every pinned
-distribution is actually published, and creates the GitHub Release with those artifacts attached.
+publishes that verified artifact to TestPyPI and PyPI via Trusted Publishing, reconciles every
+pinned distribution's indexed filenames and SHA-256 against the verified candidate, and creates the
+GitHub Release with those artifacts attached.
 The two index uploads run independently today; a failed TestPyPI upload is advisory until the
 separate promotion gate makes that verification block PyPI.
 

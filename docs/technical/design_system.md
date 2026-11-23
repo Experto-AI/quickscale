@@ -146,13 +146,24 @@ library `qs_ui` and tags `qs_<component>`, per
   JSON-LD), built by one core helper; the head partial reads only that object.
 - ✅ A model with public pages MAY offer `get_seo()`; the view and the sitemap both call it, so
   page and sitemap data come from one place.
-- ✅ Logged-in views get a default `seo` object carrying `noindex`.
-- ❌ A public page rendered without `seo`: it fails in debug and in tests.
-- ✅ The SEO head partial is the `{% qs_head %}` tag; it emits the dark-mode bootstrap on SEO
-  pages, and `{% qs_shell_head %}` emits the same fixed bootstrap on pages without an SEO head
-  (round 12, SA392; SA415).
+- ✅ A view classifies its page through the kit's `PublicPageMixin` (public), `NoIndexPageMixin`
+  (deliberately excluded), or a `page_classification` context value; project-owned pages classify
+  themselves the same way.
+- ✅ Logged-in views are noindex: they use `NoIndexPageMixin`, or pass a `default_seo` object.
+- ❌ A page classified public rendered without `seo`: the shell's package-owned
+  `{% qs_page_metadata %}` policy raises instead of rendering a title-only document.
+- ✅ A page with neither a classification nor a usable `seo` object renders explicit noindex
+  metadata until its owner classifies it; a module page that lacks usable metadata adopts its
+  own classification in its module's task. A non-empty `seo` object without a classification is
+  the existing public compatibility path, so the Blog and Listings views remain indexable until
+  they adopt one.
+- ✅ The SEO head partial is the `{% qs_head %}` tag; the shell applies the classification policy
+  through `{% qs_page_metadata %}` before that branch. `qs_head` emits the dark-mode bootstrap on
+  SEO pages, and `{% qs_shell_head %}` emits the same fixed bootstrap on pages without an SEO
+  head (round 12, SA392; SA415).
 - ❌ SEO meta tags, `hreflang`, or JSON-LD emitted anywhere but `{% qs_head %}`; the shell-owned
-  `csrf-token` meta is runtime wiring, not SEO metadata.
+  `csrf-token` meta and the policy hook's `robots` classification tag are runtime wiring, not
+  per-page SEO metadata.
 - ✅ URLs in the default language carry no language prefix; when a second language is added,
   only it gets one (`i18n_patterns` with `prefix_default_language=False`).
 - ❌ A change that moves an existing public URL without a 301 from the old one.

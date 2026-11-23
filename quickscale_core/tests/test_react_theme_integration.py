@@ -79,6 +79,7 @@ class TestStarterThemeGeneration:
         assert "{% qs_messages %}" in base
         assert "{% qs_theme_toggle %}" in base
         assert "{% qs_header_actions %}" in base
+        assert "{% qs_page_metadata %}" in base
         assert "{% qs_shell_head %}" in base
         assert "{% qs_shell_scripts %}" in base
         assert "{% qs_shell_banner %}" in base
@@ -333,7 +334,8 @@ class TestStarterThemeGeneration:
             assert '{% extends "base.html" %}' in content
             assert "{% load qs_ui %}" in content
         assert "{% qs_card %}" in dashboard
-        assert "/accounts/profile/" in profile
+        assert "modules.auth" in profile
+        assert "/accounts/" not in profile
         assert "enabled_modules" in settings_page
         assert "frontend/assets/index.js" not in dashboard + profile + settings_page
 
@@ -395,6 +397,17 @@ class TestStarterThemeGeneration:
         assert 'template_name="dashboard.html"' in views_py
         assert 'template_name="profile.html"' in views_py
         assert 'template_name="settings.html"' in views_py
+        assert (
+            "from quickscale_ui.pages import NoIndexPageMixin, PublicPageMixin"
+            in views_py
+        )
+        assert "class HomeView(PublicPageMixin, TemplateView)" in views_py
+        assert "class AppPageView(NoIndexPageMixin, TemplateView)" in views_py
+        assert "from quickscale_core.runtime import build_seo" in views_py
+        assert "build_seo(" in views_py
+        assert (
+            'home_view = HomeView.as_view(template_name="dashboard.html")' in views_py
+        )
         assert "react_shell_view" not in views_py
         assert 'path("", views.home_view, name="home")' in urls_py
         assert 'path("profile/", views.profile_view, name="profile")' in urls_py
@@ -964,6 +977,122 @@ class TestStarterThemeBaseTemplate:
         assert f"<title>{project_name}</title>" in fallback
         assert "application/ld+json" not in fallback
         assert 'name="description"' not in fallback
+        assert '<meta name="robots" content="noindex">' in fallback
+
+        from django.template import TemplateSyntaxError
+
+        with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+            engine.get_template("base.html").render(
+                Context(
+                    {
+                        "messages": [],
+                        "enabled_modules": [],
+                        "settings": settings,
+                        "page_classification": "public",
+                    }
+                )
+            )
+
+        noindex = engine.get_template("base.html").render(
+            Context(
+                {
+                    "messages": [],
+                    "enabled_modules": [],
+                    "settings": settings,
+                    "page_classification": "noindex",
+                }
+            )
+        )
+        assert '<meta name="robots" content="noindex">' in noindex
+        assert f"<title>{project_name}</title>" in noindex
+
+        public = engine.get_template("base.html").render(
+            Context(
+                {
+                    "messages": [],
+                    "enabled_modules": [],
+                    "settings": settings,
+                    "page_classification": "public",
+                    "seo": build_seo("A public page"),
+                }
+            )
+        )
+        assert "<title>A public page</title>" in public
+        assert 'name="robots"' not in public
+        assert (
+            "{% qs_page_metadata %}"
+            in (output_path / "templates" / "base.html").read_text()
+        )
+
+    def test_react_home_view_requires_its_metadata(self, tmp_path, monkeypatch):
+        """The generated landing view is public and its page requires SEO."""
+        import importlib.util
+
+        from django.conf import settings as django_settings
+        from django.template import Context, Engine, Library, TemplateSyntaxError
+        from django.test import RequestFactory
+
+        if not django_settings.configured:
+            django_settings.configure(
+                DEBUG=False,
+                SECRET_KEY="quickscale-test-key",
+                USE_I18N=False,
+                USE_TZ=False,
+            )
+        monkeypatch.setattr(django_settings, "ALLOWED_HOSTS", ["localhost"])
+
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_home_metadata_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        static_tags = Library()
+
+        @static_tags.simple_tag
+        def static(path):
+            return f"/static/{path}"
+
+        static_module = types.ModuleType("_quickscale_home_static_tags")
+        static_module.register = static_tags
+        monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
+
+        engine = Engine(
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
+            libraries={
+                "static": static_module.__name__,
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            },
+        )
+        settings = types.SimpleNamespace(DEBUG=False, QS_FRONTEND_ORIGIN="")
+        spec = importlib.util.spec_from_file_location(
+            f"_qs_generated_views_{project_name}",
+            output_path / project_name / "views.py",
+        )
+        assert spec is not None and spec.loader is not None
+        views = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(views)
+
+        view = views.HomeView()
+        view.request = RequestFactory().get("/", HTTP_HOST="localhost")
+        context = view.get_context_data()
+        assert context["page_classification"] == "public"
+        assert context["seo"]["title"] == f"Welcome to {project_name}"
+
+        monkeypatch.setattr(views, "build_seo", lambda *args, **kwargs: None)
+        context = view.get_context_data()
+        with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+            engine.get_template("dashboard.html").render(
+                Context(
+                    {
+                        "messages": [],
+                        "enabled_modules": [],
+                        "settings": settings,
+                        "page_classification": context["page_classification"],
+                        "seo": context["seo"],
+                    }
+                )
+            )
 
     def test_react_base_html_is_valid_html(self, tmp_path):
         """base.html should be a valid standalone HTML document."""
@@ -1108,58 +1237,299 @@ class TestStarterThemeBaseTemplate:
         assert "module_enabled_setting(module)" in runtime_urls
 
 
+#: The starter Profile's resolved account destinations, in the resolver's
+#: public shape, and the button label each card renders.
+_ACCOUNT_LINKS = {
+    "login": "/accounts/login/",
+    "signup": "/accounts/signup/",
+    "profile": "/accounts/profile/",
+    "password_change": "/accounts/password/change/",
+    "password_reset": "/accounts/password/reset/",
+    "account_delete": "/accounts/account/delete/",
+}
+_ACCOUNT_LABELS = {
+    "login": "Login",
+    "signup": "Sign up",
+    "profile": "View profile",
+    "password_change": "Change password",
+    "password_reset": "Reset",
+    "account_delete": "Account settings",
+}
+
+
+def _load_generated_context_processor(output_path: Path, project_name: str):
+    """Load a generated project's context processor from its emitted file."""
+    import importlib.util
+
+    path = output_path / project_name / "context_processors.py"
+    spec = importlib.util.spec_from_file_location(
+        f"_qs_generated_context_{project_name}", path
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 @pytest.mark.integration
-class TestStarterThemeAuthUrls:
-    """The generated profile page links to the Django auth URLs."""
+class TestStarterThemeAccountLinks:
+    """The generated Profile emits only the account routes its project serves."""
 
-    ALLAUTH_URLS = {
-        "/accounts/login/",
-        "/accounts/signup/",
-        "/accounts/password/change/",
-        "/accounts/password/reset/",
-    }
-    CUSTOM_AUTH_URLS = {
-        "/accounts/profile/",
-        "/accounts/profile/edit/",
-        "/accounts/account/delete/",
-    }
-    VALID_AUTH_URLS = ALLAUTH_URLS | CUSTOM_AUTH_URLS
+    @staticmethod
+    def _managed_urlconf_source(*, include_auth: bool) -> str:
+        """Render the managed URLconf writer output for the requested state."""
+        from quickscale_core.manifest import load_manifest_from_path
+        from quickscale_core.module_wiring import (
+            ModuleWiringSpec,
+            render_urls_modules_py,
+        )
 
-    def _profile_template(self, tmp_path: Path) -> str:
+        if not include_auth:
+            return render_urls_modules_py({})
+        repo_root = Path(__file__).resolve().parents[2]
+        manifest = load_manifest_from_path(
+            repo_root / "quickscale_modules" / "auth" / "module.yml"
+        )
+
+        def _includes(field: str) -> tuple[tuple[str, str], ...]:
+            return tuple(
+                tuple(item)
+                for projection in manifest.wiring_projections
+                if projection.get("wiring_field") == field
+                for item in projection.get("expression", {}).get("value", [])
+            )
+
+        return render_urls_modules_py(
+            {
+                "auth": ModuleWiringSpec(
+                    url_includes=_includes("url_includes"),
+                    pre_home_url_includes=_includes("pre_home_url_includes"),
+                )
+            }
+        )
+
+    @staticmethod
+    def _install_auth_targets(
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        include_password_reset: bool = True,
+    ) -> None:
+        """Stand in for the Auth URLconf targets the generated project mounts.
+
+        The managed URLconf names the real target modules; importing the real
+        Auth app requires a generated project's managed settings, so this
+        fixture provides URLconfs carrying the same route names.  The real
+        modules' own suite pins their views and route names.
+        """
+        from django.urls import path
+
+        def _view(request):
+            return None
+
+        account_patterns = [
+            path("login/", _view, name="account_login"),
+            path("signup/", _view, name="account_signup"),
+            path("password/change/", _view, name="account_change_password"),
+        ]
+        if include_password_reset:
+            account_patterns.append(
+                path("password/reset/", _view, name="account_reset_password")
+            )
+        allauth_urls = types.ModuleType("allauth.urls")
+        allauth_urls.urlpatterns = account_patterns  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "allauth.urls", allauth_urls)
+
+        auth_urls = types.ModuleType("quickscale_modules_auth.urls")
+        auth_urls.app_name = "quickscale_auth"  # type: ignore[attr-defined]
+        auth_urls.urlpatterns = [  # type: ignore[attr-defined]
+            path("profile/", _view, name="profile"),
+            path("account/delete/", _view, name="account_delete"),
+        ]
+        monkeypatch.setitem(sys.modules, "quickscale_modules_auth.urls", auth_urls)
+
+    @staticmethod
+    def _load_generated_root_urlconf(
+        output_path: Path,
+        project_name: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> types.ModuleType:
+        """Import the generated project's root URLconf and install it.
+
+        The generated ``<package>/urls.py`` is the inclusion point that mounts
+        ``<package>.urls_modules``.  The admin URL include is replaced with a
+        minimal stand-in because the focused settings configure no admin app.
+        """
+        import importlib
+
+        import django.contrib
+        from django.urls import clear_url_caches, path, set_urlconf
+
+        def _view(request):
+            return None
+
+        fake_admin = types.ModuleType("django.contrib.admin")
+        fake_admin.site = types.SimpleNamespace(
+            urls=([path("", _view, name="admin_index")], "admin", "admin")
+        )
+        monkeypatch.setitem(sys.modules, "django.contrib.admin", fake_admin)
+        monkeypatch.setattr(django.contrib, "admin", fake_admin, raising=False)
+        monkeypatch.syspath_prepend(str(output_path))
+        importlib.invalidate_caches()
+        importlib.import_module(project_name)
+        urls_module = importlib.import_module(f"{project_name}.urls")
+        set_urlconf(urls_module)
+        clear_url_caches()
+        return urls_module
+
+    @staticmethod
+    def _render_profile(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        auth: str = "enabled",
+        missing_route: str | None = None,
+        managed_auth: bool | None = None,
+    ) -> str:
+        import uuid
+
+        from django.conf import settings as django_settings
+        from django.template import Context, Engine, Library
+        from django.urls import clear_url_caches, set_urlconf
+
+        if not django_settings.configured:
+            django_settings.configure(
+                DEBUG=False,
+                SECRET_KEY="quickscale-test-key",
+                USE_I18N=False,
+                USE_TZ=False,
+            )
+
         generator = ProjectGenerator(theme="showcase_react")
-        project_name = "react_auth_urls_test"
+        project_name = f"react_account_links_{uuid.uuid4().hex[:8]}"
         output_path = tmp_path / project_name
         generator.generate(project_name, output_path)
-        profile = output_path / "templates" / "profile.html"
-        assert profile.exists(), "profile.html should be generated"
-        return profile.read_text()
 
-    def test_profile_page_auth_urls_are_valid(self, tmp_path):
-        """Every hardcoded auth URL matches a Django URL pattern."""
-        content = self._profile_template(tmp_path)
-        hrefs = re.findall(r'href="(/accounts/[^"]+)"', content)
-        assert hrefs
-        for href in hrefs:
-            assert href in self.VALID_AUTH_URLS, href
+        include_auth = auth != "absent" if managed_auth is None else managed_auth
+        (output_path / project_name / "urls_modules.py").write_text(
+            TestStarterThemeAccountLinks._managed_urlconf_source(
+                include_auth=include_auth
+            ),
+            encoding="utf-8",
+        )
 
-    def test_account_delete_url_uses_slash_separator(self, tmp_path):
-        """Account delete URL uses /account/delete/, not /account-delete/."""
-        content = self._profile_template(tmp_path)
-        assert "/accounts/account/delete/" in content
-        assert "/accounts/account-delete/" not in content
+        installed_apps = list(getattr(django_settings, "INSTALLED_APPS", ()))
+        if auth != "absent" and "quickscale_modules_auth" not in installed_apps:
+            installed_apps.append("quickscale_modules_auth")
+        monkeypatch.setattr(
+            django_settings, "INSTALLED_APPS", installed_apps, raising=False
+        )
+        if auth == "absent":
+            monkeypatch.delattr(django_settings, "QS_AUTH_ENABLED", raising=False)
+        else:
+            monkeypatch.setattr(
+                django_settings, "QS_AUTH_ENABLED", auth == "enabled", raising=False
+            )
 
-    def test_all_expected_auth_links_present(self, tmp_path):
-        """The profile page links to every essential auth page."""
-        content = self._profile_template(tmp_path)
-        for url in (
-            "/accounts/login/",
-            "/accounts/signup/",
-            "/accounts/profile/",
-            "/accounts/password/change/",
-            "/accounts/password/reset/",
-            "/accounts/account/delete/",
-        ):
-            assert url in content, url
+        TestStarterThemeAccountLinks._install_auth_targets(
+            monkeypatch,
+            include_password_reset=missing_route != "password_reset",
+        )
+        TestStarterThemeAccountLinks._load_generated_root_urlconf(
+            output_path, project_name, monkeypatch
+        )
+
+        try:
+            context_processor = _load_generated_context_processor(
+                output_path, project_name
+            )
+            request = types.SimpleNamespace(
+                user=types.SimpleNamespace(is_authenticated=False)
+            )
+            page_context = context_processor.installed_modules(request)
+        finally:
+            set_urlconf(None)
+            clear_url_caches()
+            for name in list(sys.modules):
+                if name == project_name or name.startswith(f"{project_name}."):
+                    sys.modules.pop(name, None)
+
+        static_tags = Library()
+
+        @static_tags.simple_tag
+        def static(path):
+            return f"/static/{path}"
+
+        static_module = types.ModuleType("_quickscale_account_static_tags")
+        static_module.register = static_tags
+        monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
+
+        engine = Engine(
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
+            libraries={
+                "static": static_module.__name__,
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            },
+        )
+        page_context.update(
+            {
+                "messages": [],
+                "settings": types.SimpleNamespace(DEBUG=False, QS_FRONTEND_ORIGIN=""),
+            }
+        )
+        return engine.get_template("profile.html").render(Context(page_context))
+
+    def test_profile_renders_every_enabled_account_link(self, tmp_path, monkeypatch):
+        """The generated processor and enabled routes render all six links."""
+        rendered = self._render_profile(tmp_path, monkeypatch)
+        for key, path in _ACCOUNT_LINKS.items():
+            assert f'href="{path}"' in rendered, (key, path)
+            assert _ACCOUNT_LABELS[key] in rendered, key
+
+    def test_profile_requires_the_managed_auth_include(self, tmp_path, monkeypatch):
+        """An enabled Auth module without its managed include loses the links."""
+        rendered = self._render_profile(tmp_path, monkeypatch, managed_auth=False)
+        assert "/accounts/" not in rendered
+
+    def test_profile_omits_every_account_link_without_auth(self, tmp_path, monkeypatch):
+        """Without Auth, the generated processor emits no destination."""
+        rendered = self._render_profile(tmp_path, monkeypatch, auth="absent")
+        assert "/accounts/" not in rendered
+        for label in _ACCOUNT_LABELS.values():
+            assert f">{label}<" not in rendered, label
+
+    def test_profile_omits_account_links_when_auth_is_switched_off(
+        self, tmp_path, monkeypatch
+    ):
+        """An embedded but switched-off Auth module emits no destination."""
+        rendered = self._render_profile(tmp_path, monkeypatch, auth="disabled")
+        assert "/accounts/" not in rendered
+
+    def test_profile_omits_only_the_unresolved_account_link(
+        self, tmp_path, monkeypatch
+    ):
+        """One missing route removes only its own card."""
+        rendered = self._render_profile(
+            tmp_path, monkeypatch, missing_route="password_reset"
+        )
+        assert 'href="/accounts/password/reset/"' not in rendered
+        assert ">Reset<" not in rendered
+        for key, path in _ACCOUNT_LINKS.items():
+            if key == "password_reset":
+                continue
+            assert f'href="{path}"' in rendered, (key, path)
+
+    def test_profile_template_uses_the_shared_resolver(self, tmp_path):
+        """The template source names no account path literal (rule 41)."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_account_links_source"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        profile = (output_path / "templates" / "profile.html").read_text()
+
+        assert "modules.auth" in profile
+        assert "/accounts/" not in profile
 
 
 def _kit_template_dir() -> Path:

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from django.http import HttpRequest, HttpResponse
-from django.template import Context, RequestContext, Template
+from django.template import Context, RequestContext, Template, TemplateSyntaxError
 from django.template.response import TemplateResponse
 from django.test import RequestFactory, override_settings
 from django.views.generic import TemplateView
@@ -44,6 +45,108 @@ def test_shell_head_treats_an_empty_seo_mapping_as_no_seo() -> None:
     html = render("{% load qs_ui %}{% qs_shell_head %}", seo={})
 
     assert html.count(THEME_BOOTSTRAP_SCRIPT) == 1
+
+
+def test_page_metadata_marks_an_unclassified_page_noindex() -> None:
+    """A page without a classification is explicitly excluded, never guessed."""
+    html = render("{% load qs_ui %}{% qs_page_metadata %}")
+
+    assert html == '<meta name="robots" content="noindex">'
+
+
+def test_page_metadata_accepts_a_public_page_with_seo() -> None:
+    """A public page with its SEO object adds no noindex tag."""
+    html = render(
+        "{% load qs_ui %}{% qs_page_metadata %}",
+        page_classification="public",
+        seo={"title": "A post"},
+    )
+
+    assert html == ""
+
+
+def test_page_metadata_refuses_a_public_page_without_seo() -> None:
+    """A required page fails instead of rendering a title-only document."""
+    with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+        render("{% load qs_ui %}{% qs_page_metadata %}", page_classification="public")
+
+
+def test_page_metadata_accepts_explicitly_noindex_pages() -> None:
+    """A noindex page needs no SEO object and emits the explicit tag."""
+    html = render(
+        "{% load qs_ui %}{% qs_page_metadata %}", page_classification="noindex"
+    )
+
+    assert html == '<meta name="robots" content="noindex">'
+
+
+def test_page_metadata_accepts_noindex_metadata() -> None:
+    """A noindex page may carry the default noindex object instead."""
+    html = render(
+        "{% load qs_ui %}{% qs_page_metadata %}",
+        page_classification="noindex",
+        seo={"title": "", "noindex": True},
+    )
+
+    assert html == ""
+
+
+def test_page_metadata_accepts_an_empty_seo_mapping_on_a_noindex_page() -> None:
+    """An existing page's empty mapping takes the shell's missing-SEO branch."""
+    html = render(
+        "{% load qs_ui %}{% qs_page_metadata %}",
+        page_classification="noindex",
+        seo={},
+    )
+
+    assert html == '<meta name="robots" content="noindex">'
+
+
+def test_page_metadata_accepts_useful_seo_without_a_classification() -> None:
+    """The existing Blog and Listings SEO-only path remains indexable."""
+    html = render("{% load qs_ui %}{% qs_page_metadata %}", seo={"title": "A post"})
+
+    assert html == ""
+
+
+def test_page_metadata_refuses_a_public_noindex_contradiction() -> None:
+    """A public classification cannot carry a noindex SEO object."""
+    with pytest.raises(TemplateSyntaxError, match="cannot carry a noindex"):
+        render(
+            "{% load qs_ui %}{% qs_page_metadata %}",
+            page_classification="public",
+            seo={"title": "A post", "noindex": True},
+        )
+
+
+def test_page_metadata_refuses_an_indexable_noindex_page() -> None:
+    """A noindex classification cannot carry an indexable SEO object."""
+    with pytest.raises(TemplateSyntaxError, match="must carry a noindex"):
+        render(
+            "{% load qs_ui %}{% qs_page_metadata %}",
+            page_classification="noindex",
+            seo={"title": "A post", "noindex": False},
+        )
+
+
+def test_page_metadata_refuses_an_unknown_classification() -> None:
+    """An unknown classification is a template error, not a silent default."""
+    with pytest.raises(TemplateSyntaxError, match="unknown page classification"):
+        render("{% load qs_ui %}{% qs_page_metadata %}", page_classification="private")
+
+
+def test_page_metadata_treats_an_empty_seo_mapping_as_missing() -> None:
+    """The empty mapping is missing metadata for a required page."""
+    with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+        render(
+            "{% load qs_ui %}{% qs_page_metadata %}",
+            page_classification="public",
+            seo={},
+        )
+
+    html = render("{% load qs_ui %}{% qs_page_metadata %}", seo={})
+
+    assert html == '<meta name="robots" content="noindex">'
 
 
 def test_shell_scripts_emit_the_kit_modules_in_order() -> None:

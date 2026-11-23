@@ -40,6 +40,7 @@ estimate are in [ui-kit-spike.md](../docs/planning/ui-kit-spike.md).
 ```django
 {% load qs_ui %}
 {% qs_head %}
+{% qs_page_metadata %}
 {% qs_shell_head %}
 {% qs_shell_scripts %}
 {% qs_shell_banner %}
@@ -104,6 +105,32 @@ SEO meta tags are emitted nowhere else; the shell's `csrf-token` meta is runtime
 also loads the kit failure detector on every page. `qs_shell_banner` renders the orgs module's
 VIEW-AS warning once at the top of the body while a superuser debug session is active; it emits
 nothing and imports nothing from orgs when that module is not installed.
+
+The generated shell calls `qs_page_metadata` before the title/SEO branch. It is the
+page-classification policy: a page classified with `PublicPageMixin` (or a
+`page_classification: "public"` context value) must pass a `seo` object; a page classified with
+`NoIndexPageMixin`, or one with no usable `seo` object, renders
+`<meta name="robots" content="noindex">` instead of an accidentally indexable title-only
+document; and a classification that contradicts the object's own `noindex` flag is a template
+error. A non-empty `seo` object without a classification keeps the existing public behavior, so
+the Blog and Listings views remain indexable until they adopt a classification. The starter
+landing page is public, the starter profile and settings pages are noindex, and a module page
+without usable metadata remains noindex until its own adoption; Blog and Listings already supply
+indexable SEO. Project-owned pages classify themselves the same way:
+
+```python
+from django.views.generic import TemplateView
+
+from quickscale_core.runtime import build_seo
+from quickscale_ui.pages import PublicPageMixin
+
+
+class LandingPage(PublicPageMixin, TemplateView):
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["seo"] = build_seo("Welcome", description="What this site offers")
+        return context
+```
 
 ## Widgets
 

@@ -10,6 +10,16 @@
     {% endcomment %}
     <meta name="qs-modules" content="{{ enabled_modules|join:',' }}" />
     <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
+    {% comment %}
+    One kit-owned policy decides the page metadata classification: a page
+    classified public must supply its seo object, while a noindex page, or one
+    with no usable seo object, renders the explicit noindex tag.  A page with
+    no usable seo object keeps its block title; a noindex page that supplies
+    its own object follows that object's head.  A non-empty seo object without
+    a classification keeps its own public metadata.  The landing page is
+    public; project-owned pages classify themselves the same way.
+    {% endcomment %}
+    {% qs_page_metadata %}
     {% if seo %}
     {% qs_head %}
     {% else %}

@@ -116,30 +116,58 @@ def compose_managed_urlpatterns(
     return patterns
 
 
-#: The template-visible URL table: one entry per module whose named routes
-#: the Django-rendered shell links, as ``(module, anonymous route,
-#: authenticated route)``.  The module's manifest-declared enabled setting
-#: gates the value, so a module that is absent or switched off yields ``None``.
-#: The routes are named, never literal paths: the
-#: module owns its URLs (rule 41).  This is the Django-rendered shell's route
-#: knowledge (rule 37's listed exception).
-_TEMPLATE_MODULE_URLS: tuple[tuple[str, str, str], ...] = (
-    ("billing", "quickscale_billing:pricing_page", "quickscale_billing:dashboard"),
+#: The template-visible route table: one entry per module whose named routes
+#: the Django-rendered shell links, as ``(module, destinations)``.  Each
+#: destination is ``(context key, anonymous route, authenticated route)``;
+#: the authenticated route is ``None`` for a link that does not select by
+#: authentication.  The module's manifest-declared enabled setting gates the
+#: entry, and every route is reversed rather than written as a path, so an
+#: absent, switched-off or partially mounted module yields only the
+#: destinations it can actually serve (rule 41).  The routes are named, never
+#: literal paths: the module owns its URLs (rule 37's listed exception for
+#: this table).
+_TEMPLATE_MODULE_URLS: tuple[
+    tuple[str, tuple[tuple[str, str, str | None], ...]], ...
+] = (
+    (
+        "billing",
+        (
+            (
+                "url",
+                "quickscale_billing:pricing_page",
+                "quickscale_billing:dashboard",
+            ),
+        ),
+    ),
+    (
+        "auth",
+        (
+            ("login", "account_login", None),
+            ("signup", "account_signup", None),
+            ("profile", "quickscale_auth:profile", None),
+            ("password_change", "account_change_password", None),
+            ("password_reset", "account_reset_password", None),
+            ("account_delete", "quickscale_auth:account_delete", None),
+        ),
+    ),
 )
 
 
-def _template_module_url(
+def _template_route_url(
     module: str,
-    *,
     anonymous_route: str,
-    authenticated_route: str,
+    authenticated_route: str | None,
     request: HttpRequest,
 ) -> str | None:
-    """Resolve one module's template URL for the request's authentication."""
+    """Resolve one module destination, selecting by authentication when asked."""
     if not getattr(settings, module_enabled_setting(module), False):
         return None
     user = getattr(request, "user", None)
-    if user is None or not getattr(user, "is_authenticated", False):
+    if (
+        authenticated_route is None
+        or user is None
+        or not getattr(user, "is_authenticated", False)
+    ):
         route_name = anonymous_route
     else:
         route_name = authenticated_route
@@ -154,21 +182,22 @@ def installed_module_context(
 ) -> dict[str, dict[str, str | None]]:
     """Return the Django-template ``modules`` context for the installed set.
 
-    Every route-table module is present, with its URL resolved for the
-    request (anonymous visitors reach the pricing page, authenticated users
-    the dashboard) or ``None`` while the module is absent, switched off, or
-    its namespace does not resolve.  The generated
-    ``<package>/context_processors.py`` returns ``{"modules": ...}`` from
-    this helper.
+    ``auth`` carries the starter Profile's account destinations and
+    ``billing`` its pricing or dashboard URL selected for the request.  Each
+    destination is ``None`` while the module is absent, switched off, or its
+    named route does not resolve.  The generated
+    ``<package>/context_processors.py`` returns ``{"modules": ...}`` from this
+    helper.
     """
     return {
         module: {
-            "url": _template_module_url(
+            key: _template_route_url(
                 module,
-                anonymous_route=anonymous_route,
-                authenticated_route=authenticated_route,
-                request=request,
+                anonymous_route,
+                authenticated_route,
+                request,
             )
+            for key, anonymous_route, authenticated_route in destinations
         }
-        for module, anonymous_route, authenticated_route in _TEMPLATE_MODULE_URLS
+        for module, destinations in _TEMPLATE_MODULE_URLS
     }
