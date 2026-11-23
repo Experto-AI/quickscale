@@ -153,15 +153,14 @@ def parse_index_releases(
             if not filename.lower().startswith(distribution.lower().replace("-", "_") + "-"):
                 problems.append(f"{filename}: not a file for {distribution}")
                 continue
-            lowered = filename.lower()
-            if lowered.endswith(".tar.gz"):
+            if filename.endswith(".tar.gz"):
                 expected = f"{distribution.lower().replace('-', '_')}-{version}.tar.gz"
-                if lowered != expected:
+                if filename != expected:
                     problems.append(
                         f"{filename}: malformed sdist filename for {distribution}=={version}"
                     )
                     continue
-            elif not lowered.endswith(".whl"):
+            elif not filename.endswith(".whl"):
                 problems.append(f"{filename}: not a wheel or sdist")
                 continue
             if _candidate_version(filename, distribution) != version:

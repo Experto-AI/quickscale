@@ -690,6 +690,37 @@ class TestCandidateIndexReconciliation:
         assert "malformed sdist filename for quickscale-core==0.87.0" in output
         assert "quickscale-core==0.87.0 is not published" not in output
 
+    def test_uppercase_sdist_suffix_is_not_published_evidence(self, tmp_path, monkeypatch, capsys):
+        repo = _make_repo(tmp_path, "0.87.0")
+        complete = _published_candidate("0.87.0")
+        core_payload = {
+            "releases": {
+                "0.87.0": [
+                    {
+                        "filename": "quickscale_core-0.87.0.TAR.GZ",
+                        "digests": {"sha256": "a" * 64},
+                        "size": 123,
+                    }
+                ]
+            }
+        }
+
+        def _fetch(distribution: str, index_url: str) -> dict[str, object]:
+            if distribution == "quickscale-core":
+                return core_payload
+            return complete.get(distribution, {"releases": {}})
+
+        monkeypatch.setattr(check_release_published, "fetch_index_payload", _fetch)
+
+        status = check_release_published.run_check_with_retries(
+            repo, "https://example.invalid", retries=0, retry_delay=0.0
+        )
+
+        output = capsys.readouterr().out
+        assert status == 2
+        assert "not a wheel or sdist" in output
+        assert "quickscale-core==0.87.0 is not published" not in output
+
     def test_partial_current_core_record_does_not_claim_unpublished(
         self, tmp_path, monkeypatch, capsys
     ):
