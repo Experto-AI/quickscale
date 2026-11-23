@@ -53,6 +53,7 @@ on:
       - 'README.md'
       - 'scripts/workspace_packages.py'
       - 'scripts/gate_registry.json'
+      - 'scripts/release_candidate.py'
       - 'quickscale_cli/pyproject.toml'
       - 'quickscale/pyproject.toml'
       - 'pyproject.toml'
