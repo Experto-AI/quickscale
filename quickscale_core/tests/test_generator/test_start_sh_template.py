@@ -120,13 +120,13 @@ def test_predeploy_runs_createcachetable_after_migrate() -> None:
     assert "QS_PRIVILEGED_COMMAND=migrate" in migrate_line
 
 
-def test_predeploy_createcachetable_conditional_on_redis() -> None:
-    """createcachetable runs only when REDIS_URL is unset (CR-SA34-002)."""
+def test_predeploy_createcachetable_follows_the_selected_cache_backend() -> None:
+    """Django's createcachetable reads CACHES, so predeploy repeats no branch."""
     output = _render_predeploy_sh()
 
-    assert "REDIS_URL:-" in output or 'if [[ -z "${REDIS_URL' in output
-    assert "skipping database cache table" in output.lower()
-    assert "database cache table via superuser DATABASE_URL" in output
+    assert "REDIS_URL" not in output
+    assert "createcachetable reads the CACHES setting" in output
+    assert output.count("python manage.py createcachetable") == 1
 
 
 def test_predeploy_createcachetable_sets_privileged_command() -> None:

@@ -65,6 +65,7 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "Dockerfile",
     "docker-compose.yml",
     "pyproject.toml",
+    "gunicorn.conf.py",
     "start.sh",
     "predeploy.sh",
     "README.md",

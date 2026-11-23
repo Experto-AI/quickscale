@@ -32,6 +32,12 @@ All QuickScale projects generated with `quickscale apply` include a railway.json
 - Delegates runtime startup to `./start.sh` (Gunicorn under the restricted URL, superuser and backup URLs stripped)
 - Collects static files during the Docker build
 - Starts Gunicorn with environment-driven worker defaults
+- Loads `gunicorn.conf.py`, which writes access events through the application's shared JSON
+  formatter and redaction policy (bounded route data; no query string, token-shaped path segment
+  or referrer)
+- Refuses a service-level `GUNICORN_CMD_ARGS` logging override; the check is a conservative text
+  guard, so remove such overrides rather than quoting them, and record the adoption step before a
+  plain deploy
 - Gates the deployment on readiness (`/ready/`); `/healthcheck/` stays DB-free liveness
 - Configures restart policy for reliability
 
@@ -70,7 +76,7 @@ QuickScale generates this railway.json configuration automatically:
 - **Static Files**: The Docker build runs `collectstatic`, so runtime startup stays focused on app boot
 - **Low-Cost Baseline**: Generated projects default to one Gunicorn worker unless you set `GUNICORN_WORKERS` or `WEB_CONCURRENCY`
 - **Worker Precedence**: `GUNICORN_WORKERS` overrides `WEB_CONCURRENCY`; if neither is set, the generated startup uses `1`
-- **Readiness Gate**: Railway monitors `/ready/`, which answers 200 only while the database is reached and no migrations are pending; `/healthcheck/` remains a DB-free liveness probe
+- **Readiness Gate**: Railway monitors `/ready/`, which answers 200 only while the database is reached, no migrations are pending, and the database cache table exists when that backend is selected; `/healthcheck/` remains a DB-free liveness probe
 - **Auto-Restart**: Restarts up to 10 times on failure
 
 `numReplicas` is a separate Railway platform setting. If you add it later, it changes how many containers Railway runs, not how many Gunicorn workers each container starts.
@@ -132,7 +138,7 @@ printf '%s' '<value>' | railway variable set DEBUG --stdin --service myapp --ski
 railway up --service myapp        # Uses railway.json automatically
 # Dockerfile: collectstatic runs at build time
 # railway.json preDeployCommand: ./predeploy.sh provisions the runtime role, then runs migrations + cache table
-# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn
+# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn through gunicorn.conf.py
 ```
 
 **Phase 5: Runtime Role - Automated**
@@ -185,8 +191,10 @@ step with a promotion boundary. It does not provide a database rollback: migrati
 backward-compatible until the new deployment is accepted.
 
 **Readiness gate:** the deployment's `healthcheckPath` is `/ready/`. It answers 200 only while the
-database is reached and no migrations are pending, so a deployment that skipped or failed the
-pre-deploy step is never promoted. `/healthcheck/` stays a DB-free liveness probe.
+database is reached, no migrations are pending, and the database cache table exists when that
+backend is selected, so a deployment that reaches it without those prerequisites in place is not
+promoted. A failed pre-deploy command is also aborted by Railway before the new deployment starts.
+`/healthcheck/` stays a DB-free liveness probe.
 
 #### Public Domain Generation
 

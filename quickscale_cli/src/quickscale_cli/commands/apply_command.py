@@ -290,6 +290,15 @@ def apply(
     split_ref_overrides = _split_refs._parse_split_ref_overrides(split_refs)
     config_path = Path(config)
     output_path = _context._resolve_apply_preflight(config_path)
+    if output_path.is_symlink():
+        raise click.ClickException(
+            f"The apply target is a symbolic link: {output_path}"
+        )
+    state_dir = output_path / ".quickscale"
+    if state_dir.is_symlink():
+        raise click.ClickException(
+            f"The apply target's state directory is a symbolic link: {state_dir}"
+        )
     _context._enforce_apply_contract_vintage_preflight(
         config_path,
         output_path,

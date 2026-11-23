@@ -53,6 +53,8 @@ from quickscale_core.apply import (
     build_apply_intent,
 )
 
+_VALID_OWNER_TOKEN = "aB3dEfGhIjKlMnOpQrStUv"
+
 
 def _seed_update_journal(project: Path) -> None:
     """Write a valid update journal that names one module target."""
@@ -2445,6 +2447,143 @@ def test_public_update_reports_a_broken_apply_recovery_symlink(
 # ============================================================================
 
 
+def test_atomic_probe_runs_after_the_target_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publication probe never writes inside a destination before its lock."""
+    project = tmp_path / "project"
+    project.mkdir()
+    order: list[str] = []
+    lock = _PlainLock()
+
+    monkeypatch.setattr(
+        _apply_lock,
+        "_acquire_apply_lock",
+        lambda _path, *_args: (order.append("lock"), lock)[1],
+    )
+    monkeypatch.setattr(
+        _generation_files,
+        "_require_atomic_publication",
+        lambda _path: order.append("probe"),
+    )
+    monkeypatch.setattr(_generation, "_publish_existing_project", lambda *a, **k: None)
+
+    _generation._publish_staged_project(
+        SimpleNamespace(),
+        project,
+        False,
+        apply_lock=None,
+        admit=None,
+        post_generation_check=None,
+        pre_publish_check=None,
+    )
+
+    assert order == ["lock", "probe"]
+
+
+def test_cancellation_at_lock_handoff_leaves_it_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancellation at the acquisition handoff releases the apply lock."""
+    project = tmp_path / "project"
+    project.mkdir()
+    real_acquire = _AdvisoryLock.acquire
+    cancelled: list[int] = []
+
+    def acquire_then_cancel(lock: _AdvisoryLock) -> object:
+        metadata = real_acquire(lock)
+        if not cancelled:
+            cancelled.append(1)
+            raise KeyboardInterrupt
+        return metadata
+
+    monkeypatch.setattr(_AdvisoryLock, "acquire", acquire_then_cancel)
+
+    with pytest.raises(KeyboardInterrupt):
+        _apply_lock._acquire_apply_lock(project)
+
+    assert cancelled
+    retry = _AdvisoryLock(project, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
+
+
+def test_admission_refusal_leaves_stale_entries_untouched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleanup waits for locked admission; a refusal preserves stale entries."""
+    project = tmp_path / "project"
+    project.mkdir()
+    probe = project / ".qs-probe-aaaaaaaaaaaaaaaa"
+    probe.mkdir()
+
+    def refuse_admission() -> None:
+        raise click.ClickException("pending module update")
+
+    monkeypatch.setattr(_generation, "_publish_existing_project", lambda *a, **k: None)
+
+    with pytest.raises(click.ClickException, match="pending module update"):
+        _generation._publish_staged_project(
+            SimpleNamespace(),
+            project,
+            False,
+            apply_lock=None,
+            admit=refuse_admission,
+            post_generation_check=None,
+            pre_publish_check=None,
+        )
+
+    assert probe.is_dir()
+
+
+def test_fresh_target_replacement_before_cleanup_keeps_its_entries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successor lock on a replacement target never authorizes its cleanup."""
+    target = tmp_path / "proj"
+    moved = tmp_path / "proj-moved"
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    def replace_then_lock(project: Path, *_args: object) -> _AdvisoryLock:
+        project.rename(moved)
+        project.mkdir()
+        (project / "sentinel.txt").write_text("keep\n")
+        (project / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+        lock = _AdvisoryLock(project, operation="successor")
+        lock.acquire()
+        return lock
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(
+        _generation._apply_lock,
+        "_acquire_apply_lock",
+        replace_then_lock,
+    )
+
+    with pytest.raises(click.ClickException, match="changed while apply prepared"):
+        _generation._publish_new_target(
+            SimpleNamespace(project=SimpleNamespace(slug="proj")),
+            target,
+            admit=None,
+            pre_publish_check=None,
+        )
+
+    assert (target / "sentinel.txt").read_text() == "keep\n"
+    assert (target / ".qs-probe-aaaaaaaaaaaaaaaa").is_dir()
+    assert moved.is_dir()
+
+
 def test_empty_target_generates_before_locking(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2495,6 +2634,156 @@ def _write_simple_config(path: Path) -> None:
         "docker:\n"
         "  start: false\n"
     )
+
+
+def test_public_apply_retries_past_a_stale_probe_and_staging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain retry removes apply-owned stale probe/staging entries."""
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").mkdir()
+    (target / ".qs-probe-aaaaaaaaaaaaaaaa").mkdir()
+    staged = target / ".qs-publish-bbbbbbbbbbbbbbbb"
+    staged.mkdir()
+    (staged / ".qs-owner-cccccccccccc").write_text(_VALID_OWNER_TOKEN)
+    quarantine = target / ".qs-discard-dddddddddddddddd"
+    quarantine.mkdir()
+    (quarantine / "copy").write_text("copy\n")
+    copy_info = (quarantine / "copy").stat()
+    (quarantine / ".qs-owner-eeeeeeeeeeee").write_text(
+        f"{_VALID_OWNER_TOKEN}\n{copy_info.st_dev}:{copy_info.st_ino}"
+    )
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (target / "manage.py").exists()
+    assert not (target / ".qs-probe-aaaaaaaaaaaaaaaa").exists()
+    assert not staged.exists()
+    assert not quarantine.exists()
+
+
+def test_public_apply_names_an_unproven_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unprovable copy stage is named, not treated as generic content."""
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").mkdir()
+    (target / "original.txt").write_text("original\n")
+    stage = target / ".qs-publish-aaaaaaaaaaaaaaaa"
+    stage.mkdir()
+    (stage / ".qs-owner-bbbbbbbbbbbb").write_text(_VALID_OWNER_TOKEN)
+    (stage / "copy").write_text("foreign\n")
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert str(stage) in result.output
+    assert "could not be proven apply-owned" in result.output
+    assert "Use --force" not in result.output
+    assert (stage / "copy").read_text() == "foreign\n"
+
+
+def test_public_apply_refuses_a_symlinked_state_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A symlinked .quickscale is refused before any lock write."""
+    referent = tmp_path / "state"
+    referent.mkdir()
+    (referent / "canary.txt").write_text("canary\n")
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").symlink_to(referent, target_is_directory=True)
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "state directory is a symbolic link" in result.output
+    assert not (referent / "state.lock").exists()
+    assert (referent / "canary.txt").read_text() == "canary\n"
+
+
+def test_public_apply_refuses_symlinked_state_before_adoption(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The symlink guard runs before context preparation or adoption locking."""
+    referent = tmp_path / "state"
+    referent.mkdir()
+    target = tmp_path / "myapp"
+    target.mkdir()
+    (target / ".quickscale").symlink_to(referent, target_is_directory=True)
+    _write_simple_config(tmp_path / "quickscale.yml")
+    monkeypatch.chdir(tmp_path)
+    prepared: list[int] = []
+
+    def fail_prepare(*_args: object, **_kwargs: object) -> object:
+        prepared.append(1)
+        raise AssertionError("apply context was prepared")
+
+    monkeypatch.setattr(_context, "_prepare_apply_context", fail_prepare)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "state directory is a symbolic link" in result.output
+    assert not prepared
+    assert not (referent / "state.lock").exists()
 
 
 def test_public_apply_holds_the_lock_before_staging_publication(
@@ -3340,7 +3629,7 @@ def test_new_target_cleanup_preserves_a_replacement_with_an_empty_state_dir(
         (output / "manage.py").write_text("# generated\n")
         return True
 
-    def replace_then_abort(_project: Path) -> object:
+    def replace_then_abort(_project: Path, *_args: object) -> object:
         target.rename(moved)
         (target / ".quickscale").mkdir(parents=True)
         raise click.Abort()
@@ -3484,6 +3773,100 @@ def test_public_apply_cleans_up_after_losing_fresh_target_lock(
 
     assert second.exit_code == 0, second.output
     assert (target / "manage.py").exists()
+
+
+def test_public_apply_cancellation_at_lock_handoff_leaves_it_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fresh-target handoff cancellation publishes nothing and frees the lock."""
+    target = tmp_path / "myapp"
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    real_acquire_apply_lock = _apply_lock._acquire_apply_lock
+
+    def acquire_then_cancel(project: Path, *args: object, **kwargs: object) -> object:
+        real_acquire_apply_lock(project, *args, **kwargs)  # type: ignore[arg-type]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation._apply_lock,
+        "_acquire_apply_lock",
+        acquire_then_cancel,
+    )
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert not (target / "manage.py").exists()
+    retry = _AdvisoryLock(target, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
+
+
+def test_public_apply_cancellation_at_publication_return_leaves_lock_reacquirable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publication-return cancellation leaves the completed target lock-free."""
+    target = tmp_path / "myapp"
+    _write_simple_config(tmp_path / "quickscale.yml")
+
+    def fake_generate(_config: object, output: Path) -> bool:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "manage.py").write_text("# generated\n")
+        return True
+
+    real_generate_new = _generation._generate_new_project
+
+    def generate_then_cancel(*args: object, **kwargs: object) -> object:
+        real_generate_new(*args, **kwargs)  # type: ignore[arg-type]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation, "_generate_new_project", generate_then_cancel)
+    monkeypatch.setattr(_generation, "_generate_project", fake_generate)
+    monkeypatch.setattr(_steps, "_execute_apply_steps_locked", Mock())
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "quickscale.yml",
+            "--no-docker",
+            "--no-modules",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert (target / "manage.py").exists()
+    retry = _AdvisoryLock(target, operation="retry")
+    retry.acquire()
+    try:
+        assert retry.is_held_locally
+    finally:
+        retry.release()
 
 
 def test_public_apply_retries_after_live_fresh_contention(
@@ -3674,9 +4057,7 @@ def test_no_overwrite_install_refuses_an_existing_destination(
     (target / "manage.py").write_text("competing\n")
 
     with pytest.raises(click.ClickException, match="changed while apply prepared"):
-        _generation_files._move_staged_project_items(
-            staging, target, None, no_overwrite=True
-        )
+        _generation_files._move_staged_project_items(staging, target, None)
 
     assert (target / "manage.py").read_text() == "competing\n"
     assert (staging / "manage.py").exists()
@@ -3849,9 +4230,7 @@ def test_install_interruption_after_link_is_cleaned_up(
     monkeypatch.setattr(_generation_files.os, "link", link_then_interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        _generation_files._move_staged_project_items(
-            staging, target, None, no_overwrite=True
-        )
+        _generation_files._move_staged_project_items(staging, target, None)
 
     assert not (target / "manage.py").exists()
 

@@ -11,7 +11,6 @@ from unittest.mock import ANY, Mock, patch
 
 import click
 import pytest
-import shutil as _real_shutil
 import yaml
 
 from quickscale_core import __version__ as CORE_VERSION
@@ -50,6 +49,7 @@ from quickscale_cli.commands._state import (
     _save_apply_recovery_state,
     _save_project_state,
 )
+import quickscale_cli.commands._generation_files as _generation_files
 from quickscale_cli.commands._generation import (
     _check_output_directory,
     _determine_output_path,
@@ -169,7 +169,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,
@@ -262,7 +265,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,
@@ -5901,21 +5907,20 @@ class TestGenerateWithExistingConfig:
 
         mock_gen.side_effect = fake_generate
 
-        # Controlled shutil.move side effect:
-        #   calls 1-2: backup phase (original_file.txt, subdir) -> real move
-        #   call 3: first staging move (manage.py) -> real move
-        #   call 4: second staging move (new_file.py) -> OSError
-        #   calls 5+: rollback phase (restore from backup) -> real move
-        move_counter: list[int] = [0]
-        real_move = _real_shutil.move
+        # The first staged file installs, the second fails, and rollback
+        # restores the backup without the partially published entries.
+        real_install = _generation_files._install_no_overwrite
+        install_counter: list[int] = [0]
 
-        def controlled_move(src: str, dst: str) -> None:
-            move_counter[0] += 1
-            if move_counter[0] == 4:
+        def controlled_install(*args: object, **kwargs: object) -> None:
+            install_counter[0] += 1
+            if install_counter[0] == 2:
                 raise OSError("Simulated filesystem failure during staging swap")
-            return real_move(src, dst)
+            real_install(*args, **kwargs)  # type: ignore[arg-type]
 
-        with patch("shutil.move", controlled_move):
+        with patch.object(
+            _generation_files, "_install_no_overwrite", controlled_install
+        ):
             with pytest.raises(click.Abort):
                 _generate_with_existing_config(mock_config, output, config_file, True)
 
@@ -5965,7 +5970,8 @@ class TestGenerateWithExistingConfig:
             ):
                 _generate_with_existing_config(mock_config, output, config_file, True)
 
-        # mkdtemp called twice: once for staging (temp_dir), once for backup
+        # mkdtemp is called for staging and backup; both must be under the
+        # output's parent so each entry move stays on the same filesystem.
         assert len(captured_kwargs) == 2, (
             f"Expected 2 mkdtemp calls, got {len(captured_kwargs)}"
         )
@@ -6004,8 +6010,16 @@ class TestSA317ForceStaging:
         assert (output / "new_file.py").read_text() == "# new"
         assert not (output / "old_file.txt").exists()
         assert not (output / "subdir").exists()
-        # Staging and backup directories are removed on success.
-        assert sorted(path.name for path in tmp_path.iterdir()) == ["myapp"]
+        # Staging is removed; the replaced project is retained as a
+        # recovery copy beside the output.
+        backups = [
+            entry
+            for entry in tmp_path.iterdir()
+            if entry.is_dir() and entry.name != "myapp"
+        ]
+        assert len(backups) == 1
+        assert (backups[0] / "old_file.txt").exists()
+        assert (backups[0] / "subdir" / "nested.txt").exists()
 
     @patch("quickscale_cli.commands._generation._generate_project")
     def test_force_without_config_rolls_back_on_swap_failure(self, mock_gen, tmp_path):
@@ -6026,16 +6040,18 @@ class TestSA317ForceStaging:
 
         mock_gen.side_effect = fake_generate
 
-        move_counter: list[int] = [0]
-        real_move = _real_shutil.move
+        real_install = _generation_files._install_no_overwrite
+        install_counter: list[int] = [0]
 
-        def controlled_move(src: str, dst: str) -> None:
-            move_counter[0] += 1
-            if move_counter[0] == 4:
+        def controlled_install(*args: object, **kwargs: object) -> None:
+            install_counter[0] += 1
+            if install_counter[0] == 2:
                 raise OSError("Simulated filesystem failure during staging swap")
-            return real_move(src, dst)
+            real_install(*args, **kwargs)  # type: ignore[arg-type]
 
-        with patch("shutil.move", controlled_move):
+        with patch.object(
+            _generation_files, "_install_no_overwrite", controlled_install
+        ):
             with pytest.raises(click.Abort):
                 _generate_new_project(mock_config, output, force=True)
 

@@ -43,6 +43,7 @@ class TestFacadePublicSurface:
             "RedactionFilter",
             "compose_rest_framework",
             "correlation_id_var",
+            "database_cache_table_missing",
             "num_proxies_for",
             "process_serves_requests",
             "redact_sensitive_text",
@@ -102,6 +103,89 @@ class TestRedisCacheClientGuard:
         facade.require_redis_cache_client(None)
 
         assert probed == []
+
+
+class TestDatabaseCacheBootstrapPrerequisite:
+    """Readiness and the pre-deploy step read the effective cache backend."""
+
+    @staticmethod
+    def _connection(*tables: str) -> types.SimpleNamespace:
+        return types.SimpleNamespace(
+            introspection=types.SimpleNamespace(table_names=lambda: list(tables))
+        )
+
+    def test_missing_database_cache_table_is_reported(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection("django_session"),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                        "LOCATION": "django_cache_table",
+                    }
+                },
+            )
+            is True
+        )
+
+    def test_present_database_cache_table_is_ready(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection("django_cache_table"),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                        "LOCATION": "django_cache_table",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_redis_backend_needs_no_cache_table(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+                        "LOCATION": "redis://localhost:6379/0",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_locmem_backend_needs_no_cache_table(self) -> None:
+        assert (
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                    }
+                },
+            )
+            is False
+        )
+
+    def test_database_cache_without_a_location_fails_closed(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="LOCATION"):
+            facade.database_cache_table_missing(
+                self._connection(),
+                {
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                    }
+                },
+            )
+
+    def test_unimportable_backend_fails_closed(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="unimportable backend"):
+            facade.database_cache_table_missing(
+                self._connection(),
+                {"default": {"BACKEND": "missing_cache_backend.Cache"}},
+            )
 
 
 class TestProductionMediaBackendGuard:
@@ -618,6 +702,18 @@ class TestLogRedaction:
         )
         assert self.sample not in redacted
         assert redacted == "see /accounts/password/reset/key/<redacted>/ now"
+
+    def test_redacts_uuid_tokens_regardless_of_hex_case_mix(self) -> None:
+        """A UUID is a token even when every hex character is one class."""
+        tokens = (
+            "12345678-1234-4234-8234-123456789012",
+            "12345678123442348234123456789012",
+            "deadbeef-dead-beef-dead-beefdeadbeef",
+        )
+        for token in tokens:
+            redacted = facade.redact_sensitive_text(f"see /identifiers/{token}/ now")
+            assert token not in redacted
+            assert redacted == "see /identifiers/<redacted>/ now"
 
     def test_redacts_email_addresses(self) -> None:
         assert facade.redact_sensitive_text("mail person@example.com now") == (
