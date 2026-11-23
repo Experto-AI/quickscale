@@ -38,7 +38,6 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-import zipfile
 from email.parser import BytesParser
 from email.policy import compat32
 from pathlib import Path
@@ -55,6 +54,7 @@ from _release_metadata import (
     read_version,
     requirement_violations,
     wheel_identity,
+    wheel_metadata,
 )
 from _release_metadata import (
     InspectionError as _InspectionError,
@@ -62,7 +62,6 @@ from _release_metadata import (
 from packaging.utils import canonicalize_name
 
 DIST_DIR_RELATIVE: Path = Path("dist")
-METADATA_SUFFIX: str = ".dist-info/METADATA"
 
 
 def _release_wheels(
@@ -91,20 +90,6 @@ def _release_wheels(
     if missing:
         raise _InspectionError(f"no release wheel for: {', '.join(missing)} in {dist_dir}")
     return found
-
-
-def _wheel_metadata(wheel: Path) -> bytes:
-    """Return the single ``*.dist-info/METADATA`` member of *wheel*."""
-    try:
-        with zipfile.ZipFile(wheel) as archive:
-            members = [name for name in archive.namelist() if name.endswith(METADATA_SUFFIX)]
-            if len(members) != 1:
-                raise _InspectionError(
-                    f"expected one {METADATA_SUFFIX} member in {wheel.name}, found {len(members)}"
-                )
-            return archive.read(members[0])
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise _InspectionError(f"cannot read wheel {wheel}: {exc}") from exc
 
 
 def _identity_violations(wheel: Path, expected_name: str, message: Any, version: str) -> list[str]:
@@ -147,7 +132,7 @@ def _collect_violations(
         wheel = wheels[name]
         package = release_by_name[name]
         declared = declared_coordinated_dependencies(repo_root, package, release_names, version)
-        message = BytesParser(policy=compat32).parsebytes(_wheel_metadata(wheel))
+        message = BytesParser(policy=compat32).parsebytes(wheel_metadata(wheel))
         violations.extend(_identity_violations(wheel, name, message, version))
         range_violations, present = requirement_violations(
             wheel,

@@ -332,28 +332,137 @@ def _validate_publish_steps(
     return located
 
 
-def _remove_line_continuations(text: str) -> str:
-    """Remove active backslash-newline pairs, preserving escaped backslashes."""
-    result: list[str] = []
-    index = 0
+def _starts_comment(result: list[str]) -> bool:
+    """Return True when a ``#`` after *result* begins a comment word."""
+    if not result:
+        return True
+    previous = result[-1]
+    return previous.isspace() or previous in ";|&()"
+
+
+def _mask_comment(text: str, index: int, result: list[str]) -> int:
+    """Mask a comment through its terminating newline; return the next index."""
     while index < len(text):
-        if text[index] != "\\":
-            result.append(text[index])
-            index += 1
+        char = text[index]
+        if char in "\r\n":
+            result.append(char)
+            return index + 1
+        result.append(" ")
+        index += 1
+    return index
+
+
+def _mask_single_quoted(text: str, index: int, result: list[str]) -> int:
+    """Mask a single-quoted literal; return the index after its closing quote."""
+    while index < len(text):
+        char = text[index]
+        if char == "'":
+            result.append(char)
+            return index + 1
+        result.append(char if char in "\r\n" else " ")
+        index += 1
+    return index
+
+
+def _consume_double_quoted(text: str, index: int, result: list[str]) -> int:
+    """Keep double-quoted text and remove its continuations; return past the quote."""
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            following = text[index + 1]
+            if following in "\r\n":
+                index += 1
+                if following == "\r" and index + 1 < len(text) and text[index + 1] == "\n":
+                    index += 2
+                else:
+                    index += 1
+                continue
+            result.append(char)
+            result.append(following)
+            index += 2
             continue
-        count = 1
-        while index + count < len(text) and text[index + count] == "\\":
-            count += 1
-        if count % 2 == 1 and index + count < len(text) and text[index + count] in "\r\n":
+        result.append(char)
+        index += 1
+        if char == '"':
+            return index
+    return index
+
+
+def _consume_backslashes(text: str, index: int, result: list[str]) -> int:
+    """Consume one backslash run with Bash's continuation and escape rules."""
+    count = 1
+    while index + count < len(text) and text[index + count] == "\\":
+        count += 1
+    if index + count < len(text) and text[index + count] in "\r\n":
+        if count % 2 == 1:
             result.append("\\" * (count - 1))
             index += count
             if index < len(text) and text[index] == "\r":
                 index += 1
             if index < len(text) and text[index] == "\n":
                 index += 1
-            continue
+            return index
         result.append("\\" * count)
-        index += count
+        return index + count
+    result.append("\\" * count)
+    index += count
+    if count % 2 == 1 and index < len(text) and text[index] in "'\"":
+        # An odd run leaves the last backslash escaping the quote.
+        result.append(text[index])
+        index += 1
+    elif count % 2 == 1 and index < len(text) and text[index].isspace():
+        # An escaped space stays inside the word, so a following '#' cannot
+        # begin a comment.  The sentinel keeps that boundary without a space.
+        result.append("\x00")
+        index += 1
+    return index
+
+
+def _consume_plain(text: str, index: int, result: list[str]) -> int:
+    """Consume unquoted text up to the next quote or comment; return that index."""
+    while index < len(text):
+        char = text[index]
+        if char in "\r\n":
+            result.append(char)
+            index += 1
+            continue
+        if char == "\\":
+            index = _consume_backslashes(text, index, result)
+            continue
+        if char in "'\"":
+            return index
+        if char == "#" and _starts_comment(result):
+            return index
+        result.append(char)
+        index += 1
+    return index
+
+
+def _executable_text(text: str) -> str:
+    """
+    Return *text* normalized to Bash's executable text.
+
+    Comments and single-quoted literals are blanked, active backslash-newline
+    pairs are removed where Bash removes them, and double-quoted text is kept
+    because it can carry command substitution.  Bash ends a comment at the
+    newline even when the comment's last character is a backslash; inside a
+    single-quoted string every character is literal.  Here-documents and
+    ANSI-C ``$'...'`` quoting are outside this conservative text check.
+    """
+    result: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "'":
+            result.append(" ")
+            index = _mask_single_quoted(text, index + 1, result)
+        elif char == '"':
+            result.append(char)
+            index = _consume_double_quoted(text, index + 1, result)
+        elif char == "#" and _starts_comment(result):
+            index = _mask_comment(text, index, result)
+        else:
+            index = _consume_plain(text, index, result)
     return "".join(result)
 
 
@@ -379,7 +488,7 @@ def _collect_publish_invocations(
             run = step.get("run")
             if not isinstance(run, str):
                 continue
-            normalized = _remove_line_continuations(run)
+            normalized = _executable_text(run)
             for target in targets:
                 if re.search(_invocation_pattern(target), normalized):
                     invocations[target].append((job_id, index, str(step.get("name"))))

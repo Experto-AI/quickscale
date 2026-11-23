@@ -17,7 +17,8 @@ through ``_release_metadata.py``: a coordinated sibling must be named by a
 supported version range that admits the release, never by a path or direct
 reference, and a range that differs from the source declaration is refused.
 The wheel half is delegated to that checker; the sdist half applies the same
-policy to ``PKG-INFO``.
+policy to ``PKG-INFO``, and ``verify --build-sdists`` checks the rebuilt
+wheel's dependency ranges and console/GUI entry points against the source.
 
 Usage:
     python scripts/release_candidate.py write --repo-root PATH [--dist-dir PATH]
@@ -50,6 +51,8 @@ import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass
+from email.parser import BytesParser
+from email.policy import compat32
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -57,6 +60,8 @@ from typing import Any
 import check_release_wheel_metadata
 import workspace_packages
 from _release_candidate_sdist import (
+    rebuilt_entry_point_violations,
+    script_groups,
     sdist_members,
     sdist_violations,
 )
@@ -65,10 +70,15 @@ from _release_metadata import (
     WHEEL_SUFFIX,
     InspectionError,
     canonical_names,
+    declared_coordinated_dependencies,
+    declared_violations,
+    parse_released_version,
     read_version,
     release_roster,
+    requirement_violations,
     sdist_identity,
     wheel_identity,
+    wheel_metadata,
 )
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
@@ -332,7 +342,9 @@ def verify_manifest(
     if build_sdists and not violations:
         for package in release_roster(repo_root):
             sdist = inventory[canonicalize_name(package.distribution)][SDIST_KIND]
-            violations.extend(verify_sdist_buildability(sdist, package, expected_version))
+            violations.extend(
+                verify_sdist_buildability(repo_root, sdist, package, expected_version)
+            )
     return violations
 
 
@@ -386,8 +398,45 @@ def _rebuilt_wheel_violations(
     return []
 
 
+def _source_entry_point_groups(
+    repo_root: Path, package: workspace_packages.Package
+) -> dict[str, dict[str, str]]:
+    """Return the effective console/GUI groups the source package declares."""
+    source_project = repo_root / package.name / "pyproject.toml"
+    if not source_project.is_file():
+        return {"console": {}, "gui": {}}
+    document = tomllib.loads(source_project.read_text(encoding="utf-8"))
+    return script_groups(document)
+
+
+def _rebuilt_wheel_contract_violations(
+    repo_root: Path,
+    sdist: Path,
+    wheel: Path,
+    package: workspace_packages.Package,
+    version: str,
+) -> list[str]:
+    """Return violations in the rebuilt wheel's metadata and entry points."""
+    message = BytesParser(policy=compat32).parsebytes(wheel_metadata(wheel))
+    release_names = canonical_names(release_roster(repo_root))
+    released = parse_released_version(version)
+    declared = declared_coordinated_dependencies(repo_root, package, release_names, version)
+    violations, present = requirement_violations(
+        wheel,
+        message.get_all("Requires-Dist", []),
+        release_names,
+        released,
+        version,
+    )
+    violations.extend(declared_violations(wheel, declared, present))
+    violations.extend(
+        rebuilt_entry_point_violations(sdist, wheel, _source_entry_point_groups(repo_root, package))
+    )
+    return violations
+
+
 def verify_sdist_buildability(
-    sdist: Path, package: workspace_packages.Package, version: str
+    repo_root: Path, sdist: Path, package: workspace_packages.Package, version: str
 ) -> list[str]:
     """Return a violation unless the archived sdist builds the expected wheel as-is."""
     try:
@@ -421,17 +470,19 @@ def verify_sdist_buildability(
                 timeout=300,
                 check=False,
             )
-            if result.returncode == 0:
-                wheels = list(Path(wheel_dir).glob("*.whl"))
+            if result.returncode != 0:
+                detail = next(
+                    (line.strip() for line in reversed(result.stderr.splitlines()) if line.strip()),
+                    "unknown error",
+                )
+                return [f"{sdist.name}: cannot build a wheel from the archived sdist: {detail}"]
+            wheels = sorted(Path(wheel_dir).glob("*.whl"))
+            violations = _rebuilt_wheel_violations(sdist, wheels, package, version)
+            if violations:
+                return violations
+            return _rebuilt_wheel_contract_violations(repo_root, sdist, wheels[0], package, version)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [f"{sdist.name}: cannot run the sdist build check: {exc}"]
-    if result.returncode != 0:
-        detail = next(
-            (line.strip() for line in reversed(result.stderr.splitlines()) if line.strip()),
-            "unknown error",
-        )
-        return [f"{sdist.name}: cannot build a wheel from the archived sdist: {detail}"]
-    return _rebuilt_wheel_violations(sdist, wheels, package, version)
 
 
 def _ordered_candidate_files(repo_root: Path, inventory: dict[str, dict[str, Path]]) -> list[Path]:

@@ -135,7 +135,8 @@ checksum file and consume only that verified artifact. A locally built candidate
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
 coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
 path or direct reference. With `--build-sdists` it also builds a wheel from each archived sdist
-with its supported backend. The same verification plus the installed probes is available through
+with its supported backend and checks that rebuilt wheel's dependency ranges and console/GUI entry
+points against the source package. The same verification plus the installed probes is available through
 `PYTHON=python _QS_CANDIDATE_DIST_DIR="$PWD/dist"
 _QS_CANDIDATE_MANIFEST="$PWD/release-candidate.json" make smoke-install` in a Poetry-free shell
 (candidate mode requires absolute paths plus `packaging` and `poetry-core` for that interpreter;

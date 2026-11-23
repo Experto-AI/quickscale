@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import tarfile
 import tomllib
+import zipfile
+from configparser import ConfigParser
+from configparser import Error as ConfigParserError
 from email.parser import BytesParser
 from email.policy import compat32
 from pathlib import Path
@@ -246,20 +249,126 @@ def _string_map(value: Any) -> dict[str, str]:
     }
 
 
+def _legacy_console_scripts(poetry: dict[str, Any]) -> dict[str, str]:
+    """Return the console scripts Poetry projects from its legacy table."""
+    scripts = poetry.get("scripts")
+    if not isinstance(scripts, dict):
+        return {}
+    projected: dict[str, str] = {}
+    for name, specification in scripts.items():
+        if not isinstance(name, str):
+            continue
+        if isinstance(specification, str):
+            projected[name] = specification
+            continue
+        if not isinstance(specification, dict) or specification.get("type") != "console":
+            continue
+        reference = specification.get("reference")
+        if isinstance(reference, str) and reference:
+            projected[name] = reference
+    return projected
+
+
+def reserved_entry_point_groups(document: dict[str, Any]) -> list[str]:
+    """Return reserved script-group names under ``[project.entry-points]``."""
+    project = document.get("project")
+    groups = project.get("entry-points") if isinstance(project, dict) else None
+    if not isinstance(groups, dict):
+        return []
+    return sorted(group for group in groups if group in {"console-scripts", "gui-scripts"})
+
+
 def script_groups(document: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """Return each declared script by effective group, name and target."""
+    """
+    Return the console and GUI groups Poetry Core emits for *document*.
+
+    Poetry prefers a non-empty ``[project.scripts]`` and falls back to
+    ``[tool.poetry.scripts]``; its custom entry-point loop then replaces a
+    group wholesale: ``[project.entry-points]`` when present, otherwise
+    ``[tool.poetry.plugins]``, where a ``console-scripts`` or ``gui-scripts``
+    key overrides the earlier script table.
+    """
     groups: dict[str, dict[str, str]] = {"console": {}, "gui": {}}
     project = document.get("project")
-    if isinstance(project, dict):
-        groups["console"] = _string_map(project.get("scripts"))
-        groups["gui"] = _string_map(project.get("gui-scripts"))
+    project = project if isinstance(project, dict) else {}
     tool = document.get("tool")
     poetry = tool.get("poetry") if isinstance(tool, dict) else None
-    legacy = _string_map(poetry.get("scripts")) if isinstance(poetry, dict) else {}
-    if not groups["console"]:
-        # Poetry uses the legacy table only when [project.scripts] is empty.
-        groups["console"] = legacy
+    poetry = poetry if isinstance(poetry, dict) else {}
+    project_scripts = _string_map(project.get("scripts"))
+    if project_scripts:
+        groups["console"] = project_scripts
+    else:
+        groups["console"] = _legacy_console_scripts(poetry)
+    groups["gui"] = _string_map(project.get("gui-scripts"))
+    project_entry_points = project.get("entry-points")
+    if isinstance(project_entry_points, dict) and project_entry_points:
+        # Poetry refuses a reserved group here before any artifact is written.
+        return groups
+    plugins = poetry.get("plugins")
+    if not isinstance(plugins, dict):
+        return groups
+    for group, targets in plugins.items():
+        if group == "console-scripts":
+            groups["console"] = _string_map(targets)
+        elif group == "gui-scripts":
+            groups["gui"] = _string_map(targets)
     return groups
+
+
+WHEEL_ENTRY_POINTS_FILE: str = "entry_points.txt"
+_WHEEL_SCRIPT_GROUPS: dict[str, str] = {"console_scripts": "console", "gui_scripts": "gui"}
+
+
+def wheel_script_groups(wheel: Path) -> dict[str, dict[str, str]]:
+    """Return the console and GUI groups a built wheel declares."""
+    groups: dict[str, dict[str, str]] = {"console": {}, "gui": {}}
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            members = [
+                name
+                for name in archive.namelist()
+                if name.endswith(f".dist-info/{WHEEL_ENTRY_POINTS_FILE}")
+            ]
+            if not members:
+                return groups
+            if len(members) != 1:
+                raise InspectionError(
+                    f"expected one {WHEEL_ENTRY_POINTS_FILE} in {wheel.name}, found {len(members)}"
+                )
+            text = archive.read(members[0]).decode("utf-8")
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise InspectionError(f"cannot read wheel {wheel}: {exc}") from exc
+    parser = ConfigParser(interpolation=None, delimiters=("=",), comment_prefixes=())
+    parser.optionxform = str
+    try:
+        parser.read_string(text)
+    except ConfigParserError as exc:
+        raise InspectionError(
+            f"cannot read {WHEEL_ENTRY_POINTS_FILE} from {wheel.name}: {exc}"
+        ) from exc
+    for section, group in _WHEEL_SCRIPT_GROUPS.items():
+        if parser.has_section(section):
+            groups[group] = dict(parser.items(section))
+    return groups
+
+
+def rebuilt_entry_point_violations(
+    sdist: Path,
+    wheel: Path,
+    expected: dict[str, dict[str, str]],
+) -> list[str]:
+    """Return violations where a rebuilt wheel's scripts differ from source."""
+    actual = wheel_script_groups(wheel)
+    violations: list[str] = []
+    for group in ("console", "gui"):
+        for name, target in sorted(expected[group].items()):
+            if actual[group].get(name) != target:
+                violations.append(
+                    f"{sdist.name}: rebuilt wheel {group} entry point {name!r} differs from source"
+                )
+        for name in sorted(set(actual[group]) - set(expected[group])):
+            violations.append(f"{sdist.name}: rebuilt wheel adds {group} entry point {name!r}")
+    return violations
 
 
 def entry_point_violations(
@@ -271,11 +380,20 @@ def entry_point_violations(
 ) -> list[str]:
     """Return violations for changed or unbuildable console scripts."""
     expected: dict[str, dict[str, str]] = {"console": {}, "gui": {}}
+    violations: list[str] = []
     source_project = repo_root / package.name / "pyproject.toml"
     if source_project.is_file():
-        expected = script_groups(tomllib.loads(source_project.read_text(encoding="utf-8")))
+        source_document = tomllib.loads(source_project.read_text(encoding="utf-8"))
+        expected = script_groups(source_document)
+        for group in reserved_entry_point_groups(source_document):
+            violations.append(
+                f"{source_project}: reserved entry-point group {group!r} in [project.entry-points]"
+            )
     archived = script_groups(document)
-    violations: list[str] = []
+    for group in reserved_entry_point_groups(document):
+        violations.append(
+            f"{sdist.name}: reserved entry-point group {group!r} in [project.entry-points]"
+        )
     for group in ("console", "gui"):
         for name, target in sorted(expected[group].items()):
             if archived[group].get(name) != target:

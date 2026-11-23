@@ -3329,6 +3329,124 @@ class TestPublishWorkflowGeneration:
         )
         assert expected_publish_workflow_text(text, gates) == text
 
+    def test_comment_trailing_backslash_does_not_hide_a_retired_invocation(self) -> None:
+        """Bash ends the comment at the newline, so the next line's invocation counts."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Unowned comment\n"
+            "        run: |\n"
+            "          echo ready # note\\\n"
+            "          make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_single_quoted_continuation_is_not_an_invocation(self) -> None:
+        """A single-quoted literal keeps its newline, so no Make command is present."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          echo 'make smoke-\\\n          install'\n",
+            1,
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_double_quoted_command_substitution_is_detected(self) -> None:
+        """Double-quoted text can execute a substitution, so its Make call counts."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            '          echo "$(make smoke-install)"\n',
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_comment_after_a_joined_word_is_not_a_comment(self) -> None:
+        """A continuation joining a word to ``#`` keeps the rest executable."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Joined comment\n"
+            "        run: |\n"
+            "          echo ready\\\n"
+            "          #note; make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_even_backslash_quote_is_not_an_escaped_quote(self) -> None:
+        """Two backslashes leave the quote active, so the literal is not an invocation."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          echo \\\\'make smoke-install'\n",
+            1,
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_escaped_space_before_a_continuation_keeps_the_word_joined(self) -> None:
+        """An escaped space keeps the next line's ``#`` in the word, not a comment."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Escaped space\n"
+            "        run: |\n"
+            "          echo ready\\ \\\n"
+            "          #note; make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
     def test_unmatched_end_marker_without_a_registry_owner_fails(self) -> None:
         """Either half of an unowned generated region is rejected."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
@@ -3345,9 +3463,10 @@ class TestPublishWorkflowGeneration:
     def test_publish_step_outside_its_declared_job_fails_closed(self) -> None:
         """The registry-owned job placement rejects a step moved to another job."""
         registry = _parse_registry(DEFAULT_REGISTRY)
+        smoke = next(gate for gate in registry if gate["id"] == "smoke-install")
         current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
         step = (
-            "      - name: Run installed-artifact smoke gate (SA110)\n"
+            f"      - name: {smoke['publish']['step_name']}\n"
             "        run: |\n"
             "          make smoke-install\n"
         )

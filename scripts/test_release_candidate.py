@@ -1,4 +1,4 @@
-"""Tests for the release-candidate manifest (SA544)."""
+"""Tests for the release-candidate manifest."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import release_candidate as candidate
 import workspace_packages
+from _release_candidate_sdist import rebuilt_entry_point_violations
 from _release_metadata import SDIST_SUFFIX, WHEEL_SUFFIX, InspectionError
 
 VERSION = "1.2.3"
@@ -102,6 +103,7 @@ def _sdist(
     entry_point: tuple[str, str] | None = None,
     entry_point_group: str = "tool.poetry.scripts",
     legacy_entry_point: tuple[str, str] | None = None,
+    legacy_plugin: tuple[str, str, str] | None = None,
     entry_point_module: bool = False,
 ) -> Path:
     package = distribution.replace("-", "_")
@@ -147,6 +149,9 @@ def _sdist(
     if legacy_entry_point is not None:
         name, value = legacy_entry_point
         project_lines.extend(["", "[tool.poetry.scripts]", f'{name} = "{value}"'])
+    if legacy_plugin is not None:
+        group, name, value = legacy_plugin
+        project_lines.extend(["", f'[tool.poetry.plugins."{group}"]', f'{name} = "{value}"'])
     project = ("\n".join(project_lines) + "\n").encode()
     members = [("PKG-INFO", pkg_info), ("pyproject.toml", project)]
     if include_readme:
@@ -466,6 +471,25 @@ def test_sdist_entry_point_module_must_exist(tmp_path: Path) -> None:
     _write(repo)
 
 
+def test_sdist_legacy_plugin_console_group_overrides_the_source_entry_point(
+    tmp_path: Path,
+) -> None:
+    """A legacy plugins console group replaces the script table Poetry emits."""
+    repo = _fixture(tmp_path)
+    _declare_source_script(repo)
+    _sdist(
+        repo,
+        "quickscale-cli",
+        requires=("quickscale-core (>=1.2.3,<2.0.0)",),
+        archived_dependency=("quickscale-core", "^1.2.3"),
+        legacy_entry_point=("quickscale", "quickscale_cli.main:cli"),
+        legacy_plugin=("console-scripts", "quickscale", "quickscale_cli.main:other"),
+        entry_point_module=True,
+    )
+    violations = candidate.write_manifest(repo, repo / "dist", _manifest(repo))
+    assert any("console entry-point declaration 'quickscale'" in value for value in violations)
+
+
 def test_sdist_build_requires_must_be_unconditional(tmp_path: Path) -> None:
     repo = _fixture(tmp_path)
     _sdist(
@@ -541,7 +565,7 @@ def test_buildability_rejects_a_rebuilt_wheel_with_the_wrong_identity(
         return candidate.subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(candidate.subprocess, "run", fake_run)
-    violations = candidate.verify_sdist_buildability(sdist, package, VERSION)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
     assert any("rebuilt wheel" in value for value in violations)
 
 
@@ -557,8 +581,165 @@ def test_buildability_rejects_an_incompatible_poetry_core_requirement(
     _sdist(repo, "quickscale-cli", build_requires="poetry-core>=999")
     sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
     monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
-    violations = candidate.verify_sdist_buildability(sdist, package, VERSION)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
     assert any("does not satisfy" in value for value in violations)
+
+
+def _rebuilt_wheel(
+    args: list[str],
+    *,
+    requires: tuple[str, ...] = ("quickscale-core (>=1.2.3,<2.0.0)",),
+    entry_points: str | None = None,
+) -> None:
+    """Write one rebuilt-wheel fixture into the requested wheel directory."""
+    wheel_dir = Path(args[args.index("--wheel-dir") + 1])
+    wheel = wheel_dir / f"quickscale_cli-{VERSION}-py3-none-any.whl"
+    metadata = "\n".join(
+        [
+            "Metadata-Version: 2.1",
+            "Name: quickscale-cli",
+            f"Version: {VERSION}",
+            *(f"Requires-Dist: {requirement}" for requirement in requires),
+            "",
+        ]
+    )
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(f"quickscale_cli-{VERSION}.dist-info/METADATA", metadata)
+        if entry_points is not None:
+            archive.writestr(f"quickscale_cli-{VERSION}.dist-info/entry_points.txt", entry_points)
+
+
+def test_buildability_rejects_a_rebuilt_wheel_with_a_changed_entry_point(
+    monkeypatch, tmp_path: Path
+) -> None:
+    repo = _fixture(tmp_path)
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    package = next(
+        package
+        for package in workspace_packages.load_packages()
+        if package.name == "quickscale_cli"
+    )
+    monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
+
+    def fake_run(args, **kwargs):
+        _rebuilt_wheel(
+            args,
+            entry_points="[console_scripts]\nquickscale = quickscale_cli.main:other\n",
+        )
+        return candidate.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(candidate.subprocess, "run", fake_run)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
+    assert any(
+        "rebuilt wheel adds console entry point 'quickscale'" in value for value in violations
+    )
+
+
+def test_real_poetry_rebuild_rejects_a_changed_existing_entry_target(tmp_path: Path) -> None:
+    """Poetry's own backend rebuilds the changed target, and the check rejects it."""
+    repo = _fixture(tmp_path)
+    _declare_source_script(repo)
+    _sdist(
+        repo,
+        "quickscale-cli",
+        requires=("quickscale-core (>=1.2.3,<2.0.0)",),
+        archived_dependency=("quickscale-core", "^1.2.3"),
+        entry_point=("quickscale", "quickscale_cli.main:other"),
+        entry_point_module=True,
+    )
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    package = next(
+        package
+        for package in workspace_packages.load_packages()
+        if package.name == "quickscale_cli"
+    )
+    extracted = tmp_path / "extracted"
+    with tarfile.open(sdist) as archive:
+        archive.extractall(extracted, filter="data")
+    project_root = next(extracted.iterdir())
+    build = subprocess.run(  # non-core wheel build
+        ["poetry", "build", "--format", "wheel"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert build.returncode == 0, build.stderr
+    wheel = next((project_root / "dist").glob("*.whl"))
+    violations = rebuilt_entry_point_violations(
+        sdist, wheel, candidate._source_entry_point_groups(repo, package)
+    )
+    assert any(
+        "console entry point 'quickscale' differs from source" in value for value in violations
+    )
+
+
+def test_buildability_rejects_a_rebuilt_wheel_with_a_changed_existing_target(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """The rebuilt-wheel check rejects a same-name target change without Poetry Core."""
+    repo = _fixture(tmp_path)
+    _declare_source_script(repo)
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    package = next(
+        package
+        for package in workspace_packages.load_packages()
+        if package.name == "quickscale_cli"
+    )
+    monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
+
+    def fake_run(args, **kwargs):
+        _rebuilt_wheel(
+            args,
+            entry_points="[console_scripts]\nquickscale = quickscale_cli.main:other\n",
+        )
+        return candidate.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(candidate.subprocess, "run", fake_run)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
+    assert any(
+        "console entry point 'quickscale' differs from source" in value for value in violations
+    )
+
+
+def test_buildability_rejects_a_rebuilt_wheel_with_a_changed_dependency_range(
+    monkeypatch, tmp_path: Path
+) -> None:
+    repo = _fixture(tmp_path)
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    package = next(
+        package
+        for package in workspace_packages.load_packages()
+        if package.name == "quickscale_cli"
+    )
+    monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
+
+    def fake_run(args, **kwargs):
+        _rebuilt_wheel(args, requires=("quickscale-core (>=1.0.0,<2.0.0)",))
+        return candidate.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(candidate.subprocess, "run", fake_run)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
+    assert any("does not match the declared policy" in value for value in violations)
+
+
+def test_buildability_accepts_matching_rebuilt_metadata(monkeypatch, tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    package = next(
+        package
+        for package in workspace_packages.load_packages()
+        if package.name == "quickscale_cli"
+    )
+    monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
+
+    def fake_run(args, **kwargs):
+        _rebuilt_wheel(args)
+        return candidate.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(candidate.subprocess, "run", fake_run)
+    assert candidate.verify_sdist_buildability(repo, sdist, package, VERSION) == []
 
 
 def test_build_sdists_proves_archive_buildability(tmp_path: Path) -> None:
@@ -578,7 +759,7 @@ def test_build_sdists_does_not_build_after_an_integrity_violation(
         handle.write(b"mutated")
     calls: list[Path] = []
     monkeypatch.setattr(
-        candidate, "verify_sdist_buildability", lambda sdist: calls.append(sdist) or []
+        candidate, "verify_sdist_buildability", lambda *args: calls.append(args[1]) or []
     )
     violations = candidate.verify_manifest(repo, repo / "dist", manifest, build_sdists=True)
     assert any("SHA-256" in violation for violation in violations)
@@ -600,7 +781,7 @@ def test_buildability_check_reports_a_pip_failure(monkeypatch, tmp_path: Path) -
 
     monkeypatch.setattr(candidate.metadata, "version", lambda name: "2.5.0")
     monkeypatch.setattr(candidate.subprocess, "run", lambda *args, **kwargs: Result())
-    violations = candidate.verify_sdist_buildability(sdist, package, VERSION)
+    violations = candidate.verify_sdist_buildability(repo, sdist, package, VERSION)
     assert violations and "cannot build a wheel" in violations[0]
 
 

@@ -15,6 +15,7 @@ these helpers, so the invariant has one implementation for wheels and sdists.
 from __future__ import annotations
 
 import tomllib
+import zipfile
 from pathlib import Path
 
 import workspace_packages
@@ -27,6 +28,7 @@ REGISTRY_RELATIVE: Path = Path("scripts/gate_registry.json")
 VERSION_RELATIVE: Path = Path("VERSION")
 WHEEL_SUFFIX: str = ".whl"
 SDIST_SUFFIX: str = ".tar.gz"
+METADATA_SUFFIX: str = ".dist-info/METADATA"
 
 
 class InspectionError(Exception):
@@ -65,6 +67,20 @@ def wheel_identity(wheel: Path) -> tuple[str, str]:
     if len(parts) < 5:
         raise InspectionError(f"cannot read wheel filename: {wheel.name}")
     return canonicalize_name(parts[0]), parts[1]
+
+
+def wheel_metadata(wheel: Path) -> bytes:
+    """Return the single ``*.dist-info/METADATA`` member of *wheel*."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            members = [name for name in archive.namelist() if name.endswith(METADATA_SUFFIX)]
+            if len(members) != 1:
+                raise InspectionError(
+                    f"expected one {METADATA_SUFFIX} member in {wheel.name}, found {len(members)}"
+                )
+            return archive.read(members[0])
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise InspectionError(f"cannot read wheel {wheel}: {exc}") from exc
 
 
 def sdist_identity(sdist: Path) -> tuple[str, str]:

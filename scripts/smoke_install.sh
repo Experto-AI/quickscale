@@ -54,8 +54,9 @@
 #
 # The source-build mode provisions the wheels as described above.  The
 # candidate mode verifies a release-candidate manifest (file set, sizes and
-# SHA-256 digests), builds each archived sdist with its supported backend, and
-# installs exactly the wheels it lists, so the hosted publish workflow can
+# SHA-256 digests), builds each archived sdist with its supported backend and
+# checks the rebuilt wheel's dependency ranges and console/GUI entry points,
+# and installs exactly the wheels it lists, so the hosted publish workflow can
 # exercise the same bytes it later publishes.  Both modes run the identical
 # probes.  Candidate mode needs ``packaging`` and ``poetry-core`` for the
 # selected interpreter; the hosted install job provides both.
@@ -273,9 +274,10 @@ echo ""
 
 # ---- Install the wheels ----
 # Candidate mode verifies the manifest and installs exactly the wheels it
-# lists.  Source mode calls the provisioner (SA112a), which builds all four
-# wheels from staged copies, installs them into a throwaway venv, retains the
-# exact wheels, and creates the external workdir under the output class.
+# lists.  Source mode calls the provisioner in scripts/_installed_wheel_venv.sh,
+# which builds all four wheels from staged copies, installs them into a
+# throwaway venv, retains the exact wheels, and creates the external workdir
+# under the output class.
 
 if [[ -n "$CANDIDATE_DIST_DIR" ]]; then
     echo "📦 Verifying and installing the release candidate..."
