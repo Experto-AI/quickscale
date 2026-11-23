@@ -14,15 +14,26 @@ from __future__ import annotations
 
 import ast
 import base64
+from dataclasses import replace
 import hashlib
+import importlib
+import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from django.utils.csp import CSP, build_policy
 
 from quickscale_core.generator import ProjectGenerator
+from quickscale_core.manifest import load_module_manifest
+from quickscale_core.manifest.settings_schema import compile_settings_schema
+from quickscale_core.module_wiring import render_settings_modules_py
+from quickscale_core.runtime.settings import media_csp_img_sources
 import quickscale_ui
 from quickscale_ui.settings import kit_csp_script_sources
 from quickscale_ui.theme import (
@@ -58,9 +69,19 @@ def _enforcing_policy(settings_source: str) -> dict[str, list[str]]:
     assert marker in settings_source
     body = settings_source.split(marker, 1)[1].split("\n}\n", 1)[0]
     expression = ast.parse("{" + body + "\n}", mode="eval")
+    media_url_match = re.search(
+        r'^MEDIA_URL = "([^"]*)"$', settings_source, re.MULTILINE
+    )
+    assert media_url_match is not None
     return eval(  # noqa: S307 - evaluates the generated settings' own dict literal
         compile(expression, "<generated-csp>", "eval"),
-        {"CSP": CSP, "kit_csp_script_sources": kit_csp_script_sources},
+        {
+            "CSP": CSP,
+            "MEDIA_CSP_ORIGINS": media_csp_img_sources(
+                media_url=media_url_match.group(1)
+            ),
+            "kit_csp_script_sources": kit_csp_script_sources,
+        },
     )
 
 
@@ -87,6 +108,248 @@ def test_generated_settings_enforce_the_policy(generated_project: Path) -> None:
     rendered = build_policy(policy)
     assert "script-src 'self' 'sha256-" in rendered
     assert "style-src 'self' 'unsafe-inline'" in rendered
+
+
+def _storage_modules_py(*, backend: str, media_url: str, public_base_url: str) -> str:
+    """Render a real storage wiring block for the generated project."""
+    adapter = importlib.import_module(
+        "quickscale_modules_storage.adapter"
+    ).get_manifest_adapter()
+    spec = adapter(
+        {
+            "enabled": True,
+            "backend": backend,
+            "media_url": media_url,
+            "public_base_url": public_base_url,
+            "bucket_name": "csp-bucket",
+            "region_name": "eu-west-1",
+        },
+        project_package="csp_project",
+    )
+    spec = replace(
+        spec,
+        settings_schema=compile_settings_schema(load_module_manifest("storage")),
+    )
+    return render_settings_modules_py({"storage": spec})
+
+
+def _storage_wired_project(
+    generated_project: Path,
+    destination: Path,
+    *,
+    backend: str = "s3",
+    media_url: str,
+    public_base_url: str,
+) -> Path:
+    """Copy the generated project and apply the real storage wiring."""
+    project = destination / "wired_project"
+    shutil.copytree(generated_project, project)
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    modules_path.write_text(
+        _storage_modules_py(
+            backend=backend,
+            media_url=media_url,
+            public_base_url=public_base_url,
+        )
+    )
+    return project
+
+
+def _booted_settings(project: Path, *, asset: bool = False) -> dict[str, object]:
+    """Boot the generated settings, run URL checks and optionally build an asset."""
+    (project / "logs").mkdir(exist_ok=True)
+    env = dict(os.environ)
+    env["DJANGO_SETTINGS_MODULE"] = "csp_project.settings.base"
+    asset_code = (
+        "from quickscale_modules_storage.services import build_public_media_url\n"
+        "asset_url = build_public_media_url('blog/uploads/hero.png')\n"
+        if asset
+        else "asset_url = None\n"
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json\n"
+                "import django\n"
+                "django.setup()\n"
+                "from django.conf import settings\n"
+                "from django.core.checks import run_checks\n"
+                + asset_code
+                + "print(json.dumps({\n"
+                "    'policy': settings.SECURE_CSP,\n"
+                "    'public_media_url': getattr(settings, 'PUBLIC_MEDIA_URL', None),\n"
+                "    'media_url': settings.MEDIA_URL,\n"
+                "    'media_url_suffix': getattr(settings, 'MEDIA_URL_SUFFIX', None),\n"
+                "    'check_ids': [error.id for error in run_checks(tags=['urls'])],\n"
+                "    'asset_url': asset_url,\n"
+                "}))\n"
+            ),
+        ],
+        cwd=project,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return json.loads(completed.stdout)
+
+
+def test_generated_local_media_keeps_img_src_same_origin(
+    generated_project: Path,
+) -> None:
+    """The relative local default contributes no external image origin."""
+    settings_source = _settings_source(generated_project)
+    policy = _enforcing_policy(settings_source)
+    booted = _booted_settings(generated_project)
+
+    assert policy["img-src"] == [CSP.SELF, "data:"]
+    assert booted["policy"]["img-src"] == [CSP.SELF, "data:"]
+    assert booted["public_media_url"] is None
+    assert booted["media_url"] == "/media/"
+    assert "MEDIA_CSP_ORIGINS = media_csp_img_sources(" in settings_source
+    assert settings_source.index("globals().update(MODULE_SETTINGS)") < (
+        settings_source.index("SECURE_CSP = {")
+    )
+
+
+def test_generated_relative_media_keeps_the_image_policy_same_origin(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A relative managed MEDIA_URL adds no cross-origin image source."""
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        backend="local",
+        media_url="/media/",
+        public_base_url="",
+    )
+    booted = _booted_settings(project)
+
+    assert booted["public_media_url"] == ""
+    assert booted["policy"]["img-src"] == [CSP.SELF, "data:"]
+
+
+def test_generated_cloud_media_origin_reaches_the_image_policy(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """Storage's projected public base reaches the enforcing image policy."""
+    public_base_url = "https://cdn.example.com/media"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        media_url="/media/",
+        public_base_url=public_base_url,
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["public_media_url"] == public_base_url
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://cdn.example.com",
+    ]
+    parsed = urlsplit(str(booted["asset_url"]))
+    asset_origin = f"{parsed.scheme}://{parsed.netloc}"
+    assert asset_origin == "https://cdn.example.com"
+    assert asset_origin in booted["policy"]["img-src"]
+
+
+def test_generated_cloud_media_base_keeps_query_and_fragment(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A public media base's query and fragment survive into the asset URL."""
+    public_base_url = "https://cdn.example.com/media?build=1#release"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        media_url="/media/",
+        public_base_url=public_base_url,
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["public_media_url"] == public_base_url
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://cdn.example.com",
+    ]
+    assert booted["asset_url"] == (
+        "https://cdn.example.com/media/blog/uploads/hero.png?build=1#release"
+    )
+
+
+def test_generated_invalid_media_fallback_is_ignored(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """An invalid absolute MEDIA_URL fallback does not block generated startup."""
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        backend="local",
+        media_url="https://cdn.example.com:65536/media/",
+        public_base_url="",
+    )
+    booted = _booted_settings(project)
+
+    assert booted["public_media_url"] == ""
+    assert booted["policy"]["img-src"] == [CSP.SELF, "data:"]
+
+
+def test_generated_absolute_media_url_origin_reaches_the_image_policy(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """An absolute MEDIA_URL fallback contributes its exact origin."""
+    media_url = "https://media.example.com/uploads/"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        backend="local",
+        media_url=media_url,
+        public_base_url="",
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["public_media_url"] == ""
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://media.example.com",
+    ]
+    parsed = urlsplit(str(booted["asset_url"]))
+    asset_origin = f"{parsed.scheme}://{parsed.netloc}"
+    assert asset_origin == "https://media.example.com"
+    assert asset_origin in booted["policy"]["img-src"]
+    assert booted["check_ids"] == []
+
+
+def test_generated_absolute_media_fallback_keeps_query_and_fragment(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The authored fallback survives while Django's MEDIA_URL stays valid."""
+    media_url = "https://media.example.com/uploads?x=1#f"
+    project = _storage_wired_project(
+        generated_project,
+        tmp_path,
+        backend="local",
+        media_url=media_url,
+        public_base_url="",
+    )
+    booted = _booted_settings(project, asset=True)
+
+    assert booted["media_url"] == "https://media.example.com/uploads/"
+    assert booted["media_url_suffix"] == "?x=1#f"
+    assert booted["asset_url"] == (
+        "https://media.example.com/uploads/blog/uploads/hero.png?x=1#f"
+    )
+    assert booted["check_ids"] == []
+    assert booted["policy"]["img-src"] == [
+        CSP.SELF,
+        "data:",
+        "https://media.example.com",
+    ]
 
 
 def test_local_development_keeps_the_policy_report_only(
@@ -278,6 +541,62 @@ def _sa392b_step():
         for step in load_project_contract_vintage().steps
         if step.id == "sa392b-dark-mode-shell-v2"
     )
+
+
+def _sa496_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa496-media-csp-origin"
+    )
+
+
+def test_media_origin_step_witnesses_the_img_src_use(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The adoption proof covers both the helper call and its img-src use."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa496_step()
+    project = tmp_path / "media_csp_project"
+    shutil.copytree(generated_project, project)
+
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path = project / "csp_project" / "settings" / "base.py"
+    base_path.write_text(
+        base_path.read_text().replace(
+            '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS]',
+            '"img-src": [CSP.SELF, "data:"]',
+        )
+    )
+    failures = failed_content_checks((step,), project, package="csp_project")
+
+    assert [failure.path for failure in failures] == ["csp_project/settings/base.py"]
+
+
+def test_media_origin_step_requires_the_neutral_binding(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The adoption proof rejects a helper call without the neutral input."""
+    from quickscale_core.contracts.adoption_checks import failed_content_checks
+
+    step = _sa496_step()
+    project = tmp_path / "media_binding_project"
+    shutil.copytree(generated_project, project)
+    assert failed_content_checks((step,), project, package="csp_project") == ()
+
+    base_path = project / "csp_project" / "settings" / "base.py"
+    base_path.write_text(
+        base_path.read_text().replace(
+            '    public_media_url=globals().get("PUBLIC_MEDIA_URL", ""),\n', ""
+        )
+    )
+    failures = failed_content_checks((step,), project, package="csp_project")
+
+    assert [failure.path for failure in failures] == ["csp_project/settings/base.py"]
 
 
 def test_contract_step_witnesses_the_csp_shell(

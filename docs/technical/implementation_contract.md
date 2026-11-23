@@ -335,9 +335,11 @@ conditions required; `omit_if_blank` lists declared string options and omits
 the setting if any canonical value is empty. These keys are refused on other
 derivation types and wiring projections. Omission contributes nothing; it does
 not delete a baseline setting. Storage's manifests use these guards for the two
-cloud-only deferred AWS credential aliases; its hook owns only the `STORAGES`
-composite and provider filtering. The relative-or-absolute media normalizer
-canonicalizes a substituted string default exactly as an omitted value.
+cloud-only deferred AWS credential aliases; its hook owns the `STORAGES`
+composite, provider filtering and the neutral public media projections
+(`PUBLIC_MEDIA_URL`, the slash-terminated `MEDIA_URL` path and
+`MEDIA_URL_SUFFIX`). The relative-or-absolute media normalizer canonicalizes a
+substituted string default exactly as an omitted value.
 
 ### Configuration Boundaries
 

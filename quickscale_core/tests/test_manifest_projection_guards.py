@@ -82,7 +82,6 @@ def test_optional_absolute_urls_keep_blank_and_schemeless_spellings(
 @pytest.mark.parametrize(
     ("module", "option", "setting"),
     [
-        ("storage", "public_base_url", "QS_STORAGE_PUBLIC_BASE_URL"),
         ("storage", "endpoint_url", "AWS_S3_ENDPOINT_URL"),
         ("backups", "remote_endpoint_url", "QS_BACKUPS_REMOTE_ENDPOINT_URL"),
     ],
@@ -114,6 +113,8 @@ def test_ipv6_urls_keep_config_generic_adapter_and_snapshot_parity(
     supplied = {option: value}
     if module == "storage":
         supplied["backend"] = "s3"
+        if option != "public_base_url":
+            supplied["public_base_url"] = "https://cdn.example.com/media"
     manifest = load_module_manifest(module)
     assert validate_module_options(manifest, supplied) == []
     assert validate_module_options(load_manifest(bundled.read_text()), supplied) == []
@@ -182,6 +183,7 @@ def test_manifest_owns_cloud_aliases_across_generic_adapter_and_registry(
     monkeypatch.setitem(MANIFEST_ADAPTER_REGISTRY, "storage", adapter)
     options = {
         "backend": backend,
+        "public_base_url": "https://cdn.example.com/media",
         "access_key_id_env_var": "OPERATOR_ACCESS",
         "secret_access_key_env_var": "OPERATOR_SECRET",
     }
@@ -218,6 +220,7 @@ def test_alias_removal_and_optional_blanks_are_governed_by_manifest() -> None:
     )
     options = {
         "backend": "s3",
+        "public_base_url": "https://cdn.example.com/media",
         "access_key_id_env_var": "",
         "secret_access_key_env_var": "",
     }
@@ -249,8 +252,24 @@ def test_alias_removal_and_optional_blanks_are_governed_by_manifest() -> None:
         "quickscale_core.manifest.entry_point.load_module_manifest",
         return_value=removed,
     ):
-        assert "AWS_ACCESS_KEY_ID" not in adapter({"backend": "s3"}).settings
-        assert "AWS_SECRET_ACCESS_KEY" not in adapter({"backend": "s3"}).settings
+        assert (
+            "AWS_ACCESS_KEY_ID"
+            not in adapter(
+                {
+                    "backend": "s3",
+                    "public_base_url": "https://cdn.example.com/media",
+                }
+            ).settings
+        )
+        assert (
+            "AWS_SECRET_ACCESS_KEY"
+            not in adapter(
+                {
+                    "backend": "s3",
+                    "public_base_url": "https://cdn.example.com/media",
+                }
+            ).settings
+        )
 
 
 @pytest.mark.parametrize(

@@ -176,9 +176,8 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA496 | Bind image policy to the configured media origin | 1 | — | Required |
 | SA497 | Resolve starter account links from active routes | 1 | — | Required |
-| SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
+| SA501 | Give the starter landing page an explicit metadata classification | 1 | SA497 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
@@ -186,10 +185,9 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA545 | Bind manual publication to the verified candidate | 2 | — | Required |
 | SA546 | Reconcile publication against exact indexed bytes | 2 | — | Required |
 | SA580 | Record package and generated-install coverage for the verified candidate | 2 | — | Required |
-| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA545, SA546, SA580 | Required |
+| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA546, SA580 | Required |
 | SA577 | Attest exact release bytes at closeout | 2 | SA547 | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
@@ -274,26 +272,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 1 | SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | — | SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA545 → SA546 … QST8 ► QST9 → SA581 … SA536
+Track 1: SA497 → SA501 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 2: — ► SA546 → SA580 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA509 (Track 3), SA510 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | in progress in `quickscale-wt-track1` | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
-| 2 | SA545 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA510 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 1 | SA497 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -310,7 +308,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA544–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA546–SA547 bind index verification to the verified candidate's filenames and digests. SA577/SA580 carry that evidence to closeout. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -411,23 +409,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA495 — Prove effective production bootstrap in readiness.**
 
-- [ ] **SA496 — Bind image policy to the configured media origin. Tier 2-full, Track 1.**
-  Before migration. **Ownership** generated settings and storage runtime policy. **Scope and
-  acceptance** Derive the exact allowed origin through the existing settings seam or document a
-  required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
-  D10.
-  **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** —.
-  **Progress** Checkpoint `c90c3ad7` on `wt-track1`, not merged; green: focused core/CLI/browser
-  checks and both module integration suites; the recorded base reds remain `make typecheck` at
-  `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` and the backups module-convention
-  diagnostics. Blocked on the three open closure criteria below.
-  **Closure criteria** Preserve query and fragment content through media URL normalization and the
-  storage URL builder on both the public-base and absolute-media paths, with full-URL regressions;
-  return `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py` below the
-  800-line quality limit; keep the S3 endpoint URL contract independent of the stricter public-base
-  pattern so `endpoint_url: http://localhost:09000` remains accepted.
-  **Resume** Read `git log -1 c90c3ad7` first. The next delivery reviews `faa41049..HEAD` as one
-  delta, checkpoint included, resolves the closure criteria, and runs the task and module gates.
+- [x] **SA496 — Bind image policy to the configured media origin.**
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
@@ -440,7 +422,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Wire one package-owned policy hook into the generated shell and classify the starter landing page.
   Prove missing context fails on required routes and project-owned pages have an explicit
   classification path. Embedded page adoption follows after release.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA496, SA497.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA497.
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -612,12 +594,7 @@ deletion is operator-gated.
 
 - [x] **SA544 — Make the hosted build and install smoke consume one release candidate. Tier 2-full, Track 2.**
 
-- [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
-  Before publication. **Ownership** `scripts/publish.sh` and shared candidate manifest reader. **Scope
-  and acceptance** Require a fresh scoped bundle or an explicitly supplied verified manifest. Smoke
-  those same files and reject stale workspace output. Test manual staging and production-only paths
-  with fake publishers.
-  **Audit** `independently-rebuilt-release-candidates` `manual-publish-stale-dist` `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
+- [x] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
 
 - [ ] **SA546 — Reconcile publication against exact indexed bytes. Tier 2-full, Track 2.**
   Before publication. **Ownership** index verifier and shared bundle manifest. **Scope and
@@ -637,9 +614,9 @@ deletion is operator-gated.
   Before publication. **Ownership** publish workflow promotion jobs. **Scope and acceptance**
   Gate the normal production publisher on exact-bundle install proof and successful TestPyPI
   verification of the same filenames and digests. Reject changed files, failed staging or
-  missing evidence. Preserve the documented manual production-only route under SA545’s exact-file
-  verification and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
-  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA545, SA546, SA580.
+  missing evidence. Preserve the documented manual production-only route under its verified-candidate
+  exact-file check and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
+  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA546, SA580.
 
 - [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
   Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
@@ -803,20 +780,24 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A merged to `v90` from checkpoint `3a9e12bc`; the A1-A4 ownership criteria
-  are covered by the focused suite, lint and CLI typecheck. The task-tier CLI suite meets the
-  coverage floor and keeps four failures that reproduce on clean `v90` (apply-backups lifecycle
-  and contract-vintage fixtures). Slice B remains.
+  **Progress** Slice A is merged to `v90`; slice B is checkpoint `58d051be5` on `wt-track3`, not
+  merged, green: focused CLI, Docker-utility and Compose-replay tests (675 passed), lint and CLI
+  typecheck. The checkpoint carries the effective Compose identity binding, the apply census digest
+  handoff, the frozen launch model, teardown and inspection proofs, port selection and the wrapper
+  fallbacks. The last review stopped with two test-isolation corrections applied but not yet
+  independently reviewed.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
-  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
-  apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
-  `_steps.py`, `_development_identity.py` and their tests. **Closure criteria** (B1) apply child
-  `up` and step-13 migration validate the exact effective Compose digest the census inspected,
-  including a Compose-derived project name; (B2) `down`, `logs` and `ps` work without readable
-  image-build inputs; (B3) a stack with no fixed backend host publication skips the port probe and
-  wait instead of inventing 8000. **Resume** Read
-  `git log -1 --grep 'SA509 — close slice A'` on `wt-track3` first. The next delivery implements
-  slice B against the slice-A tree. **Audit**
+  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B
+  (checkpointed): apply/startup identity binding and wrapper resilience in `_compose_identity.py`,
+  `_runtime.py`, `_steps.py`, `_steps_docker.py`, `_development_identity.py`,
+  `development_commands.py`, `_development_up.py` and their tests.
+  **Closure criteria** (B1-B3 delivered in the checkpoint) An independent review of
+  `1ee6093dd..HEAD` confirms the frozen optional-dependency replay is daemon-free and still rejects
+  the uncorrected snapshot, and that every real-Compose test uses a controlled Compose environment
+  so an inherited selector cannot change its result. The task-tier CLI suite then matches the four
+  recorded base failures and the delta merges.
+  **Resume** Read `git log -1 58d051be5` first. The next delivery reviews `1ee6093dd..HEAD` as one
+  delta, checkpoint included. **Audit**
   `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**

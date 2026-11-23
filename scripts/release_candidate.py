@@ -25,8 +25,11 @@ Usage:
         [--manifest PATH] [--version VERSION]
     python scripts/release_candidate.py verify --repo-root PATH [--dist-dir PATH]
         --manifest PATH [--version VERSION] [--build-sdists]
+    python scripts/release_candidate.py check-sums --manifest PATH
+    python scripts/release_candidate.py stage --manifest PATH --dist-dir PATH
+        --distribution NAME --output PATH
     python scripts/release_candidate.py list --manifest PATH --dist-dir PATH
-        --kind wheel|sdist
+        --kind wheel|sdist [--distribution NAME]
 
 ``--dist-dir`` defaults to ``<REPO_ROOT>/dist``; ``write`` defaults the manifest
 to ``<REPO_ROOT>/release-candidate.json``; ``--version`` defaults to the
@@ -46,6 +49,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -174,6 +178,11 @@ def _release_inventory(
         if name not in expected:
             violations.append(f"{path.name}: distribution {name} is not in the release roster")
             continue
+        expected_prefix = canonicalize_name(name).replace("-", "_") + "-"
+        if not path.name.startswith(expected_prefix):
+            violations.append(
+                f"{path.name}: filename does not use Poetry's {expected_prefix} prefix"
+            )
         if artifact_version != version:
             violations.append(
                 f"{path.name}: filename version {artifact_version} != released {version}"
@@ -520,10 +529,119 @@ def write_manifest(
     return []
 
 
-def manifest_paths(manifest_path: Path, dist_dir: Path, kind: str) -> list[Path]:
+def manifest_paths(
+    manifest_path: Path,
+    dist_dir: Path,
+    kind: str,
+    distribution: str | None = None,
+) -> list[Path]:
     """Return the manifest's artifact paths of *kind*, in manifest order."""
     _version, entries = load_manifest(manifest_path)
-    return [dist_dir / entry.name for entry in entries if _artifact_kind(entry.name) == kind]
+    if distribution is None:
+        return [dist_dir / entry.name for entry in entries if _artifact_kind(entry.name) == kind]
+    target = canonicalize_name(distribution)
+    return [
+        dist_dir / entry.name
+        for entry in entries
+        if _artifact_kind(entry.name) == kind and _distribution_for_entry(entry, dist_dir) == target
+    ]
+
+
+def _distribution_for_entry(entry: CandidateFile, dist_dir: Path) -> str:
+    """Return the canonical distribution named by *entry*'s artifact."""
+    kind = _artifact_kind(entry.name)
+    if kind is None:
+        raise InspectionError(f"manifest entry is not a wheel or sdist: {entry.name}")
+    path = dist_dir / entry.name
+    if path.is_symlink():
+        raise InspectionError(f"manifest entry is a symlink: {path}")
+    name, _version = _artifact_identity(path, kind)
+    return canonicalize_name(name)
+
+
+def verify_sums_file(manifest_path: Path) -> list[str]:
+    """Return violations of the manifest's ``sha256sum -c`` companion."""
+    _version, entries = load_manifest(manifest_path)
+    sums_path = manifest_path.with_name(SUMS_NAME)
+    try:
+        lines = sums_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"cannot read checksum manifest {sums_path}: {exc}"]
+    violations: list[str] = []
+    seen: dict[str, str] = {}
+    for number, line in enumerate(lines, 1):
+        if not line:
+            continue
+        parts = line.split("  ", 1)
+        if len(parts) != 2:
+            violations.append(f"{sums_path.name}:{number}: expected '<sha256>  <name>'")
+            continue
+        digest, name = parts
+        if not _SHA256_RE.match(digest):
+            violations.append(f"{sums_path.name}:{number}: sha256 is not a lowercase SHA-256")
+        if not name or Path(name).name != name:
+            violations.append(f"{sums_path.name}:{number}: name is not a plain file name")
+            continue
+        if name in seen:
+            violations.append(f"{sums_path.name}:{number}: duplicate entry for {name}")
+            continue
+        seen[name] = digest
+    expected = {entry.name: entry.sha256 for entry in entries}
+    for name, digest in seen.items():
+        if name not in expected:
+            violations.append(f"{sums_path.name}: {name} is not listed in the manifest")
+        elif digest != expected[name]:
+            violations.append(
+                f"{sums_path.name}: {name} digest {digest} != manifest {expected[name]}"
+            )
+    for name in expected:
+        if name not in seen:
+            violations.append(f"{sums_path.name}: missing entry for {name}")
+    return violations
+
+
+def stage_distribution(
+    manifest_path: Path,
+    dist_dir: Path,
+    distribution: str,
+    output_dir: Path,
+) -> list[Path]:
+    """Copy one release distribution's manifest artifacts into *output_dir*."""
+    _version, entries = load_manifest(manifest_path)
+    target = canonicalize_name(distribution)
+    selected: dict[str, tuple[Path, CandidateFile]] = {}
+    for entry in entries:
+        kind = _artifact_kind(entry.name)
+        if kind is None or _distribution_for_entry(entry, dist_dir) != target:
+            continue
+        if kind in selected:
+            raise InspectionError(
+                f"manifest lists more than one {kind} for {distribution}: "
+                f"{selected[kind][1].name}, {entry.name}"
+            )
+        selected[kind] = (dist_dir / entry.name, entry)
+    missing = [kind for kind in (WHEEL_KIND, SDIST_KIND) if kind not in selected]
+    if missing:
+        raise InspectionError(f"manifest has no {' or '.join(missing)} for {distribution}")
+    if output_dir.exists():
+        if not output_dir.is_dir():
+            raise InspectionError(f"output path is not a directory: {output_dir}")
+        if any(output_dir.iterdir()):
+            raise InspectionError(f"output directory is not empty: {output_dir}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    staged: list[Path] = []
+    for kind in (WHEEL_KIND, SDIST_KIND):
+        source, entry = selected[kind]
+        if not source.is_file():
+            raise InspectionError(f"manifest entry has no file in {dist_dir}: {entry.name}")
+        if _sha256(source) != entry.sha256:
+            raise InspectionError(f"{entry.name}: SHA-256 does not match the manifest")
+        target_path = output_dir / entry.name
+        shutil.copy2(source, target_path)
+        if _sha256(target_path) != entry.sha256:
+            raise InspectionError(f"{entry.name}: staged SHA-256 does not match the manifest")
+        staged.append(target_path)
+    return staged
 
 
 def _dist_dir_for(args: argparse.Namespace, repo_root: Path) -> Path:
@@ -558,10 +676,24 @@ def _build_parser() -> argparse.ArgumentParser:
         help="build a wheel from each archived sdist with the supported backend",
     )
 
+    checksums_parser = subparsers.add_parser(
+        "check-sums", help="verify the manifest's sha256sum companion"
+    )
+    checksums_parser.add_argument("--manifest", type=Path, required=True)
+
+    stage_parser = subparsers.add_parser(
+        "stage", help="copy one distribution's manifest artifacts to a directory"
+    )
+    stage_parser.add_argument("--manifest", type=Path, required=True)
+    stage_parser.add_argument("--dist-dir", type=Path, required=True)
+    stage_parser.add_argument("--distribution", required=True)
+    stage_parser.add_argument("--output", type=Path, required=True)
+
     list_parser = subparsers.add_parser("list", help="print manifest artifact paths")
     list_parser.add_argument("--manifest", type=Path, required=True)
     list_parser.add_argument("--dist-dir", type=Path, required=True)
     list_parser.add_argument("--kind", choices=(WHEEL_KIND, SDIST_KIND), required=True)
+    list_parser.add_argument("--distribution", help="filter to one release distribution")
     return parser
 
 
@@ -578,7 +710,29 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "list":
             for path in manifest_paths(
-                Path(args.manifest).resolve(), Path(args.dist_dir).resolve(), args.kind
+                Path(args.manifest).resolve(),
+                Path(args.dist_dir).resolve(),
+                args.kind,
+                args.distribution,
+            ):
+                print(path)
+            return 0
+
+        if args.command == "check-sums":
+            manifest_path = Path(args.manifest).resolve()
+            violations = verify_sums_file(manifest_path)
+            if violations:
+                _print_violations(violations, str(manifest_path))
+                return 1
+            print(f"Checksum manifest verified: {manifest_path.with_name(SUMS_NAME)}")
+            return 0
+
+        if args.command == "stage":
+            for path in stage_distribution(
+                Path(args.manifest).resolve(),
+                Path(args.dist_dir).resolve(),
+                args.distribution,
+                Path(args.output).resolve(),
             ):
                 print(path)
             return 0

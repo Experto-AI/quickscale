@@ -44,6 +44,7 @@ class TestFacadePublicSurface:
             "compose_rest_framework",
             "correlation_id_var",
             "database_cache_table_missing",
+            "media_csp_img_sources",
             "num_proxies_for",
             "process_serves_requests",
             "redact_sensitive_text",
@@ -240,6 +241,82 @@ class TestProductionMediaBackendGuard:
                 allow_local_media=False,
                 serving=True,
             )
+
+
+class TestMediaCspImageSources:
+    """The generated image policy derives exact media origins."""
+
+    def test_relative_media_url_contributes_nothing(self) -> None:
+        assert facade.media_csp_img_sources(media_url="/media/") == ()
+
+    def test_absolute_media_url_contributes_its_origin(self) -> None:
+        assert facade.media_csp_img_sources(
+            media_url="https://media.example.com/uploads/"
+        ) == ("https://media.example.com",)
+
+    def test_public_base_url_precedes_and_deduplicates(self) -> None:
+        assert facade.media_csp_img_sources(
+            media_url="https://media.example.com/media/",
+            public_media_url="https://cdn.example.com/media",
+        ) == ("https://cdn.example.com", "https://media.example.com")
+        assert facade.media_csp_img_sources(
+            media_url="https://cdn.example.com/other/",
+            public_media_url="https://cdn.example.com/media",
+        ) == ("https://cdn.example.com",)
+
+    def test_origin_keeps_a_non_default_port_and_drops_suffixes(self) -> None:
+        assert facade.media_csp_img_sources(
+            media_url="https://user:secret@media.example.com:8443/media/?token=x#frag"
+        ) == ("https://media.example.com:8443",)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "ftp://media.example.com/media/",
+            "//media.example.com/media/",
+            "media/",
+            "",
+            None,
+        ],
+    )
+    def test_non_http_and_relative_values_are_ignored(self, value: object) -> None:
+        assert facade.media_csp_img_sources(media_url=value) == ()
+
+    def test_ipv6_literal_is_refused(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="IPv6"):
+            facade.media_csp_img_sources(
+                public_media_url="https://[2001:db8::1]:8443/media/"
+            )
+
+    def test_invalid_port_is_refused(self) -> None:
+        with pytest.raises(ImproperlyConfigured, match="invalid port"):
+            facade.media_csp_img_sources(
+                public_media_url="https://cdn.example.com:65536/media/"
+            )
+
+    def test_invalid_media_url_fallback_is_ignored(self) -> None:
+        assert (
+            facade.media_csp_img_sources(
+                media_url="https://cdn.example.com:65536/media/"
+            )
+            == ()
+        )
+        assert (
+            facade.media_csp_img_sources(media_url="https://*.example.com/media/") == ()
+        )
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "https://*.example.com/media/",
+            "https://media..example.com/uploads/",
+            "https://exa_mple.com/media/",
+            "https://bad host/media/",
+        ],
+    )
+    def test_wildcard_and_malformed_hosts_are_refused(self, value: str) -> None:
+        with pytest.raises(ImproperlyConfigured, match="exact DNS hostname"):
+            facade.media_csp_img_sources(public_media_url=value)
 
 
 class TestRetiredEnvVarRefusal:

@@ -367,16 +367,16 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   repeated dashes, trims leading/trailing dashes, and takes an optional `max_length` and an
   optional `replace` mapping applied first. `list` comma-splits a string or wraps a scalar,
   applies its nested `item_rules` to each item, drops empties, and dedupes preserving order; a
-  provider alias table is a `choice_map` item rule. `url` canonicalizes an absolute URL by
-  prepending `https://` to a scheme-less value and stripping a trailing slash;
-  `path_or_absolute_url` is the parameter-free relative-or-absolute kind of §[Module Derivation
-  Schema](module_architecture.md#module-derivation-schema): it prepends `/` to a non-rooted value that does not
-  literally start with `http`, appends `/` when absent, preserves every other byte, and resolves
-  a blank value through the owning option's declared default. An option that may hold a
-  relative path MUST NOT declare `url`, and a `pattern` declared for a `path_or_absolute_url`
-  option must admit every canonical output the kind produces — a root-leading string ending in
-  `/` with repeated slashes, query/fragment text, or embedded newlines included, or the
-  case-sensitive literal `http`-prefixed form — never an absolute-host constraint.
+  provider alias table is a `choice_map` item rule. `url` prepends `https://` to a scheme-less
+  value and strips the path's trailing slash before any query or fragment; `path_or_absolute_url`
+  is the parameter-free relative-or-absolute kind of §[Module Derivation Schema](module_architecture.md#module-derivation-schema):
+  it prepends `/` to a non-rooted value that does not literally start with `http`, appends `/` to the path
+  when absent (before any query or fragment), preserves every other byte, and resolves a blank
+  value through the owning option's declared default. An option that may hold a relative path
+  MUST NOT declare `url`, and a `pattern` declared for a `path_or_absolute_url` option must
+  admit every canonical output the kind produces — a root-leading path ending in `/` that may
+  be followed by a query and fragment, with repeated slashes or embedded newlines included, or
+  the case-sensitive literal `http`-prefixed form — never an absolute-host constraint.
 - ✅ A mutable option's `django_setting` is its only projection when the setting equals the option
   value; `derivation.option_derivations.<option>.derived_settings` is only for a setting computed
   from several options or transformed, and never repeats a setting name or a default. The

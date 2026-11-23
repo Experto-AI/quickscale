@@ -269,8 +269,11 @@ STORAGES["staticfiles"] = {  # noqa: F405
 # Media files - uploaded media must use external object storage in production.
 # The guard above refuses container-local FileSystemStorage while serving; run
 # `quickscale apply` with the storage module (S3) configured instead of
-# overriding MEDIA_ROOT here.
-# MEDIA_URL = config("MEDIA_URL", default="/media/")
+# overriding MEDIA_ROOT here. Configure a public media base through
+# quickscale.yml's storage `public_base_url` (required for S3/R2 and projected
+# as PUBLIC_MEDIA_URL); `modules.storage.media_url` is the local fallback only.
+# Do not override MEDIA_URL in this file, because base.py builds the enforcing
+# CSP image policy before this module runs.
 
 # Shared cache backend for production
 #

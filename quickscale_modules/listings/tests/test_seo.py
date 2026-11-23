@@ -58,6 +58,21 @@ class TestListingSeo:
         assert json_ld["offers"]["price"] == "250.00"
         assert json_ld["offers"]["priceCurrency"] == "USD"
 
+    def test_detail_seo_image_uses_the_public_media_base(
+        self, client, listing_factory, settings
+    ) -> None:
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        listing = listing_factory(
+            status="published",
+            featured_image="listings/images/legacy.jpg",
+        )
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.context["seo"]["image"] == (
+            "https://cdn.example.com/media/listings/images/legacy.jpg"
+        )
+
     def test_detail_json_ld_omits_offers_without_a_price(
         self, client, listing_factory
     ) -> None:

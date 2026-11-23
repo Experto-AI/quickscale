@@ -169,7 +169,11 @@ log.
 - ✅ Generated projects send a strict Content Security Policy through Django's built-in CSP
   support: `script-src 'self'` plus the hash of the dark-mode bootstrap script; `style-src`
   allows `'unsafe-inline'` (Radix injects `<style>` inside islands); extra origins come from
-  settings; under `DEBUG` the policy is report-only.
+  settings; `img-src` adds the exact origin of the effective public media base (the storage
+  adapter projects the cloud `public_base_url` as the neutral `PUBLIC_MEDIA_URL` setting, and an
+  absolute `MEDIA_URL` is the local fallback) beside `'self'` and `data:`, and a bracketed IPv6
+  public media host or an invalid port is refused because a browser cannot express it as a CSP
+  host source; under `DEBUG` the policy is report-only.
 - ✅ Alpine.js is the `@alpinejs/csp` build. Component logic lives in `Alpine.data()` components
   in JS files; attributes reference them by name.
 - ❌ Inline `<script>` other than the dark-mode bootstrap; `hx-on` handlers; JS expressions in

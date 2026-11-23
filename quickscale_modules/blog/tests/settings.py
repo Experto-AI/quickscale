@@ -109,6 +109,7 @@ DJANGO_VITE = {
 # tracked worktree. The conftest.py session fixture overrides this with
 # a pytest-managed tmp_path for proper cleanup; this is the safe fallback.
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="qs_blog_test_media_"))
 
 # Default primary key field type

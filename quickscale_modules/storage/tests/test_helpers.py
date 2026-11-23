@@ -726,12 +726,63 @@ class TestPublicUrlHelpers:
         )
         assert resolved == "https://cdn.example.com/media/blog/uploads/image.png"
 
+    def test_build_public_media_url_joins_before_query_and_fragment(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            public_base_url="https://cdn.example.com/media?x=1#f",
+            media_url="/media/",
+        )
+        assert resolved == (
+            "https://cdn.example.com/media/blog/uploads/image.png?x=1#f"
+        )
+
+    def test_build_public_media_url_keeps_a_suffix_trailing_slash(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            public_base_url="https://cdn.example.com/media?token=abc/",
+            media_url="/media/",
+        )
+        assert resolved == (
+            "https://cdn.example.com/media/blog/uploads/image.png?token=abc/"
+        )
+
+    def test_build_public_media_url_joins_absolute_media_prefix(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="https://media.example.com/uploads/",
+        )
+        assert resolved == ("https://media.example.com/uploads/blog/uploads/image.png")
+
+    def test_build_public_media_url_keeps_absolute_prefix_query_and_fragment(
+        self,
+    ) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="https://media.example.com/uploads?x=1#f",
+        )
+        assert resolved == (
+            "https://media.example.com/uploads/blog/uploads/image.png?x=1#f"
+        )
+
+    def test_build_public_media_url_keeps_relative_prefix_query_and_fragment(
+        self,
+    ) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="/media?x=1#f",
+        )
+        assert resolved == "/media/blog/uploads/image.png?x=1#f"
+
     def test_build_public_media_url_with_media_prefix(self) -> None:
         resolved = build_public_media_url(
             "blog/uploads/image.png",
             media_url="/media/",
         )
         assert resolved == "/media/blog/uploads/image.png"
+
+    def test_build_public_media_url_keeps_frozen_double_slash_prefix(self) -> None:
+        resolved = build_public_media_url("hero.png", media_url="uploads//")
+        assert resolved == "/uploads//hero.png"
 
     def test_build_public_media_url_refuses_a_blank_media_prefix(self) -> None:
         with pytest.raises(ImproperlyConfigured, match="MEDIA_URL"):

@@ -2,9 +2,10 @@
 
 Listings declares ``storage`` in ``required_modules`` (rule 5), so the required
 module is imported directly and asked only ``is_enabled()`` (rule 43); call
-sites keep their own local fallback while storage is switched off, and never
-read a storage setting.  The deletion seam is separate because a purge has to
-delete the owner-scoped objects whether storage's public surface is on or off.
+sites keep their own local fallback while storage is switched off and never
+read a storage setting.  That fallback joins through storage's public join
+service.  The deletion seam is separate because a purge has to delete the
+owner-scoped objects whether storage's public surface is on or off.
 """
 
 from __future__ import annotations
@@ -18,13 +19,27 @@ def storage_services() -> Any | None:
     The import stays lazy so listings stays importable without storage on the
     Python path, and the required module's ``is_enabled()`` is the only
     question (rule 43).  Call sites fall back to their own local behavior when
-    this returns ``None``, and never read a storage setting.
+    this returns ``None``, and never read a storage option.
     """
     import quickscale_modules_storage.services as services
 
     if not services.is_enabled():
         return None
     return services
+
+
+def build_public_media_url(stored_reference: str) -> str:
+    """Return a public media URL through storage's service, else the neutral fallback.
+
+    Storage's service resolves its own public base and media settings; while
+    storage is switched off, the fallback joins the key through storage's
+    public join service, which reads the effective media path and its authored
+    suffix, so listings reads no storage setting.
+    """
+    services = storage_services()
+    if services is not None:
+        return services.build_public_media_url(stored_reference)
+    return media_helpers().join_media_url(stored_reference)
 
 
 def media_helpers() -> Any:

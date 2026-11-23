@@ -985,7 +985,7 @@ class TestModuleWiringSpecs:
                 "storage": {
                     "backend": "s3",
                     "media_url": "/media/",
-                    "public_base_url": "",
+                    "public_base_url": "https://cdn.example.com/media",
                     "bucket_name": "assets",
                     "endpoint_url": "",
                     "region_name": "us-east-1",
@@ -1008,7 +1008,9 @@ class TestModuleWiringSpecs:
             settings["STORAGES"]["staticfiles"]["BACKEND"]
             == "whitenoise.storage.CompressedManifestStaticFilesStorage"
         )
-        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == ""
+        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == (
+            "https://cdn.example.com/media"
+        )
         assert settings["AWS_STORAGE_BUCKET_NAME"] == "assets"
         assert settings["AWS_QUERYSTRING_AUTH"] is False
 

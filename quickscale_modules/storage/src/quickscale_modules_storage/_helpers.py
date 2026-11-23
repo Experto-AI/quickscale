@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from typing import Any, Mapping
-from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ImproperlyConfigured
@@ -20,6 +19,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 from PIL import Image, UnidentifiedImageError
 
+from quickscale_modules_storage._public_url import build_public_media_url
 from quickscale_modules_storage.exceptions import StorageError
 
 
@@ -117,21 +117,6 @@ def _normalize_backend(raw_backend: str | None) -> str:
     raise ImproperlyConfigured(
         f"QS_STORAGE_BACKEND must be one of 'local', 's3', or 'r2', got {raw_backend!r}"
     )
-
-
-def _normalize_media_prefix(media_url: str) -> str:
-    cleaned = (media_url or "").strip()
-    if not cleaned:
-        raise ImproperlyConfigured("MEDIA_URL setting is required.")
-    if (
-        not cleaned.startswith("/")
-        and not cleaned.startswith("http://")
-        and not cleaned.startswith("https://")
-    ):
-        cleaned = "/" + cleaned
-    if not cleaned.endswith("/"):
-        cleaned += "/"
-    return cleaned
 
 
 def select_storage_backend(
@@ -658,44 +643,6 @@ def delete_organization_media(
         prefix,
         storage_factory=storage_factory,
     )
-
-
-def build_public_media_url(
-    stored_reference: str,
-    *,
-    request: Any | None = None,
-    public_base_url: str | None = None,
-    media_url: str,
-) -> str:
-    """Build a public media URL from a storage path or relative/absolute reference.
-
-    Rule 3: the manifest owns the media prefix's only default.  A caller
-    supplies the applied setting, and a blank value fails closed instead of
-    falling back to a code literal.
-    """
-    reference = (stored_reference or "").strip()
-    if not reference:
-        return ""
-
-    parsed = urlparse(reference)
-    if parsed.scheme and parsed.netloc:
-        return reference
-
-    if public_base_url and public_base_url.strip():
-        base = public_base_url.rstrip("/")
-        return f"{base}/{reference.lstrip('/')}"
-
-    normalized_media_url = _normalize_media_prefix(media_url)
-
-    if reference.startswith("/"):
-        relative_path = reference
-    else:
-        relative_path = f"{normalized_media_url}{reference.lstrip('/')}"
-
-    if request is not None:
-        return request.build_absolute_uri(relative_path)
-
-    return relative_path
 
 
 def _reject_oversized_pixel_budget(*, width: int, height: int) -> None:
