@@ -793,7 +793,7 @@ docstrings, prose and file names only, never behavior.
   actual migration state and run pending work only after proving the same target. If target identity
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA516.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA509, SA516.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer. **Scope and
@@ -928,7 +928,7 @@ docstrings, prose and file names only, never behavior.
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA397.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA509, SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
