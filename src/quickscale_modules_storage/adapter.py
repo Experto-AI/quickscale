@@ -80,6 +80,11 @@ def _storage_post_hook(
     and provider filtering. The manifest owns cloud-only scalar aliases.
     """
     settings = dict(spec.settings)
+    # The generated enforcing CSP reads this neutral public media base, so a
+    # core template names no module setting. It is a composite of the
+    # configured public base and the absolute MEDIA_URL fallback, which the
+    # declarative one-to-one projection cannot express (rule 12).
+    settings["PUBLIC_MEDIA_URL"] = str(resolved.public_base_url).strip()
     if resolved.backend in {"s3", "r2"}:
         settings.update(_cloud_storage_settings(resolved))
 

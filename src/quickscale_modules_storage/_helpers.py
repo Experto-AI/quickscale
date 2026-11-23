@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from typing import Any, Mapping
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ImproperlyConfigured
@@ -660,6 +660,15 @@ def delete_organization_media(
     )
 
 
+def _join_media_reference(base: str, reference: str) -> str:
+    """Join *reference* into *base*'s path, before any query or fragment."""
+    parsed = urlsplit(base.strip())
+    path = f"{parsed.path.rstrip('/')}/{reference.lstrip('/')}"
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment)
+    )
+
+
 def build_public_media_url(
     stored_reference: str,
     *,
@@ -682,13 +691,14 @@ def build_public_media_url(
         return reference
 
     if public_base_url and public_base_url.strip():
-        base = public_base_url.rstrip("/")
-        return f"{base}/{reference.lstrip('/')}"
+        return _join_media_reference(public_base_url, reference)
 
     normalized_media_url = _normalize_media_prefix(media_url)
 
     if reference.startswith("/"):
         relative_path = reference
+    elif "://" in normalized_media_url:
+        return _join_media_reference(normalized_media_url, reference)
     else:
         relative_path = f"{normalized_media_url}{reference.lstrip('/')}"
 
