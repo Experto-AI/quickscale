@@ -287,7 +287,7 @@ Next ready work: SA547 (Track 2)
 | 1 | SA579 | no: SA500, SA513, SA506 | yes | task tier | after review, serialized queue | SA500, SA513, SA506 |
 | 2 | SA547 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
