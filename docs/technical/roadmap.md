@@ -168,12 +168,11 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA506 | Keep deploy on the settled project snapshot | 1 | — | Required |
-| SA509 | Resolve effective Compose service and namespace once | 3 | — | Required |
-| SA499 | Make website-migration verification own its Compose project | 4 | SA509 | Required |
+| SA499 | Make website-migration verification own its Compose project | 4 | — | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 4 | — | Required |
 | SA516 | Use the shared schema authority in native development | 3 | — | Required |
-| SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA509, SA516 | Required |
+| SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513, SA506 | Required |
@@ -203,7 +202,7 @@ operation or failed release proof that requires early delivery.
 | SA549 | Derive the generated core floor from the released version | 1 | SA397 | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | SA397 | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | SA397 | Optional |
-| SA558 | Normalize child failures and preserve their diagnostics | 3 | SA516, SA509, SA397 | Optional |
+| SA558 | Normalize child failures and preserve their diagnostics | 3 | SA516, SA397 | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507, SA397 | Optional |
 | SA560 | Describe the shipped starter and migration boundaries | 1 | SA397 | Optional |
 | SA561 | Print the selected desired config in plan guidance | 3 | SA510, SA397 | Optional |
@@ -269,14 +268,14 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA506 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA509 → SA516 → SA511 → SA512 → SA513 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA516 → SA511 → SA512 → SA513 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA506 → SA579 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► QST9 → SA581 … SA536
-Track 3: SA509 → SA516 … SA513 ► — ► SA475 → SA482 … SA578
+Track 3: SA516 → SA511 … SA513 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
 Next ready work: none ready
 ```
@@ -285,10 +284,10 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
 | 2 | SA577 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: resume note 7804e7937 | task tier | after a clean review of v90..HEAD, serialized queue | — |
+| 3 | SA516 | in progress in `quickscale-wt-track3` (SA509) | yes | task tier | after review, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's five slots to SA513; Track 1 delivers SA506
+The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 meanwhile. Track 4 holds the migration-verification tooling before release. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
@@ -334,8 +333,8 @@ remain verification scope with SA476 as applicable.
   the deploy command and consumes the delivered admission owner. Before release, Track 4 owns SA510 and the
   SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior.
-- Cross-track files follow explicit edges. SA509 is in progress with a blocked delta, and SA499 and SA511 consume its
-  Compose identity. SA579 consumes the island-output ownership inventory and the
+- Cross-track files follow explicit edges. SA509 delivers the effective Compose identity; SA499 and SA511 consume it.
+  SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
   SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
@@ -725,33 +724,7 @@ docstrings, prose and file names only, never behavior.
 
 #### Migration-bound audit work
 
-- [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
-  Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A is merged to `v90`; slice B1 is checkpoint `7804e7937` on `wt-track3`, not
-  merged, green: lint, CLI typecheck, focused CLI, Docker-utility and Compose-replay tests (362
-  passed) and the selector-contaminated reruns. The checkpoint carries the effective Compose
-  identity binding, the apply census digest handoff, the frozen launch model with the orphan and
-  env-file selectors stripped, explicit-unset entries preserved, teardown and inspection proofs,
-  port selection and the wrapper fallbacks. The last review stopped on the fallback teardown
-  model-load failure and the readable teardown network cleanup.
-  **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
-  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B1
-  (checkpointed): apply/startup identity binding and wrapper resilience in `_compose_identity.py`,
-  `_runtime.py`, `_steps.py`, `_steps_docker.py`, `_development_identity.py`,
-  `development_commands.py`, `_development_up.py` and their tests. B2 (pending, depends on B1): the
-  whole-delta review and merge.
-  **Closure criteria** B1: a fallback model-load failure never falls back to name-only teardown; a
-  valid model stops only its declared services, an empty model stops nothing, and a failed replay
-  never stops undeclared containers. Readable teardown keeps its existing network cleanup with a
-  real resolved model. The audit index evidence separates census resolution, child digest
-  validation and the launch name pin. The frozen optional-dependency replay stays daemon-free and
-  rejects the uncorrected snapshot, and every real-Compose test keeps a controlled Compose
-  environment. B2: the `v90..HEAD` review confirms those criteria and the task-tier CLI suite
-  matches the four recorded base failures; then the delta merges.
-  **Resume** Read `git log -1 7804e7937` first. The next delivery finishes slice B1 and reviews
-  its correction delta; slice B2 then reviews `v90..HEAD` as one delta, checkpoint included, and
-  merges. **Audit**
-  `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
+- [x] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/development_commands.py` and native command examples. **Scope
@@ -768,7 +741,7 @@ docstrings, prose and file names only, never behavior.
   actual migration state and run pending work only after proving the same target. If target identity
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA509, SA516.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA516.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer. **Scope and
@@ -901,7 +874,7 @@ docstrings, prose and file names only, never behavior.
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA509, SA397.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
@@ -990,7 +963,7 @@ docstrings, prose and file names only, never behavior.
   `quickscale_devtools/src/quickscale_devtools/website_migration/execution_verification.py`. **Scope and acceptance** Use the effective identity contract with an
   explicitly isolated verification project. Prove cleanup only affects resources created by the same
   run and preserves a same-basename checkout. Refuse ambiguous cleanup.
-  **Audit** `website-migration-compose-project-collision`. **Dependencies** SA509.
+  **Audit** `website-migration-compose-project-collision`. **Dependencies** —.
 
 - [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py` and `quickscale_devtools/src/quickscale_devtools/website_migration/execution.py`. **Scope and

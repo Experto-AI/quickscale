@@ -66,11 +66,20 @@ def _identity(
             "static_volume": ComposeVolumeIdentity(f"{project_name}_static_volume"),
             "media_volume": ComposeVolumeIdentity(f"{project_name}_media_volume"),
         }
+    model = json.dumps(
+        {
+            "name": project_name,
+            "services": {"backend": {}},
+            "networks": {"default": {"name": f"{project_name}_default"}},
+        }
+    )
     return ComposeIdentity(
         project_name,
         Path("/project"),
         {"backend": ComposeServiceIdentity("backend", f"{project_name}_backend")},
         volumes,
+        "",
+        model,
     )
 
 
@@ -1411,13 +1420,17 @@ class TestComposeDown:
         assert helper.compose_down_calls == [(tmp_path, helper.identity)]
 
     def test_compose_down_pins_the_resolved_project(self, tmp_path, monkeypatch):
-        """Teardown addresses the same project the caller inspected."""
+        """Teardown addresses the same project and model the caller inspected."""
         from quickscale_cli.utils import docker_utils
 
         calls: list[list[str]] = []
+        inputs: list[object] = []
+        environments: list[dict[str, str]] = []
 
         def _run(cmd, **kwargs):
             calls.append(cmd)
+            inputs.append(kwargs.get("input"))
+            environments.append(kwargs.get("env") or {})
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         monkeypatch.setattr(
@@ -1434,10 +1447,15 @@ class TestComposeDown:
                 "compose",
                 "--project-name",
                 "renamed-checkout",
+                "-f",
+                "-",
                 "down",
-                "--remove-orphans",
             ]
         ]
+        assert inputs == [identity.config_json]
+        assert environments[0]["COMPOSE_DISABLE_ENV_FILE"] == "1"
+        assert "COMPOSE_REMOVE_ORPHANS" not in environments[0]
+        assert "COMPOSE_ENV_FILES" not in environments[0]
 
     def test_compose_down_reports_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
@@ -1453,8 +1471,10 @@ class TestComposeDown:
             lambda: ["docker", "compose"],
         )
         monkeypatch.setattr(docker_utils.subprocess, "run", _run)
-        assert docker_utils.compose_down(tmp_path) is False
-        assert calls == [["docker", "compose", "down", "--remove-orphans"]]
+        assert docker_utils.compose_down(tmp_path, identity=_identity()) is False
+        assert calls == [
+            ["docker", "compose", "--project-name", "test87", "-f", "-", "down"]
+        ]
 
     def test_compose_down_timeout_is_reported_as_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
@@ -1471,7 +1491,7 @@ class TestComposeDown:
             ),
         )
 
-        assert docker_utils.compose_down(tmp_path) is False
+        assert docker_utils.compose_down(tmp_path, identity=_identity()) is False
 
     def test_compose_down_without_plugin_is_not_fatal(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
@@ -1483,4 +1503,20 @@ class TestComposeDown:
             "quickscale_cli.utils._compose_volumes.get_docker_compose_command",
             _missing,
         )
+        assert docker_utils.compose_down(tmp_path, identity=_identity()) is False
+
+    def test_compose_down_refuses_a_missing_model(self, tmp_path, monkeypatch):
+        """A model-load failure never falls back to the ambient files."""
+        from quickscale_cli.utils import docker_utils
+
+        def _fail(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("compose must not run without a model")
+
+        monkeypatch.setattr(docker_utils.subprocess, "run", _fail)
         assert docker_utils.compose_down(tmp_path) is False
+        assert (
+            docker_utils.compose_down(
+                tmp_path, identity=ComposeIdentity("test87", tmp_path, {})
+            )
+            is False
+        )

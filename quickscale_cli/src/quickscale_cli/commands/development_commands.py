@@ -46,7 +46,6 @@ from quickscale_cli.utils.project_manager import (
     ProjectContainerNotFoundError,
 )
 from quickscale_cli.commands._development_identity import (
-    IMAGE_INPUTS_UNREADABLE_ENV_VAR,
     _backend_compose_environment as _backend_compose_environment,
     _prove_compose_identity as _prove_compose_identity,
     _port_owned_by_running_project as _port_owned_by_running_project,
@@ -415,34 +414,39 @@ def down(volumes: bool) -> None:
             volume_pairs = inspected
             volume_project = identity.project_name
 
-        port: int | None
-        if identity is None:
-            port = effective_backend_port(None)
-        else:
-            port = backend_host_port(identity)
+        # Teardown requires the effective model this invocation resolved.
+        # Without it Compose would read whatever inputs are present now, which
+        # is a name-only teardown of the project namespace: a changed or
+        # unreadable model must not stop containers this invocation did not
+        # inspect.
+        if identity is None or not identity.config_json:
+            click.secho(
+                "❌ Error: Could not resolve this project's effective Compose "
+                "model; refusing to run a name-only teardown.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Run 'docker compose config' in the project directory, fix "
+                "the reported error, and retry 'quickscale down'.",
+                err=True,
+            )
+            sys.exit(1)
+
+        port = backend_host_port(identity)
         cmd = list(compose_cmd)
-        compose_project = (
-            identity.project_name
-            if identity is not None
-            else _validated_verifier_compose_project()
-        )
-        if compose_project:
-            cmd.extend(["--project-name", compose_project])
-        frozen_model = (
-            identity.config_json
-            if identity is not None and identity.config_json
-            else None
-        )
-        if frozen_model is not None:
-            cmd.extend(["-f", "-"])
-        cmd.append("down")
-        if environment.get(IMAGE_INPUTS_UNREADABLE_ENV_VAR) != "1":
-            # The unreadable-input fallback proves the project namespace but
-            # not the complete service set, so it must not remove containers
-            # for services absent from the resolved model.
-            cmd.append("--remove-orphans")
+        if identity.project_name:
+            cmd.extend(["--project-name", identity.project_name])
+        cmd.extend(["-f", "-", "down"])
+        # A frozen model omits services behind inactive profiles.  Compose
+        # cannot distinguish those from removed services, so teardown stops
+        # only the model's declared services; `down` still removes the model's
+        # networks.  Strip the selectors a caller could otherwise use to ask
+        # Compose for a different model or a broader removal.
         down_environment = dict(environment)
+        down_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
         down_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
+        down_environment.pop("COMPOSE_ENV_FILES", None)
 
         if volumes:
             current = resolve_compose_identity(
@@ -472,7 +476,7 @@ def down(volumes: bool) -> None:
             check=True,
             text=True,
             env=down_environment,
-            input=frozen_model,
+            input=identity.config_json,
         )  # noqa: S603 - fixed argv list, shell disabled
 
         if volume_project is not None:

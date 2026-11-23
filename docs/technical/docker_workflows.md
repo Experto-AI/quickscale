@@ -137,6 +137,12 @@ only volumes whose project, logical-volume and physical-name labels are proven;
 it refuses when that census cannot be read or the identity is unresolved. Raw
 `docker compose down -v` has no such ownership check.
 
+`quickscale down` resolves the effective Compose model once and stops only that
+model's declared services; Compose still removes the model's networks. It never
+asks Compose to remove orphans or to re-read the inputs mid-teardown. When the
+model cannot be resolved, `quickscale down` refuses before touching Docker
+instead of falling back to a name-only teardown.
+
 `quickscale down` waits only for a fixed backend host port the effective Compose
 model publishes. A stack that publishes no fixed backend host port (including one
 that requests only a dynamic host port) skips that wait; `quickscale up` skips the
@@ -289,7 +295,9 @@ startup produces this refusal.
 
 **Solution**: Re-run `quickscale apply` without changing the Compose inputs. An
 established project's stack re-uses its existing volumes and skips the census.
-See [Starting Services Manually](#starting-services-manually) for the same
+The stale-volume cleanup releases containers from the same resolved model
+before removing the proven volumes; it never runs a name-only teardown. See
+[Starting Services Manually](#starting-services-manually) for the same
 frozen-launch rule on a manual `quickscale up`.
 
 The frozen startup disables the project `.env` so a late edit cannot change the
@@ -297,6 +305,17 @@ launched model. A launch-only setting Compose does not serialize in its
 `config` output (for example `DOCKER_DEFAULT_PLATFORM`) must come from the
 process environment; a value set only in `.env` is outside the frozen startup's
 checked contract.
+
+---
+
+### "Could not resolve this project's effective Compose model"
+
+**Cause**: `quickscale down` resolves the same effective Compose model that
+startup uses. When `docker compose config` fails, it cannot prove which services
+the project owns.
+
+**Solution**: Run `docker compose config` in the project directory, fix the
+reported input error, then retry `quickscale down`.
 
 ---
 

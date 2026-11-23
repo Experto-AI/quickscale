@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+import os
 import subprocess
 
 from pathlib import Path
@@ -191,29 +192,35 @@ def compose_down(
     identity: ComposeIdentity | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> bool:
-    """Stop and remove this project's Compose containers (volumes untouched).
+    """Stop this project's Compose containers (volumes untouched).
 
     Containers left behind by an earlier project of the same name keep its
     volumes attached, so they must be released before the volumes can be
-    removed.  When *identity* is supplied, ``--project-name`` pins the
-    teardown to the same Compose project the caller resolved.  Returns True
-    when Compose reports success.
+    removed.  Teardown consumes the same resolved model the caller inspected:
+    a missing model is refused instead of falling back to the ambient files,
+    and the frozen model is replayed on stdin so only its declared services
+    stop.  Returns True when Compose reports success.
     """
+    if identity is None or not identity.config_json:
+        return False
     try:
         compose_cmd = get_docker_compose_command()
     except DockerComposePluginRequiredError:
         return False
 
     command = list(compose_cmd)
-    if identity is not None:
-        command.extend(["--project-name", identity.project_name])
-    command.extend(["down", "--remove-orphans"])
+    command.extend(["--project-name", identity.project_name, "-f", "-", "down"])
+    child_environment = dict(os.environ if environment is None else environment)
+    child_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    child_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
+    child_environment.pop("COMPOSE_ENV_FILES", None)
 
     try:
         result = subprocess.run(  # noqa: S603 - caller-supplied argv, shell never enabled
             command,
             cwd=project_path,
-            env=dict(environment) if environment is not None else None,
+            env=child_environment,
+            input=identity.config_json,
             capture_output=True,
             text=True,
             check=False,
