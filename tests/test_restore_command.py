@@ -746,6 +746,126 @@ class TestBackupsRestoreCommand:
         assert "db disconnect" not in rendered
         assert "failed status could not be recorded" in stderr.getvalue()
 
+    def test_command_preserves_the_safe_primary_error_when_refresh_fails(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A real refresh failure keeps the safe primary error and warning."""
+        from django.db import DatabaseError
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.restore_started_at = (
+            postgresql_backup_artifact.created_at
+        )
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_error",
+                "restore_started_at",
+                "updated_at",
+            ]
+        )
+        failing = MagicMock(
+            side_effect=BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            )
+        )
+        stderr = StringIO()
+        raw_error = "refresh exploded postgresql://backup:pa'ss-s3cr3t@db/app"
+
+        with (
+            patch.dict(
+                "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+                {"restore_backup": failing},
+            ),
+            patch.object(
+                BackupArtifact,
+                "refresh_from_db",
+                side_effect=DatabaseError(raw_error),
+            ),
+        ):
+            with pytest.raises(CommandError) as caught:
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    stdout=StringIO(),
+                    stderr=stderr,
+                )
+
+        message = str(caught.value)
+        assert "Command failed: pg_restore" in message
+        assert "raw diagnostics are withheld" in message
+        rendered = "".join(traceback.format_exception(caught.value))
+        assert "refresh exploded" not in rendered
+        assert "s3cr3t" not in rendered
+        assert "failed status could not be recorded" in stderr.getvalue()
+        assert "refresh exploded" not in stderr.getvalue()
+
+    def test_command_preserves_the_safe_primary_error_when_the_failed_save_fails(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A real FAILED-status save failure keeps the safe primary error."""
+        from django.db import DatabaseError
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.restore_started_at = (
+            postgresql_backup_artifact.created_at
+        )
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_error",
+                "restore_started_at",
+                "updated_at",
+            ]
+        )
+        failing = MagicMock(
+            side_effect=BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            )
+        )
+        stderr = StringIO()
+        raw_error = "save exploded secret-rowan-value"
+
+        with (
+            patch.dict(
+                "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+                {"restore_backup": failing},
+            ),
+            patch.object(
+                BackupArtifact,
+                "save",
+                side_effect=DatabaseError(raw_error),
+            ),
+        ):
+            with pytest.raises(CommandError) as caught:
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    stdout=StringIO(),
+                    stderr=stderr,
+                )
+
+        message = str(caught.value)
+        assert "Command failed: pg_restore" in message
+        assert "raw diagnostics are withheld" in message
+        rendered = "".join(traceback.format_exception(caught.value))
+        assert "save exploded" not in rendered
+        assert "rowan" not in rendered
+        assert "failed status could not be recorded" in stderr.getvalue()
+        assert "save exploded" not in stderr.getvalue()
+
     def test_command_keeps_restore_warnings_alongside_the_lifecycle_warning(
         self,
         postgresql_backup_artifact: BackupArtifact,

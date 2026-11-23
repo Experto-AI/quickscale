@@ -589,6 +589,27 @@ class TestBackupLifecycle:
         ):
             assert stat.S_IMODE((snapshot_root / sidecar_name).stat().st_mode) == 0o600
 
+    def test_create_backup_preserves_the_unapplied_migration_refusal(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The real capture wrapper keeps the classified preflight refusal."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        monkeypatch.setattr(
+            "quickscale_core.dr_engine._metadata._pending_migration_labels",
+            lambda _connection: ["app.0001"],
+        )
+
+        with pytest.raises(
+            BackupConfigurationError,
+            match="unapplied migrations: app.0001",
+        ):
+            create_backup(initiated_by=superuser, trigger="manual")
+
     @override_settings(
         QS_STORAGE_BACKEND="s3",
         AWS_STORAGE_BUCKET_NAME="media-bucket",
