@@ -432,6 +432,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   run the task-tier CLI suite, the quality gate and the roadmap/quality checks.
   **Resume** Read `git log -1 a55262c15` first. The next delivery reviews `deff81112..HEAD` as one
   delta, checkpoint included.
+  **Merge** `v90` first. Expect a `docs/others/coherence-audit.md` conflict: keep both resolutions
+  (SA509's Compose identity and this task's update-journal recheck), drop both slugs from the open
+  hand-off lists, and keep both 2026-11-23 reconciliation-log rows.
 
 - [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
   Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
