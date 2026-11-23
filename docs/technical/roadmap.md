@@ -296,7 +296,7 @@ Next ready work: SA516 (Track 3)
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
 | 2 | SA577 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
