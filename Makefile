@@ -52,10 +52,10 @@
 #                             BASELINE=1 migrates an existing plan + apply recipient in place instead of regenerating it
 #   make build                - Build every coordinated-release distribution (roster order)
 #   make build-core           - Build the quickscale_core wheel through the one shared core-build step
-#   make publish-build        - Build packages only (no publish)
-#   make publish-test         - Publish to TestPyPI
-#   make publish-prod         - Publish to production PyPI
-#   make publish-full         - Publish to TestPyPI then PyPI
+#   make publish-build        - Build one release candidate (no publish)
+#   make publish-test         - Build/verify/smoke one candidate, publish to TestPyPI
+#   make publish-prod         - Build/verify/smoke one candidate, publish to PyPI
+#   make publish-full         - Build/verify/smoke one candidate, TestPyPI then PyPI
 #   make publish-module       - Publish module to split branch (MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha>)
 #   make publish-modules      - Publish every outdated module, each against its own freshly observed remote SHA
 #   make seal-module          - Seal one split-branch tag (MODULE=<name> VERSION=<version>)
@@ -344,10 +344,10 @@ help:
 	@echo "Build & Publish:"
 	@echo "  make build                - Build every coordinated-release distribution (roster order)"
 	@echo "  make build-core           - Build the quickscale_core wheel through the one shared core-build step"
-	@echo "  make publish-build        - Build packages only (no publish)"
-	@echo "  make publish-test         - Publish to TestPyPI"
-	@echo "  make publish-prod         - Publish to production PyPI"
-	@echo "  make publish-full         - Publish TestPyPI → verify → PyPI"
+	@echo "  make publish-build        - Build one release candidate (no publish)"
+	@echo "  make publish-test         - Build/verify/smoke one candidate, publish to TestPyPI"
+	@echo "  make publish-prod         - Build/verify/smoke one candidate, publish to production PyPI"
+	@echo "  make publish-full         - Build/verify/smoke one candidate, publish TestPyPI, confirm, PyPI"
 	@echo "  make publish-module MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha> - Publish module to split branch"
 	@echo "  make publish-modules      - Publish every outdated module, each against its own freshly observed remote SHA"
 	@echo "  make publish-module-status - Show split-branch status for all modules"
@@ -1606,19 +1606,22 @@ build:
 			(cd "$$package" && poetry build); fi; done  # non-core wheel build
 	@echo "✅ Build complete! See dist/ in each package."
 
-# Build packages only (no upload)
+# Build one release candidate (no upload).  The candidate lives in
+# dist/ with release-candidate.json and release-candidate.sha256; per-package
+# dist/ directories are build inputs only and are never reused as publication
+# evidence.  Pass a supplied candidate to the script directly with --manifest.
 publish-build:
 	@scripts/publish.sh build
 
-# Publish to TestPyPI
+# Build/verify a candidate, smoke its exact files, then publish to TestPyPI
 publish-test:
 	@scripts/publish.sh test
 
-# Publish to production PyPI
+# Build/verify a candidate, smoke its exact files, then publish to production PyPI
 publish-prod:
 	@scripts/publish.sh prod
 
-# Publish to TestPyPI, verify, then production PyPI
+# Build/verify a candidate once, smoke it, then publish TestPyPI, confirm, PyPI
 publish-full:
 	@scripts/publish.sh full
 
@@ -1672,9 +1675,11 @@ seal-status:
 	@if [ "$(origin VERSION)" != "command line" ] || [ -z "$(VERSION)" ]; then echo "Error: VERSION is required explicitly (e.g. make seal-status VERSION=0.87.0)"; exit 1; fi
 	@scripts/publish_module.sh --status --version $(VERSION)
 
-# Clean build artifacts, including every coordinated-release distribution.
+# Clean build artifacts, including every coordinated-release distribution and
+# the root release candidate that manual publication consumes.
 clean:
 	@set -e; for package in $(WS_RELEASE_DIRS); do rm -rf "$$package/dist/"; done
+	rm -rf dist/ release-candidate.json release-candidate.sha256
 	rm -rf .pytest_cache/ .mypy_cache/ .ruff_cache/
 	rm -rf htmlcov/ htmlcov_*/ .coverage coverage.json
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

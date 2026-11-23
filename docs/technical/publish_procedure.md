@@ -122,15 +122,31 @@ The generated-project proof is non-skippable: acceptance is **one pass, zero ski
       `^- v?X.Y.Z\b` and uses that single line as the GitHub Release body**, so it must read as a
       published release before the tag is pushed (see [Phase 6](#phase-6--publish)).
 
-Both the hosted publish workflow and the manual `scripts/publish.sh` path stage dependency metadata
-through `scripts/prepare_publish.py`, which derives every coordinated-sibling rewrite from
-`scripts/gate_registry.json`. The hosted workflow builds one candidate in an unprivileged job: one
-wheel and one sdist per coordinated release distribution, then
+Both the hosted publish workflow and the manual `scripts/publish.sh` path use one release-candidate
+contract. Dependency metadata is staged through `scripts/prepare_publish.py`, which derives every
+coordinated-sibling rewrite from `scripts/gate_registry.json`. The hosted workflow builds one
+candidate in an unprivileged job: one wheel and one sdist per coordinated release distribution, then
 `scripts/release_candidate.py write` records each file's name, size and SHA-256 digest in
 `release-candidate.json` beside a `sha256sum -c` compatible `release-candidate.sha256`. An isolated
 install job verifies that manifest, builds a wheel from each archived sdist, installs exactly the
 wheels the manifest lists, and runs the installed-artifact smoke probes; the publish jobs verify the
-checksum file and consume only that verified artifact. A locally built candidate can be checked with
+checksum file and consume only that verified artifact.
+
+The manual path follows the same rule. `scripts/publish.sh build` writes a fresh candidate in `dist/`
+with `release-candidate.json` and `release-candidate.sha256`. `scripts/publish.sh test|prod|full`
+either builds that fresh candidate or consumes an explicitly supplied verified candidate
+(`--manifest PATH --dist-dir PATH`); in both cases it verifies the manifest and its checksum
+companion, runs the same candidate-mode installed smoke, and publishes only the manifest-listed
+wheel and sdist for each distribution. It never reuses leftover per-package `dist/` contents as
+publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
+concurrent rebuild cannot change what either index receives, and the candidate is verified again
+immediately before upload. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
+project environment, Poetry's own interpreter, or `python3`; if none imports `packaging` and
+`poetry-core` within the project's Python range, the path provisions a temporary smoke venv with
+those packages and fails closed only when no compatible provisioning route is available. A retry
+reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
+present, so those files remain the earlier index uploads and exact-byte reconciliation of an
+already-present file is a separate publication check. A locally built candidate can be checked with
 `poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
 coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
@@ -531,13 +547,15 @@ separate promotion gate makes that verification block PyPI.
 
 Do **not** also run `make publish-prod` / `scripts/publish.sh prod`. That is a separate manual
 upload path for out-of-band situations; running both double-publishes the same version. Pick the tag
-push.
+push. The manual path now builds or consumes one verified candidate and smokes that exact bundle
+before uploading; pass `--manifest PATH --dist-dir PATH` to use a candidate produced and verified
+elsewhere. It still must not be combined with the tag push for the same version.
 
-If the manual `scripts/publish.sh` path is interrupted or fails, it restores every prepared
-`pyproject.toml` from its `.backup` sibling before exiting. When that restore fails, the backup
-remains in place as recovery evidence; `scripts/prepare_publish.py restore` is the explicit recovery
-step, and a later prepare refuses to overwrite a backup that matches neither the original file nor
-its prepared form.
+If the manual `scripts/publish.sh` path is interrupted or fails during a fresh build, it restores
+every prepared `pyproject.toml` from its `.backup` sibling before exiting. When that restore fails,
+the backup remains in place as recovery evidence; `scripts/prepare_publish.py restore` is the
+explicit recovery step, and a later prepare refuses to overwrite a backup that matches neither the
+original file nor its prepared form.
 
 After this point the version is spent: a published release can be yanked, never recalled, and a
 defect costs a new version.
