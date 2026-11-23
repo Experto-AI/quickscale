@@ -67,11 +67,15 @@ def _call_adapter(
     off process argv (SA31).
     """
     args_json = json.dumps(kwargs, default=str)
+    try:
+        container_name = _project_manager.get_backend_container_name()
+    except _project_manager.ProjectContainerNotFoundError as error:
+        raise click.ClickException(str(error)) from error
     docker_command = [
         "docker",
         "exec",
         "-i",
-        _project_manager.get_backend_container_name(),
+        container_name,
         "python",
         "manage.py",
         "quickscale_backups_dr_adapter_call",
@@ -219,10 +223,14 @@ def _load_source_live_variables(context: DisasterRecoveryContext) -> dict[str, s
     if context.route.source_kind == "railway":
         return context.source_runtime_variables
 
+    try:
+        container_name = _project_manager.get_backend_container_name()
+    except _project_manager.ProjectContainerNotFoundError as ownership_error:
+        raise click.ClickException(str(ownership_error)) from ownership_error
     docker_command = [
         "docker",
         "exec",
-        _project_manager.get_backend_container_name(),
+        container_name,
         "env",
     ]
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled

@@ -7,8 +7,11 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import click
@@ -127,46 +130,111 @@ def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
     return not ctx.had_existing_state
 
 
+@dataclass(frozen=True, slots=True)
+class StaleVolumePreflight:
+    """Result of the pre-start volume census.
+
+    ``identity`` and ``fingerprint`` are carried into the child ``up`` launch
+    so the checked Compose model, not a fresh re-read, starts the stack.
+    """
+
+    safe: bool
+    identity: _docker_utils.ComposeIdentity | None = None
+    fingerprint: str | None = None
+    environment: Mapping[str, str] | None = None
+
+
 def _preflight_stale_docker_volumes(
     project_path: Path,
     *,
     non_interactive: bool = False,
-) -> bool:
+) -> StaleVolumePreflight:
     """Handle leftover Compose volumes before a new project starts Docker.
 
-    Compose names volumes after the project directory, so a freshly generated
-    project reuses any volume left behind by an earlier project of the same
-    name.  The stale database still carries that project's migration history,
-    and Django then aborts with ``InconsistentMigrationHistory`` — an error
-    that says nothing about the real cause.  Detect it first and let the
-    operator remove the leftovers; non-interactive mode takes the prompt's
-    declared default, which removes them.
+    Compose names volumes after its effective project name, so a freshly
+    generated project whose resolved namespace matches an earlier project
+    reuses that project's volumes.  The stale database still carries its
+    migration history, and Django then aborts with
+    ``InconsistentMigrationHistory`` — an error that says nothing about the
+    real cause.  Detect it first and let the operator remove the leftovers;
+    non-interactive mode takes the prompt's declared default, which removes
+    them.
 
     Returns:
-        True when it is safe to continue, False when the operator declined
-        and the apply should stop.
+        A result whose ``safe`` flag is True when it is safe to continue and
+        False when the operator declined, the census failed, or the model
+        cannot be resolved.
     """
-    stale_volumes = _docker_utils.find_stale_project_volumes(project_path)
+    try:
+        environment = _docker_utils.build_backend_compose_environment(project_path)
+    except (_docker_utils.BackendImageIdentityError, ValueError) as error:
+        click.secho(
+            f"❌ Error: Could not build this project's Docker identity: {error}",
+            fg="red",
+            err=True,
+        )
+        return StaleVolumePreflight(False)
+
+    identity = _docker_utils.resolve_compose_identity(
+        project_path,
+        environment=environment,
+    )
+    if identity is None:
+        if _docker_utils.compose_project_present(project_path):
+            click.secho(
+                "❌ Error: Could not resolve this project's effective Compose "
+                "configuration.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Run 'docker compose config' in the project directory, fix "
+                "the reported error, then re-run 'quickscale apply'.  Docker "
+                "startup is refused until the volume namespace can be checked.",
+                err=True,
+            )
+            return StaleVolumePreflight(False)
+        return StaleVolumePreflight(True)
+
+    fingerprint = identity.config_digest
+    stale_volumes = _docker_utils.find_stale_project_volumes(
+        project_path,
+        identity=identity,
+    )
+    if stale_volumes is None:
+        click.secho(
+            "❌ Error: Could not inspect this project's Docker volumes.",
+            fg="red",
+            err=True,
+        )
+        click.echo(
+            "💡 Make sure Docker is running, then re-run 'quickscale apply'. "
+            "Docker startup is refused until the volume namespace can be "
+            "checked.",
+            err=True,
+        )
+        return StaleVolumePreflight(False)
     if not stale_volumes:
-        return True
+        return StaleVolumePreflight(True, identity, fingerprint, environment)
 
     click.echo("")
     click.secho(
-        "⚠️  Leftover Docker volumes found for this project name",
+        "⚠️  Leftover Docker volumes found for this Compose project",
         fg="yellow",
         bold=True,
     )
-    for volume in stale_volumes:
-        click.echo(f"  • {volume}")
+    for _logical_key, physical_name in stale_volumes:
+        click.echo(f"  • {physical_name}")
     click.echo(
-        "\nThis project was just generated, so these volumes belong to an "
-        "earlier\nproject that used the same directory name.  Starting on top "
-        "of that old\ndatabase makes migrations fail with "
-        "'InconsistentMigrationHistory'."
+        "\nThis project was just generated, so these volumes predate its "
+        "first\nstart.  Compose names volumes after the project namespace "
+        "(the directory\nname by default), so an earlier project with the "
+        "same namespace left\nthem behind.  Starting on top of that old "
+        "database makes migrations fail\nwith 'InconsistentMigrationHistory'."
     )
 
     if _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS:
-        return True
+        return StaleVolumePreflight(True, identity, fingerprint, environment)
 
     click.echo("")
     if not _interaction.confirm(
@@ -180,16 +248,42 @@ def _preflight_stale_docker_volumes(
             fg="yellow",
         )
         click.echo(
-            "💡 Remove them yourself and re-run 'quickscale apply':\n"
-            f"   docker volume rm {' '.join(stale_volumes)}"
+            "💡 Keep Docker available and run 'quickscale down --volumes'; it\n"
+            "   removes only volumes whose Compose project, logical key and\n"
+            "   physical name are proven, then re-run 'quickscale apply'."
         )
-        return False
+        return StaleVolumePreflight(False)
+
+    current_identity = _docker_utils.resolve_compose_identity(
+        project_path,
+        environment=environment,
+    )
+    if current_identity is None or current_identity.config_digest != fingerprint:
+        click.secho(
+            "❌ Error: Compose inputs changed while the volume prompt was open.",
+            fg="red",
+            err=True,
+        )
+        click.echo(
+            "💡 Re-run 'quickscale apply' so removal and startup use the same "
+            "Compose model.",
+            err=True,
+        )
+        return StaleVolumePreflight(False)
 
     # Containers left over from the earlier project keep its volumes
-    # attached; release them first so removal can succeed.
-    _docker_utils.compose_down(project_path)
+    # attached; release them first so removal can succeed.  Both steps use
+    # the identity and environment resolved above.
+    _docker_utils.compose_down(
+        project_path,
+        identity=identity,
+        environment=environment,
+    )
 
-    removed, failed = _docker_utils.remove_volumes(stale_volumes)
+    removed, failed = _docker_utils.remove_volumes(
+        identity.project_name,
+        stale_volumes,
+    )
     for volume in removed:
         click.secho(f"✅ Removed volume: {volume}", fg="green")
     if failed:
@@ -199,21 +293,93 @@ def _preflight_stale_docker_volumes(
             err=True,
         )
         click.echo(
-            "💡 A volume still in use must be released first:\n"
-            "   quickscale down  # or: docker compose down",
+            "💡 A volume still in use, or one no longer labelled for this "
+            "Compose\n   project, cannot be removed.  Release its containers "
+            "first:\n   quickscale down  # or: docker compose down",
             err=True,
         )
-        return False
-    return True
+        return StaleVolumePreflight(False)
+    return StaleVolumePreflight(True, identity, fingerprint, environment)
 
 
 def _start_docker_impl(
-    project_path: Path, build: bool = True, verbose: bool = False
+    project_path: Path,
+    build: bool = True,
+    verbose: bool = False,
+    *,
+    compose_identity: _docker_utils.ComposeIdentity | None = None,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
 ) -> bool:
     """Original implementation used as callback for core step body."""
     cmd = [sys.executable, "-m", "quickscale_cli.main", "up"]
     if build:
         cmd.append("--build")
+    try:
+        child_environment = _apply_support._build_quickscale_env()
+        if compose_environment is not None:
+            # Keep the nested CLI's import path and other prepared values;
+            # carry the Compose identity the census inspected.
+            for key in (
+                _docker_utils.IMAGE_REFERENCE_ENV_VAR,
+                _docker_utils.IMAGE_DIGEST_ENV_VAR,
+                _docker_utils.RESOURCE_PREFIX_ENV_VAR,
+            ):
+                value = compose_environment.get(key)
+                if value is not None:
+                    child_environment[key] = value
+        else:
+            child_environment = _docker_utils.build_backend_compose_environment(
+                project_path,
+                base_environment=child_environment,
+            )
+        if (
+            os.environ.get(_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
+            or os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is None
+        ):
+            child_environment[_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR] = "1"
+        else:
+            child_environment.pop(
+                _docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR,
+                None,
+            )
+    except (_docker_utils.BackendImageIdentityError, ValueError) as error:
+        click.secho(
+            f"❌ Error: Could not build this project's Docker identity: {error}",
+            fg="red",
+            err=True,
+        )
+        return False
+    if compose_fingerprint is not None:
+        current_identity = _docker_utils.resolve_compose_identity(
+            project_path,
+            environment=child_environment,
+        )
+        if (
+            current_identity is None
+            or current_identity.config_digest != compose_fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed after the volume check.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Re-run 'quickscale apply' so the stale volumes and the "
+                "started stack are checked against the same Compose model.",
+                err=True,
+            )
+            return False
+    identity = (
+        compose_identity
+        if compose_identity is not None
+        else _docker_utils.resolve_compose_identity(
+            project_path,
+            environment=child_environment,
+        )
+    )
+    if identity is not None:
+        child_environment.setdefault("COMPOSE_PROJECT_NAME", identity.project_name)
     if verbose:
         click.echo("⏳ Starting Docker services (showing build output)...")
         click.echo("=" * 50)
@@ -223,7 +389,7 @@ def _start_docker_impl(
                 cwd=project_path,
                 text=True,
                 check=False,
-                env=_apply_support._build_quickscale_env(),
+                env=child_environment,
             )
             click.echo("=" * 50)
             if result.returncode == 0:
@@ -244,13 +410,19 @@ def _start_docker_impl(
             project_path,
             "Starting Docker services",
             capture=False,
-            env=_apply_support._build_quickscale_env(),
+            env=child_environment,
         )
         return success
 
 
 def _start_docker(
-    project_path: Path, build: bool = True, verbose: bool = False
+    project_path: Path,
+    build: bool = True,
+    verbose: bool = False,
+    *,
+    compose_identity: _docker_utils.ComposeIdentity | None = None,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
 ) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2)."""
     step_ctx = _types_2.StepContext(output_path=project_path, verbose_docker=verbose)
@@ -261,6 +433,9 @@ def _start_docker(
             p,
             build=build,
             verbose=verbose,
+            compose_identity=compose_identity,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=compose_environment,
         ),
     )
     return outcome.success

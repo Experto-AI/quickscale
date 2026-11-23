@@ -1,7 +1,9 @@
 """Tests for docker_utils module."""
 
+import json
 import re
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -12,14 +14,19 @@ from quickscale_cli.utils.docker_utils import (
     BackendImageIdentity,
     BackendImageIdentityError,
     COMPOSE_PROJECT_ENV_VAR,
+    ComposeIdentity,
+    ComposeIdentityUnavailableError,
+    ComposeServiceIdentity,
     ContainerStatus,
     DockerContainerStatusError,
     DockerComposePluginRequiredError,
     IMAGE_DIGEST_ENV_VAR,
     IMAGE_REFERENCE_ENV_VAR,
     RESOURCE_PREFIX_ENV_VAR,
+    VERIFY_COMPOSE_PROJECT_ENV_VAR,
     build_backend_child_environment,
     build_backend_image_identity,
+    container_compose_ownership,
     exec_in_container,
     find_docker_compose,
     get_compose_project_name,
@@ -31,6 +38,8 @@ from quickscale_cli.utils.docker_utils import (
     is_interactive,
     is_port_available,
     port_published_by_compose_project,
+    resolve_compose_identity,
+    running_compose_service_containers,
     wait_for_port_release,
 )
 
@@ -165,6 +174,40 @@ class TestBackendImageIdentity:
         assert child[IMAGE_DIGEST_ENV_VAR] == identity.digest
         assert child[RESOURCE_PREFIX_ENV_VAR] == "project"
         assert dict(os.environ) == before
+
+    def test_child_environment_injects_the_checkout_prefix(self):
+        """The CLI's default run prefix keeps checkout namespaces distinct."""
+        identity = BackendImageIdentity(
+            "quickscale-backend:sha256-" + "a" * 64,
+            "a" * 64,
+            b"",
+        )
+
+        child = build_backend_child_environment(
+            identity,
+            base_environment={},
+            project_path=Path("renamed-checkout"),
+        )
+
+        assert child[RESOURCE_PREFIX_ENV_VAR] == "renamed-checkout"
+
+    def test_child_environment_separates_two_checkouts_of_one_slug(self):
+        """Two copies of one generated slug get distinct run prefixes."""
+        identity = BackendImageIdentity(
+            "quickscale-backend:sha256-" + "a" * 64,
+            "a" * 64,
+            b"",
+        )
+
+        first = build_backend_child_environment(
+            identity, base_environment={}, project_path=Path("demo-a")
+        )
+        second = build_backend_child_environment(
+            identity, base_environment={}, project_path=Path("demo-b")
+        )
+
+        assert first[RESOURCE_PREFIX_ENV_VAR] == "demo-a"
+        assert second[RESOURCE_PREFIX_ENV_VAR] == "demo-b"
 
     def test_child_environment_uses_explicit_prefix_from_supplied_base(self):
         """A supplied child base is authoritative even when the parent differs."""
@@ -432,6 +475,148 @@ class TestGetRunningContainers:
             assert result == []
 
 
+class TestRunningComposeServiceContainers:
+    """Project/service label lookup for wrapper container names."""
+
+    def test_filters_by_exact_project_and_service(self):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout="renamed-checkout_backend\n"
+            )
+
+            result = running_compose_service_containers("renamed-checkout", "backend")
+
+        assert result == ["renamed-checkout_backend"]
+        command = mock_run.call_args.args[0]
+        assert "label=com.docker.compose.project=renamed-checkout" in command
+        assert "label=com.docker.compose.service=backend" in command
+        assert "label=com.docker.compose.oneoff=False" in command
+        assert command[-2:] == ["--format", "{{.Names}}"]
+
+    def test_docker_failure_is_unavailable_not_empty(self):
+        with patch("subprocess.run", side_effect=FileNotFoundError):
+            assert running_compose_service_containers("project", "backend") is None
+
+    def test_empty_inputs_skip_docker(self):
+        with patch("subprocess.run") as mock_run:
+            assert running_compose_service_containers("", "backend") == []
+            assert running_compose_service_containers("project", "") == []
+
+        mock_run.assert_not_called()
+
+
+def _inspect_payload(
+    *,
+    name: str = "resolved-project_backend",
+    labels: dict[str, str] | None | object = ...,
+) -> str:
+    """Return one ``docker inspect`` JSON array for a container."""
+    if labels is ...:
+        labels = {
+            "com.docker.compose.project": "resolved-project",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "False",
+        }
+    return json.dumps([{"Name": name, "Config": {"Labels": labels}}])
+
+
+class TestContainerComposeOwnership:
+    """One exact container's labels prove a persistent Compose service."""
+
+    def test_reads_exact_labels_and_excludes_one_off(self):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=_inspect_payload())
+
+            result = container_compose_ownership("resolved-project_backend")
+
+        assert result == ("resolved-project", "backend")
+        command = mock_run.call_args.args[0]
+        assert command == [
+            "docker",
+            "inspect",
+            "--type",
+            "container",
+            "resolved-project_backend",
+        ]
+
+    def test_one_off_container_returns_none(self):
+        labels = {
+            "com.docker.compose.project": "resolved-project",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "True",
+        }
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=_inspect_payload(labels=labels)
+            )
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    def test_whitespace_labels_are_returned_exactly(self):
+        labels = {
+            "com.docker.compose.project": "resolved-project ",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "False",
+        }
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=_inspect_payload(labels=labels)
+            )
+
+            assert container_compose_ownership("resolved-project_backend") == (
+                "resolved-project ",
+                "backend",
+            )
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            "",
+            "not-json",
+            "{}",
+            "[]",
+            json.dumps([{"Name": "a"}, {"Name": "b"}]),
+            json.dumps(["not-a-dict"]),
+            _inspect_payload(labels=None),
+            _inspect_payload(
+                labels={
+                    "com.docker.compose.service": "backend",
+                    "com.docker.compose.oneoff": "False",
+                }
+            ),
+            _inspect_payload(
+                labels={
+                    "com.docker.compose.project": "resolved-project",
+                    "com.docker.compose.oneoff": "False",
+                }
+            ),
+        ],
+    )
+    def test_absent_ambiguous_or_unlabelled_output_returns_none(self, stdout):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=stdout)
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    def test_nonzero_inspect_returns_none(self):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=1, stdout="", stderr="missing")
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            subprocess.CalledProcessError(1, "docker"),
+            subprocess.TimeoutExpired("docker", 5),
+            FileNotFoundError(),
+        ],
+    )
+    def test_docker_failure_returns_none(self, error):
+        with patch("subprocess.run", side_effect=error):
+            assert container_compose_ownership("resolved-project_backend") is None
+
+
 class TestIsPortAvailable:
     """Tests for is_port_available function."""
 
@@ -500,6 +685,215 @@ class TestGetComposeProjectName:
         monkeypatch.chdir(project)
 
         assert get_compose_project_name(environment={}) == "someproject"
+
+
+def _compose_config_payload(
+    *,
+    name: str = "renamed-checkout",
+    backend_container: str = "generated-slug_backend",
+    published: str = "8123",
+) -> dict:
+    """Return the subset of ``docker compose config`` a caller consumes."""
+    return {
+        "name": name,
+        "services": {
+            "db": {"container_name": "generated-slug_db"},
+            "backend": {
+                "container_name": backend_container,
+                "ports": [
+                    {
+                        "mode": "ingress",
+                        "target": int(published),
+                        "published": published,
+                        "protocol": "tcp",
+                    }
+                ],
+            },
+        },
+        "volumes": {
+            "postgres_data": {"name": f"{name}_postgres_data"},
+            "shared_media": {"name": "shared_media", "external": True},
+        },
+    }
+
+
+def _docker_compose_available() -> bool:
+    """Return whether a real Docker Compose plugin can run the gated probe."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0
+
+
+class TestTwoCheckoutComposeTargets:
+    """Two checkouts of one generated slug resolve distinct startup targets."""
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_same_slug_checkouts_get_distinct_projects_containers_and_ports(
+        self, tmp_path
+    ):
+        identity = BackendImageIdentity(
+            "quickscale-backend:sha256-" + "a" * 64,
+            "a" * 64,
+            b"",
+        )
+        compose = """\
+services:
+  backend:
+    image: alpine
+    container_name: "${QS_RESOURCE_PREFIX:-demo}_backend"
+    ports:
+      - "${PORT:-8000}:${PORT:-8000}"
+"""
+        targets = []
+        for name, port in (("demo-a", "8111"), ("demo-b", "8112")):
+            project = tmp_path / name
+            project.mkdir()
+            (project / "docker-compose.yml").write_text(compose)
+            environment = build_backend_child_environment(
+                identity,
+                base_environment={"PORT": port},
+                project_path=project,
+            )
+            resolved = resolve_compose_identity(project, environment=environment)
+            assert resolved is not None
+            targets.append(
+                (
+                    resolved.project_name,
+                    resolved.container_name("backend"),
+                    resolved.host_ports("backend"),
+                )
+            )
+
+        assert targets[0][0] != targets[1][0]
+        assert targets[0][1] != targets[1][1]
+        assert targets[0][2] == (8111,)
+        assert targets[1][2] == (8112,)
+
+
+class TestResolveComposeIdentity:
+    """Compose itself supplies the effective project and service identity."""
+
+    def _project(self, tmp_path: Path) -> Path:
+        project = tmp_path / "renamed-checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        return project
+
+    def test_reads_effective_project_service_containers_and_port(self, tmp_path):
+        """A renamed checkout keeps the generated container names."""
+        project = self._project(tmp_path)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=json.dumps(_compose_config_payload())
+            )
+            identity = resolve_compose_identity(project)
+
+        assert identity is not None
+        assert identity.project_name == "renamed-checkout"
+        assert identity.project_dir == project.resolve()
+        assert identity.container_name("db") == "generated-slug_db"
+        assert identity.container_name("backend") == "generated-slug_backend"
+        assert identity.host_ports("backend") == (8123,)
+        assert identity.volumes["postgres_data"].name == (
+            "renamed-checkout_postgres_data"
+        )
+        assert identity.volumes["shared_media"].external is True
+        assert len(identity.config_digest) == 64
+        command = mock_run.call_args.args[0]
+        assert command == ["docker", "compose", "config", "--format", "json"]
+        assert mock_run.call_args.kwargs["cwd"] == project.resolve()
+        assert len(identity.config_digest) == 64
+
+    def test_verifier_project_name_is_passed_as_an_explicit_flag(self, tmp_path):
+        """The verifier identity is a flag, not an environment guess."""
+        project = self._project(tmp_path)
+        marker = "qs-sa117b-" + "d" * 32
+        environment = {VERIFY_COMPOSE_PROJECT_ENV_VAR: marker}
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=json.dumps(_compose_config_payload())
+            )
+            resolve_compose_identity(project, environment=environment)
+
+        command = mock_run.call_args.args[0]
+        assert command[command.index("--project-name") + 1] == marker
+        assert mock_run.call_args.kwargs["env"] == environment
+
+    def test_compose_project_environment_is_forwarded(self, tmp_path):
+        """COMPOSE_PROJECT_NAME wins without a redundant command-line flag."""
+        project = self._project(tmp_path)
+        environment = {"COMPOSE_PROJECT_NAME": "explicit-scope"}
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0,
+                stdout=json.dumps(_compose_config_payload(name="explicit-scope")),
+            )
+            identity = resolve_compose_identity(project, environment=environment)
+
+        assert identity is not None
+        assert identity.project_name == "explicit-scope"
+        assert "--project-name" not in mock_run.call_args.args[0]
+        assert mock_run.call_args.kwargs["env"] == environment
+
+    def test_compose_file_override_uses_composes_own_resolution(self, tmp_path):
+        """COMPOSE_FILE is left to Compose so startup and lookup agree."""
+        project = self._project(tmp_path)
+        environment = {"COMPOSE_FILE": "infra/compose.yml"}
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=json.dumps(_compose_config_payload())
+            )
+            resolve_compose_identity(project, environment=environment)
+
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "config",
+            "--format",
+            "json",
+        ]
+        assert mock_run.call_args.kwargs["env"] == environment
+        assert mock_run.call_args.kwargs["cwd"] == project.resolve()
+
+    @pytest.mark.parametrize(
+        "stdout",
+        ["", "not-json", "[]", '{"name": "", "services": {}}', '{"name": "x"}'],
+    )
+    def test_unusable_compose_output_returns_none(self, tmp_path, stdout):
+        """Malformed or incomplete output never becomes a guessed identity."""
+        project = self._project(tmp_path)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=stdout)
+            assert resolve_compose_identity(project) is None
+
+    def test_compose_failure_returns_none(self, tmp_path):
+        """A failed Compose invocation fails closed."""
+        project = self._project(tmp_path)
+        with patch(
+            "subprocess.run",
+            side_effect=subprocess.CalledProcessError(1, "docker"),
+        ):
+            assert resolve_compose_identity(project) is None
+
+    def test_missing_compose_file_returns_none_without_running_docker(self, tmp_path):
+        """A non-project directory never invokes Docker."""
+        with patch("subprocess.run") as mock_run:
+            assert resolve_compose_identity(tmp_path) is None
+
+        mock_run.assert_not_called()
 
 
 def _port_owner_row(
@@ -662,6 +1056,13 @@ class TestWaitForPortRelease:
 class TestGetPortFromEnv:
     """Tests for get_port_from_env function."""
 
+    @pytest.fixture(autouse=True)
+    def _no_compose_identity(self, monkeypatch):
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+            lambda *args, **kwargs: None,
+        )
+
     def test_default_port(self):
         """Test that default port is 8000."""
         import os
@@ -689,6 +1090,40 @@ class TestGetPortFromEnv:
                 os.environ["PORT"] = original
             else:
                 os.environ.pop("PORT", None)
+
+    def test_uses_composes_effective_published_port(self, monkeypatch):
+        """Compose's resolved .env PORT wins over the process fallback."""
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+            lambda *args, **kwargs: ComposeIdentity(
+                "resolved-project",
+                Path("."),
+                {
+                    "backend": ComposeServiceIdentity(
+                        "backend", "generated-slug_backend", (8123,)
+                    )
+                },
+            ),
+        )
+
+        assert get_port_from_env(environment={"PORT": "9000"}) == 8123
+
+    def test_falls_back_to_the_supplied_environment(self, monkeypatch, tmp_path):
+        """Without Compose, PORT in the supplied environment is the fallback."""
+        assert get_port_from_env(tmp_path, environment={"PORT": "9001"}) == 9001
+
+    def test_strict_port_refuses_an_unresolved_compose_project(
+        self, monkeypatch, tmp_path
+    ):
+        """A present but unreadable Compose model is not a port guess."""
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+            lambda *args, **kwargs: None,
+        )
+
+        with pytest.raises(ComposeIdentityUnavailableError, match="Could not resolve"):
+            get_port_from_env(tmp_path, strict=True)
 
     def test_invalid_port_raises_value_error(self):
         """Test that invalid port values fail hard with a descriptive error."""

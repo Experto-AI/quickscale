@@ -475,6 +475,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.
+  - **Compose teardown and container lookup prove their target.** `quickscale down --volumes`
+    removes only volumes whose Compose project, logical key and physical name still match the
+    inspected model and refuses when that census cannot be proven; `quickscale shell`, `manage`
+    and the post-start Django commands refuse to guess a backend container when Compose identity
+    or its service labels cannot be verified, and one-off `compose run` containers are never
+    treated as a persistent service.
   - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
     `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
     "uncommitted changes" error before the first subtree embed.
