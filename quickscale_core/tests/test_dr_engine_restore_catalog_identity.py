@@ -166,7 +166,7 @@ class TestArchiveCatalogIdentityPreflight:
 
         message = str(excinfo.value)
         assert "PostgreSQL 18" in message
-        assert "15.9" in message
+        assert "found major version 15" in message
 
     def test_a_different_identity_at_the_artifact_key_refuses(
         self, tmp_path: Path

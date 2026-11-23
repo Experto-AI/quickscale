@@ -391,10 +391,11 @@ def check_tenant_m2m_through_tables(
     """
     try:
         through_models = get_tenant_m2m_through_models()
-    except Exception as exc:
+    except Exception:
         return [
             Warning(
-                f"Failed to derive tenant-to-tenant ManyToMany through tables: {exc}",
+                "Failed to derive tenant-to-tenant ManyToMany through tables; "
+                "run the documented read-only database checks.",
                 hint="Ensure Django apps are fully loaded before this check runs.",
                 id="quickscale_orgs.W008",
             )
@@ -936,10 +937,11 @@ def check_saas_staff_implies_superuser(
     table_name = user_model._meta.db_table
     try:
         present_tables = connection.introspection.table_names()
-    except Exception as exc:
+    except Exception:
         return [
             Warning(
-                f"Failed to inspect the auth user table for non-superuser staff: {exc}",
+                "Failed to inspect the auth user table for non-superuser staff; "
+                "run the documented read-only database checks.",
                 hint="Ensure the database is reachable before this check runs.",
                 id="quickscale_orgs.W010",
             )
@@ -951,10 +953,11 @@ def check_saas_staff_implies_superuser(
     try:
         staff_count = staff.count()
         staff_ids = tuple(staff.order_by("pk").values_list("pk", flat=True)[:10])
-    except Exception as exc:
+    except Exception:
         return [
             Warning(
-                f"Failed to read {table_name} for non-superuser staff accounts: {exc}",
+                f"Failed to read {table_name} for non-superuser staff accounts; "
+                "run the documented read-only database checks.",
                 hint="Ensure the auth user table is migrated and reachable.",
                 id="quickscale_orgs.W010",
             )

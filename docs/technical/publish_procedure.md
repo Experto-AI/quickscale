@@ -122,13 +122,27 @@ The generated-project proof is non-skippable: acceptance is **one pass, zero ski
       `^- v?X.Y.Z\b` and uses that single line as the GitHub Release body**, so it must read as a
       published release before the tag is pushed (see [Phase 6](#phase-6--publish)).
 
-The manual `scripts/publish.sh` preparation stages dependency metadata through
-`scripts/prepare_publish.py`, which derives every coordinated-sibling rewrite from
-`scripts/gate_registry.json`. A locally built candidate bundle can be checked with
-`poetry run python scripts/check_release_wheel_metadata.py --dist-dir <dir>`: it requires one wheel
-per coordinated release distribution, requires each declared coordinated dependency to appear,
-rejects a coordinated sibling direct or path reference, and requires every coordinated dependency
-range to match its source declaration and admit `X.Y.Z`.
+Both the hosted publish workflow and the manual `scripts/publish.sh` path stage dependency metadata
+through `scripts/prepare_publish.py`, which derives every coordinated-sibling rewrite from
+`scripts/gate_registry.json`. The hosted workflow builds one candidate in an unprivileged job: one
+wheel and one sdist per coordinated release distribution, then
+`scripts/release_candidate.py write` records each file's name, size and SHA-256 digest in
+`release-candidate.json` beside a `sha256sum -c` compatible `release-candidate.sha256`. An isolated
+install job verifies that manifest, builds a wheel from each archived sdist, installs exactly the
+wheels the manifest lists, and runs the installed-artifact smoke probes; the publish jobs verify the
+checksum file and consume only that verified artifact. A locally built candidate can be checked with
+`poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
+<manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
+coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
+path or direct reference. With `--build-sdists` it also builds a wheel from each archived sdist
+with its supported backend and checks that rebuilt wheel's dependency ranges and console/GUI entry
+points against the source package. The same verification plus the installed probes is available through
+`PYTHON=python _QS_CANDIDATE_DIST_DIR="$PWD/dist"
+_QS_CANDIDATE_MANIFEST="$PWD/release-candidate.json" make smoke-install` in a Poetry-free shell
+(candidate mode requires absolute paths plus `packaging` and `poetry-core` for that interpreter;
+`PYTHON` must be one executable name or an absolute path without spaces — for a venv under a spaced
+path, put it on `PATH` and use its command name). The wheel half is the same policy as
+`poetry run python scripts/check_release_wheel_metadata.py --dist-dir <dir>`.
 
 #### 1.3.1 Release-note format
 
@@ -161,7 +175,11 @@ the roadmap.
 `publish.yml` re-runs the full gate set on the tagged commit by the
 [publish-path full-coverage decision](release_gates_policy.md#publish-path-gate-coverage) — publish does not
 trust upstream. A gate failing there is a real defect; close it by fixing the cause, never by
-declaring an exclusion. The SA202 supply-chain gates join that set: `check-workflow-security` fails
+declaring an exclusion. The workflow's build job applies the canonical metadata preparation, builds
+the candidate and writes its file/SHA-256 manifest; a separate unprivileged job verifies that
+manifest and installs its exact wheels before either index publisher runs. Each index publisher
+also checks the extracted files and their exact inventory against the checksum list, and the release
+job verifies the same artifact before attaching it. The SA202 supply-chain gates join that set: `check-workflow-security` fails
 on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` block, and
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural
@@ -504,9 +522,12 @@ git push origin X.Y.Z
 ```
 
 **This is the irreversible step.** The tag push triggers `publish.yml`, which verifies the tag
-against `VERSION`, re-runs the full gate set, builds with path dependencies rewritten to `^X.Y.Z`,
-publishes to TestPyPI then PyPI via Trusted Publishing, verifies every pinned distribution is
-actually published, and creates the GitHub Release with the built artifacts attached.
+against `VERSION`, re-runs the full gate set, builds one candidate with path dependencies rewritten
+to `^X.Y.Z`, verifies its file/SHA-256 manifest and installs its exact wheels in an isolated job,
+publishes that verified artifact to TestPyPI and PyPI via Trusted Publishing, verifies every pinned
+distribution is actually published, and creates the GitHub Release with those artifacts attached.
+The two index uploads run independently today; a failed TestPyPI upload is advisory until the
+separate promotion gate makes that verification block PyPI.
 
 Do **not** also run `make publish-prod` / `scripts/publish.sh prod`. That is a separate manual
 upload path for out-of-band situations; running both double-publishes the same version. Pick the tag

@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import quickscale_core.dr_engine._purge_replay as _purge_replay
 import quickscale_core.dr_engine._restore as _restore
 from quickscale_core.dr_engine._purge_replay import (
     merge_purge_history,
@@ -19,7 +20,7 @@ from quickscale_core.dr_engine._purge_replay import (
     purge_replay_warnings,
     reapply_recorded_purges,
 )
-from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.primitives import BackupError, BackupStageError
 from quickscale_core.dr_engine.purge_barrier import (
     PurgeReplayPlan,
     PurgeRestoreBarrierDecision,
@@ -598,7 +599,9 @@ def test_pg_restore_failure_after_the_marker_keeps_it_set(tmp_path: Path) -> Non
         assert marker.call_count == 1
         restore_commands.append(command)
         order.append("restore")
-        raise BackupError("Command failed: pg_restore :: connection lost")
+        raise BackupStageError(
+            "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+        )
 
     module_hashes = {"mod": {"0001_initial": "digest"}}
     with _patched_restore(
@@ -687,7 +690,9 @@ def test_failed_runner_records_the_attempt_outcome(tmp_path: Path) -> None:
         del env
         if "--list" in command:
             return
-        raise BackupError("Command failed: pg_restore :: connection lost")
+        raise BackupStageError(
+            "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+        )
 
     module_hashes = {"mod": {"0001_initial": "digest"}}
     with _patched_restore(
@@ -1176,6 +1181,24 @@ def test_marker_clear_failure_is_a_backup_error(tmp_path: Path) -> None:
                 shell_runner=None,
                 recovery_point=NOW,
             )
+
+
+def test_marker_clear_failure_keeps_the_reconciliation_instruction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finalizer failure keeps the stage and report instruction, not raw text."""
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._purge_replay.clear_purge_history_replay_pending",
+        MagicMock(side_effect=PurgeAuthorityError("owner raw detail")),
+    )
+
+    with pytest.raises(BackupError) as caught:
+        _purge_replay.clear_replay_pending((), {})
+
+    message = str(caught.value)
+    assert "replay-pending marker could not be cleared" in message
+    assert "quickscale_orgs_reconcile_restore" in message
+    assert "owner raw detail" not in message
 
 
 def test_marker_is_recorded_when_no_history_is_known(tmp_path: Path) -> None:

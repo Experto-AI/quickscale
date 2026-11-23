@@ -1625,7 +1625,7 @@ def test_forward_restore_migrates_under_privileged_role_then_checks_serving_role
     assert restored.returncode == 0, restored.stdout + restored.stderr
     payload = json.loads(restored.stdout)
     assert payload["status"] == "completed"
-    assert "projectapp.0002_projectnote_body" in payload["migrate_message"]
+    assert payload["migrate_message"] == "Post-restore forward migration completed."
     assert payload["check_message"]
 
     check_roles = (
@@ -1808,7 +1808,7 @@ def test_forward_restore_refuses_a_target_only_migrated_table(
     assert retried.returncode == 0, retried.stdout + retried.stderr
     payload = json.loads(retried.stdout)
     assert payload["status"] == "completed"
-    assert "projectapp.0002_projectnote_body" in payload["migrate_message"]
+    assert payload["migrate_message"] == "Post-restore forward migration completed."
     assert _table_exists(database_url, "projectapp_projecttag") is True
     assert _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
 
@@ -1834,7 +1834,8 @@ def test_forward_restore_migration_failure_preserves_target_and_output(
     output = failed.stdout + failed.stderr
     assert "Post-restore forward migration failed" in output
     assert f"{parameters['host']}:{parameters['port']}/{database_name}" in output
-    assert "forward migration exploded" in output
+    assert "raw diagnostics are withheld" in output
+    assert "forward migration exploded" not in output
     assert _table_exists(database_url, "projectapp_projectnote") is True
     assert (
         _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
@@ -1984,7 +1985,13 @@ def test_maintenance_drill_completes_a_rollback_and_reconciles(
         environment=environment,
     )
     assert failed.returncode != 0
-    assert "simulated maintenance drill failure" in (failed.stdout + failed.stderr)
+    output = failed.stdout + failed.stderr
+    assert "Database restore failed for target" in output
+    assert "from recovery point" in output
+    assert (
+        "Command failed: pg_restore (exit 1); raw diagnostics are withheld." in output
+    )
+    assert "simulated maintenance drill failure" not in output
     assert _project_note_titles(database_url) == ["captured note", "target-only note"]
 
     evidence = _restore_evidence(database_url)

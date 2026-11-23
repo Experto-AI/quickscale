@@ -28,6 +28,18 @@ E2E_PATHS_BEGIN = "      # BEGIN GENERATED: e2e-trigger-paths"
 E2E_PATHS_END = "      # END GENERATED: e2e-trigger-paths"
 PUBLISH_BEGIN = "      # BEGIN GENERATED: publish-gate-steps"
 PUBLISH_END = "      # END GENERATED: publish-gate-steps"
+
+
+def publish_markers(job: str) -> tuple[str, str]:
+    """Return the generated-region markers for one publish gate-step job."""
+    if job == "test":
+        return PUBLISH_BEGIN, PUBLISH_END
+    return (
+        f"      # BEGIN GENERATED: publish-gate-steps-{job}",
+        f"      # END GENERATED: publish-gate-steps-{job}",
+    )
+
+
 DOCS_TABLE_BEGIN = "<!-- BEGIN GENERATED: gate-registry-table -->"
 DOCS_TABLE_END = "<!-- END GENERATED: gate-registry-table -->"
 LOCAL_ARMS_BEGIN = "        # BEGIN GENERATED: local-gate-arms"

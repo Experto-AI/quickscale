@@ -38,7 +38,7 @@
 #   make lint-fix             - Fix linting issues
 #   make lint-frontend        - Lint React theme templates
 #   make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build
-#   make smoke-install        - Build wheels, install into throwaway venv, run non-mutating CLI smoke tests
+#   make smoke-install        - Install a source build or a verified release candidate, then run CLI smoke probes
 #   make lint-agent           - Lint .agent adapter system
 #   make typecheck            - Run type checking
 #   make format               - Format code with ruff
@@ -322,7 +322,7 @@ help:
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
 	@echo "  make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build"
-	@echo "  make smoke-install        - Build wheels, install into throwaway venv, run CLI smoke tests"
+	@echo "  make smoke-install        - Install a source build or a verified release candidate, then run CLI smoke probes"
 	@echo "  make lint-agent           - Lint .agent adapter shell scripts"
 	@echo "  make test-integration-worker-pool - Worker pool harness tests (fast, no PostgreSQL)"
 	@echo "  make test-ci-local-parallel - TP1 local-CI parallelism regression tests"

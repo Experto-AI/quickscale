@@ -103,11 +103,11 @@ def _materialize_private_remote_key(
                 destination_handle,
             )
     except Exception as exc:
-        cleanup_error = _lock._cleanup_local_backup_file(destination)
-        details = f"Private remote materialization failed for {remote_key}: {exc}"
-        if cleanup_error is not None:
-            details += f"; cleanup failed: {cleanup_error}"
-        raise _primitives.BackupError(details) from exc
+        _lock._cleanup_local_backup_file(destination)
+        raise _primitives.BackupStageError(
+            f"Private remote materialization failed for {remote_key}; check the "
+            "configured private-remote credentials, bucket and object."
+        ) from exc
 
 
 def _delete_private_remote_key(remote_key: str, policy: BackupPolicySnapshot) -> None:

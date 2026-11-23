@@ -8,6 +8,7 @@ journal is not read or required.
 
 from __future__ import annotations
 
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -20,7 +21,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import connection, connections
 from django.test import override_settings
 from django.utils import timezone
 
@@ -34,6 +35,7 @@ from quickscale_core.dr_engine.adapter import (
     restore_backup,
 )
 from quickscale_core.dr_engine.purge_barrier import RecordedPurge
+from quickscale_core.dr_engine.primitives import BackupError
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core.runtime import (
@@ -1019,7 +1021,7 @@ def test_management_command_refuses_a_cross_database_artifact_without_a_source(
     )
 
     with override_settings(BASE_DIR=tmp_path):
-        with pytest.raises(CommandError, match="QS_BACKUPS_SOURCE_DB_URL"):
+        with pytest.raises(CommandError) as caught:
             call_command(
                 "quickscale_backups_restore",
                 artifact_id=artifact.pk,  # type: ignore[attr-defined]
@@ -1027,6 +1029,184 @@ def test_management_command_refuses_a_cross_database_artifact_without_a_source(
                 dry_run=True,
                 verbosity=0,
             )
+
+    message = str(caught.value)
+    assert "Restore blocked because the backup artifact was captured from" in message
+    assert f"'{_different_source_identity()['name']}'" in message
+    assert "Declare the source database's read-only connection in" in message
+    assert "QS_BACKUPS_SOURCE_DB_URL" in message
+    assert "DETAIL:" not in message
+
+
+def test_management_command_refuses_a_mismatched_lost_source_name(
+    tmp_path: Path,
+    postgresql_backup_artifact: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The command keeps the recorded source name and its instruction."""
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    artifact = postgresql_backup_artifact
+    _set_source_capture_metadata(
+        artifact,
+        identity=_different_source_identity(),
+        history=[],
+    )
+    acknowledgement = "postgresql://backup:s3cr3t-ack@db/app"
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_restore",
+                artifact_id=artifact.pk,  # type: ignore[attr-defined]
+                confirm=artifact.filename,  # type: ignore[attr-defined]
+                source_lost=acknowledgement,
+                dry_run=True,
+                verbosity=0,
+            )
+
+    message = str(caught.value)
+    assert "Restore blocked because the source-lost acknowledgement does not match" in (
+        message
+    )
+    assert f"('{_different_source_identity()['name']}')" in message
+    assert "Type the recorded source database name" in message
+    assert acknowledgement not in message
+    assert "s3cr3t-ack" not in message
+    assert "postgresql://" not in message
+    assert "DETAIL:" not in message
+
+
+_CREDENTIAL_ACKNOWLEDGEMENT = "postgresql://backup:s3cr3t-ack@db/app"
+
+
+@pytest.mark.parametrize(
+    "function_name", ["build_database_plan", "execute_database_restore"]
+)
+def test_saved_report_credential_source_name_is_withheld(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    function_name: str,
+) -> None:
+    """A credential-shaped report identity is redacted from the refusal."""
+    _no_history(monkeypatch)
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    report = _plan_report(tmp_path)
+    report["authoritative_dump"]["source_database_identity"] = {
+        **_different_source_identity(),
+        "name": "postgresql://backup:s3cr3t-src@db/app",
+    }
+    report["authoritative_dump"]["source_purge_history"] = []
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                function_name,
+                args_json=json.dumps({"snapshot_report": report}),
+                verbosity=0,
+            )
+
+    message = str(caught.value)
+    assert "Restore blocked" in message
+    assert "s3cr3t-src" not in message
+    assert "postgresql://" not in message
+
+
+@pytest.mark.parametrize(
+    ("source_lost", "expected"),
+    [
+        (None, "Declare the source database's read-only connection"),
+        (
+            _CREDENTIAL_ACKNOWLEDGEMENT,
+            "does not match the source database the artifact records ('production_db')",
+        ),
+    ],
+)
+def test_saved_report_source_refusal_survives_the_bridge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source_lost: str | None,
+    expected: str,
+) -> None:
+    """The real saved-report preflight keeps its identifiers and instruction."""
+    _no_history(monkeypatch)
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    monkeypatch.delenv("QS_BACKUPS_SOURCE_DB_URL", raising=False)
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    report = _plan_report(tmp_path)
+    report["authoritative_dump"]["source_database_identity"] = (
+        _different_source_identity()
+    )
+    report["authoritative_dump"]["source_purge_history"] = []
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(BackupRestoreBlocked) as engine_refusal:
+            execute_database_restore(
+                report,
+                source_lost_confirmation=source_lost,
+            )
+        with pytest.raises(CommandError) as bridge_refusal:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                "execute_database_restore",
+                args_json=json.dumps(
+                    {
+                        "snapshot_report": report,
+                        "source_lost_confirmation": source_lost,
+                    }
+                ),
+                verbosity=0,
+            )
+
+    for message in (str(engine_refusal.value), str(bridge_refusal.value)):
+        assert expected in message
+        assert "DETAIL:" not in message
+        assert _CREDENTIAL_ACKNOWLEDGEMENT not in message
+        assert "s3cr3t-ack" not in message
+        assert "postgresql://" not in message
+    if source_lost is None:
+        assert "QS_BACKUPS_SOURCE_DB_URL" in str(bridge_refusal.value)
+
+
+def test_saved_report_target_identity_refusal_survives_the_bridge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saved-report restore keeps the refusal and its instruction on the bridge."""
+    _no_history(monkeypatch)
+    monkeypatch.setattr(_purge_barrier, "_collect_recorded_purges", lambda: ())
+    settings_dict = connections["default"].settings_dict
+    host = str(settings_dict.get("HOST") or "localhost")
+    port = str(settings_dict.get("PORT") or "5432")
+    monkeypatch.setenv(
+        "QS_BACKUPS_DB_URL",
+        f"postgresql://postgres@{host}:{port}/qs_other_database",
+    )
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    report = _plan_report(tmp_path)
+
+    with override_settings(BASE_DIR=tmp_path):
+        with pytest.raises(BackupError) as engine_refusal:
+            execute_database_restore(report)
+        with pytest.raises(CommandError) as bridge_refusal:
+            call_command(
+                "quickscale_backups_dr_adapter_call",
+                "execute_database_restore",
+                args_json=json.dumps({"snapshot_report": report}),
+                verbosity=0,
+            )
+
+    for message in (str(engine_refusal.value), str(bridge_refusal.value)):
+        assert "Backup restore refused" in message
+        assert "QS_BACKUPS_DB_URL" in message
+        assert "qs_other_database" in message
+        assert (
+            "The migration preflight and the dump must read the same database."
+            in message
+        )
+        assert "postgresql://" not in message
 
 
 def test_management_command_accepts_an_acknowledged_lost_source(

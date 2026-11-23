@@ -11,6 +11,7 @@ edges: artifact CRUD, snapshot CRUD, and policy introspection.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime
@@ -170,6 +171,9 @@ def _summarize_full_backup_contract_issues(
 # ---------------------------------------------------------------------------
 
 
+_SNAPSHOT_LOCATOR_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
 class _BackupArtifactPersistenceProvider:
     """Django-backed artifact persistence — queries ``BackupArtifact``.
 
@@ -193,9 +197,11 @@ class _BackupArtifactPersistenceProvider:
         try:
             return BackupArtifact.objects.get(pk=artifact_id)
         except BackupArtifact.DoesNotExist as exc:
-            from quickscale_core.runtime import BackupError
+            from quickscale_core.runtime import BackupLookupError
 
-            raise BackupError(f"Backup artifact not found: {artifact_id}") from exc
+            raise BackupLookupError(
+                f"Backup artifact not found: {artifact_id}"
+            ) from exc
 
     def resolve_admin_uploaded_restore_artifact(
         self,
@@ -503,19 +509,24 @@ class _BackupArtifactPersistenceProvider:
         from quickscale_modules_backups.models import BackupSnapshot
         from quickscale_core.runtime import (
             BackupConfigurationError,
-            BackupError,
+            BackupLookupError,
         )
 
         normalized_snapshot_id = snapshot_id.strip()
         if not normalized_snapshot_id:
             raise BackupConfigurationError("snapshot_id cannot be blank")
+        if not _SNAPSHOT_LOCATOR_PATTERN.fullmatch(normalized_snapshot_id):
+            raise BackupConfigurationError(
+                "snapshot_id is not a valid snapshot locator; use the stored "
+                "snapshot id."
+            )
 
         try:
             return BackupSnapshot.objects.select_related("authoritative_dump").get(
                 snapshot_id=normalized_snapshot_id
             )
         except BackupSnapshot.DoesNotExist as exc:
-            raise BackupError(
+            raise BackupLookupError(
                 f"Backup snapshot not found: {normalized_snapshot_id}"
             ) from exc
 
