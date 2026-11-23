@@ -113,7 +113,7 @@ def _detect_existing_project(
     state_path = cwd / ".quickscale" / "state.yml"
     snapshot = source_snapshot or _plan_shared._snapshot_config_source(config_path)
 
-    if not snapshot.absent:
+    if not snapshot.desired_absent:
         try:
             if snapshot.source is None:
                 raise ValueError("the configuration could not be read")

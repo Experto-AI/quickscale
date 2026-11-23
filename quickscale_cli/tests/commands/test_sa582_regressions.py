@@ -173,7 +173,7 @@ def test_f020_cancelled_directory_install_leaves_no_untracked_entry(
         _generation_files._move_staged_project_items(
             staging,
             target,
-            None,
+            frozenset(),
         )
 
     assert not list(target.glob(".qs-publish-*"))

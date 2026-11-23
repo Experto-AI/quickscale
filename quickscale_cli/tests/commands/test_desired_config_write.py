@@ -27,6 +27,7 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_add as _plan_add
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_cli.commands._plan_reconfigure as _plan_reconfigure
+import quickscale_core.utils.theme_validation as _theme_validation
 from quickscale_cli.commands import _generation, _generation_files
 from quickscale_cli.commands import _generation_snapshot as _snapshot
 from quickscale_cli.commands.apply_command import apply
@@ -561,7 +562,9 @@ def test_backup_verification_refuses_a_same_text_config_replacement(
     os.replace(replacement, target)
 
     with pytest.raises(click.ClickException, match="changed while apply backed it up"):
-        _snapshot._verify_backup_paths(backup, tmp_path, admitted, target.name)
+        _snapshot._verify_backup_paths(
+            backup, tmp_path, admitted, frozenset({target.name})
+        )
 
     assert target.read_text() == _ORIGINAL
 
@@ -593,9 +596,7 @@ def test_render_time_same_text_replacement_is_refused(tmp_path) -> None:
     editor_identity = (target.stat().st_dev, target.stat().st_ino)
     assert editor_identity != original_identity
 
-    with pytest.raises(
-        click.ClickException, match="changed while it was being written"
-    ):
+    with pytest.raises(click.ClickException, match="changed while apply waited"):
         _config._persist_normalized_desired_config(
             target,
             qs_config,
@@ -783,19 +784,35 @@ def test_edit_saved_during_the_final_read_is_refused(tmp_path, monkeypatch) -> N
     target = tmp_path / "quickscale.yml"
     target.write_text(_ORIGINAL)
     edited = _ORIGINAL + "# user edit\n"
-    real_open = Path.open
-    replaced: list[bool] = []
+    real_fdopen = _config_write.os.fdopen
 
-    def _replace_on_open(self, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == target and not replaced:
-            replaced.append(True)
+    class _ReplacingHandle:
+        def __init__(self, handle) -> None:
+            self._handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return self._handle.__exit__(*exc_info)
+
+        def fileno(self) -> int:
+            return self._handle.fileno()
+
+        def read(self) -> str:
+            data = self._handle.read()
             replacement = tmp_path / ".quickscale.replacement"
             replacement.write_text(edited)
             os.replace(replacement, target)
+            return data
+
+    def _replacing_fdopen(descriptor, *args, **kwargs):
+        handle = real_fdopen(descriptor, *args, **kwargs)
+        if args and args[0] == "r":
+            return _ReplacingHandle(handle)
         return handle
 
-    monkeypatch.setattr(Path, "open", _replace_on_open)
+    monkeypatch.setattr(_config_write.os, "fdopen", _replacing_fdopen)
 
     with pytest.raises(
         click.ClickException, match="changed while it was being written"
@@ -853,7 +870,7 @@ def test_force_apply_refuses_a_render_time_config_replacement(
     )
 
     assert result.exit_code != 0
-    assert "changed while it was being written" in result.output
+    assert "changed while apply waited for the project lock" in result.output
     assert editor_identities
     assert config.read_text() == original
     assert (config.stat().st_dev, config.stat().st_ino) == editor_identities[0]
@@ -948,6 +965,7 @@ def test_in_place_edit_before_the_closing_lstat_is_refused(
     target.write_text(_ORIGINAL)
     edited = _ORIGINAL + "# user edit\n"
     real_open = Path.open
+    real_fdopen = _config_write.os.fdopen
 
     class _EditingHandle:
         def __init__(self, handle) -> None:
@@ -968,13 +986,13 @@ def test_in_place_edit_before_the_closing_lstat_is_refused(
                 in_place.write(edited)
             return data
 
-    def _editing_open(self, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == target:
+    def _editing_fdopen(descriptor, *args, **kwargs):
+        handle = real_fdopen(descriptor, *args, **kwargs)
+        if args and args[0] == "r":
             return _EditingHandle(handle)
         return handle
 
-    monkeypatch.setattr(Path, "open", _editing_open)
+    monkeypatch.setattr(_config_write.os, "fdopen", _editing_fdopen)
 
     with pytest.raises(
         click.ClickException, match="changed while it was being written"
@@ -1108,7 +1126,7 @@ def test_symlink_retarget_during_the_final_read_is_refused(
     second.write_text(_ORIGINAL)
     link = tmp_path / "quickscale.yml"
     link.symlink_to(first)
-    real_open = Path.open
+    real_fdopen = _config_write.os.fdopen
 
     class _RetargetHandle:
         def __init__(self, handle) -> None:
@@ -1129,13 +1147,13 @@ def test_symlink_retarget_during_the_final_read_is_refused(
             link.symlink_to(second)
             return data
 
-    def _retargeting_open(self, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == first:
+    def _retargeting_fdopen(descriptor, *args, **kwargs):
+        handle = real_fdopen(descriptor, *args, **kwargs)
+        if args and args[0] == "r":
             return _RetargetHandle(handle)
         return handle
 
-    monkeypatch.setattr(Path, "open", _retargeting_open)
+    monkeypatch.setattr(_config_write.os, "fdopen", _retargeting_fdopen)
 
     with pytest.raises(
         click.ClickException, match="changed while it was being written"
@@ -1155,7 +1173,7 @@ def test_permission_change_during_the_final_read_is_refused(
     target.write_text(_ORIGINAL)
     target.chmod(0o664)
     edited_mode = 0o600
-    real_open = Path.open
+    real_fdopen = _config_write.os.fdopen
 
     class _ChmodHandle:
         def __init__(self, handle) -> None:
@@ -1175,13 +1193,13 @@ def test_permission_change_during_the_final_read_is_refused(
             target.chmod(edited_mode)
             return data
 
-    def _chmod_open(self, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == target:
+    def _chmod_fdopen(descriptor, *args, **kwargs):
+        handle = real_fdopen(descriptor, *args, **kwargs)
+        if args and args[0] == "r":
             return _ChmodHandle(handle)
         return handle
 
-    monkeypatch.setattr(Path, "open", _chmod_open)
+    monkeypatch.setattr(_config_write.os, "fdopen", _chmod_fdopen)
 
     with pytest.raises(
         click.ClickException, match="changed while it was being written"
@@ -1330,15 +1348,15 @@ def test_permission_change_before_the_final_read_is_refused(
     target.write_text(_ORIGINAL)
     target.chmod(0o664)
     edited_mode = 0o600
-    real_open = Path.open
+    real_fdopen = _config_write.os.fdopen
 
-    def _chmod_open(self, *args, **kwargs):
-        handle = real_open(self, *args, **kwargs)
-        if self == target:
+    def _chmod_fdopen(descriptor, *args, **kwargs):
+        handle = real_fdopen(descriptor, *args, **kwargs)
+        if args and args[0] == "r":
             target.chmod(edited_mode)
         return handle
 
-    monkeypatch.setattr(Path, "open", _chmod_open)
+    monkeypatch.setattr(_config_write.os, "fdopen", _chmod_fdopen)
 
     with pytest.raises(
         click.ClickException, match="changed while it was being written"
@@ -1514,7 +1532,7 @@ def test_post_check_cleanup_keeps_installed_entries_when_the_lock_is_lost(
 
     with pytest.raises(click.ClickException, match="post refused"):
         _generation_files._move_staged_project_items_with_post_check(
-            staged, output, None, _verify, _post
+            staged, output, frozenset(), _verify, _post
         )
 
     assert (output / "manage.py").exists()
@@ -1552,3 +1570,1546 @@ def test_long_destination_name_uses_a_bounded_stage_name(tmp_path) -> None:
 
     assert target.read_text() == _UPDATED
     assert list(tmp_path.iterdir()) == [target]
+
+
+_REVIEW_CONFIG = (
+    'version: "1"\n'
+    "project:\n"
+    "  slug: myapp\n"
+    "  package: myapp\n"
+    "  theme: showcase_react\n"
+    "modules:\n"
+    "  backups:\n"
+    '    naming_prefix: " db "\n'
+    "docker:\n"
+    "  start: false\n"
+)
+
+
+def test_identity_only_overwrite_checks_prepared_permissions(
+    tmp_path, monkeypatch
+) -> None:
+    """An overwrite without source text still refuses a changed destination mode."""
+    target = tmp_path / "quickscale.yml"
+    target.write_bytes(b"\xff\xfe")
+    info = target.stat()
+    edited_mode = 0o640
+    real_fsync = os.fsync
+
+    def _chmod_then_fsync(descriptor: int) -> None:
+        target.chmod(edited_mode)
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(_config_write.os, "fsync", _chmod_then_fsync)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(
+            target,
+            _UPDATED,
+            expected_identity=(info.st_dev, info.st_ino),
+        )
+
+    assert target.read_bytes() == b"\xff\xfe"
+    assert stat.S_IMODE(target.stat().st_mode) == edited_mode
+
+
+@pytest.mark.timeout(5)
+def test_reconfigure_does_not_reopen_the_inspected_config(tmp_path) -> None:
+    """Reconfigure validates the inspected source without reopening a FIFO."""
+    config = tmp_path / "quickscale.yml"
+    os.mkfifo(config)
+
+    with pytest.raises(click.ClickException, match="non-regular desired configuration"):
+        _plan_reconfigure._handle_reconfigure(
+            tmp_path,
+            validate_config(_ORIGINAL),
+            non_interactive=True,
+            expected_source=_ORIGINAL,
+            inspected_desired=_theme_validation.InspectedDesiredSource(
+                _ORIGINAL, False
+            ),
+        )
+
+    assert stat.S_ISFIFO(config.stat().st_mode)
+
+
+@pytest.mark.timeout(5)
+def test_post_move_proof_refuses_a_non_regular_config_without_reading(
+    tmp_path,
+) -> None:
+    """The under-lock reread rejects a FIFO instead of blocking on it."""
+    fifo = tmp_path / "quickscale.yml"
+    os.mkfifo(fifo)
+
+    with pytest.raises(click.ClickException, match="changed while apply waited"):
+        _config._read_desired_config_after_lock(fifo, _ORIGINAL)
+
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
+
+
+def test_under_lock_reread_refuses_a_symlink_retarget(tmp_path, monkeypatch) -> None:
+    """Retargeting the inspected link during the reread refuses."""
+    first = tmp_path / "first.yml"
+    first.write_text(_ORIGINAL)
+    second = tmp_path / "second.yml"
+    second.write_text(_ORIGINAL)
+    link = tmp_path / "quickscale.yml"
+    link.symlink_to(first)
+    real_fdopen = _config_write.os.fdopen
+
+    class _RetargetingHandle:
+        def __init__(self, handle) -> None:
+            self._handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return self._handle.__exit__(*exc_info)
+
+        def read(self) -> str:
+            data = self._handle.read()
+            link.unlink()
+            link.symlink_to(second)
+            return data
+
+    def _retargeting_fdopen(descriptor, *args, **kwargs):
+        return _RetargetingHandle(real_fdopen(descriptor, *args, **kwargs))
+
+    monkeypatch.setattr(_config_write.os, "fdopen", _retargeting_fdopen)
+
+    with pytest.raises(click.ClickException, match="changed while apply waited"):
+        _config._read_desired_config_after_lock(link, _ORIGINAL)
+
+    assert link.read_text() == _ORIGINAL
+
+
+def test_under_lock_reread_accepts_an_unchanged_symlinked_config(tmp_path) -> None:
+    """The reread binds link and referent separately, accepting an unchanged link."""
+    referent = tmp_path / "shared.yml"
+    referent.write_text(_ORIGINAL)
+    link = tmp_path / "quickscale.yml"
+    link.symlink_to(referent)
+    info = referent.stat()
+
+    current = _config._read_desired_config_after_lock(
+        link,
+        _ORIGINAL,
+        expected_identity=(info.st_dev, info.st_ino),
+    )
+
+    assert current == _ORIGINAL
+
+
+def test_swap_normalizes_an_unchanged_symlinked_config(tmp_path, monkeypatch) -> None:
+    """Apply's swap accepts the link and normalizes its unchanged referent."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    referent = shared / "desired.yml"
+    referent.write_text(_REVIEW_CONFIG)
+    config = output / "quickscale.yml"
+    config.symlink_to(referent)
+    qs_config = _config._load_and_validate_config(
+        config, write_normalized=False, source_text=_REVIEW_CONFIG
+    )
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        qs_config=qs_config,
+        original_config_text=_REVIEW_CONFIG,
+        original_config_identity=(info.st_dev, info.st_ino),
+        existing_state=None,
+        has_pending_post_embed_recovery=False,
+        discard_recovery=False,
+        output_path=output,
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=lambda: _config._normalize_confirmed_fresh_context(ctx),
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert "naming_prefix" in referent.read_text()
+    assert (output / "manage.py").exists()
+
+
+def test_post_move_refusal_rolls_back_and_retains_the_backup(
+    tmp_path, monkeypatch
+) -> None:
+    """A post-move refusal restores the originals and keeps the recovery copy."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    config = output / "quickscale.yml"
+    config.write_text(_ORIGINAL)
+    readme = output / "README.md"
+    readme.write_text("original\n")
+    info = config.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    real_move = _generation_files._move_staged_project_items
+
+    def _move_then_fifo(temp, target, preserved, **kwargs):
+        installed = real_move(temp, target, preserved, **kwargs)
+        (target / "quickscale.yml").unlink()
+        os.mkfifo(target / "quickscale.yml")
+        return installed
+
+    monkeypatch.setattr(
+        _generation_files, "_move_staged_project_items", _move_then_fifo
+    )
+
+    with pytest.raises(click.ClickException, match="changed while apply waited"):
+        _generation._swap_generated_project(
+            SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+            output,
+            preserve_config=config,
+            apply_lock=None,
+            post_generation_check=None,
+            pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+        )
+
+    assert readme.read_text() == "original\n"
+    assert not (output / "manage.py").exists()
+    assert stat.S_ISFIFO((output / "quickscale.yml").stat().st_mode)
+    backups = [
+        path
+        for path in tmp_path.iterdir()
+        if path.is_dir() and path.name != "myapp" and (path / "README.md").is_file()
+    ]
+    assert len(backups) == 1
+    assert (backups[0] / "README.md").read_text() == "original\n"
+
+
+def test_plan_refuses_a_dangling_link_retargeted_during_the_wizard(
+    tmp_path, monkeypatch
+) -> None:
+    """A dangling output link retargeted after inspection is never written."""
+    first = tmp_path / "first.yml"
+    second = tmp_path / "second.yml"
+    link = tmp_path / "out.yml"
+    link.symlink_to(first)
+    real_confirm_or_cancel = _interaction.confirm_or_cancel
+
+    def _retarget_then_confirm(prompt, **kwargs) -> None:
+        if "Save configuration?" in prompt:
+            link.unlink()
+            link.symlink_to(second)
+        real_confirm_or_cancel(prompt, **kwargs)
+
+    monkeypatch.setattr(_interaction, "confirm_or_cancel", _retarget_then_confirm)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp", "--output", "out.yml"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "changed while it was being written" in result.output
+    assert not first.exists()
+    assert not second.exists()
+    assert link.is_symlink()
+
+
+def test_plan_refuses_a_referent_created_during_the_wizard(
+    tmp_path, monkeypatch
+) -> None:
+    """A file created at a dangling link's referent is never overwritten."""
+    referent = tmp_path / "desired.yml"
+    link = tmp_path / "out.yml"
+    link.symlink_to(referent)
+    created = _ORIGINAL + "# created during the wizard\n"
+    real_confirm_or_cancel = _interaction.confirm_or_cancel
+
+    def _create_then_confirm(prompt, **kwargs) -> None:
+        if "Save configuration?" in prompt:
+            referent.write_text(created)
+        real_confirm_or_cancel(prompt, **kwargs)
+
+    monkeypatch.setattr(_interaction, "confirm_or_cancel", _create_then_confirm)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp", "--output", "out.yml"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "changed while it was being written" in result.output
+    assert referent.read_text() == created
+    assert link.is_symlink()
+
+
+def test_identity_only_overwrite_checks_the_prepared_access_acl(
+    tmp_path, monkeypatch
+) -> None:
+    """An ACL revoked after the stage copied it is not reinstated."""
+    if not hasattr(os, "getxattr") or not shutil.which("setfacl"):
+        pytest.skip("POSIX ACL tooling is unavailable")
+    target = tmp_path / "quickscale.yml"
+    target.write_bytes(b"\xff\xfe")
+    info = target.stat()
+    try:
+        subprocess.run(
+            ["setfacl", "-m", "g:1234:r", str(target)],
+            check=True,
+            capture_output=True,
+        )
+        before = os.getxattr(target, "system.posix_acl_access")
+    except OSError, subprocess.CalledProcessError:
+        pytest.skip("the filesystem does not support POSIX ACLs")
+    real_copy = _config_write._copy_posix_acl
+
+    def _copy_then_revoke(source, staged):
+        prepared = real_copy(source, staged)
+        subprocess.run(
+            ["setfacl", "-x", "g:1234", str(source)],
+            check=True,
+            capture_output=True,
+        )
+        return prepared
+
+    monkeypatch.setattr(_config_write, "_copy_posix_acl", _copy_then_revoke)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(
+            target,
+            _UPDATED,
+            expected_identity=(info.st_dev, info.st_ino),
+        )
+
+    assert target.read_bytes() == b"\xff\xfe"
+    assert os.getxattr(target, "system.posix_acl_access") != before
+
+
+def test_under_lock_reread_rejects_an_unexpected_identity_before_reading(
+    tmp_path, monkeypatch
+) -> None:
+    """A descriptor that is not the expected file is refused before its read."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+
+    def _refuse_read(*args, **kwargs):
+        raise AssertionError("the mismatch was read before its identity was checked")
+
+    monkeypatch.setattr(_config_write.os, "fdopen", _refuse_read)
+
+    with pytest.raises(click.ClickException, match="changed while apply waited"):
+        _config._read_desired_config_after_lock(
+            target,
+            _ORIGINAL,
+            expected_identity=(-1, -1),
+        )
+
+
+@pytest.mark.timeout(5)
+def test_writer_final_proof_refuses_a_fifo_flip_without_blocking(
+    tmp_path, monkeypatch
+) -> None:
+    """A destination replaced by a FIFO after its check is refused without blocking."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    real_verify = _config_write._verify_regular_identity
+
+    def _verify_then_fifo(*args, **kwargs):
+        real_verify(*args, **kwargs)
+        target.unlink()
+        os.mkfifo(target)
+
+    monkeypatch.setattr(_config_write, "_verify_regular_identity", _verify_then_fifo)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(target, _UPDATED, expected_source=_ORIGINAL)
+
+    assert stat.S_ISFIFO(target.stat().st_mode)
+
+
+@pytest.mark.timeout(5)
+def test_generation_snapshot_refuses_a_fifo_config_replacement(tmp_path) -> None:
+    """The admission read of a replaced config rejects a FIFO without blocking."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    admitted = _snapshot._target_entry_snapshot(tmp_path)
+    target.unlink()
+    os.mkfifo(target)
+    fifo_info = target.stat()
+
+    refreshed = _snapshot._admit_replaced_config_entry(
+        tmp_path,
+        admitted,
+        target,
+        _UPDATED,
+        (fifo_info.st_dev, fifo_info.st_ino),
+    )
+
+    assert refreshed == admitted
+    assert stat.S_ISFIFO(target.stat().st_mode)
+
+
+def test_lost_lock_after_the_post_move_check_keeps_the_target_and_backup(
+    tmp_path, monkeypatch
+) -> None:
+    """A lock lost at the post-move check leaves the target and backup alone."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    config = output / "quickscale.yml"
+    config.write_text(_ORIGINAL)
+    readme = output / "README.md"
+    readme.write_text("original\n")
+
+    class _LosingLock:
+        lost = False
+
+        def verify_ownership(self) -> bool:
+            return not self.lost
+
+    lock = _LosingLock()
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _post_check() -> None:
+        if (output / "manage.py").exists():
+            lock.lost = True
+            raise click.ClickException("post refused")
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    with pytest.raises(
+        click.ClickException, match="original files remain in"
+    ) as excinfo:
+        _generation._swap_generated_project(
+            SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+            output,
+            preserve_config=config,
+            apply_lock=lock,
+            post_generation_check=None,
+            pre_publish_check=_post_check,
+        )
+
+    assert config.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+    assert not (output / "README.md").exists()
+    backups = [
+        path
+        for path in tmp_path.iterdir()
+        if path.is_dir() and path.name != "myapp" and (path / "README.md").is_file()
+    ]
+    assert len(backups) == 1
+    assert (backups[0] / "README.md").read_text() == "original\n"
+    assert str(backups[0]) in str(excinfo.value)
+
+
+def test_swap_preserves_an_in_tree_config_referent(tmp_path, monkeypatch) -> None:
+    """A config link to a target-root file keeps the referent through the swap."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    referent = output / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    config = output / "quickscale.yml"
+    config.symlink_to(referent)
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_swap_normalizes_an_in_tree_symlinked_config(tmp_path, monkeypatch) -> None:
+    """Normalization publishes the referent of an in-target config link."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    referent = output / "desired.yml"
+    referent.write_text(_REVIEW_CONFIG)
+    config = output / "quickscale.yml"
+    config.symlink_to(referent)
+    qs_config = _config._load_and_validate_config(
+        config, write_normalized=False, source_text=_REVIEW_CONFIG
+    )
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        qs_config=qs_config,
+        original_config_text=_REVIEW_CONFIG,
+        original_config_identity=(info.st_dev, info.st_ino),
+        existing_state=None,
+        has_pending_post_embed_recovery=False,
+        discard_recovery=False,
+        output_path=output,
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=lambda: _config._normalize_confirmed_fresh_context(ctx),
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert "naming_prefix" in referent.read_text()
+    assert (output / "manage.py").exists()
+
+
+def test_swap_refuses_a_nested_in_tree_config_referent(tmp_path) -> None:
+    """A config link into a target directory is refused before any mutation."""
+    output = tmp_path / "myapp"
+    (output / "shared").mkdir(parents=True)
+    referent = output / "shared" / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    config = output / "quickscale.yml"
+    config.symlink_to(referent)
+
+    with pytest.raises(
+        click.ClickException, match="keep its referent at the target root"
+    ):
+        _generation._swap_generated_project(
+            SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+            output,
+            preserve_config=config,
+            apply_lock=None,
+            post_generation_check=None,
+            pre_publish_check=None,
+        )
+
+    assert referent.read_text() == _ORIGINAL
+    assert config.is_symlink()
+
+
+def test_snapshot_binds_absence_the_open_observed(tmp_path, monkeypatch) -> None:
+    """Absence observed by the snapshot open is bound even after a present inspection."""
+    referent = tmp_path / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    link = tmp_path / "quickscale.yml"
+    link.symlink_to(referent)
+    real_read = _config_write._read_regular_text
+    calls = {"count": 0}
+
+    def _vanish_then_read(path, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            referent.unlink()
+            raise FileNotFoundError(path)
+        return real_read(path, **kwargs)
+
+    monkeypatch.setattr(_config_write, "_read_regular_text", _vanish_then_read)
+
+    snapshot = _plan_shared._snapshot_config_source(link)
+
+    assert snapshot.link is not None
+    assert snapshot.link.referent_absent is True
+    referent.write_text(_ORIGINAL + "# recreated\n")
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(
+            link,
+            _UPDATED,
+            expected_source=snapshot.source,
+            expected_identity=snapshot.identity,
+            expected_link=snapshot.link,
+        )
+    assert referent.read_text() == _ORIGINAL + "# recreated\n"
+
+
+def test_swap_preserves_an_in_tree_config_link_chain(tmp_path, monkeypatch) -> None:
+    """Every target-root entry of the config link chain stays in place."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    referent = output / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    intermediate = output / "current.yml"
+    intermediate.symlink_to(referent)
+    config = output / "quickscale.yml"
+    config.symlink_to(intermediate)
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert intermediate.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_swap_refuses_a_preserved_referent_that_collides_with_the_scaffold(
+    tmp_path, monkeypatch
+) -> None:
+    """A preserved referent naming a generated entry is refused before backup."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    referent = output / "manage.py"
+    referent.write_text(_ORIGINAL)
+    config = output / "quickscale.yml"
+    config.symlink_to(referent)
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    with pytest.raises(
+        click.ClickException, match="overlaps generated project entries"
+    ):
+        _generation._swap_generated_project(
+            SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+            output,
+            preserve_config=config,
+            apply_lock=None,
+            post_generation_check=None,
+            pre_publish_check=None,
+        )
+
+    assert config.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert {path.name for path in tmp_path.iterdir()} == {"myapp"}
+
+
+def test_edit_saved_at_the_acl_proof_is_refused(tmp_path, monkeypatch) -> None:
+    """A same-ACL replacement at the ACL lookup is caught by the closing check."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    edited = _ORIGINAL + "# user edit\n"
+    real_acl = _config_write._verify_access_acl
+
+    def _replace_then_check(config_path, target_path, destination, prepared_acl):
+        replacement = tmp_path / ".replacement"
+        replacement.write_text(edited)
+        os.replace(replacement, target_path)
+        real_acl(config_path, target_path, destination, prepared_acl)
+
+    monkeypatch.setattr(_config_write, "_verify_access_acl", _replace_then_check)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(target, _UPDATED, expected_source=_ORIGINAL)
+
+    assert target.read_text() == edited
+
+
+def test_writer_final_proof_rejects_a_replaced_regular_file_before_reading(
+    tmp_path, monkeypatch
+) -> None:
+    """A regular replacement after the identity check is refused before its read."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    edited = _ORIGINAL + "# editor\n"
+    replacement = tmp_path / ".replacement"
+    replacement.write_text(edited)
+    real_verify = _config_write._verify_regular_identity
+    real_fdopen = _config_write.os.fdopen
+
+    def _verify_then_replace(*args, **kwargs):
+        real_verify(*args, **kwargs)
+        os.replace(replacement, target)
+
+    def _no_config_read(descriptor, *args, **kwargs):
+        if args and args[0] == "r":
+            raise AssertionError(
+                "the replacement was read before its identity was checked"
+            )
+        return real_fdopen(descriptor, *args, **kwargs)
+
+    monkeypatch.setattr(_config_write, "_verify_regular_identity", _verify_then_replace)
+    monkeypatch.setattr(_config_write.os, "fdopen", _no_config_read)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(target, _UPDATED, expected_source=_ORIGINAL)
+
+    assert target.read_text() == edited
+
+
+@pytest.mark.timeout(5)
+def test_generation_snapshot_refuses_a_fifo_flip_at_the_open(
+    tmp_path, monkeypatch
+) -> None:
+    """A regular admitted entry that becomes a FIFO at the open is refused unread."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    admitted = _snapshot._target_entry_snapshot(tmp_path)
+    replacement = tmp_path / ".replacement"
+    replacement.write_text(_UPDATED)
+    os.replace(replacement, target)
+    info = target.stat()
+    opened: list[tuple[Path, int]] = []
+    real_open = _config_write.os.open
+
+    def _record_open(path, flags, *args, **kwargs):
+        if Path(path) == target and stat.S_ISREG(target.stat().st_mode):
+            target.unlink()
+            os.mkfifo(target)
+        opened.append((Path(path), flags))
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(_config_write.os, "open", _record_open)
+
+    refreshed = _snapshot._admit_replaced_config_entry(
+        tmp_path,
+        admitted,
+        target,
+        _UPDATED,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert refreshed == admitted
+    assert any(path == target and flags & os.O_NONBLOCK for path, flags in opened)
+
+
+def test_link_retarget_at_the_acl_proof_is_refused(tmp_path, monkeypatch) -> None:
+    """A link retargeted during the ACL lookup is caught by the closing check."""
+    first = tmp_path / "first.yml"
+    first.write_text(_ORIGINAL)
+    second = tmp_path / "second.yml"
+    second.write_text(_ORIGINAL)
+    link = tmp_path / "quickscale.yml"
+    link.symlink_to(first)
+    real_acl = _config_write._verify_access_acl
+
+    def _retarget_then_check(config_path, target_path, destination, prepared_acl):
+        link.unlink()
+        link.symlink_to(second)
+        real_acl(config_path, target_path, destination, prepared_acl)
+
+    monkeypatch.setattr(_config_write, "_verify_access_acl", _retarget_then_check)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(link, _UPDATED, expected_source=_ORIGINAL)
+
+    assert first.read_text() == _ORIGINAL
+    assert second.read_text() == _ORIGINAL
+    assert link.resolve() == second
+
+
+def test_snapshot_binds_absence_of_a_vanished_regular_entry(
+    tmp_path, monkeypatch
+) -> None:
+    """A regular entry that vanishes at the open binds the observed absence."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    real_read = _config_write._read_regular_text
+    calls = {"count": 0}
+
+    def _vanish_then_read(path, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            target.unlink()
+            raise FileNotFoundError(path)
+        return real_read(path, **kwargs)
+
+    monkeypatch.setattr(_config_write, "_read_regular_text", _vanish_then_read)
+
+    snapshot = _plan_shared._snapshot_config_source(target)
+
+    assert snapshot.absent is True
+    target.write_text(_ORIGINAL + "# recreated\n")
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(
+            target,
+            _UPDATED,
+            expected_source=snapshot.source,
+            expected_identity=snapshot.identity,
+            expected_link=snapshot.link,
+            expect_absent=snapshot.absent,
+        )
+    assert target.read_text() == _ORIGINAL + "# recreated\n"
+
+
+def test_swap_preserves_a_config_chain_through_a_symlinked_directory(
+    tmp_path, monkeypatch
+) -> None:
+    """A chain through a symlinked directory keeps its real in-target referent."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(output, target_is_directory=True)
+    referent = output / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    config = output / "quickscale.yml"
+    config.symlink_to("../alias/desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_normalization_reread_refuses_a_same_text_replacement_without_a_rewrite(
+    tmp_path,
+) -> None:
+    """A same-text replacement is refused even when no rewrite is needed."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    qs_config = _config._load_and_validate_config(
+        target, write_normalized=False, source_text=_ORIGINAL
+    )
+    identity = (target.stat().st_dev, target.stat().st_ino)
+    replacement = tmp_path / ".replacement"
+    replacement.write_text(_ORIGINAL)
+    os.replace(replacement, target)
+
+    with pytest.raises(click.ClickException, match="desired configuration changed"):
+        _config._persist_normalized_desired_config(
+            target,
+            qs_config,
+            expected_source=_ORIGINAL,
+            expected_identity=identity,
+        )
+
+    assert target.read_text() == _ORIGINAL
+
+
+@pytest.mark.timeout(5)
+def test_new_project_plan_does_not_reopen_a_fifo_with_state(
+    tmp_path, monkeypatch
+) -> None:
+    """The overwrite preflight checks state without reopening the desired FIFO."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+    )
+    config = project / "quickscale.yml"
+    os.mkfifo(config)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\ny\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "Theme validation failed before saving configuration" in result.output
+    assert stat.S_ISFIFO(config.stat().st_mode)
+
+
+def test_acl_revoked_after_the_sample_is_refused(tmp_path, monkeypatch) -> None:
+    """An ACL-only change after the ACL sample is caught by the closing ctime check."""
+    if not hasattr(os, "getxattr") or not shutil.which("setfacl"):
+        pytest.skip("POSIX ACL tooling is unavailable")
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    target.chmod(0o640)
+    try:
+        subprocess.run(
+            ["setfacl", "-m", "g:1234:r", str(target)],
+            check=True,
+            capture_output=True,
+        )
+        before = os.getxattr(target, "system.posix_acl_access")
+    except OSError, subprocess.CalledProcessError:
+        pytest.skip("the filesystem does not support POSIX ACLs")
+    real_acl = _config_write._verify_access_acl
+
+    def _sample_then_revoke(config_path, target_path, destination, prepared_acl):
+        real_acl(config_path, target_path, destination, prepared_acl)
+        subprocess.run(
+            ["setfacl", "-x", "g:1234", str(target_path)],
+            check=True,
+            capture_output=True,
+        )
+
+    monkeypatch.setattr(_config_write, "_verify_access_acl", _sample_then_revoke)
+
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(target, _UPDATED, expected_source=_ORIGINAL)
+
+    assert target.read_text() == _ORIGINAL
+    assert os.getxattr(target, "system.posix_acl_access") != before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a write-only destination")
+def test_identity_only_overwrite_accepts_a_write_only_destination(tmp_path) -> None:
+    """A write-only destination can be replaced without adding a read demand."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    info = target.stat()
+    target.chmod(0o200)
+
+    _config_write._write_desired_config(
+        target,
+        _UPDATED,
+        expected_identity=(info.st_dev, info.st_ino),
+    )
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o200
+    target.chmod(0o600)
+    assert target.read_text() == _UPDATED
+
+
+def test_swap_preserves_an_in_target_directory_symlink_chain(
+    tmp_path, monkeypatch
+) -> None:
+    """An in-target directory symlink traversed by the config chain stays in place."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    referent = shared / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    alias = output / "alias"
+    alias.symlink_to(shared, target_is_directory=True)
+    config = output / "quickscale.yml"
+    config.symlink_to("alias/desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert alias.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_new_project_plan_refuses_a_retired_existing_theme(
+    tmp_path, monkeypatch
+) -> None:
+    """A confirmed overwrite still validates the inspected existing theme."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    config = project / "quickscale.yml"
+    retired = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_html\n"
+    )
+    config.write_text(retired)
+    (project / ".quickscale").mkdir()
+    (project / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\ny\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "showcase_html" in result.output
+    assert config.read_text() == retired
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a write-only destination")
+def test_plan_overwrites_a_write_only_output(tmp_path, monkeypatch) -> None:
+    """A confirmed overwrite binds an unreadable write-only destination by identity."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    target = project / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    target.chmod(0o200)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\ny\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert stat.S_IMODE(target.stat().st_mode) == 0o200
+    target.chmod(0o600)
+    assert "myapp" in target.read_text()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a write-only destination")
+def test_plan_refuses_a_replacement_of_a_write_only_output(
+    tmp_path, monkeypatch
+) -> None:
+    """A write-only output replaced at the save prompt is not overwritten."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    target = project / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    target.chmod(0o200)
+    edited = _ORIGINAL + "# later edit\n"
+    real_confirm_or_cancel = _interaction.confirm_or_cancel
+
+    def _replace_then_confirm(prompt, **kwargs) -> None:
+        if "Save configuration?" in prompt:
+            replacement = project / ".replacement"
+            replacement.write_text(edited)
+            replacement.chmod(0o200)
+            os.replace(replacement, target)
+        real_confirm_or_cancel(prompt, **kwargs)
+
+    monkeypatch.setattr(_interaction, "confirm_or_cancel", _replace_then_confirm)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\ny\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "changed while it was being written" in result.output
+    target.chmod(0o600)
+    assert target.read_text() == edited
+
+
+def test_swap_preserves_a_two_hop_in_target_directory_symlink_chain(
+    tmp_path, monkeypatch
+) -> None:
+    """Both target-root directory symlinks of a two-hop chain stay in place."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    referent = shared / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    bridge = output / "bridge"
+    bridge.symlink_to(shared, target_is_directory=True)
+    alias = output / "alias"
+    alias.symlink_to(bridge)
+    config = output / "quickscale.yml"
+    config.symlink_to("alias/desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert alias.is_symlink()
+    assert bridge.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+@pytest.mark.timeout(5)
+def test_plan_with_aliased_output_does_not_reopen_a_fifo(tmp_path, monkeypatch) -> None:
+    """An aliased custom output resolves to a FIFO without a blocking reread."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+    )
+    canonical = project / "quickscale.yml"
+    os.mkfifo(canonical)
+    alias = project / "alias.yml"
+    alias.symlink_to("quickscale.yml")
+    captured = _plan_shared._ConfigSourceSnapshot(_ORIGINAL, None, False, None)
+    monkeypatch.setattr(_plan_shared, "_snapshot_config_source", lambda path: captured)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp", "--output", "myapp/alias.yml"],
+        input="\ny\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "non-regular desired configuration" in result.output
+    assert stat.S_ISFIFO(canonical.stat().st_mode)
+
+
+def test_plan_creates_the_referent_of_a_dangling_link_with_state(
+    tmp_path, monkeypatch
+) -> None:
+    """A dangling desired link is absent for the preflight and gets its referent."""
+    project = tmp_path / "myapp"
+    (project / ".quickscale").mkdir(parents=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+    )
+    referent = tmp_path / "desired.yml"
+    config = project / "quickscale.yml"
+    config.symlink_to("../desired.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert config.is_symlink()
+    assert "myapp" in referent.read_text()
+
+
+def test_detection_treats_a_dangling_desired_link_as_absent(
+    tmp_path, monkeypatch
+) -> None:
+    """Existing-project detection does not treat a dangling desired link as present."""
+    (tmp_path / ".quickscale").mkdir()
+    (tmp_path / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+    )
+    (tmp_path / "quickscale.yml").symlink_to("../desired.yml")
+    monkeypatch.chdir(tmp_path)
+
+    project_path, existing = _plan_validation._detect_existing_project(
+        strict_config_validation=True
+    )
+
+    assert project_path == tmp_path
+    assert existing is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a write-only destination")
+def test_snapshot_binds_the_inspected_write_only_identity(
+    tmp_path, monkeypatch
+) -> None:
+    """A replacement after a failed read is refused against the inspected inode."""
+    target = tmp_path / "quickscale.yml"
+    target.write_text(_ORIGINAL)
+    target.chmod(0o200)
+    inspected = target.stat()
+
+    def _replace_then_fail(path, **kwargs):
+        replacement = tmp_path / ".replacement"
+        replacement.write_text(_ORIGINAL + "# later edit\n")
+        replacement.chmod(0o200)
+        os.replace(replacement, path)
+        raise PermissionError(path)
+
+    monkeypatch.setattr(_config_write, "_read_regular_text", _replace_then_fail)
+
+    snapshot = _plan_shared._snapshot_config_source(target)
+
+    assert snapshot.identity == (inspected.st_dev, inspected.st_ino)
+    with pytest.raises(
+        click.ClickException, match="changed while it was being written"
+    ):
+        _config_write._write_desired_config(
+            target,
+            _UPDATED,
+            expected_identity=snapshot.identity,
+        )
+    target.chmod(0o600)
+    assert "# later edit" in target.read_text()
+
+
+def test_swap_preserves_a_chain_that_leaves_and_reenters_the_target(
+    tmp_path, monkeypatch
+) -> None:
+    """A chain that leaves and re-enters the target keeps both root-level links."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    referent = outside / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    bridge = output / "bridge"
+    bridge.symlink_to(outside, target_is_directory=True)
+    bounce = outside / "bounce"
+    bounce.symlink_to(bridge)
+    alias = output / "alias"
+    alias.symlink_to(bounce)
+    config = output / "quickscale.yml"
+    config.symlink_to("alias/desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert alias.is_symlink()
+    assert bridge.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_plan_refuses_an_uninspectable_desired_link(tmp_path, monkeypatch) -> None:
+    """A link whose referent cannot be inspected is refused before any write."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    blocker = project / "notdir"
+    blocker.write_text("blocker\n")
+    config = project / "quickscale.yml"
+    config.symlink_to("notdir/desired.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "could not be inspected" in result.output
+    assert blocker.read_text() == "blocker\n"
+
+
+def test_swap_preserves_an_absolute_external_chain_that_reenters(
+    tmp_path, monkeypatch
+) -> None:
+    """An absolute external prefix that re-enters keeps the in-target bridge."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    outside = tmp_path / "outside"
+    storage = outside / "storage"
+    storage.mkdir(parents=True)
+    referent = storage / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    bridge = output / "bridge"
+    bridge.symlink_to(storage, target_is_directory=True)
+    bounce = outside / "bounce"
+    bounce.symlink_to(bridge)
+    config = output / "quickscale.yml"
+    config.symlink_to(bounce / "desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert bridge.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_plan_refuses_an_uninspectable_output_path(tmp_path, monkeypatch) -> None:
+    """An output path whose prefix is not a directory is refused before the wizard."""
+    (tmp_path / "prefix").write_text("blocker\n")
+    prompts: list[str] = []
+    real_confirm_or_cancel = _interaction.confirm_or_cancel
+
+    def _record_confirmation(prompt, **kwargs) -> None:
+        prompts.append(prompt)
+        real_confirm_or_cancel(prompt, **kwargs)
+
+    monkeypatch.setattr(_interaction, "confirm_or_cancel", _record_confirmation)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp", "--output", "prefix/desired.yml"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code != 0
+    assert "could not be inspected" in result.output
+    assert all("Save configuration?" not in prompt for prompt in prompts)
+    assert (tmp_path / "prefix").read_text() == "blocker\n"
+
+
+def test_swap_preserves_a_chain_through_a_target_prefix_directory_symlink(
+    tmp_path, monkeypatch
+) -> None:
+    """A symlink target whose parent component is a target-root symlink is kept."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    outside = tmp_path / "outside"
+    storage = outside / "storage"
+    sub = storage / "sub"
+    sub.mkdir(parents=True)
+    referent = sub / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    bridge = output / "bridge"
+    bridge.symlink_to(storage, target_is_directory=True)
+    alias = outside / "alias"
+    alias.symlink_to(bridge, target_is_directory=True)
+    bounce = outside / "bounce"
+    bounce.symlink_to(outside / "alias" / "sub", target_is_directory=True)
+    config = output / "quickscale.yml"
+    config.symlink_to(bounce / "desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert bridge.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_swap_preserves_a_chain_with_a_later_directory_symlink(
+    tmp_path, monkeypatch
+) -> None:
+    """A later directory symlink does not hide an earlier target-root dependency."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    outside = tmp_path / "outside"
+    final = outside / "final"
+    final.mkdir(parents=True)
+    storage = outside / "storage"
+    storage.mkdir()
+    referent = final / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    bridge = output / "bridge"
+    bridge.symlink_to(storage, target_is_directory=True)
+    bounce = outside / "bounce"
+    bounce.symlink_to(bridge, target_is_directory=True)
+    later = storage / "sub"
+    later.symlink_to(final, target_is_directory=True)
+    config = output / "quickscale.yml"
+    config.symlink_to(bounce / "sub" / "desired.yml")
+    info = referent.stat()
+    ctx = SimpleNamespace(
+        config_path=config,
+        original_config_text=_ORIGINAL,
+        original_config_identity=(info.st_dev, info.st_ino),
+    )
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+
+    _generation._swap_generated_project(
+        SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+        output,
+        preserve_config=config,
+        apply_lock=None,
+        post_generation_check=None,
+        pre_publish_check=lambda: _config._verify_desired_config_unchanged(ctx),
+    )
+
+    assert config.is_symlink()
+    assert bridge.is_symlink()
+    assert referent.read_text() == _ORIGINAL
+    assert (output / "manage.py").exists()
+
+
+def test_swap_refuses_a_symlink_resolution_beyond_the_bound(tmp_path) -> None:
+    """An unresolvable chain is refused before generation or backup."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    config = output / "quickscale.yml"
+    config.symlink_to("quickscale.yml")
+
+    with pytest.raises(click.ClickException, match="too deep to preserve"):
+        _generation._swap_generated_project(
+            SimpleNamespace(project=SimpleNamespace(slug="myapp")),
+            output,
+            preserve_config=config,
+            apply_lock=None,
+            post_generation_check=None,
+            pre_publish_check=None,
+        )
+
+    assert config.is_symlink()
+    assert not (output / "manage.py").exists()

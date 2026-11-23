@@ -162,6 +162,7 @@ def _save_config_with_validation(
     *,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
+    expected_link: _config_write._LinkBinding | None = None,
     expect_absent: bool = False,
 ) -> None:
     """Validate and save configuration."""
@@ -178,6 +179,7 @@ def _save_config_with_validation(
         yaml_content,
         expected_source=expected_source,
         expected_identity=expected_identity,
+        expected_link=expected_link,
         expect_absent=expect_absent,
     )
 
@@ -251,6 +253,7 @@ def _preview_and_save_new_config(
     non_interactive: bool = False,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
+    expected_link: _config_write._LinkBinding | None = None,
     expect_absent: bool = False,
 ) -> None:
     """Preview, preflight, and save a new-project configuration."""
@@ -266,15 +269,32 @@ def _preview_and_save_new_config(
         non_interactive=non_interactive,
     )
 
-    # Run read-only theme preflight before saving (checks state/recovery
-    # files only — the config file is about to be written/overwritten so
-    # any existing config content is irrelevant).
+    # Run the read-only theme preflight before saving: it validates the
+    # inspected existing desired source when that is the file being written,
+    # and the applied state; recovery files only decide whether it runs.
     project_root = output_path.parent
     state_path = project_root / ".quickscale" / "state.yml"
     recovery_path = project_root / ".quickscale" / "apply-recovery.yml"
     if state_path.exists() or recovery_path.exists():
+        canonical = project_root / "quickscale.yml"
         try:
-            _theme_validation.validate_theme_preflight(project_root)
+            same_desired = output_path == canonical or (
+                output_path.resolve() == canonical.resolve()
+            )
+        except OSError, RuntimeError:
+            same_desired = output_path == canonical
+        inspected_desired = None
+        if same_desired:
+            inspected_desired = _theme_validation.InspectedDesiredSource(
+                expected_source,
+                expect_absent
+                or (expected_link is not None and expected_link.referent_absent),
+            )
+        try:
+            _theme_validation.validate_theme_preflight(
+                project_root,
+                inspected_desired=inspected_desired,
+            )
         except _theme_validation.ThemeValidationError as exc:
             click.secho(
                 "\n❌ Theme validation failed before saving configuration:",
@@ -291,6 +311,7 @@ def _preview_and_save_new_config(
         output_path,
         expected_source=expected_source,
         expected_identity=expected_identity,
+        expected_link=expected_link,
         expect_absent=expect_absent,
     )
 

@@ -186,5 +186,6 @@ def plan(
         non_interactive=non_interactive,
         expected_source=source_snapshot.source,
         expected_identity=source_snapshot.identity,
+        expected_link=source_snapshot.link,
         expect_absent=source_snapshot.absent,
     )

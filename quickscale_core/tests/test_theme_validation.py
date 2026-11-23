@@ -1,5 +1,7 @@
 """Tests for quickscale_core.utils.theme_validation preflight."""
 
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ import yaml
 
 from quickscale_core.utils.theme_validation import (
     SOLE_VALID_THEME,
+    InspectedDesiredSource,
     ThemeValidationError,
     validate_theme_preflight,
 )
@@ -381,3 +384,63 @@ def test_recovery_missing_project_is_ignored(tmp_path: Path) -> None:
         {"version": "1"},
     )
     validate_theme_preflight(tmp_path)
+
+
+@pytest.mark.timeout(5)
+def test_inspected_desired_source_is_not_reopened(tmp_path: Path) -> None:
+    """An inspected desired source is validated from its text, not reopened."""
+    config_path = tmp_path / "quickscale.yml"
+    os.mkfifo(config_path)
+    text = yaml.dump(_react_config(), default_flow_style=False, sort_keys=False)
+
+    validate_theme_preflight(
+        tmp_path,
+        inspected_desired=InspectedDesiredSource(text, False),
+    )
+
+    assert stat.S_ISFIFO(config_path.stat().st_mode)
+
+
+def test_inspected_desired_source_validates_the_captured_theme(tmp_path: Path) -> None:
+    """A retired theme in the captured desired text still fails closed."""
+    text = yaml.dump(_html_config(), default_flow_style=False, sort_keys=False)
+
+    with pytest.raises(ThemeValidationError, match="showcase_html"):
+        validate_theme_preflight(
+            tmp_path,
+            inspected_desired=InspectedDesiredSource(text, False),
+        )
+
+
+def test_inspected_absent_desired_source_skips_the_config(tmp_path: Path) -> None:
+    """An inspected absent desired source checks only the applied state."""
+    validate_theme_preflight(
+        tmp_path,
+        inspected_desired=InspectedDesiredSource(None, True),
+    )
+
+
+def test_inspected_desired_source_wraps_parser_failures(tmp_path: Path) -> None:
+    """Captured-source parser failures become the shared diagnostic."""
+    text = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "metadata: 2025-13-01\n"
+    )
+    _write_yml(
+        tmp_path / ".quickscale" / "state.yml",
+        {"version": "1", "project": {"theme": "showcase_html"}},
+    )
+
+    with pytest.raises(ThemeValidationError) as excinfo:
+        validate_theme_preflight(
+            tmp_path,
+            inspected_desired=InspectedDesiredSource(text, False),
+        )
+
+    message = str(excinfo.value)
+    assert "could not be parsed" in message
+    assert "showcase_html" in message

@@ -18,6 +18,13 @@ import click
 
 import quickscale_core.schema.config_schema as _config_schema
 
+_ACL_ABSENT_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("ENODATA", "ENOTSUP", "EOPNOTSUPP")
+    if hasattr(errno, name)
+)
+_ACL_UNSUPPORTED = object()
+
 
 class _WrittenDesiredConfig(NamedTuple):
     """The text and target identity installed by one desired-config write."""
@@ -26,26 +33,137 @@ class _WrittenDesiredConfig(NamedTuple):
     identity: tuple[int, int]
 
 
-def _copy_posix_acl(source: Path, staged: Path) -> None:
-    """Match the stage's access ACL to the source, or refuse before publication.
+class _LinkBinding(NamedTuple):
+    """A symlinked destination inspected before a write.
+
+    ``identity`` is the link's own device and inode, ``target`` its link text
+    and ``referent`` the path it resolved to at inspection time.  The three
+    fields let a later proof refuse a retargeted link, and
+    ``referent_absent`` records that the inspected referent did not exist, so
+    a referent created after inspection is never overwritten.
+    """
+
+    identity: tuple[int, int]
+    target: str
+    referent: Path
+    referent_absent: bool
+
+
+class _NonRegularDesiredFile(Exception):
+    """The desired path is a FIFO, device or directory, not a regular file."""
+
+
+class _UndecodableDesiredFile(Exception):
+    """The desired file is regular but its bytes are not UTF-8."""
+
+    def __init__(self, info: os.stat_result) -> None:
+        self.info = info
+        super().__init__("the desired configuration is not UTF-8")
+
+
+class _ChangedDesiredFile(Exception):
+    """The opened regular file is not the identity the caller expects."""
+
+
+def _changed(config_path: Path) -> click.ClickException:
+    """Return the refusal for a destination changed after its inspection."""
+    return click.ClickException(
+        "The desired configuration changed while it was being written: "
+        f"{config_path}. Re-run the command."
+    )
+
+
+def _link_binding_matches(config_path: Path, binding: _LinkBinding) -> bool:
+    """Return whether *config_path* is still the inspected symlink."""
+    try:
+        info = os.lstat(config_path)
+        if not stat.S_ISLNK(info.st_mode):
+            return False
+        if (info.st_dev, info.st_ino) != binding.identity:
+            return False
+        if os.readlink(config_path) != binding.target:
+            return False
+        return config_path.resolve() == binding.referent
+    except OSError, RuntimeError:
+        return False
+
+
+def _verify_link_binding(config_path: Path, expected_link: _LinkBinding | None) -> None:
+    """Refuse a symlink retargeted after the caller inspected it."""
+    if expected_link is not None and not _link_binding_matches(
+        config_path, expected_link
+    ):
+        raise _changed(config_path)
+
+
+def _read_regular_text(
+    path: Path,
+    *,
+    expected_identity: tuple[int, int] | None = None,
+) -> tuple[os.stat_result, str]:
+    """Read one regular file through a nonblocking descriptor.
+
+    The descriptor is checked for a regular file, and against
+    *expected_identity* when given, before any read, so a path that became a
+    FIFO, device or different file after the caller last inspected it is
+    refused without blocking or reading foreign bytes.
+
+    Raises:
+        _NonRegularDesiredFile: When the opened entry is not a regular file.
+        _ChangedDesiredFile: When the opened file is not *expected_identity*.
+        _UndecodableDesiredFile: When the file's bytes are not UTF-8.
+        OSError: When the path cannot be opened or read.
+    """
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise _NonRegularDesiredFile(str(path))
+        if expected_identity is not None and (
+            (info.st_dev, info.st_ino) != expected_identity
+        ):
+            raise _ChangedDesiredFile(str(path))
+        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+            descriptor = -1
+            try:
+                return info, handle.read()
+            except UnicodeError as error:
+                raise _UndecodableDesiredFile(info) from error
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+
+
+def _read_access_acl(path: Path) -> bytes | None:
+    """Return a file's access ACL bytes, or ``None`` when it carries none."""
+    try:
+        return os.getxattr(path, "system.posix_acl_access")
+    except OSError as error:
+        if error.errno in _ACL_ABSENT_ERRNOS:
+            return None
+        raise
+
+
+def _copy_posix_acl(source: Path, staged: Path) -> bytes | None | object:
+    """Copy the source's access ACL to the stage, or refuse before publication.
 
     A source without an access ACL clears an ACL the stage inherited from a
     directory default ACL, so the replacement never grants a named entry the
     original file did not have.
+
+    Returns:
+        The ACL the stage now carries: its bytes, ``None`` when the source has
+        no access ACL, or ``_ACL_UNSUPPORTED`` when extended attributes are
+        unavailable, so the final proof can require the same ACL again.
     """
     if not hasattr(os, "getxattr") or not hasattr(os, "setxattr"):
-        return
-    absent = {
-        getattr(errno, name)
-        for name in ("ENODATA", "ENOTSUP", "EOPNOTSUPP")
-        if hasattr(errno, name)
-    }
+        return _ACL_UNSUPPORTED
     try:
         access_acl = os.getxattr(source, "system.posix_acl_access")
     except OSError as error:
-        if error.errno in absent:
-            _clear_posix_acl(source, staged, absent)
-            return
+        if error.errno in _ACL_ABSENT_ERRNOS:
+            _clear_posix_acl(source, staged)
+            return None
         raise click.ClickException(
             f"Refusing to replace {source}: its access ACL cannot be read: {error}"
         ) from error
@@ -55,16 +173,17 @@ def _copy_posix_acl(source: Path, staged: Path) -> None:
         raise click.ClickException(
             f"Refusing to replace {source}: its access ACL cannot be preserved: {error}"
         ) from error
+    return access_acl
 
 
-def _clear_posix_acl(source: Path, staged: Path, absent: set[int]) -> None:
+def _clear_posix_acl(source: Path, staged: Path) -> None:
     """Remove an access ACL the stage inherited when the source has none."""
     if not hasattr(os, "removexattr"):
         return
     try:
         os.removexattr(staged, "system.posix_acl_access")
     except OSError as error:
-        if error.errno in absent:
+        if error.errno in _ACL_ABSENT_ERRNOS:
             return
         raise click.ClickException(
             f"Refusing to replace {source}: its access ACL cannot be cleared: {error}"
@@ -95,6 +214,7 @@ def _write_desired_config(
     *,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
+    expected_link: _LinkBinding | None = None,
     expect_absent: bool = False,
 ) -> _WrittenDesiredConfig:
     """Publish desired YAML without truncating the previous file on failure.
@@ -106,13 +226,15 @@ def _write_desired_config(
     its parser check, ownership, access ACL and final mode) before the final
     destination proof, which is the last read before the one replacement.
 
-    With *expected_source* or *expected_identity*, a destination changed after
-    the caller inspected it refuses instead of being overwritten.  With
+    With *expected_source*, *expected_identity* or *expected_link*, a
+    destination changed after the caller inspected it refuses instead of being
+    overwritten; the link binding also refuses a retargeted symlink or a
+    referent that appeared after a dangling link was inspected.  With
     *expect_absent*, a destination that appeared after the caller confirmed
     absence refuses.  A writer that changes the path between the completed
-    proof and the rename is a known limit of path-based atomic replacement.
-    A symlinked destination keeps its link: the resolved target is replaced,
-    and retargeting the link during the write refuses.
+    proof and the rename is the documented limit of path-based atomic
+    replacement.  A symlinked destination keeps its link: the resolved target
+    is replaced, and retargeting the link during the write refuses.
 
     Returns:
         The text written and the installed target's device and inode identity.
@@ -126,33 +248,31 @@ def _write_desired_config(
         ) from error
 
     symlinked = config_path.is_symlink()
-    target = config_path.resolve() if symlinked else config_path
+    _verify_link_binding(config_path, expected_link)
     try:
+        target = config_path.resolve() if symlinked else config_path
         destination = target.stat()
     except FileNotFoundError:
         destination = None
-    changed = click.ClickException(
-        "The desired configuration changed while it was being written: "
-        f"{config_path}. Re-run the command."
+    except (OSError, RuntimeError) as error:
+        raise click.ClickException(
+            f"Refusing to write the desired configuration {config_path}: {error}"
+        ) from error
+    _verify_destination_admissible(
+        config_path,
+        target,
+        destination,
+        expected_source,
+        expected_link,
+        expect_absent,
     )
-    if expect_absent and destination is not None:
-        raise changed
-    if destination is not None and not stat.S_ISREG(destination.st_mode):
-        raise click.ClickException(
-            f"Refusing to replace a non-regular desired configuration: {config_path}"
-        )
-    if destination is not None and not os.access(target, os.W_OK):
-        raise click.ClickException(
-            f"Refusing to replace the read-only desired configuration: {config_path}"
-        )
-    if expected_source is not None and destination is None:
-        raise changed
     descriptor, temporary_path = _create_stage(
         target.parent,
         target.name,
         0o600 if destination is not None else 0o666,
     )
     stage_mode = os.fstat(descriptor).st_mode & 0o777
+    prepared_acl: bytes | None | object = _ACL_UNSUPPORTED
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
             handle.write(content)
@@ -170,7 +290,7 @@ def _write_desired_config(
                     f"Refusing to replace {config_path}: its ownership cannot "
                     f"be preserved: {error}"
                 ) from error
-            _copy_posix_acl(target, temporary_path)
+            prepared_acl = _copy_posix_acl(target, temporary_path)
             temporary_path.chmod(destination.st_mode & 0o777)
         else:
             # Restore the mode ordinary creation produced, including a
@@ -184,6 +304,8 @@ def _write_desired_config(
             destination,
             expected_source,
             expected_identity,
+            expected_link,
+            prepared_acl,
             expect_absent,
             symlinked,
         )
@@ -194,69 +316,234 @@ def _write_desired_config(
     return _WrittenDesiredConfig(text=content, identity=identity)
 
 
+def _verify_destination_admissible(
+    config_path: Path,
+    target: Path,
+    destination: os.stat_result | None,
+    expected_source: str | None,
+    expected_link: _LinkBinding | None,
+    expect_absent: bool,
+) -> None:
+    """Refuse a destination the inspected state no longer authorizes."""
+    changed = _changed(config_path)
+    if (
+        expected_link is not None
+        and expected_link.referent_absent
+        and destination is not None
+    ):
+        raise changed
+    if expect_absent and destination is not None:
+        raise changed
+    if destination is not None and not stat.S_ISREG(destination.st_mode):
+        raise click.ClickException(
+            f"Refusing to replace a non-regular desired configuration: {config_path}"
+        )
+    if destination is not None and not os.access(target, os.W_OK):
+        raise click.ClickException(
+            f"Refusing to replace the read-only desired configuration: {config_path}"
+        )
+    if expected_source is not None and destination is None:
+        raise changed
+
+
 def _verify_destination_before_replace(
     config_path: Path,
     target: Path,
     destination: os.stat_result | None,
     expected_source: str | None,
     expected_identity: tuple[int, int] | None,
+    expected_link: _LinkBinding | None,
+    prepared_acl: bytes | None | object,
     expect_absent: bool,
     symlinked: bool,
 ) -> None:
-    """Prove the destination is unchanged immediately before the replacement."""
-    changed = click.ClickException(
-        "The desired configuration changed while it was being written: "
-        f"{config_path}. Re-run the command."
-    )
+    """Prove the destination is unchanged immediately before the replacement.
+
+    The proof binds the inspected symlink, the destination identity, the
+    permission metadata and access ACL the stage was prepared from and, for a
+    text-bound write, the live bytes.  A writer that changes the path after
+    this proof and before the atomic replacement is the documented limit.
+    """
+    _verify_link_binding(config_path, expected_link)
     if expect_absent:
-        if os.path.lexists(config_path):
-            raise changed
+        _verify_absent_destination(config_path)
         return
     if destination is None:
-        if expected_identity is not None or os.path.lexists(target):
-            raise changed
+        _verify_new_destination(config_path, target, expected_identity)
         return
+    _require_same_link(config_path, target, symlinked)
+    _verify_regular_identity(
+        config_path,
+        target,
+        destination,
+        expected_identity,
+        prepared_acl,
+        symlinked,
+    )
+    if expected_source is not None:
+        _verify_live_source(
+            config_path,
+            target,
+            destination,
+            expected_source,
+            prepared_acl,
+            symlinked,
+        )
+
+
+def _verify_absent_destination(config_path: Path) -> None:
+    """Refuse a destination that appeared after the caller confirmed absence."""
+    if os.path.lexists(config_path):
+        raise _changed(config_path)
+
+
+def _verify_new_destination(
+    config_path: Path,
+    target: Path,
+    expected_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse creating a referent that no longer matches the inspected state."""
+    if expected_identity is not None or os.path.lexists(target):
+        raise _changed(config_path)
+
+
+def _require_same_link(config_path: Path, target: Path, symlinked: bool) -> None:
+    """Refuse a requested path that changed kind or symlink referent."""
+    if config_path.is_symlink() != symlinked:
+        raise _changed(config_path)
+    if symlinked and config_path.resolve() != target:
+        raise _changed(config_path)
+
+
+def _permissions(info: os.stat_result) -> tuple[int, int, int]:
+    """Return the mode, owner and group the stage was prepared from."""
+    return info.st_mode & 0o777, info.st_uid, info.st_gid
+
+
+def _verify_access_acl(
+    config_path: Path,
+    target: Path,
+    destination: os.stat_result,
+    prepared_acl: bytes | None | object,
+) -> None:
+    """Prove the inspected file still carries the ACL the stage was prepared from.
+
+    The ACL is read by pathname, which does not require read permission on a
+    write-only destination.  The closing identity check then compares the
+    inode's change time, so an ACL-only change that lands after this sample is
+    still refused before the replacement.
+    """
+    if prepared_acl is _ACL_UNSUPPORTED:
+        return
+    changed = _changed(config_path)
     try:
-        if config_path.is_symlink() != symlinked:
-            raise changed
-        if symlinked and config_path.resolve() != target:
-            raise changed
+        info = os.lstat(target)
+    except OSError as error:
+        raise changed from error
+    if (info.st_dev, info.st_ino) != (destination.st_dev, destination.st_ino):
+        raise changed
+    try:
+        current_acl = _read_access_acl(target)
+    except OSError as error:
+        raise changed from error
+    if current_acl != prepared_acl:
+        raise changed
+
+
+def _verify_closing_identity(
+    config_path: Path,
+    target: Path,
+    destination: os.stat_result,
+    symlinked: bool,
+    changed: click.ClickException,
+) -> os.stat_result:
+    """Close the proof over the requested link and the destination metadata.
+
+    Running after the ACL lookup, this check catches a link retargeted, a file
+    replaced, or an ACL-only change that advanced the inode's change time
+    while that lookup was underway; a change after it is the documented
+    proof-to-rename limit.
+    """
+    _require_same_link(config_path, target, symlinked)
+    try:
+        closing = os.lstat(target)
+    except OSError as error:
+        raise changed from error
+    if (closing.st_dev, closing.st_ino) != (destination.st_dev, destination.st_ino):
+        raise changed
+    if _permissions(closing) != _permissions(destination):
+        raise changed
+    if closing.st_ctime_ns != destination.st_ctime_ns:
+        raise changed
+    return closing
+
+
+def _verify_regular_identity(
+    config_path: Path,
+    target: Path,
+    destination: os.stat_result,
+    expected_identity: tuple[int, int] | None,
+    prepared_acl: bytes | None | object,
+    symlinked: bool,
+) -> None:
+    """Prove the destination is the same regular file with its prepared metadata."""
+    changed = _changed(config_path)
+    try:
         final = os.lstat(target)
     except OSError as error:
         raise changed from error
     destination_identity = (destination.st_dev, destination.st_ino)
-    destination_permissions = (
-        destination.st_mode & 0o777,
-        destination.st_uid,
-        destination.st_gid,
-    )
-    if (
-        not stat.S_ISREG(final.st_mode)
-        or (final.st_dev, final.st_ino) != destination_identity
-        or (expected_identity is not None and expected_identity != destination_identity)
-    ):
+    if not stat.S_ISREG(final.st_mode):
         raise changed
-    if expected_source is None:
-        return
+    if (final.st_dev, final.st_ino) != destination_identity:
+        raise changed
+    if expected_identity is not None and expected_identity != destination_identity:
+        raise changed
+    if _permissions(final) != _permissions(destination):
+        raise changed
+    _verify_access_acl(config_path, target, destination, prepared_acl)
+    _verify_closing_identity(config_path, target, destination, symlinked, changed)
+
+
+def _verify_live_source(
+    config_path: Path,
+    target: Path,
+    destination: os.stat_result,
+    expected_source: str,
+    prepared_acl: bytes | None | object,
+    symlinked: bool,
+) -> None:
+    """Prove the destination still carries the caller's inspected bytes."""
+    changed = _changed(config_path)
+    destination_identity = (destination.st_dev, destination.st_ino)
     try:
-        with target.open(encoding="utf-8") as handle:
-            live = os.fstat(handle.fileno())
-            live_text = handle.read()
-        if config_path.is_symlink() != symlinked:
-            raise changed
-        if symlinked and config_path.resolve() != target:
-            raise changed
+        live, live_text = _read_regular_text(
+            target, expected_identity=destination_identity
+        )
+        _require_same_link(config_path, target, symlinked)
         after = os.lstat(target)
-    except OSError as error:
+    except (
+        _ChangedDesiredFile,
+        _NonRegularDesiredFile,
+        _UndecodableDesiredFile,
+        OSError,
+    ) as error:
         raise changed from error
-    live_permissions = (live.st_mode & 0o777, live.st_uid, live.st_gid)
-    after_permissions = (after.st_mode & 0o777, after.st_uid, after.st_gid)
-    if (
-        live_text != expected_source
-        or (live.st_dev, live.st_ino) != destination_identity
-        or (after.st_dev, after.st_ino) != destination_identity
-        or (after.st_size, after.st_mtime_ns) != (live.st_size, live.st_mtime_ns)
-        or live_permissions != destination_permissions
-        or after_permissions != destination_permissions
-    ):
+    if live_text != expected_source:
+        raise changed
+    if (live.st_dev, live.st_ino) != destination_identity:
+        raise changed
+    if (after.st_dev, after.st_ino) != destination_identity:
+        raise changed
+    if (after.st_size, after.st_mtime_ns) != (live.st_size, live.st_mtime_ns):
+        raise changed
+    if _permissions(live) != _permissions(destination):
+        raise changed
+    if _permissions(after) != _permissions(destination):
+        raise changed
+    _verify_access_acl(config_path, target, destination, prepared_acl)
+    closing = _verify_closing_identity(
+        config_path, target, destination, symlinked, changed
+    )
+    if (closing.st_size, closing.st_mtime_ns) != (live.st_size, live.st_mtime_ns):
         raise changed

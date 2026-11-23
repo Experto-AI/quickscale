@@ -51,6 +51,7 @@ from quickscale_cli.commands._generation_private import (
     _remove_owned_tree_at as _remove_owned_tree_at,
     _target_entry_snapshot as _target_entry_snapshot,
     _admit_replaced_config_entry as _admit_replaced_config_entry,
+    _preserved_config_paths as _preserved_config_paths,
     _tree_paths as _tree_paths,
     _verify_backup_paths as _verify_backup_paths,
     _verify_preserved_entry_identity as _verify_preserved_entry_identity,
@@ -472,17 +473,41 @@ def _remove_installed_entries(
             os.close(descriptor)
 
 
+def _refuse_scaffold_collision(
+    temp_project: Path,
+    temp_dir: Path,
+    preserved_names: frozenset[str],
+    config_name: str | None,
+) -> None:
+    """Refuse preserving an in-target entry the scaffold also emits.
+
+    A refusal removes the rendered staging tree, so a retry never inherits a
+    complete generated project beside the original.
+    """
+    extras = (
+        preserved_names - {config_name} if config_name is not None else preserved_names
+    )
+    collisions = sorted(name for name in extras if os.path.lexists(temp_project / name))
+    if collisions:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise click.ClickException(
+            "The desired configuration's symlink chain overlaps generated "
+            f"project entries: {', '.join(collisions)}. Store the desired "
+            "configuration outside those entries. No project files were changed."
+        )
+
+
 def _backup_project_items(
     output_path: Path,
     backup_dir: Path,
-    preserved_name: str | None,
+    preserved_names: frozenset[str],
     verify: Callable[[], None] | None = None,
 ) -> None:
-    """Move project contents to backup, keeping an active apply lock in place."""
+    """Move project contents to backup, keeping the preserved entries in place."""
     for item in output_path.iterdir():
         if verify is not None:
             verify()
-        if item.name == preserved_name:
+        if item.name in preserved_names:
             continue
         if item.name == ".quickscale" and item.is_dir():
             # The caller may hold the apply lock in this directory.  Keep the
@@ -574,7 +599,7 @@ def _verify_restored_entries(
 def _move_staged_project_items(
     temp_project: Path,
     output_path: Path,
-    preserved_name: str | None,
+    preserved_names: frozenset[str],
     verify: Callable[[], None] | None = None,
 ) -> list[tuple[Path, tuple[int, int], bool]]:
     """Publish staged contents, keeping the lock and user-owned config in place.
@@ -595,7 +620,7 @@ def _move_staged_project_items(
         for item in temp_project.iterdir():
             if verify is not None:
                 verify()
-            if item.name == preserved_name:
+            if item.name in preserved_names:
                 continue
             if item.name == ".quickscale" and item.is_dir():
                 target = output_path / ".quickscale"
@@ -636,7 +661,7 @@ def _move_staged_project_items(
 def _move_staged_project_items_with_post_check(
     temp_project: Path,
     output_path: Path,
-    preserved_name: str | None,
+    preserved_names: frozenset[str],
     verify: Callable[[], None] | None,
     post_check: Callable[[], None] | None,
 ) -> list[tuple[Path, tuple[int, int], bool]]:
@@ -649,7 +674,7 @@ def _move_staged_project_items_with_post_check(
     installed = _move_staged_project_items(
         temp_project,
         output_path,
-        preserved_name,
+        preserved_names,
         verify=verify,
     )
     if post_check is not None:
@@ -727,11 +752,11 @@ def _restore_backup_after_failure(
 def _rollback_interrupted_swap(
     backup_dir: Path,
     output_path: Path,
-    preserved_name: str | None,
+    preserved_names: frozenset[str],
     verify: Callable[[], None] | None = None,
 ) -> None:
     """Restore the backed-up originals after the mover removed its output."""
-    del preserved_name
+    del preserved_names
     _restore_backup_after_failure(
         backup_dir,
         output_path,

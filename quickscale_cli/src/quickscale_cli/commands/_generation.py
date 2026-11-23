@@ -33,6 +33,7 @@ from quickscale_cli.commands._generation_files import (
 from quickscale_cli.commands._generation_target import (
     _check_output_directory as _check_output_directory,
     _determine_output_path as _determine_output_path,
+    _display_config_summary as _display_config_summary,
     _refuse_changed_fresh_target as _refuse_changed_fresh_target,
     _require_created_target_identity as _require_created_target_identity,
     _target_is_publishable_empty as _target_is_publishable_empty,
@@ -123,21 +124,6 @@ def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
     except Exception as e:
         click.secho(f"❌ Failed to generate project: {e}", fg="red", err=True)
         return False
-
-
-def _display_config_summary(qs_config: QuickScaleConfig) -> None:
-    """Display configuration summary."""
-    click.echo("\n🚀 Applying configuration:")
-    click.echo(f"   Project slug: {qs_config.project.slug}")
-    click.echo(f"   Python package: {qs_config.project.package}")
-    click.echo(f"   Theme: {qs_config.project.theme}")
-    if qs_config.modules:
-        click.echo(f"   Modules: {', '.join(qs_config.modules.keys())}")
-    else:
-        click.echo("   Modules: (none)")
-    click.echo(
-        f"   Docker: start={qs_config.docker.start}, build={qs_config.docker.build}"
-    )
 
 
 def _generate_new_project(
@@ -309,7 +295,7 @@ def _publish_generated_into_empty_target(
         _files._move_staged_project_items(
             temp_project,
             output_path,
-            None,
+            frozenset(),
             verify=_verify,
         )
     finally:
@@ -451,7 +437,7 @@ def _publish_new_target(
             _files._move_staged_project_items(
                 temp_project,
                 output_path,
-                None,
+                frozenset(),
                 verify=_verify,
             )
         except BaseException:
@@ -603,7 +589,7 @@ def _generate_with_existing_config(
         _files._move_staged_project_items(
             temp_project,
             output_path,
-            quickscale_yml_path.name,
+            frozenset({quickscale_yml_path.name}),
             verify=_verify,
         )
     finally:
@@ -631,9 +617,8 @@ def _swap_generated_project(
     import tempfile
 
     _files._require_atomic_publication(output_path)
+    preserved_names = _files._preserved_config_paths(output_path, preserve_config)
     admitted_entries = _files._target_entry_snapshot(output_path)
-
-    preserved_name = preserve_config.name if preserve_config is not None else None
 
     temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
     temp_project = temp_dir / qs_config.project.slug
@@ -646,6 +631,13 @@ def _swap_generated_project(
     if not staged:
         shutil.rmtree(temp_dir)
         raise click.Abort()
+
+    _files._refuse_scaffold_collision(
+        temp_project,
+        temp_dir,
+        preserved_names,
+        preserve_config.name if preserve_config is not None else None,
+    )
 
     def _verify() -> None:
         if apply_lock is not None:
@@ -673,7 +665,7 @@ def _swap_generated_project(
         _files._backup_project_items(
             output_path,
             backup_dir,
-            preserved_name,
+            preserved_names,
             verify=_verify,
         )
     except _files._ModeRestorationError as error:
@@ -711,7 +703,7 @@ def _swap_generated_project(
             # were moving must refuse and restore them.
             pre_publish_check()
         _files._verify_backup_paths(
-            backup_dir, output_path, admitted_entries, preserved_name
+            backup_dir, output_path, admitted_entries, preserved_names
         )
         _verify()
     except _files._BackupChangedError as error:
@@ -746,7 +738,7 @@ def _swap_generated_project(
 
     try:
         _files._verify_preserved_entry_identity(
-            output_path, admitted_entries, preserved_name
+            output_path, admitted_entries, preserved_names
         )
         if pre_publish_check is not None:
             # Re-check the desired text immediately before the move: an
@@ -755,7 +747,7 @@ def _swap_generated_project(
         _files._move_staged_project_items_with_post_check(
             temp_project,
             output_path,
-            preserved_name,
+            preserved_names,
             _verify,
             pre_publish_check,
         )
@@ -767,7 +759,7 @@ def _swap_generated_project(
             _files._rollback_interrupted_swap(
                 backup_dir,
                 output_path,
-                preserved_name,
+                preserved_names,
                 verify=_verify,
             )
         finally:
@@ -781,7 +773,7 @@ def _swap_generated_project(
             _files._rollback_interrupted_swap(
                 backup_dir,
                 output_path,
-                preserved_name,
+                preserved_names,
                 verify=_verify,
             )
         finally:

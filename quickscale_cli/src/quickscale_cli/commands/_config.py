@@ -339,45 +339,52 @@ def _read_desired_config_after_lock(
 ) -> str:
     """Reread the desired YAML under the project lock and refuse a change.
 
-    The read is bound to one descriptor and bracketed by pathname identity
-    checks, so a replacement or an in-place save during the read refuses
-    instead of returning stale text.
+    The read is bound to one nonblocking descriptor, checked for a regular
+    file before any read, and bracketed by the requested path's own link
+    identity and the referent's identity.  An unchanged symlinked
+    configuration is accepted: its link and its referent are each compared
+    with their own inspected identity.  A replacement, a retarget or an
+    in-place save during the read refuses instead of returning stale text.
 
     Raises:
-        click.ClickException: When the file is removed, unreadable, replaced,
-            edited during the read, or no longer matches the expected text or
-            identity.
+        click.ClickException: When the file is removed, unreadable,
+            non-regular, replaced, retargeted, edited during the read, or no
+            longer matches the expected text or identity.
     """
+    unreadable = click.ClickException(
+        "The desired configuration could not be reread while apply "
+        f"waited for the project lock: {config_path}. Re-run "
+        "'quickscale apply'."
+    )
+    changed = click.ClickException(
+        "The desired configuration changed while apply waited for the "
+        f"project lock: {config_path}. Re-run 'quickscale apply'."
+    )
     try:
-        with config_path.open(encoding="utf-8") as handle:
-            live = os.fstat(handle.fileno())
-            current = handle.read()
+        link_before = os.lstat(config_path)
+        live, current = _config_write._read_regular_text(
+            config_path, expected_identity=expected_identity
+        )
+    except _config_write._NonRegularDesiredFile as error:
+        raise changed from error
+    except _config_write._ChangedDesiredFile as error:
+        raise changed from error
+    except (_config_write._UndecodableDesiredFile, OSError) as error:
+        raise unreadable from error
+    try:
         after = os.lstat(config_path)
+        referent = os.stat(config_path)
     except OSError as error:
-        raise click.ClickException(
-            "The desired configuration could not be reread while apply "
-            f"waited for the project lock: {config_path}. Re-run "
-            "'quickscale apply'."
-        ) from error
+        raise unreadable from error
     identity = (live.st_dev, live.st_ino)
-    if expected_identity is not None and identity != expected_identity:
-        raise click.ClickException(
-            "The desired configuration changed while apply waited for the "
-            f"project lock: {config_path}. Re-run 'quickscale apply'."
-        )
-    if (after.st_dev, after.st_ino) != identity or (
-        after.st_size,
-        after.st_mtime_ns,
-    ) != (live.st_size, live.st_mtime_ns):
-        raise click.ClickException(
-            "The desired configuration changed while apply waited for the "
-            f"project lock: {config_path}. Re-run 'quickscale apply'."
-        )
+    if (after.st_dev, after.st_ino) != (link_before.st_dev, link_before.st_ino):
+        raise changed
+    if (referent.st_dev, referent.st_ino) != identity:
+        raise changed
+    if (referent.st_size, referent.st_mtime_ns) != (live.st_size, live.st_mtime_ns):
+        raise changed
     if current != expected_source:
-        raise click.ClickException(
-            "The desired configuration changed while apply waited for the "
-            f"project lock: {config_path}. Re-run 'quickscale apply'."
-        )
+        raise changed
     return current
 
 
@@ -551,7 +558,11 @@ def _persist_normalized_desired_config(
         replacement.
     """
     if expected_source is not None:
-        current = _read_desired_config_after_lock(config_path, expected_source)
+        current = _read_desired_config_after_lock(
+            config_path,
+            expected_source,
+            expected_identity=expected_identity,
+        )
     else:
         if not config_path.is_file():
             return None

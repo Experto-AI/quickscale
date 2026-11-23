@@ -67,6 +67,8 @@ def _handle_reconfigure(
     non_interactive: bool = False,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
+    expected_link: _config_write._LinkBinding | None = None,
+    inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
     expect_absent: bool = False,
 ) -> None:
     """Handle --reconfigure flag: reconfigure existing project
@@ -76,9 +78,14 @@ def _handle_reconfigure(
         existing_config: Current configuration if available
 
     """
-    # Run read-only theme preflight before any mutation.
+    # Run read-only theme preflight before any mutation.  The existing-project
+    # command flow already inspected and validated the desired source from its
+    # snapshot, so it is not reopened here.
     try:
-        _theme_validation.validate_theme_preflight(project_path)
+        _theme_validation.validate_theme_preflight(
+            project_path,
+            inspected_desired=inspected_desired,
+        )
     except _theme_validation.ThemeValidationError as exc:
         click.secho(
             "\n❌ Theme validation failed before reconfigure:",
@@ -220,6 +227,7 @@ def _handle_reconfigure(
         yaml_content,
         expected_source=expected_source,
         expected_identity=expected_identity,
+        expected_link=expected_link,
         expect_absent=expect_absent,
     )
 
@@ -284,6 +292,10 @@ def _handle_existing_project_mode(
             non_interactive=non_interactive,
             expected_source=source_snapshot.source,
             expected_identity=source_snapshot.identity,
+            expected_link=source_snapshot.link,
+            inspected_desired=_theme_validation.InspectedDesiredSource(
+                source_snapshot.source, source_snapshot.desired_absent
+            ),
             expect_absent=source_snapshot.absent,
         )
     else:
@@ -295,6 +307,10 @@ def _handle_existing_project_mode(
             non_interactive=non_interactive,
             expected_source=source_snapshot.source,
             expected_identity=source_snapshot.identity,
+            expected_link=source_snapshot.link,
+            inspected_desired=_theme_validation.InspectedDesiredSource(
+                source_snapshot.source, source_snapshot.desired_absent
+            ),
             expect_absent=source_snapshot.absent,
         )
 

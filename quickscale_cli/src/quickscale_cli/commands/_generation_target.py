@@ -14,6 +14,7 @@ import click
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
 import quickscale_cli.commands._operation_admission as _operation_admission
+from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import (
     QuickScaleState,
 )
@@ -216,3 +217,18 @@ def _determine_output_path(config_path: Path, project_slug: str) -> Path:
     if config_path.parent.name == project_slug:
         return config_path.parent
     return Path.cwd() / project_slug
+
+
+def _display_config_summary(qs_config: QuickScaleConfig) -> None:
+    """Display configuration summary."""
+    click.echo("\n🚀 Applying configuration:")
+    click.echo(f"   Project slug: {qs_config.project.slug}")
+    click.echo(f"   Python package: {qs_config.project.package}")
+    click.echo(f"   Theme: {qs_config.project.theme}")
+    if qs_config.modules:
+        click.echo(f"   Modules: {', '.join(qs_config.modules.keys())}")
+    else:
+        click.echo("   Modules: (none)")
+    click.echo(
+        f"   Docker: start={qs_config.docker.start}, build={qs_config.docker.build}"
+    )
