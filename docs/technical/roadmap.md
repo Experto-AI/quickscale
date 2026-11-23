@@ -1261,6 +1261,7 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the isolated fencing proofs land (SA491/SA518/SA578). Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `make typecheck` fails on `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` ("Yield value expected") and reproduces on the base before the SA486 delta; repair it in the owning Track 3 delivery. (found in SA486)
+- The pre-existing SA575 WIP checkpoint `7169b974` fails the per-commit contract identity rule when a vintage check walks a range that includes it; the delivered commit passes the staged and one-commit gates, and clearing the range needs an authorized history rewrite or a documented range exception. (found in SA575)
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.
