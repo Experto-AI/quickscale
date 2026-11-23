@@ -25,6 +25,7 @@ SERVICE_SURFACE = [
     "detect_image_format",
     "image_extension_for_format",
     "is_enabled",
+    "join_media_url",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
     "media_owner_identifier",
@@ -131,6 +132,30 @@ class TestBuildPublicMediaUrl:
                 services.build_public_media_url("blog/uploads/2026/03/hero.png")
                 == "/media/blog/uploads/2026/03/hero.png"
             )
+
+    def test_authored_media_suffix_survives_the_public_url(self) -> None:
+        with override_settings(
+            QS_STORAGE_PUBLIC_BASE_URL="",
+            MEDIA_URL="https://cdn.example.com/media/",
+            MEDIA_URL_SUFFIX="?build=1#release",
+        ):
+            assert services.build_public_media_url("blog/hero.png") == (
+                "https://cdn.example.com/media/blog/hero.png?build=1#release"
+            )
+
+    def test_join_media_url_joins_before_any_suffix(self) -> None:
+        with override_settings(MEDIA_URL="/media/", MEDIA_URL_SUFFIX="?x=1#f"):
+            assert services.join_media_url("listings/hero.png") == (
+                "/media/listings/hero.png?x=1#f"
+            )
+
+    def test_the_effective_media_path_is_authoritative(self) -> None:
+        """A runtime MEDIA_URL override stays the base the helper joins into."""
+        with override_settings(MEDIA_URL="/current/", MEDIA_URL_SUFFIX="?x=1#f"):
+            assert services.build_public_media_url("hero.png") == (
+                "/current/hero.png?x=1#f"
+            )
+            assert services.join_media_url("hero.png") == "/current/hero.png?x=1#f"
 
     def test_absolute_reference_is_returned_unchanged(self) -> None:
         with override_settings(

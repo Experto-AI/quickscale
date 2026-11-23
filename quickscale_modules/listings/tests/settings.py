@@ -96,6 +96,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # Media files
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 MEDIA_ROOT = BASE_DIR / "tests" / "media"
 
 # Default primary key field type

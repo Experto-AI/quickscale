@@ -2232,6 +2232,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdFilter,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    media_csp_img_sources,\n"
         "    require_no_retired_env_vars,\n"
         ")"
     )
@@ -2242,6 +2243,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdMiddleware,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    media_csp_img_sources,\n"
         "    require_no_retired_env_vars,\n"
         ")"
     )

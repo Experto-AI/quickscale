@@ -14,18 +14,27 @@ from typing import Any
 from quickscale_core.manifest.derivation import NormalizationRule
 
 
+def _path_end(url: str) -> int:
+    """Return where *url*'s path ends: its first ``?`` or ``#``, or its length."""
+    endings = (url.find("?"), url.find("#"))
+    return min((index for index in endings if index != -1), default=len(url))
+
+
 def _canonical_url(value: str) -> str:
-    """Return *value* as an absolute URL with no trailing slash.
+    """Return *value* as an absolute URL with no trailing path slash.
 
     A value without a scheme gets ``https://`` prepended, matching the
-    canonical form modules store for an operator-configured URL.
+    canonical form modules store for an operator-configured URL.  The path's
+    trailing slash is removed before any query or fragment, so their text is
+    preserved unchanged.
     """
     candidate = value.strip()
     if not candidate:
         return ""
     if not candidate.startswith(("http://", "https://")):
         candidate = "https://" + candidate.lstrip("/")
-    return candidate.rstrip("/")
+    path_end = _path_end(candidate)
+    return candidate[:path_end].rstrip("/") + candidate[path_end:]
 
 
 #: Sentinel for a normalization call that supplies no owning-option default.
@@ -44,10 +53,11 @@ def _canonical_path_or_absolute_url(value: str, default: Any) -> Any:
     The historical composed ``MEDIA_URL`` contract: strip whitespace; a blank
     result takes the owning option's declared default; a value that neither
     starts with ``/`` nor literally with ``http`` gets a leading ``/``; and a
-    trailing ``/`` is appended when absent.  Every other byte — repeated
-    slashes, query/fragment text, embedded newlines, and case — is preserved,
-    so this is deliberately not the ``url`` rule: no scheme is prepended and
-    no trailing slash is stripped.
+    trailing ``/`` is appended to the path when absent — before any query or
+    fragment, so their text is preserved unchanged.  Every other byte —
+    repeated slashes, query/fragment text, embedded newlines, and case — is
+    preserved, so this is deliberately not the ``url`` rule: no scheme is
+    prepended and no trailing slash is stripped.
     """
     candidate = value.strip()
     if not candidate:
@@ -58,9 +68,11 @@ def _canonical_path_or_absolute_url(value: str, default: Any) -> Any:
             return candidate
     if not candidate.startswith(("/", "http")):
         candidate = "/" + candidate
-    if not candidate.endswith("/"):
-        candidate += "/"
-    return candidate
+    path_end = _path_end(candidate)
+    path = candidate[:path_end]
+    if not path.endswith("/"):
+        path += "/"
+    return path + candidate[path_end:]
 
 
 def _slugify(value: Any, *, max_length: Any, replace: Mapping[str, Any]) -> str:

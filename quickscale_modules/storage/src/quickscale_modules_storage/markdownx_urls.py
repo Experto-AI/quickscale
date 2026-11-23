@@ -38,6 +38,7 @@ from quickscale_modules_storage._helpers import (
     build_user_upload_path,
     validate_file_upload,
 )
+from quickscale_modules_storage.services import build_public_media_url
 
 #: The formats a shared editor upload may carry: the content types the module
 #: adapter writes for ``MARKDOWNX_UPLOAD_CONTENT_TYPES`` minus SVG, so an
@@ -103,7 +104,7 @@ class _DecodedImageForm(ImageForm):
 
         if commit:
             saved_name = default_storage.save(full_path, image)
-            return default_storage.url(saved_name)
+            return build_public_media_url(saved_name)
 
         return _UploadedImage(path=full_path, image=image)
 
