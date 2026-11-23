@@ -219,6 +219,8 @@ checks, and both JavaScript modes for the allauth flows. The generated workflow 
 same public pages with Lighthouse CI, three runs per URL, reporting LCP, CLS, total blocking time
 and TTFB as warnings and uploading the reports as an artifact. `scripts/lint_frontend.sh` and
 `scripts/frontend_proof.sh` drive the repository-side checks against rendered theme output.
+`make frontend-proof` runs the rendered lint proof used by branch CI before the generated
+project's install, type-check and build, and the tag gate invokes the same target.
 
 ---
 

@@ -37,7 +37,7 @@
 #   make lint                 - Run linting
 #   make lint-fix             - Fix linting issues
 #   make lint-frontend        - Lint React theme templates
-#   make frontend-proof       - Render showcase_react and run pnpm install/type-check/build
+#   make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build
 #   make smoke-install        - Build wheels, install into throwaway venv, run non-mutating CLI smoke tests
 #   make lint-agent           - Lint .agent adapter system
 #   make typecheck            - Run type checking
@@ -321,7 +321,7 @@ help:
 	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
-	@echo "  make frontend-proof       - Render showcase_react and run pnpm install/type-check/build"
+	@echo "  make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build"
 	@echo "  make smoke-install        - Build wheels, install into throwaway venv, run CLI smoke tests"
 	@echo "  make lint-agent           - Lint .agent adapter shell scripts"
 	@echo "  make test-integration-worker-pool - Worker pool harness tests (fast, no PostgreSQL)"

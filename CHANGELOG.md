@@ -387,7 +387,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     reviewed fresh apply and rolls back no local or remote effect.
   - **Apply publication runs under the project lock.** `quickscale apply` stages a fresh project
     beside its destination, admits the target under `.quickscale/state.lock`, and holds that one
-    lock through Git initialization and the step runner.
+    lock through Git initialization and the step runner; before recording adoption or mutating,
+    it rechecks the update journal under the same lock, so an unfinished update blocks a sibling
+    apply and its owner resumes it. A force swap keeps a recovery copy of the replaced project;
+    an interrupted publication moves the original entries back where it can, retains the backup
+    when it cannot, preserves entries another writer added meanwhile, and a plain retry removes
+    apply-owned probe or staging entries left behind.
   - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
     `/orgs/api/` succeeds only while the account has no organization membership; a second create
     returns a shaped validation error, writes no organization or membership rows, and leaves the
@@ -738,6 +743,19 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     derives every coordinated sibling rewrite from the workspace roster, and
     `scripts/check_release_wheel_metadata.py` rejects a built wheel that names a coordinated sibling
     by path or whose dependency range excludes the released version.
+  - **Gunicorn access output follows the shared redaction policy.** The generated
+    `gunicorn.conf.py` writes access events through the same JSON formatter the application
+    logging uses, with method, path, status, bytes, request time and client address only; query
+    strings, full UUIDs and other token-shaped path segments, email addresses and referrers never
+    reach the output, and `start.sh` loads the config explicitly.
+  - **Tag publication runs the rendered frontend lint.** The publish gate invokes the same rendered
+    ESLint and TypeScript proof as branch CI on both theme variants before the generated-project
+    type-check and build, so a lint-only failure stops the tag before packages build.
+  - **Readiness waits for the database cache bootstrap.** The generated `/ready/` probe answers
+    `503` while the selected database cache table is missing, and `predeploy.sh` lets Django's
+    `createcachetable` create that table from the effective `CACHES` selection instead of
+    repeating a `REDIS_URL` check; an existing project adopts both through one manual contract
+    step.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

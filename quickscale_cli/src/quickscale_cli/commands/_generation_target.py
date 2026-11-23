@@ -1,0 +1,179 @@
+"""Output-target admission checks for apply generation.
+
+Implementation detail of :mod:`quickscale_cli.commands._generation`; these
+helpers decide whether an existing destination is apply's own bookkeeping or
+belongs to another writer.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import click
+
+import quickscale_cli.commands._apply_lock as _apply_lock
+import quickscale_cli.commands._generation_files as _files
+import quickscale_cli.commands._operation_admission as _operation_admission
+from quickscale_core.schema.state_schema import (
+    QuickScaleState,
+)
+
+_APPLY_STAGING_PREFIXES = (".qs-probe-", ".qs-publish-", ".qs-discard-", ".qs-fifo-")
+
+
+def _check_output_directory(
+    output_path: Path, existing_state: QuickScaleState | None, force: bool
+) -> None:
+    """Check if output directory is valid and handle existing content."""
+    if output_path.is_symlink():
+        raise click.ClickException(
+            f"The apply target is a symbolic link: {output_path}"
+        )
+    state_dir = output_path / ".quickscale"
+    if state_dir.is_symlink():
+        raise click.ClickException(
+            f"The apply target's state directory is a symbolic link: {state_dir}"
+        )
+    if not output_path.exists() or not any(output_path.iterdir()):
+        click.echo(f"\n📁 Output directory: {output_path}")
+        return
+
+    if existing_state is not None:
+        click.echo(f"\n📁 Existing project detected: {output_path}")
+        click.echo("   Performing incremental apply (only changes will be made)")
+        return
+
+    if _target_is_publishable_empty(output_path, allow_config=True):
+        click.echo(f"\n📁 Output directory: {output_path}")
+        return
+
+    if not force and _has_apply_staging_entry(output_path):
+        # A plain retry may remove a stage an interrupted apply left behind,
+        # but the cleanup never authorizes publication over a target that
+        # still holds other entries.
+        _remove_apply_staging_before_refusal(output_path)
+        if _target_is_publishable_empty(output_path, allow_config=True):
+            click.echo(f"\n📁 Output directory: {output_path}")
+            return
+
+    if not force:
+        unproven = _unproven_stage_entry(output_path)
+        if unproven is not None:
+            raise click.ClickException(
+                "An apply staging entry could not be proven apply-owned: "
+                f"{unproven}. Inspect it before removing it."
+            )
+        click.secho(
+            f"\n❌ Directory already exists and is not empty: {output_path}",
+            fg="red",
+            err=True,
+        )
+        click.echo(
+            "   Use --force to overwrite or remove the directory first",
+            err=True,
+        )
+        raise click.Abort()
+    else:
+        click.secho(
+            f"\n⚠️  --force: Will overwrite existing content in {output_path}",
+            fg="yellow",
+        )
+
+
+def _unproven_stage_entry(output_path: Path) -> Path | None:
+    """Return an apply-named entry stale cleanup could not classify."""
+    try:
+        entries = list(output_path.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.startswith(_APPLY_STAGING_PREFIXES):
+            continue
+        try:
+            recognised = _files._stale_apply_entry(entry)
+        except click.ClickException:
+            return entry
+        if recognised is None:
+            return entry
+    return None
+
+
+def _has_apply_staging_entry(output_path: Path) -> bool:
+    """Return whether the target names an entry stale cleanup may own."""
+    try:
+        return any(
+            entry.name.startswith(_APPLY_STAGING_PREFIXES)
+            for entry in output_path.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _remove_apply_staging_before_refusal(output_path: Path) -> None:
+    """Run the owned-stage cleanup under the shared lock before a refusal.
+
+    This keeps the ordinary retry promised by a retained-stage diagnostic:
+    the verified apply-owned stage is removed, while every other entry stays
+    and still prevents publication.
+    """
+    identity = _files._directory_identity(output_path)
+    owned_lock = _apply_lock._advisory_lock.AdvisoryLock(output_path, operation="apply")
+    try:
+        lock = _apply_lock._acquire_apply_lock(output_path, owned_lock)
+    except BaseException:
+        owned_lock.release()
+        raise
+    try:
+        _files._verify_publication_lock(lock, output_path)
+        _operation_admission.enforce_project_admission(
+            output_path,
+            operation="apply",
+        )
+        _files._require_atomic_publication(output_path)
+        _files._remove_stale_apply_staging(
+            output_path,
+            verify=lambda: _files._verify_publication_lock(lock, output_path),
+            expected_identity=identity,
+        )
+    finally:
+        lock.release()
+
+
+def _target_is_publishable_empty(
+    output_path: Path,
+    *,
+    allow_config: bool = False,
+) -> bool:
+    """Return whether the target holds only apply's own bookkeeping.
+
+    Allowed: ``.quickscale`` (state lock only), apply-owned stale probe and
+    staging entries (including a rollback-copy stage), and with
+    *allow_config* the user-owned YAML.
+    """
+    try:
+        entries = list(output_path.iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if allow_config and entry.name == "quickscale.yml":
+            if entry.is_file() and not entry.is_symlink():
+                continue
+            return False
+        if entry.name == ".quickscale" and entry.is_dir() and not entry.is_symlink():
+            try:
+                children = list(entry.iterdir())
+            except OSError:
+                return False
+            if any(child.name != "state.lock" for child in children):
+                return False
+            continue
+        try:
+            recognised = _files._stale_apply_entry(entry)
+        except click.ClickException:
+            # An entry that cannot be inspected is not publishable-empty; the
+            # cleanup path that owns it reports the retained stage and cause.
+            return False
+        if recognised is not None:
+            continue
+        return False
+    return True
