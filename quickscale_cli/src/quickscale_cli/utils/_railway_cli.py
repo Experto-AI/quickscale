@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -443,6 +444,7 @@ def set_railway_variables_batch(
     variables: dict[str, str],
     service: str | None = None,
     environment: str | None = None,
+    verify: Callable[[], None] | None = None,
 ) -> tuple[bool, list[str]]:
     """
     Set multiple Railway environment variables via per-variable stdin calls.
@@ -473,6 +475,8 @@ def set_railway_variables_batch(
 
     failed_keys: list[str] = []
     for key, value in variables.items():
+        if verify is not None:
+            verify()
         if not set_railway_variable(
             key,
             value,

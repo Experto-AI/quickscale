@@ -12,7 +12,8 @@ records that id in ``adopted_contract_steps``; adoption is the one mechanism.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -37,7 +38,11 @@ from quickscale_core.manifest import (
     parse_version_tuple,
 )
 from quickscale_core.project_state import ProjectStateManager
-from quickscale_core.schema.state_schema import QuickScaleState
+from quickscale_core.schema.state_schema import (
+    QuickScaleState,
+    StateVerificationError,
+    build_state_payload,
+)
 
 from quickscale_cli.commands._contract_vintage_support import (
     ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION as ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION,
@@ -58,9 +63,14 @@ from quickscale_cli.commands._contract_vintage_support import (
     _unadopted_manual_failures as _unadopted_manual_failures,
     applied_mechanical_step_classes as applied_mechanical_step_classes,
     check_contract_vintage as check_contract_vintage,
+    declared_check_target_paths as declared_check_target_paths,
     declared_project_vintage as declared_project_vintage,
     load_shipped_contract_manifests as load_shipped_contract_manifests,
     report_contract_adoption as report_contract_adoption,
+)
+from quickscale_core.utils.regular_file import (
+    ProjectInputError as ProjectInputError,
+    read_regular_bytes as read_regular_bytes,
 )
 
 
@@ -633,7 +643,34 @@ def record_automatic_contract_adoption(
     )
 
 
-def record_confirmed_adoption(project_path: Path, *, operation: str) -> str | None:
+def _state_bytes(project_path: Path) -> bytes | None:
+    """Return the raw state file bytes, or ``None`` when the file is absent."""
+    try:
+        return read_regular_bytes(Path(project_path) / ".quickscale" / "state.yml")
+    except ProjectInputError as error:
+        raise click.ClickException(
+            f"Unable to read .quickscale/state.yml: {error}"
+        ) from error
+
+
+@dataclass(frozen=True)
+class ConfirmedAdoptionResult:
+    """The adoption report and, when this invocation wrote it, the saved bytes."""
+
+    report: str | None
+    state: QuickScaleState | None
+    written_state_bytes: bytes | None
+
+
+def record_confirmed_adoption(
+    project_path: Path,
+    *,
+    operation: str,
+    lock: AdvisoryLock | None = None,
+    expected_state_bytes: bytes | None = None,
+    verify_state_bytes: bool = False,
+    verify_project: Callable[[], None] | None = None,
+) -> ConfirmedAdoptionResult:
     """Reload current state under the advisory lock, then record adoption.
 
     Recording from a state object loaded before the command's own preflight
@@ -642,19 +679,103 @@ def record_confirmed_adoption(project_path: Path, *, operation: str) -> str | No
     no managed file or region, so it records only the verified manual and
     informational steps; a mechanical step stays outstanding until an
     apply/update writes it.
+
+    *lock*, when supplied, is the caller's shared ``state.lock`` acquisition
+    for this project (``deploy`` keeps one admission acquisition across its
+    preflight, adoption write and remote effects).  The caller keeps
+    ownership, so this function neither acquires nor releases it.  Without
+    *lock*, this function acquires and releases its own acquisition.
+
+    With *verify_state_bytes*, *expected_state_bytes* binds the write to the
+    state the caller admitted.  The check runs before the load and again at
+    the save boundary; the result reports the bytes this invocation actually
+    wrote, so a caller never treats a fresh disk read after return as its own.
+    *verify_project* runs at the publication boundary, after the payload is
+    built and immediately before the save, so a caller can refuse a write
+    whose admitted inputs or lock acquisition changed while checks ran.
     """
-    lock = AdvisoryLock(project_path, operation=operation)
+    held = lock
+    expected_lock_path = Path(project_path) / ".quickscale" / "state.lock"
+    if held is not None:
+        if not held.is_held_locally:
+            raise click.ClickException(
+                "Cannot record the contract adoption: the supplied project lock "
+                "is not held."
+            )
+        if held.project_path != Path(project_path):
+            raise click.ClickException(
+                "Cannot record the contract adoption: the supplied project lock "
+                "was acquired for a different project."
+            )
+        if held.lock_path != expected_lock_path:
+            raise click.ClickException(
+                "Cannot record the contract adoption: the supplied lock is not "
+                "this project's shared state lock."
+            )
+        if not held.verify_ownership():
+            raise click.ClickException(
+                "Cannot record the contract adoption: the project lock no longer "
+                "owns the acquisition. Re-run the command after checking for a "
+                "competing project operation."
+            )
+    acquired_here = held is None
+    if held is None:
+        held = AdvisoryLock(project_path, operation=operation)
+        try:
+            held.acquire()
+        except AdvisoryLockContentionError as error:
+            raise click.ClickException(
+                f"Unable to acquire the project state lock to record the contract "
+                f"adoption: {error}"
+            ) from error
     try:
-        lock.acquire()
-    except AdvisoryLockContentionError as error:
-        raise click.ClickException(
-            f"Unable to acquire the project state lock to record the contract "
-            f"adoption: {error}"
-        ) from error
-    try:
+        if verify_state_bytes and _state_bytes(project_path) != expected_state_bytes:
+            raise click.ClickException(
+                "The project state changed before the contract adoption was "
+                "recorded. Re-run the command so it records adoption on the "
+                "admitted state."
+            )
         state = ProjectStateManager(project_path).load_state()
-        return record_contract_adoption(
-            state, project_path, mechanical_classes=frozenset()
+        if state is None:
+            return ConfirmedAdoptionResult(None, None, None)
+        adoption = apply_contract_adoption(
+            state, project_path=project_path, mechanical_classes=frozenset()
+        )
+        if adoption is None:
+            return ConfirmedAdoptionResult(None, state, None)
+        if adoption.already_recorded:
+            return ConfirmedAdoptionResult(
+                report_contract_adoption(adoption), state, None
+            )
+        if verify_state_bytes and _state_bytes(project_path) != expected_state_bytes:
+            raise click.ClickException(
+                "The project state changed before the contract adoption was "
+                "saved. Re-run the command so it records adoption on the "
+                "admitted state."
+            )
+        if not held.verify_ownership():
+            raise click.ClickException(
+                "Cannot record the contract adoption: the project lock no longer "
+                "owns the acquisition. Re-run the command after checking for a "
+                "competing project operation."
+            )
+        try:
+            published = ProjectStateManager(project_path).save_state(
+                state,
+                payload=build_state_payload(state),
+                verify=verify_project,
+            )
+        except StateVerificationError as error:
+            raise click.ClickException(str(error)) from error
+        except Exception as error:
+            raise click.ClickException(
+                f"Unable to record the project contract adoption: {error}"
+            ) from error
+        # Report only after the save succeeds: a refused or failed write must
+        # not print the recorded-success message.
+        return ConfirmedAdoptionResult(
+            report_contract_adoption(adoption), state, published
         )
     finally:
-        lock.release()
+        if acquired_here:
+            held.release()

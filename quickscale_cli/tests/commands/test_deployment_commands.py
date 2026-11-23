@@ -1,5 +1,6 @@
 """Tests for deployment commands."""
 
+import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,18 @@ from quickscale_cli.commands.deployment_commands import (
     railway,
 )
 from quickscale_cli.utils._railway_project import get_railway_variables
+
+
+def _isolated_project_path(name: str = "myapp") -> Path:
+    """Return a unique project directory for one command run.
+
+    Deploy holds ``<project>/.quickscale/state.lock`` for the whole command, so
+    a shared fixture path would let concurrent xdist cases contend for the same
+    lock and turn a green suite red.
+    """
+    project = Path(tempfile.mkdtemp(prefix="quickscale-deploy-")) / name
+    project.mkdir()
+    return project
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +53,7 @@ def _no_live_variable_read():
 @contextmanager
 def mock_preflight_checks(has_changes=False, all_valid=True):
     """Context manager to mock all pre-flight check functions."""
+    project_path = _isolated_project_path()
     with patch(
         "quickscale_cli.utils._railway_project.check_uncommitted_changes"
     ) as mock_git:
@@ -55,9 +69,7 @@ def mock_preflight_checks(has_changes=False, all_valid=True):
                     with patch(
                         "quickscale_cli.utils._railway_project.check_poetry_lock_consistency"
                     ) as mock_poetry_lock:
-                        with patch.object(
-                            Path, "cwd", return_value=Path("/tmp/quickscale-test/myapp")
-                        ):
+                        with patch.object(Path, "cwd", return_value=project_path):
                             # Configure defaults
                             mock_git.return_value = (has_changes, "")
                             mock_railway_json.return_value = (
@@ -80,6 +92,7 @@ def mock_preflight_checks(has_changes=False, all_valid=True):
                                 "dockerfile": mock_dockerfile,
                                 "deps": mock_deps,
                                 "poetry_lock": mock_poetry_lock,
+                                "project": project_path,
                             }
 
 
@@ -132,7 +145,7 @@ class TestRailwayCommand:
         """Test successful deployment when Railway project already initialized."""
         runner = CliRunner()
 
-        with mock_preflight_checks():
+        with mock_preflight_checks() as checks:
             with patch(
                 "quickscale_cli.utils._railway_cli.is_railway_cli_installed"
             ) as mock_installed:
@@ -185,6 +198,13 @@ class TestRailwayCommand:
                                                 "Railway project already initialized"
                                                 in result.output
                                             )
+                                            # The held admission lock is released
+                                            # after the remote phase.
+                                            assert not (
+                                                checks["project"]
+                                                / ".quickscale"
+                                                / "state.lock"
+                                            ).exists()
 
     def test_railway_initializes_new_project(self):
         """Test railway command initializes new project."""
@@ -835,7 +855,10 @@ class TestRailwayCommand:
         ) as mock_git:
             mock_git.return_value = (True, "M some_file.py")
 
-            result = runner.invoke(railway, ["--project-name", "myapp"], input="n\n")
+            with patch.object(Path, "cwd", return_value=_isolated_project_path()):
+                result = runner.invoke(
+                    railway, ["--project-name", "myapp"], input="n\n"
+                )
 
             assert result.exit_code == 1
             assert "You have uncommitted changes" in result.output
@@ -857,7 +880,8 @@ class TestRailwayCommand:
                     "railway.json not found in project root",
                 )
 
-                result = runner.invoke(railway, ["--project-name", "myapp"])
+                with patch.object(Path, "cwd", return_value=_isolated_project_path()):
+                    result = runner.invoke(railway, ["--project-name", "myapp"])
 
                 assert result.exit_code == 1
                 assert "railway.json not found in project root" in result.output
@@ -882,7 +906,10 @@ class TestRailwayCommand:
                         "Dockerfile not found in project root",
                     )
 
-                    result = runner.invoke(railway, ["--project-name", "myapp"])
+                    with patch.object(
+                        Path, "cwd", return_value=_isolated_project_path()
+                    ):
+                        result = runner.invoke(railway, ["--project-name", "myapp"])
 
                     assert result.exit_code == 1
                     assert "Dockerfile not found in project root" in result.output
@@ -911,9 +938,12 @@ class TestRailwayCommand:
                             ["gunicorn", "psycopg2-binary"],
                         )
 
-                        result = runner.invoke(
-                            railway, ["--project-name", "myapp"], input="n\n"
-                        )
+                        with patch.object(
+                            Path, "cwd", return_value=_isolated_project_path()
+                        ):
+                            result = runner.invoke(
+                                railway, ["--project-name", "myapp"], input="n\n"
+                            )
 
                         assert result.exit_code == 1
                         assert "Missing required Railway dependencies" in result.output
@@ -959,9 +989,22 @@ class TestRailwayCommand:
                                                         False,
                                                         "poetry.lock is inconsistent",
                                                     )
-                                                    mock_fix.return_value = (
-                                                        True,
-                                                        "poetry.lock updated successfully",
+
+                                                    def _fix_poetry_lock() -> tuple[
+                                                        bool, str
+                                                    ]:
+                                                        (
+                                                            Path.cwd() / "poetry.lock"
+                                                        ).write_text(
+                                                            "repaired", encoding="utf-8"
+                                                        )
+                                                        return (
+                                                            True,
+                                                            "poetry.lock updated successfully",
+                                                        )
+
+                                                    mock_fix.side_effect = (
+                                                        _fix_poetry_lock
                                                     )
                                                     mock_installed.return_value = True
                                                     mock_auth.return_value = True
@@ -1494,8 +1537,9 @@ class TestRailwayCommand:
                                                 )
                                                 # Verify link_database_to_service was called with
                                                 # correct service name
-                                                mock_link.assert_called_once_with(
-                                                    "myapp", "primary-db"
+                                                assert mock_link.call_args.args == (
+                                                    "myapp",
+                                                    "primary-db",
                                                 )
 
     def test_railway_custom_database_link_failure_shows_exact_guidance(self):
@@ -1569,8 +1613,9 @@ class TestRailwayCommand:
                                                     result = runner.invoke(railway)
 
                                                 assert result.exit_code == 0
-                                                mock_link.assert_called_once_with(
-                                                    "myapp", "primary-db"
+                                                assert mock_link.call_args.args == (
+                                                    "myapp",
+                                                    "primary-db",
                                                 )
                                                 assert (
                                                     "Failed to link DATABASE_URL"
@@ -1688,8 +1733,8 @@ class TestRailwayCommand:
                                             with patch.object(
                                                 Path,
                                                 "cwd",
-                                                return_value=Path(
-                                                    "/tmp/quickscale-test/cwd-derived-app"
+                                                return_value=_isolated_project_path(
+                                                    "cwd-derived-app"
                                                 ),
                                             ):
                                                 result = runner.invoke(railway)

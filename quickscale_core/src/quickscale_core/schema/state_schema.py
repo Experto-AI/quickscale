@@ -10,6 +10,9 @@ are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
+import os
+import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,12 +22,20 @@ import yaml
 
 from quickscale_core.config import normalize_installed_version
 from quickscale_core.contracts.module_options import sanitize_module_options
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 
 
 class StateError(Exception):
     """State file operation error"""
 
     pass
+
+
+class StateVerificationError(StateError):
+    """Publication verification refused the staged state write."""
 
 
 @dataclass
@@ -480,49 +491,95 @@ class StateManager:
             StateError: If state file exists but cannot be parsed
 
         """
-        if not self.state_file.exists():
-            return None
-
         try:
-            with open(self.state_file) as f:
-                data = yaml.safe_load(f)
-
+            payload = read_regular_bytes(self.state_file)
+            if payload is None:
+                return None
+            data = yaml.safe_load(payload.decode("utf-8"))
             return parse_state_document(data)
         except yaml.YAMLError as e:
             raise StateError(f"Failed to parse state file: {e}") from e
+        except ProjectInputError as e:
+            raise StateError(f"Failed to load state: {e}") from e
         except Exception as e:
             raise StateError(f"Failed to load state: {e}") from e
 
-    def save(self, state: QuickScaleState) -> None:
-        """Save state to .quickscale/state.yml atomically
+    def save(
+        self,
+        state: QuickScaleState,
+        *,
+        payload: dict[str, Any] | None = None,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Save state to .quickscale/state.yml atomically.
 
         Args:
-            state: QuickScaleState object to save
+            state: QuickScaleState object to save.
+            payload: The exact mapping to publish; defaults to the state's
+                canonical payload.
+            verify: Runs after the temporary file is staged and immediately
+                before its atomic replacement; a refusal leaves state.yml
+                untouched.
+
+        Returns:
+            The exact bytes published as state.yml.
 
         Raises:
-            StateError: If state cannot be saved
-
+            StateVerificationError: If *verify* refuses the publication.
+            StateError: If state cannot be saved.
         """
         try:
             # Ensure .quickscale directory exists
             self.state_dir.mkdir(parents=True, exist_ok=True)
 
-            data = build_state_payload(state)
+            data = payload if payload is not None else build_state_payload(state)
 
-            # Write atomically using temporary file
-            temp_file = self.state_file.with_suffix(".tmp")
+            # Stage the payload in an exclusively created, invocation-owned
+            # file.  The mode argument is masked by the operator's umask and
+            # any default ACL, exactly like a plain create; no later chmod may
+            # widen it, and a shared state.tmp name cannot be another writer's.
+            text = yaml.dump(data, default_flow_style=False, sort_keys=False)
+            temp_file = None
+            descriptor: int | None = None
+            for _ in range(8):
+                candidate = self.state_dir / (
+                    f".{self.state_file.name}.{secrets.token_hex(8)}.tmp"
+                )
+                try:
+                    descriptor = os.open(
+                        candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666
+                    )
+                except FileExistsError:
+                    continue
+                temp_file = candidate
+                break
+            if descriptor is None or temp_file is None:
+                raise StateError("Unable to stage state.yml: no unique temporary file")
             try:
-                with open(temp_file, "w") as f:
-                    yaml.dump(data, f, default_flow_style=False, sort_keys=False)
+                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            except Exception:
+                temp_file.unlink(missing_ok=True)
+                raise
 
+            if verify is not None:
+                try:
+                    verify()
+                except Exception as error:
+                    temp_file.unlink(missing_ok=True)
+                    raise StateVerificationError(str(error)) from error
+
+            try:
                 # Atomic rename (POSIX guarantees atomicity)
                 temp_file.replace(self.state_file)
             except Exception:
-                # Clean up temp file on error
-                if temp_file.exists():
-                    temp_file.unlink()
+                temp_file.unlink(missing_ok=True)
                 raise
 
+            return text.encode("utf-8")
+
+        except StateVerificationError:
+            raise
         except Exception as e:
             raise StateError(f"Failed to save state: {e}") from e
 

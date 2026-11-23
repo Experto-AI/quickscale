@@ -10,8 +10,9 @@ stays importable from ``quickscale_core.project_state``.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -184,9 +185,15 @@ class ProjectStateManager:
             )
             return {}
 
-    def save_state(self, state: QuickScaleState) -> None:
+    def save_state(
+        self,
+        state: QuickScaleState,
+        *,
+        payload: dict[str, Any] | None = None,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
         """Persist ``.quickscale/state.yml`` via the existing ``StateManager``."""
-        self._state_manager.save(state)
+        return self._state_manager.save(state, payload=payload, verify=verify)
 
     # ------------------------------------------------------------------
     # Config (.quickscale/config.yml)

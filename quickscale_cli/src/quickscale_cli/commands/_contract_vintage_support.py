@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 import click
@@ -35,6 +35,7 @@ from quickscale_core.manifest import (
     ContractVintage,
     ModuleManifest,
     ProjectContractStep,
+    load_project_contract_vintage,
     parse_version_tuple,
 )
 from quickscale_core.schema.state_schema import QuickScaleState
@@ -490,3 +491,31 @@ def _confirmed_selected_ids(
     # is its proof and the project does not carry it (SA336c2).
     selected_ids.update(_satisfied_package_step_ids(steps, project_path))
     return selected_ids
+
+
+def declared_check_target_paths(package: str | None) -> tuple[str, ...]:
+    """Return the declared contract-check targets that stay inside the project.
+
+    These are the files the vintage preflight inspects; deploy admits their
+    bytes with the rest of its deployment inputs.  A target with another
+    format field, an absolute path or a parent traversal is skipped.
+    """
+    paths: list[str] = []
+    for step in load_project_contract_vintage().steps:
+        check = step.content_check
+        if check is None:
+            continue
+        for target in check.targets:
+            if "{package}" in target.path:
+                if package is None:
+                    continue
+                expanded = target.path.replace("{package}", package)
+            else:
+                expanded = target.path
+            if "{" in expanded or "}" in expanded:
+                continue
+            candidate = PurePosixPath(expanded)
+            if candidate.is_absolute() or ".." in candidate.parts:
+                continue
+            paths.append(expanded)
+    return tuple(dict.fromkeys(paths))

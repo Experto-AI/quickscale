@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -461,7 +462,11 @@ def _get_railway_variables_json(
         return None
 
 
-def link_database_to_service(service: str, database_service: str) -> tuple[bool, str]:
+def link_database_to_service(
+    service: str,
+    database_service: str,
+    verify: Callable[[], None] | None = None,
+) -> tuple[bool, str]:
     """
     Link PostgreSQL DATABASE_URL reference to app service.
 
@@ -492,6 +497,8 @@ def link_database_to_service(service: str, database_service: str) -> tuple[bool,
             break
 
         attempts_completed = attempt
+        if verify is not None:
+            verify()
         try:
             result = _railway_cli.run_railway_command(
                 [
