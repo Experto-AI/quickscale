@@ -292,7 +292,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | in progress in `quickscale-wt-track1` | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
+| 1 | SA496 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA520 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
