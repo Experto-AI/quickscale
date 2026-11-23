@@ -101,6 +101,13 @@ class TestChildTemplates:
         assert "{% qs_card %}" in content
         assert "{% qs_card_content %}" in content
 
+    def test_featured_images_use_the_public_media_url_service(self):
+        """Shipped image URLs resolve through storage's public media service."""
+        for name in ["listing_list.html", "listing_detail.html"]:
+            content = (CHILD_DIR / name).read_text()
+            assert "listing.get_featured_image_url" in content, name
+            assert "listing.featured_image.url" not in content, name
+
     def test_detail_renders_the_featured_image_through_the_kit_dialog(self):
         """The featured image opens in the kit's native-<dialog> lightbox."""
         content = (CHILD_DIR / "listing_detail.html").read_text()
