@@ -42,6 +42,9 @@ from quickscale_cli.commands._dr_context import (
 )
 import quickscale_cli.commands.dr_output as _dr_output
 import quickscale_core.dr_engine.primitives as _primitives
+from quickscale_core.dr_engine._safe_failures import (
+    safe_backup_failure_message,
+)
 import quickscale_cli.commands._dr_context as _dr_context
 import quickscale_cli.commands._dr_adapter as _dr_adapter
 import quickscale_cli.commands._dr_env_sync as _dr_env_sync
@@ -268,15 +271,9 @@ def _execute_selected_surfaces(
         latest_execute_record
     )
     surface_failure = False
+    abort_remaining = False
     for surface_name in _dr_report._DR_EXECUTE_SURFACES:
         if surface_name not in selected_surfaces:
-            continue
-
-        if surface_failure:
-            execute_payload[surface_name] = {
-                "status": "incomplete",
-                "reason": "not attempted because an earlier selected surface failed",
-            }
             continue
 
         if resume and latest_surface_statuses.get(surface_name) == "completed":
@@ -286,8 +283,15 @@ def _execute_selected_surfaces(
             }
             continue
 
+        if abort_remaining:
+            execute_payload[surface_name] = {
+                "status": "incomplete",
+                "reason": "not attempted because an earlier selected surface failed",
+            }
+            continue
+
         try:
-            execute_payload[surface_name] = _execute_one_surface(
+            surface_payload = _execute_one_surface(
                 context,
                 surface_name,
                 snapshot_id=snapshot_id,
@@ -295,20 +299,29 @@ def _execute_selected_surfaces(
                 env_sync_plan=env_sync_plan,
                 source_lost_confirmation=source_lost_confirmation,
             )
+            execute_payload[surface_name] = surface_payload
+            if _dr_report._surface_result_failed(surface_payload):
+                surface_failure = True
         except click.ClickException as exc:
+            # The bridge already classified its child output; the redaction is
+            # a defence-in-depth pass for a CLI-authored message.
             execute_payload[surface_name] = {
                 "status": "failed",
                 "error": _primitives._redact_database_connection_urls(str(exc)),
                 "error_type": exc.__class__.__name__,
             }
             surface_failure = True
+            abort_remaining = True
         except Exception as exc:
+            # An arbitrary exception is untrusted: withhold it whole instead
+            # of echoing a URL-shaped fragment of its text.
             execute_payload[surface_name] = {
                 "status": "failed",
-                "error": _primitives._redact_database_connection_urls(str(exc)),
+                "error": safe_backup_failure_message(exc),
                 "error_type": exc.__class__.__name__,
             }
             surface_failure = True
+            abort_remaining = True
     return surface_failure
 
 
@@ -493,7 +506,7 @@ def execute(
         _dr_report._latest_execute_surface_payloads(latest_execute_record)
     )
 
-    _execute_selected_surfaces(
+    surface_failure = _execute_selected_surfaces(
         context,
         snapshot_id=snapshot_id,
         snapshot_report=snapshot_report,
@@ -515,8 +528,10 @@ def execute(
     )
     if as_json:
         _dr_report._echo_json(execute_payload)
-        return
-    _dr_output._echo_execute_summary(execute_payload)
+    else:
+        _dr_output._echo_execute_summary(execute_payload)
+    if surface_failure:
+        raise click.exceptions.Exit(1)
 
 
 @dr.command()

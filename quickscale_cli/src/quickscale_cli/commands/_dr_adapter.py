@@ -8,6 +8,7 @@ rule 28), so existing import paths and test patch targets keep working.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import Any
 
@@ -15,8 +16,43 @@ import click
 
 from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
-import quickscale_core.dr_engine.primitives as _primitives
 import quickscale_cli.utils.project_manager as _project_manager
+from quickscale_core.dr_engine._safe_failures import SAFE_DR_ERROR_MARKER
+
+_DOCKER_TRANSPORT_PATTERN = re.compile(
+    r"Error response from daemon: "
+    r"(?:No such container: [A-Za-z0-9][A-Za-z0-9_.-]*|"
+    r"container [A-Za-z0-9][A-Za-z0-9_.-]* is not running)"
+)
+
+
+def _no_duplicate_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject a JSON object that repeats a member name."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate JSON member")
+    return dict(pairs)
+
+
+def _parse_failure_frame(raw: str) -> str | None:
+    """Return one complete v1 failure message, or ``None`` for any other shape."""
+    text = raw.strip()
+    prefix = "CommandError: "
+    if text.startswith(prefix):
+        text = text[len(prefix) :]
+    if not text.startswith(SAFE_DR_ERROR_MARKER):
+        return None
+    frame = text[len(SAFE_DR_ERROR_MARKER) :]
+    try:
+        payload = json.loads(frame, object_pairs_hook=_no_duplicate_members)
+    except json.JSONDecodeError, ValueError:
+        return None
+    if not isinstance(payload, dict) or set(payload) != {"message"}:
+        return None
+    message = payload["message"]
+    if not isinstance(message, str) or not message.strip():
+        return None
+    return message.strip()
 
 
 def _call_adapter(
@@ -58,14 +94,25 @@ def _call_adapter(
                 f"DR adapter '{function_name}' returned invalid JSON."
             ) from exc
 
-    error_output = _primitives._redact_database_connection_urls(
-        (result.stderr or result.stdout or "unknown error").strip()
-    )
-    if "No such container" in error_output or "is not running" in error_output:
+    stdout = result.stdout.strip()
+    stderr = result.stderr.strip()
+    if stdout and stderr:
+        raise click.ClickException(
+            f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
+            "Run the documented read-only checks for the diagnosis."
+        )
+    raw_output = stderr or stdout
+    frame_message = _parse_failure_frame(raw_output)
+    if frame_message is not None:
+        raise click.ClickException(frame_message)
+    if _DOCKER_TRANSPORT_PATTERN.fullmatch(raw_output):
         raise click.ClickException(
             "Backend container is not running. Start services with 'quickscale up' first."
         )
-    raise click.ClickException(f"DR adapter '{function_name}' failed: {error_output}")
+    raise click.ClickException(
+        f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
+        "Run the documented read-only checks for the diagnosis."
+    )
 
 
 def _fetch_snapshot_report(

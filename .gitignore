@@ -236,6 +236,10 @@ quickscale_modules/*/tests/media/
 .quickscale/
 **/.quickscale/
 
+# Release-candidate manifest and checksum file written beside the aggregate dist directory
+/release-candidate.json
+/release-candidate.sha256
+
 # Code quality reports (generated, not tracked)
 quality_report.json
 quality_report.md

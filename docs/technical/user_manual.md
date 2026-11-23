@@ -558,6 +558,7 @@ Execution rules to remember:
 - Database restore and media sync remain separate operational surfaces
 - Media sync is source-side rather than a second restore path
 - `quickscale dr execute --resume` uses stored verification records to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- A selected surface that ends `failed` or `partial` makes `quickscale dr execute` report failure after it stores and prints the same human or JSON report; a completed surface and an intentional skip (not selected, or already completed during `--resume`) keep their success status, and a `manual_required` surface stays a reported follow-up rather than a command failure; if the verification report cannot be recorded, the command reports failure without printing the aggregated report, and the [CLI command contract](implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Railway-target `--media` requires the `storage` module backed by external object storage; Railway container disk is not a durable media target
 - Raw secret values are never persisted into snapshot sidecars
 

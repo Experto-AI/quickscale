@@ -197,6 +197,11 @@ environment variable from the per-environment list in the Railway guide.
   lookup fails or a malformed provider response occurs; a live or pending reservation and a
   successful dry run remain successful outcomes.
 
+- **A failed DR surface fails the command.** `quickscale dr execute` stores and prints the same
+  aggregated report and reports failure when a selected surface ends `failed` or `partial`;
+  completed surfaces, intentional skips, and `manual_required` surfaces keep their documented
+  outcomes.
+
 ## Upgrade steps
 
 1. Rename each deployed environment variable to its `QS_` name from the per-environment list in
@@ -276,3 +281,7 @@ environment variable from the per-environment list in the Railway guide.
     `templates/social/link_tree.html` and `templates/social/embeds.html`: load `qs_ui`, render the
     enabled page's `<noscript>` notice with `{% qs_alert variant="info" %}`, and remove the
     retired `.qs-shell-main` override. Rebuild the frontend with `pnpm build`.
+17. Update automation that invokes `quickscale dr execute`: a selected surface that ends `failed`
+    or `partial` now reports failure after the aggregated report is stored and printed, while
+    completed surfaces and intentional skips still succeed and a `manual_required` surface remains
+    a reported follow-up.

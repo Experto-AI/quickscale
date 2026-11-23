@@ -570,7 +570,7 @@ class TestGetPostgresqlToolVersion:
             mock_run.return_value.returncode = 0
             mock_run.return_value.stdout = ""
             mock_run.return_value.stderr = ""
-            with pytest.raises(BackupError, match="command returned no output"):
+            with pytest.raises(BackupError, match="returned no output"):
                 _get_postgresql_tool_version("pg_restore")
 
     def test_pg_dump_guidance_in_empty_output_error(self) -> None:

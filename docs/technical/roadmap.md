@@ -179,9 +179,7 @@ operation or failed release proof that requires early delivery.
 | SA496 | Bind image policy to the configured media origin | 1 | — | Required |
 | SA497 | Resolve starter account links from active routes | 1 | — | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
-| SA575 | Document and verify the account and organization restore policy | 4 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA520, SA575, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -280,26 +278,25 @@ a join and reads the merged files.
 | 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
-Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA496 (Track 1), SA509 (Track 3)
+Track 4: SA499 → SA500 ► — ► SA556 → SA530 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | yes: no open dependency | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA544 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | yes: no open dependency | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 1 | SA496 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note c90c3ad7 | task tier, generated-project lane | after a clean review of faa41049..HEAD, serialized queue | — |
+| 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 4 | SA499 | no: SA509 | yes | task tier | after review, serialized queue | SA509 |
 
-SA509 shares `_steps.py` and `_context.py` with the closed SA505+SA582 delivery, and Track 4's
-SA499 waits for SA509. The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
+The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
@@ -345,8 +342,8 @@ remain verification scope with SA476 or SA580 as applicable.
   restore path (SA575, SA520) and the SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior.
 - Cross-track files follow explicit edges. The DR resolver and backups admin files border Track
-  4's SA575 and are untouched by SA505+SA582. SA509 precedes
-  SA499 and SA511 on Compose. SA579 consumes the island-output ownership inventory and the
+  4's SA575 and are untouched by SA505+SA582. SA509 is in progress with a blocked delta, and SA499 and SA511 consume its
+  Compose identity. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
   SA501 precedes the embedded metadata adopters. SA544 precedes SA573 on installed artifacts. SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
@@ -420,6 +417,17 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
   D10.
   **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** —.
+  **Progress** Checkpoint `c90c3ad7` on `wt-track1`, not merged; green: focused core/CLI/browser
+  checks and both module integration suites; the recorded base reds remain `make typecheck` at
+  `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` and the backups module-convention
+  diagnostics. Blocked on the three open closure criteria below.
+  **Closure criteria** Preserve query and fragment content through media URL normalization and the
+  storage URL builder on both the public-base and absolute-media paths, with full-URL regressions;
+  return `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py` below the
+  800-line quality limit; keep the S3 endpoint URL contract independent of the stricter public-base
+  pattern so `endpoint_url: http://localhost:09000` remains accepted.
+  **Resume** Read `git log -1 c90c3ad7` first. The next delivery reviews `faa41049..HEAD` as one
+  delta, checkpoint included, resolves the closure criteria, and runs the task and module gates.
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
@@ -444,7 +452,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
   that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
   required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA520, SA575, SA506.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA506.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
@@ -805,12 +813,23 @@ docstrings, prose and file names only, never behavior.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
-  Before migration. **Ownership** CLI Docker utilities and project manager. **Scope and acceptance**
-  Use Compose with its effective flags, environment and project directory for lookup, port preflight
-  and volume scope. Test override precedence and a renamed checkout. Verify cleanup ownership
-  without deleting pre-existing volumes.
+  Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
+  **Progress** Checkpoint `3a9e12bc` on `wt-track3`, not merged; focused CLI suite, lint and CLI
+  typecheck green; full task gate not run. **Slices** A (next): teardown and ownership safety in
+  `_compose_volumes.py`, `docker_utils.py`, `project_manager.py`, `development_commands.py` and
+  their tests. B (after A): apply/startup identity binding and wrapper resilience in
+  `_compose_identity.py`, `_runtime.py`, `_steps.py`, `_development_identity.py` and their tests.
+  **Closure criteria** (A1) `down --volumes` deletes only volumes whose project, logical key and
+  physical name were proven, and preserves a foreign-named volume; (A2) wrapper lookup refuses an
+  unresolved Compose project or a failed ownership query instead of guessing a name; (A3) one-off
+  Compose containers never satisfy a persistent service lookup; (A4) each removal re-proves
+  ownership immediately before deletion. (B1) apply child `up` and step-13 migration validate the
+  exact effective Compose digest the census inspected, including a Compose-derived project name;
+  (B2) `down`, `logs` and `ps` work without readable image-build inputs; (B3) a stack with no fixed
+  backend host publication skips the port probe and wait instead of inventing 8000.
+  **Resume** Read `git log -1 3a9e12bc` first. The next delivery reviews `faa41049..HEAD` as one
+  delta, checkpoint included. Implement slice A, review, merge only if clean; then slice B.
   **Audit** `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
-
 - [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 3.**
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config.py` and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
@@ -832,7 +851,7 @@ docstrings, prose and file names only, never behavior.
   actual migration state and run pending work only after proving the same target. If target identity
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA509, SA516.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA516.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer. **Scope and
@@ -967,7 +986,7 @@ docstrings, prose and file names only, never behavior.
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA509, SA397.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516, SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
@@ -1042,45 +1061,16 @@ docstrings, prose and file names only, never behavior.
 
 #### Migration-bound audit work
 
-- [ ] **SA575 — Document and verify the account and organization restore policy. Tier 2-full, Track 4.**
-  Before migration. **Ownership** M5 DR checklist, DR policy and scratch restore fixtures.
-  **Progress** Checkpoint `7169b974` on `wt-track4`, not merged; red: `project-contract-vintage`
-  hook (the three changed diagnostic steps need new step ids or the prose-only/embedded-module
-  evidence); focused checks green; full backups/orgs/unit suites green except the named base reds
-  (`_lock.py:212` typecheck and the two CLI lifecycle tests). **Scope and acceptance** Document
-  that both sites restore account data from the selected backup without reapplying later account
-  erasure and accept the available recovery point. Keep replay of verified organization purges.
-  In scratch data, prove a post-backup account anonymization can revert while a known post-backup
-  organization purge is still replayed. Keep subject identifiers out of operator logs.
-  **Closure criteria** Withhold the whole unsafe saved-report source identity, not only a URL
-  substring (redaction stops at a libpq apostrophe password); prove plain and apostrophe
-  credential URLs through both bridge plan functions and routed rendering. Leave the restore
-  recorder in place; inject real refresh and FAILED-save failures and assert the safe primary
-  `CommandError`, the fixed failed-write warning, and no raw text in output or traceback. Change
-  both retained-report loader refusals in `_report.py` to recover or corroborate the evidence or
-  keep the restore blocked and escalate; add regressions. Resolve the `project-contract-vintage`
-  hook: give the three changed diagnostic steps new ids or the prose-only/embedded-module evidence,
-  so the checkpoint verifies without `--no-verify`. **Sizing** One fresh Tier 2-full delivery:
-  the four closure items plus one re-review of `ca1c1869..HEAD` (checkpoint and WIP included).
-  **Resume** Read `git log -1 7169b974` first. The next delivery reviews `ca1c1869..HEAD` as one
-  delta, checkpoint included. Merge `v90`; `git merge-tree` currently conflicts only in the
-  append-only `project_contract.yml`—keep both sides and re-check the vintage ids.
-  **Decisions** D4, D10. **Audit**
-  `recovery-lifecycle-protocol-unowned`. **Dependencies** —.
+- [x] **SA575 — Document and verify the account and organization restore policy.**
 
-- [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
-  Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
-  both output modes persist the same aggregated outcome and return failure on any selected-surface
-  failure, including receipt failure. Successful and intentional skips retain their documented
-  status. Durable unattended resume remains a watch.
-  **Audit** `cli-dr-execute-failure-exit`. **Dependencies** —.
+- [x] **SA520 — Report a failed selected DR surface at the command boundary.**
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/verification_environment.py` and
   `quickscale_devtools/src/quickscale_devtools/website_migration/execution_verification.py`. **Scope and acceptance** Use the effective identity contract with an
   explicitly isolated verification project. Prove cleanup only affects resources created by the same
   run and preserves a same-basename checkout. Refuse ambiguous cleanup.
-  **Audit** `website-migration-compose-project-collision`. **Dependencies** SA509.
+  **Audit** `website-migration-compose-project-collision`. **Dependencies** —.
 
 - [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py` and `quickscale_devtools/src/quickscale_devtools/website_migration/execution.py`. **Scope and
@@ -1275,13 +1265,14 @@ No slice migrates or deletes durable records except the accepted naming table re
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the isolated fencing proofs land (SA491/SA518/SA578). Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `make typecheck` fails on `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` ("Yield value expected") and reproduces on the base before the SA486 delta; repair it in the owning Track 3 delivery. (found in SA486)
+- The pre-existing SA575 WIP checkpoint `7169b974` fails the per-commit contract identity rule when a vintage check walks a range that includes it; the delivered commit passes the staged and one-commit gates, and clearing the range needs an authorized history rewrite or a documented range exception. (found in SA575)
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.
 Revisit concurrent retention only if a concrete operational need arises after SA523–SA524.
 Keep unattended multi-surface DR
 retry out of scope until a supported retry, a new destination or observed partial progress calls
-for target-bound receipts. Existing scoped commands still report their actual outcome under SA520.
+for target-bound receipts. Existing scoped commands still report their actual outcome.
 
 - Five files remain below the 80% per-file coverage floor (`quickscale_cli/commands/_module_update_ownership.py`, `quickscale_core/_purge_authority_registration.py`, `quickscale_core/_purge_authority_types.py`, `quickscale_core/_recorded_purge_registry.py`, `quickscale_core/purge_authority.py`), so the required coverage stage stays red until their owning Track 3 deliveries (`SA411`, `SA444b`, `SA470`, `SA479`) add the missing tests; `make ci` cannot pass before then. The SA505+SA582 publication tests raised `quickscale_cli/commands/_generation_files.py` above the floor. (found in SA502)
 - `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)

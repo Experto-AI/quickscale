@@ -29,9 +29,10 @@ adapters.  It re-exports all symbols from its sub-modules:
 * ``runtime.admin`` — the shared Django-admin mixin module admins reuse
   (read-only operational surfaces).  Loaded only when its symbol is requested,
   so a process without Django never imports it.
-* ``runtime.redaction`` — the shared anonymization-redaction helpers and
-  replacement sentinels (Module Conventions rules 47 and 48).  Pure string
-  functions, loaded only when one of their symbols is requested.
+* ``runtime.redaction`` — the shared anonymization-redaction helpers,
+  replacement sentinels, and the safe stored-detail marker used by restore
+  output.  Pure string functions, loaded only when one of their symbols is
+  requested.
 * ``runtime.seo`` — the one SEO context builder shared by public views and
   sitemaps.  Loaded only when one of its symbols is requested.
 * ``runtime.purge_records`` — the durable organization-purge record surface
@@ -143,8 +144,12 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
     {
         "DELETED_ADDRESS",
         "REDACTED",
+        "SAFE_RESTORE_DETAIL_PREFIX",
+        "mark_safe_restore_detail",
+        "redact_addresses",
         "redact_names",
         "replace_address",
+        "safe_restore_detail",
     }
 )
 
@@ -245,8 +250,13 @@ __all__ = [
     "validate_backup_artifact",
     # DR primitives surface
     "BackupConfigurationError",
+    "BackupLookupError",
     "BackupPolicySnapshot",
+    "BackupStageError",
+    "SAFE_DR_ERROR_MARKER",
     "ShellCommandRunner",
+    "safe_backup_failure_message",
+    "safe_restore_failure_message",
     # DR recovery surface
     "ArtifactLike",
     "BackupRestoreBlocked",
@@ -333,8 +343,12 @@ __all__ = [
     # Anonymization redaction helpers and sentinels (from redaction)
     "DELETED_ADDRESS",
     "REDACTED",
+    "SAFE_RESTORE_DETAIL_PREFIX",
+    "mark_safe_restore_detail",
+    "redact_addresses",
     "redact_names",
     "replace_address",
+    "safe_restore_detail",
     # SEO context builder (from seo)
     "Seo",
     "build_seo",

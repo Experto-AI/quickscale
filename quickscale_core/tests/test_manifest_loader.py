@@ -3782,6 +3782,7 @@ class TestLoadProjectContractVintage:
             "sa470-restore-replay-marker-reconciliation": "0.90.0",
             "sa473-restore-retry-supersede": "0.90.0",
             "sa484-runtime-privilege-owner": "0.90.0",
+            "core-restore-diagnostic-withholding": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

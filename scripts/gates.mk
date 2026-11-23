@@ -64,9 +64,8 @@ frontend-proof:
 	@scripts/lint_frontend.sh
 	@scripts/frontend_proof.sh
 
-# Build wheels, install into throwaway venv outside source tree, and run
-# non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).
-# Must run from the repository root with Poetry and a compatible Python.
+# Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).
+# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.
 smoke-install:
 	@scripts/smoke_install.sh
 

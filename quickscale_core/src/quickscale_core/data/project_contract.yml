@@ -2173,3 +2173,39 @@ steps:
     title: "Adopt the qualified readiness cache-configuration wording"
     adoption_steps:
       - "Compare and manually adopt the current `<package>/urls.py` readiness docstring and `OPERATIONS.md` probes section: both tabulate the `503` cases and name the cache-configuration errors that fail the request instead of reporting ready. This is a wording-only step; the behavior is adopted through `sa495-readiness-cache-bootstrap`."
+
+  - id: core-restore-diagnostic-withholding
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the raw restore diagnostic withholding helper"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` re-exports `redact_addresses`, `mark_safe_restore_detail`, `safe_restore_detail`, `BackupLookupError`, `safe_backup_failure_message`, `safe_restore_failure_message` and `SAFE_DR_ERROR_MARKER` from the runtime facade, and the DR engine's safe-failure module owns the classification. A restore surface renders only a QuickScale-authored stage, preflight, lookup, tooling or lease message; any other exception becomes a fixed withheld message. A saved-report source identity, and a retained report's label, is rendered only when every component is a plain token; any other value is withheld whole, because a URL redactor stops at a libpq apostrophe password. A system check keeps verified model or field object labels and its check id; its reason and hint stay in the read-only check output. A stored attempt detail carries the safe-format marker only when the current code wrote it, and the reconciliation report withholds an unmarked detail whole. The routed CLI accepts only the bridge's marked safe failure frame and withholds unmarked or malformed child output whole. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; the embedded backups update is the manual step `backups-restore-diagnostic-withholding-v2`."
+
+  - id: backups-restore-diagnostic-withholding-v2
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "raise CommandError(safe_restore_failure_message(exc)) from None"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_dr_adapter_call.py"
+          contains: "SAFE_DR_ERROR_MARKER"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_dr_adapter_call.py"
+          contains: "safe_backup_failure_message"
+    minimum: "0.90.0"
+    title: "Adopt the backups restore failure withholding"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: the guarded restore command classifies the failure before it records `restore_error` and raises the operator-facing `CommandError`. Only a QuickScale-authored stage, preflight, lookup, tooling or lease message is shown; any other exception becomes the fixed `Restore failed; raw diagnostics are withheld` message. The saved-report bridge scopes the restore classifier to restore adapters, classifies other authored refusals with `safe_backup_failure_message`, and prefixes its failure with `SAFE_DR_ERROR_MARKER`; the routed CLI withholds any unmarked child output whole. Both boundaries raise `from None` so the raw exception chain cannot echo an unredacted restored row value. The check reads both shipped command boundaries, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: orgs-reconcile-diagnostic-withholding-v2
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_reconcile_restore.py"
+      contains: "safe_restore_detail(attempt.detail)"
+    minimum: "0.90.0"
+    title: "Adopt the reconciliation report withholding"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the read-only reconciliation report prints a stored attempt detail only when the current code marked it as a safe restore-failure detail; any other detail is withheld whole with a fixed notice, so an attempt recorded by an earlier build cannot expose a restored row value. The check reads the shipped report; no project-side file edit is needed."

@@ -20,7 +20,13 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import ADAPTER_FUNCTIONS, mark_maintenance_job
+from quickscale_core.runtime import (
+    ADAPTER_FUNCTIONS,
+    SAFE_DR_ERROR_MARKER,
+    mark_maintenance_job,
+    safe_backup_failure_message,
+    safe_restore_failure_message,
+)
 
 from quickscale_modules_backups._restore_gate import (
     restore_execution_allowed,
@@ -29,6 +35,11 @@ from quickscale_modules_backups._restore_gate import (
 
 _RESTORE_ADAPTER_FUNCTIONS = frozenset({"execute_database_restore", "restore_backup"})
 """Adapter functions that must carry the backups module's restore gate."""
+
+
+def _error_frame(message: str) -> str:
+    """Return one bounded JSON frame the CLI transport can parse or reject."""
+    return SAFE_DR_ERROR_MARKER + json.dumps({"message": message}, ensure_ascii=False)
 
 
 class Command(BaseCommand):
@@ -123,14 +134,22 @@ class Command(BaseCommand):
             and not kwargs["allow_restore"]
         ):
             raise CommandError(
-                restore_gate_refusal(
-                    allow_production=bool(kwargs.get("allow_production"))
+                _error_frame(
+                    restore_gate_refusal(
+                        allow_production=bool(kwargs.get("allow_production"))
+                    )
                 )
             )
 
         try:
             result = func(**kwargs)
         except Exception as exc:
-            raise CommandError(f"DR adapter '{function_name}' failed: {exc}") from exc
+            classifier = (
+                safe_restore_failure_message
+                if function_name in _RESTORE_ADAPTER_FUNCTIONS
+                else safe_backup_failure_message
+            )
+            message = f"DR adapter '{function_name}' failed: {classifier(exc)}"
+            raise CommandError(_error_frame(message)) from None
 
         self.stdout.write(json.dumps(result, indent=2, sort_keys=True, default=str))

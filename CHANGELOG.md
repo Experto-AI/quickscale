@@ -319,6 +319,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     attempt, a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence
     and the marker, and `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it
     cannot prove rolled back.
+  - **Restore diagnostics withhold untrusted text.** A restore failure, stored attempt detail,
+    saved-report source identity and retained-report label are shown only when QuickScale authored
+    the message or the identity is provably plain; anything else becomes a fixed withheld message
+    or a withheld-identity marker, and a retained record with unreadable evidence keeps the restore
+    blocked and asks the operator to recover or corroborate it rather than delete it.
   - **Purge-journal variables are retired.** Fresh projects declare neither
     `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
     generated settings at startup, and an existing file journal imports once with
@@ -730,6 +735,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
     absent from every audit index or audit prose.
+  - **A failed DR surface fails the command.** `quickscale dr execute` stores and prints the
+    same aggregated report and reports failure when a selected surface ends `failed` or
+    `partial`, while completed surfaces and intentional skips keep their success status and
+    `manual_required` surfaces remain reported follow-ups.
   - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
     rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
     changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
@@ -756,6 +765,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `createcachetable` create that table from the effective `CACHES` selection instead of
     repeating a `REDIS_URL` check; an existing project adopts both through one manual contract
     step.
+  - **The tag publish path ships one verified release candidate.** The hosted workflow builds every
+    release artifact once in an unprivileged job and records each file's size and SHA-256 in a
+    candidate manifest, then an isolated job verifies that manifest, builds each archived sdist and
+    installs exactly the recorded wheels before either index upload; a mutated or extra artifact is
+    refused.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
