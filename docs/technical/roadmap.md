@@ -291,7 +291,7 @@ Next ready work: none ready
 | 1 | SA497 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
 | 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
