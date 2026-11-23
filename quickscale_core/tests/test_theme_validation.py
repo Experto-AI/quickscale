@@ -413,11 +413,26 @@ def test_inspected_desired_source_validates_the_captured_theme(tmp_path: Path) -
 
 
 def test_inspected_absent_desired_source_skips_the_config(tmp_path: Path) -> None:
-    """An inspected absent desired source checks only the applied state."""
+    """An inspected absent desired source ignores the live config and checks state."""
+    _write_yml(tmp_path / "quickscale.yml", _html_config())
+    _write_yml(
+        tmp_path / ".quickscale" / "state.yml",
+        {"version": "1", "project": {"theme": "showcase_react"}},
+    )
+    # The live desired file names a retired theme; the absent snapshot skips it.
     validate_theme_preflight(
         tmp_path,
         inspected_desired=InspectedDesiredSource(None, True),
     )
+    _write_yml(
+        tmp_path / ".quickscale" / "state.yml",
+        {"version": "1", "project": {"theme": "showcase_html"}},
+    )
+    with pytest.raises(ThemeValidationError, match="showcase_html"):
+        validate_theme_preflight(
+            tmp_path,
+            inspected_desired=InspectedDesiredSource(None, True),
+        )
 
 
 def test_inspected_desired_source_wraps_parser_failures(tmp_path: Path) -> None:

@@ -55,9 +55,10 @@ def _target_entry_snapshot(
 def _replaced_config_entry(output_path: Path, preserved: Path) -> str | None:
     """Return the in-target entry the config writer replaces, if any."""
     try:
-        target = preserved.resolve() if preserved.is_symlink() else preserved
+        entry = preserved.parent.resolve() / preserved.name
+        target = entry.resolve() if entry.is_symlink() else entry
         return target.relative_to(output_path).as_posix()
-    except OSError, ValueError:
+    except OSError, RuntimeError, ValueError:
         return None
 
 
@@ -65,16 +66,31 @@ def _preserved_link_still_resolves(
     preserved: Path,
     entry: Path,
     admitted: dict[str, tuple[int, int]],
+    output_path: Path,
 ) -> bool:
-    """Return whether a symlinked preserved path still points at *entry* unchanged."""
+    """Return whether a symlinked preserved path still points at *entry*."""
     if not preserved.is_symlink():
         return True
     try:
-        return (
-            os.lstat(preserved).st_ino == admitted[preserved.name][1]
-            and preserved.resolve() == entry
-        )
-    except KeyError, OSError:
+        if preserved.resolve() != entry:
+            return False
+        link_entry = preserved.parent.resolve() / preserved.name
+        relative = link_entry.relative_to(output_path)
+    except ValueError:
+        # The selected link is outside the target snapshot (for example below
+        # a preserved parent alias); the resolve check above proves the
+        # referent, and the writer's final proof owns the link's own identity.
+        return True
+    except OSError, RuntimeError:
+        return False
+    if len(relative.parts) != 1:
+        return True
+    admitted_identity = admitted.get(relative.parts[0])
+    if admitted_identity is None:
+        return True
+    try:
+        return os.lstat(preserved).st_ino == admitted_identity[1]
+    except OSError:
         return False
 
 
@@ -132,7 +148,7 @@ def _admit_replaced_config_entry(
         return snapshot
     if text != expected_text:
         return snapshot
-    if not _preserved_link_still_resolves(preserved, entry, admitted):
+    if not _preserved_link_still_resolves(preserved, entry, admitted, output_path):
         return snapshot
     admitted[relative] = current[relative]
     return tuple(
@@ -146,11 +162,13 @@ def _preserved_config_paths(
 ) -> frozenset[str]:
     """Return the target-relative config entries the swap keeps in place.
 
-    The requested path is preserved, together with every target-root entry of
-    its symlink chain and the resolved target-root referent, so the chain stays
-    valid through the backup and the staged move.  An entry below a target-root
-    directory is refused before mutation because the swap moves whole
-    directories and cannot preserve one nested entry inside them.
+    The selected path is preserved when it is a target-root entry, together
+    with every target-root entry of its symlink chain and the resolved
+    target-root referent, so the chain stays valid through the backup and the
+    staged move.  An entry below a target-root directory, or a chain that
+    depends on a target directory the swap would move, is refused before
+    mutation because the swap moves whole directories and cannot preserve one
+    nested entry inside them.
     """
     if preserve_config is None:
         return frozenset()
@@ -158,11 +176,26 @@ def _preserved_config_paths(
         root = output_path.resolve()
     except OSError, RuntimeError:
         root = output_path
-    names = {preserve_config.name}
-    chain = _config_link_chain(root, preserve_config)
+    names: set[str] = set()
+    try:
+        config_entry = preserve_config.parent.resolve() / preserve_config.name
+    except OSError, RuntimeError:
+        config_entry = preserve_config
+    requested = _target_root_entry(root, config_entry)
+    if requested is not None:
+        names.add(requested)
+    try:
+        _walk_resolution(names, root, preserve_config.parent, 0)
+    except OSError:
+        return frozenset(names)
+    chain = _config_link_chain(root, config_entry)
     if chain is not None:
         names.update(chain)
     return frozenset(names)
+
+
+_LINK_RESOLUTION_LIMIT = 20
+_CHAIN_HOP_LIMIT = 40
 
 
 def _config_link_chain(output_path: Path, config_path: Path) -> set[str] | None:
@@ -170,13 +203,16 @@ def _config_link_chain(output_path: Path, config_path: Path) -> set[str] | None:
 
     Each hop's parent directory is resolved first, so a link reached through a
     symlinked directory is preserved under its real target-root name.  The
-    final referent is the fully resolved path.  Returns ``None`` when the chain
-    cannot be followed, so only the requested path is preserved.
+    target path is visited in component order, so a ``..`` applies after the
+    links before it resolve.  The final referent is the fully resolved path.
+    A referent below the target root is refused before mutation.  Returns
+    ``None`` when the chain cannot be followed, so only the requested path is
+    preserved.
     """
     names: set[str] = set()
     current = config_path
     seen: set[str] = set()
-    for _ in range(40):
+    for _ in range(_CHAIN_HOP_LIMIT):
         if not current.is_symlink():
             break
         try:
@@ -191,7 +227,9 @@ def _config_link_chain(output_path: Path, config_path: Path) -> set[str] | None:
             Path(link_text) if os.path.isabs(link_text) else current.parent / link_text
         )
         _add_chain_directory_symlinks(names, output_path, next_path)
-        current = Path(os.path.normpath(str(next_path)))
+        # Keep the path as the kernel sees it. Normalizing ``..`` lexically
+        # would remove a component the resolution must still visit.
+        current = next_path
         key = str(current)
         if key in seen:
             return None
@@ -226,47 +264,91 @@ def _walk_resolution(
 
     Components are visited shallowest first, so a symlink reached through an
     earlier symlink is still recorded before its own target is followed.  A
-    chain beyond the bound is refused instead of silently truncating the set.
+    ``..`` applies to the components already resolved, as the kernel resolves
+    it, so a link reached through a parent reference is preserved.  A chain
+    beyond the bound is refused instead of silently truncating the set.
     """
-    if depth > 20:
+    if depth > _LINK_RESOLUTION_LIMIT:
         raise click.ClickException(
             "The desired configuration symlink chain is too deep to preserve: "
             f"{output_path}. Move it outside the project or shorten the chain. "
             "No project files were changed."
         )
+    if not path.is_absolute():
+        path = Path.cwd() / path
     parts = path.parts
     current = Path(parts[0])
     for index in range(1, len(parts)):
-        current = current / parts[index]
-        if not current.is_symlink():
+        part = parts[index]
+        if part == os.pardir:
+            _refuse_moved_target_directory(names, output_path, current)
+            current = current.parent
             continue
-        _add_root_symlink(names, output_path, current)
+        if part == os.curdir:
+            continue
+        candidate = current / part
+        if not candidate.is_symlink():
+            current = candidate
+            continue
+        _add_root_symlink(names, output_path, candidate)
         try:
-            link_text = os.readlink(current)
+            link_text = os.readlink(candidate)
         except OSError:
             return
         target = (
-            Path(link_text) if os.path.isabs(link_text) else current.parent / link_text
+            Path(link_text)
+            if os.path.isabs(link_text)
+            else candidate.parent / link_text
         )
         remaining = Path(*parts[index + 1 :]) if index + 1 < len(parts) else Path()
-        _walk_resolution(
-            names,
-            output_path,
-            Path(os.path.normpath(str(target))) / remaining,
-            depth + 1,
-        )
+        _walk_resolution(names, output_path, target / remaining, depth + 1)
         return
 
 
 def _add_root_symlink(names: set[str], output_path: Path, link_path: Path) -> None:
-    """Add *link_path* when it is a target-root symlink."""
+    """Add a target-root symlink; refuse a nested one the swap cannot keep."""
     try:
         entry = link_path.parent.resolve() / link_path.name
         relative = entry.relative_to(output_path)
     except OSError, RuntimeError, ValueError:
         return
-    if len(relative.parts) == 1:
-        names.add(relative.parts[0])
+    if not relative.parts:
+        return
+    if len(relative.parts) != 1:
+        raise click.ClickException(
+            "The desired configuration link resolves inside the apply target "
+            f"at {relative.as_posix()}; keep it at the target root or outside "
+            "the project. No project files were changed."
+        )
+    names.add(relative.parts[0])
+
+
+def _refuse_moved_target_directory(
+    names: set[str], output_path: Path, path: Path
+) -> None:
+    """Refuse a ``..`` that leaves a target directory the swap would move."""
+    try:
+        relative = path.relative_to(output_path)
+    except ValueError:
+        return
+    if not relative.parts or relative.parts[0] in names:
+        return
+    raise click.ClickException(
+        "The desired configuration link depends on the apply target directory "
+        f"{relative.as_posix()}, which the swap would move; keep the chain at "
+        "the target root or outside the project. No project files were changed."
+    )
+
+
+def _target_root_entry(output_path: Path, path: Path) -> str | None:
+    """Return the target-root name for *path*, or ``None`` when it is outside."""
+    try:
+        relative = path.relative_to(output_path)
+    except ValueError:
+        return None
+    if len(relative.parts) != 1:
+        return None
+    return relative.parts[0]
 
 
 def _top_level_entry(output_path: Path, path: Path) -> str | None:

@@ -208,6 +208,69 @@ def _create_stage(directory: Path, name: str, mode: int) -> tuple[int, Path]:
     )
 
 
+def _link_requires_directory(link_text: str) -> bool:
+    """Return whether a link target's trailing syntax requires a directory."""
+    return link_text.endswith(os.sep) or link_text.endswith(f"{os.sep}.")
+
+
+def _link_target_reaches(config_path: Path, leaf: Path) -> bool:
+    """Return whether creating *leaf* makes the original link path resolve.
+
+    The link target is walked in component order: every component before the
+    leaf must be an existing directory, symlinks are followed before ``..`` is
+    applied, and the leaf itself may be absent.  This is the kernel pathname
+    rule a lexical ``resolve()`` cannot express for a missing prefix
+    (``missing/../x``).
+    """
+    try:
+        link_text = os.readlink(config_path)
+    except OSError:
+        return False
+    if _link_requires_directory(link_text):
+        return False
+    base = config_path.parent.resolve()
+    target = Path(link_text) if os.path.isabs(link_text) else base / link_text
+    walked = _walk_existing_components(target, 0)
+    return walked is not None and walked == leaf
+
+
+def _walk_existing_components(path: Path, depth: int) -> Path | None:
+    """Walk *path* in component order, requiring every non-leaf component."""
+    if depth > 40:
+        return None
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    parts = path.parts
+    current = Path(parts[0])
+    for index in range(1, len(parts)):
+        part = parts[index]
+        if part == os.pardir:
+            current = current.parent
+            continue
+        if part == os.curdir:
+            continue
+        candidate = current / part
+        last = index == len(parts) - 1
+        if candidate.is_symlink():
+            try:
+                link_text = os.readlink(candidate)
+            except OSError:
+                return None
+            if _link_requires_directory(link_text):
+                return None
+            target = (
+                Path(link_text)
+                if os.path.isabs(link_text)
+                else candidate.parent / link_text
+            )
+            remaining = Path(*parts[index + 1 :]) if not last else Path()
+            return _walk_existing_components(target / remaining, depth + 1)
+        if not last and not candidate.is_dir():
+            return None
+        current = candidate
+    return current
+
+
 def _write_desired_config(
     config_path: Path,
     content: str,
@@ -266,22 +329,39 @@ def _write_desired_config(
         expected_link,
         expect_absent,
     )
+    if (
+        symlinked
+        and destination is None
+        and not _link_target_reaches(config_path, target)
+    ):
+        raise click.ClickException(
+            f"Refusing to write the desired configuration {config_path}: "
+            "the link target cannot be resolved"
+        )
     descriptor, temporary_path = _create_stage(
         target.parent,
         target.name,
         0o600 if destination is not None else 0o666,
     )
-    stage_mode = os.fstat(descriptor).st_mode & 0o777
     prepared_acl: bytes | None | object = _ACL_UNSUPPORTED
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+        stage_mode = os.fstat(descriptor).st_mode & 0o777
+        handle = os.fdopen(descriptor, "w", encoding="utf-8", newline="")
+        descriptor = -1
+        with handle:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         # The stage may be write-only under a restrictive umask; this run must
         # reopen it through the same parser, then publish the final policy.
         temporary_path.chmod(0o600)
-        _config_schema.validate_config(temporary_path.read_text(encoding="utf-8"))
+        try:
+            _config_schema.validate_config(temporary_path.read_text(encoding="utf-8"))
+        except _config_schema.ConfigValidationError as error:
+            raise click.ClickException(
+                f"Refusing to write an invalid desired configuration to "
+                f"{config_path}: {error}"
+            ) from error
         if destination is not None:
             try:
                 os.chown(temporary_path, destination.st_uid, destination.st_gid)
@@ -309,8 +389,18 @@ def _write_desired_config(
             expect_absent,
             symlinked,
         )
+        if symlinked and destination is None:
+            if not _link_target_reaches(config_path, target):
+                raise click.ClickException(
+                    f"Refusing to write the desired configuration {config_path}: "
+                    "the link target cannot be resolved"
+                )
+            if os.path.lexists(target):
+                raise _changed(config_path)
         os.replace(temporary_path, target)
     except BaseException:
+        if descriptor != -1:
+            os.close(descriptor)
         temporary_path.unlink(missing_ok=True)
         raise
     return _WrittenDesiredConfig(text=content, identity=identity)

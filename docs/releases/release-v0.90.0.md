@@ -111,6 +111,21 @@ environment variable from the per-environment list in the Railway guide.
   configuration and invocation options before the first step and refuses a changed, legacy or
   newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and
   rolls back no local or remote effect.
+- **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
+  selected configuration file beside its destination and publish it with one replacement, so a
+  failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens
+  through the same parser; a dangling output link is published only when its path can reach the
+  new file. A force apply preserves the selected file, a configuration symlink at the project
+  root with a target-root link chain, a target-root directory alias through which the selected
+  external file or link is reached, and a referent at the project root or outside the project.
+  Before rendering or backup it refuses a referent below the project root, a link inside a
+  project directory even when its final referent is external, a chain that depends on a project
+  directory the swap would move, and a selected path or referent path through more than 20
+  symlinks (the selected link itself is not counted). A chain that overlaps generated entries is
+  refused after rendering and before the backup; the writer refuses a changed destination or
+  retargeted link before its replacement, and a desired-source change saved while the project is
+  rendered is refused by the post-render reread before publication. The publication probe and
+  recognized stale-stage cleanup can run before force-swap admission.
 - **Contract steps verify and record themselves.** Managed files and marker-paired regions refresh
   on `quickscale apply` and `quickscale update`, verified manual steps and informational steps record
   without `--confirm-contract-adoption`, and a package-only step records when the project's

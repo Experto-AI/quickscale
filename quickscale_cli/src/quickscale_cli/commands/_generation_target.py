@@ -7,6 +7,7 @@ belongs to another writer.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import click
@@ -212,11 +213,55 @@ def _refuse_changed_fresh_target(
 
 
 def _determine_output_path(config_path: Path, project_slug: str) -> Path:
-    """Determine output directory for project."""
-    config_path = config_path.resolve()
-    if config_path.parent.name == project_slug:
-        return config_path.parent
+    """Determine the output directory for a project.
+
+    Collapse ``..`` lexically; a ``..`` after a symlink is ambiguous and
+    refused before mutation. A symlink-free parent path selects the direct
+    project directory (the immediate config parent) when it is named the
+    project slug; a path with a symlink component uses the first slug-named
+    directory on the resolved walk. A config outside any matching directory
+    uses ``cwd / slug``.
+    """
+    absolute = config_path.absolute()
+    parts = absolute.parts
+    stack: list[str] = [parts[0]]
+    for part in parts[1:-1]:
+        if part == os.curdir:
+            continue
+        if part == os.pardir:
+            if len(stack) <= 1:
+                continue
+            if Path(*stack).is_symlink():
+                raise click.ClickException(
+                    "The selected configuration path crosses a symlink before "
+                    "'..'; pass a direct path. No project files were changed."
+                )
+            stack.pop()
+            continue
+        stack.append(part)
+    normalized = Path(*stack)
+    if _path_has_symlink(normalized):
+        current = Path(normalized.parts[0])
+        for part in normalized.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                current = current.resolve()
+            if current.name == project_slug:
+                return current
+        return Path.cwd() / project_slug
+    if normalized.name == project_slug:
+        return normalized.resolve()
     return Path.cwd() / project_slug
+
+
+def _path_has_symlink(path: Path) -> bool:
+    """Return whether any component of *path* is a symlink."""
+    current = Path(path.parts[0])
+    for part in path.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
 
 
 def _display_config_summary(qs_config: QuickScaleConfig) -> None:
