@@ -179,8 +179,7 @@ operation or failed release proof that requires early delivery.
 | SA496 | Bind image policy to the configured media origin | 1 | — | Required |
 | SA497 | Resolve starter account links from active routes | 1 | — | Required |
 | SA501 | Give the starter landing page an explicit metadata classification | 1 | SA496, SA497 | Required |
-| SA520 | Report a failed selected DR surface at the command boundary | 4 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA520, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -279,23 +278,23 @@ a join and reads the merged files.
 | 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA544 → SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA544 → SA545 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
-Track 4: SA520 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA520 (Track 4)
+Track 4: SA499 → SA500 ► — ► SA556 → SA530 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 1 | SA496 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA520 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (SA520) | yes | task tier | after review, serialized queue | SA509 |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -442,7 +441,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
   that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
   required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA520, SA506.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA506.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
@@ -1054,12 +1053,7 @@ docstrings, prose and file names only, never behavior.
 
 - [x] **SA575 — Document and verify the account and organization restore policy.**
 
-- [ ] **SA520 — Report a failed selected DR surface at the command boundary. Tier 2-full, Track 4.**
-  Before migration. **Ownership** CLI DR executor and receipt adapter. **Scope and acceptance** Have
-  both output modes persist the same aggregated outcome and return failure on any selected-surface
-  failure, including receipt failure. Successful and intentional skips retain their documented
-  status. Durable unattended resume remains a watch.
-  **Audit** `cli-dr-execute-failure-exit`. **Dependencies** —.
+- [x] **SA520 — Report a failed selected DR surface at the command boundary.**
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/verification_environment.py` and
@@ -1268,7 +1262,7 @@ SA518 and SA578 drills and separate production approval. D5 selects exclusive ma
 Revisit concurrent retention only if a concrete operational need arises after SA523–SA524.
 Keep unattended multi-surface DR
 retry out of scope until a supported retry, a new destination or observed partial progress calls
-for target-bound receipts. Existing scoped commands still report their actual outcome under SA520.
+for target-bound receipts. Existing scoped commands still report their actual outcome.
 
 - Five files remain below the 80% per-file coverage floor (`quickscale_cli/commands/_module_update_ownership.py`, `quickscale_core/_purge_authority_registration.py`, `quickscale_core/_purge_authority_types.py`, `quickscale_core/_recorded_purge_registry.py`, `quickscale_core/purge_authority.py`), so the required coverage stage stays red until their owning Track 3 deliveries (`SA411`, `SA444b`, `SA470`, `SA479`) add the missing tests; `make ci` cannot pass before then. The SA505+SA582 publication tests raised `quickscale_cli/commands/_generation_files.py` above the floor. (found in SA502)
 - `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)

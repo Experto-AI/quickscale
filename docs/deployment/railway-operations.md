@@ -341,6 +341,7 @@ quickscale dr execute \
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, and a `manual_required` surface remains a reported follow-up; a receipt error reports failure without printing the aggregated report, and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`
 
 ### Media and env-var expectations

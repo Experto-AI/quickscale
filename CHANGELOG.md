@@ -735,6 +735,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
     absent from every audit index or audit prose.
+  - **A failed DR surface fails the command.** `quickscale dr execute` stores and prints the
+    same aggregated report and reports failure when a selected surface ends `failed` or
+    `partial`, while completed surfaces and intentional skips keep their success status and
+    `manual_required` surfaces remain reported follow-ups.
   - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
     rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
     changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
