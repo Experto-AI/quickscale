@@ -279,15 +279,15 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA547 → SA577 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA547 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | no: SA500, SA513, SA506 | yes | task tier | after review, serialized queue | SA500, SA513, SA506 |
-| 2 | SA547 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | SA500, SA513, SA506 |
+| 2 | SA547 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -1011,9 +1011,9 @@ docstrings, prose and file names only, never behavior.
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config_write.py`, `_config.py` and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
   failure and reopen through the same parser.
-  **Progress** Checkpoint `95bed2663` on `wt-track4`, not merged, green: lint, CLI typecheck and 824 focused tests. The writer, plan snapshots and apply publication integration are in the checkpoint; the release tier stays deferred.
-  **Closure criteria** (1) an identity-only overwrite must check the prepared permission metadata too; (2) `plan --reconfigure` theme validation must not reopen a path that can become a FIFO; (3) the post-move proof must reject a non-regular or mismatched descriptor without a blocking read; (4) the post-check cleanup regression must cover the outer rollback and retained backup; (5) a dangling output link must bind the inspected link and referent so a retarget during the wizard refuses; (6) apply must accept an unchanged symlinked config by binding the link and referent separately; (7) the final-proof function must stay under the quality lane's cyclomatic-complexity ceiling.
-  **Resume** Read `git log -1 95bed2663` first. The next delivery reviews `1ee6093dd..HEAD` as one delta, checkpoint included.
+  **Progress** Checkpoint `781d784fe` on `wt-track4`, not merged, green: lint, CLI typecheck, 140 writer/theme and 1716 broader focused tests. Delivered: the atomic writer with parser re-open and prior-byte/mode/owner/ACL preservation, plan source/identity/link snapshots, inspected-source theme validation, apply's reread/post-move proofs and preserved link chains with scaffold-collision refusal. The task-tier `make test-unit -- --cli` gate and merge remain.
+  **Closure criteria** (1) a symlink target containing `..` must be resolved in Linux component order so an in-target link reached through it is preserved, or refused before generation and backup, with a swap regression; (2) add finite bound regressions at the last accepted and first refused hop that assert generation and backup are not reached on refusal; (3) the release note must state the supported layouts and the pre-mutation refusal for a chain beyond the bound once the layout decision lands.
+  **Resume** Read `git log -1 781d784fe` first. The next delivery reviews `1ee6093dd..HEAD` as one delta, checkpoint included.
   **Audit** T `desired-config-truncate-on-write-failure`. **Dependencies** —.
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
