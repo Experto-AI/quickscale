@@ -795,6 +795,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     fresh candidate in `dist/`, and `test`/`prod`/`full` either build that candidate or consume an
     explicitly supplied `--manifest`/`--dist-dir` pair, smoke its exact files, and upload only the
     manifest-listed wheel and sdist per distribution; a changed or stale artifact is refused.
+  - **Publication reconciles the indexed bytes.** After a PyPI upload, the release gate compares
+    every verified candidate filename and SHA-256 with the index before the GitHub Release is
+    created, including a file an earlier attempt already uploaded; a differing digest fails, and a
+    transient index error uses the same bounded retry budget as a slow index.
+  - **Release-candidate package and generated-install coverage is recorded against the shared
+    manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
+    the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
+    pins and complete mapped output set of a generation from the installed candidate; the resolved
+    lockfile remains the normal generation path and is excluded from the offline probe.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
