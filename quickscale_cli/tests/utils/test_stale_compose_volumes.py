@@ -443,9 +443,10 @@ class TestRemoveVolumes:
     """Volume removal reporting and ownership enforcement."""
 
     def _owned(self, monkeypatch, pairs):
+        by_name = {physical: ("test87", logical) for logical, physical in pairs}
         monkeypatch.setattr(
-            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
-            lambda project_name: list(pairs),
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: by_name.get(name),
         )
 
     def test_splits_removed_and_failed(self, monkeypatch):
@@ -474,10 +475,10 @@ class TestRemoveVolumes:
         assert removed == []
         assert failed == ["stuck_volume"]
 
-    def test_unavailable_census_refuses_every_removal(self, monkeypatch):
+    def test_unavailable_ownership_refuses_every_removal(self, monkeypatch):
         monkeypatch.setattr(
-            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
-            lambda project_name: None,
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: None,
         )
 
         def _fail(*args, **kwargs):  # pragma: no cover - must not be called
@@ -491,8 +492,8 @@ class TestRemoveVolumes:
     def test_rejects_a_changed_logical_key_at_removal(self, monkeypatch):
         """The exact key that authorized the census must still match."""
         monkeypatch.setattr(
-            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
-            lambda project_name: [("b", "shared_data")],
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: ("test87", "b"),
         )
 
         def _fail(*args, **kwargs):  # pragma: no cover - must not be called
@@ -518,8 +519,8 @@ class TestRemoveVolumes:
     def test_rejects_a_logical_label_with_trailing_whitespace(self, monkeypatch):
         """An inexact logical label never reaches the removal command."""
         monkeypatch.setattr(
-            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
-            lambda project_name: [("postgres_data ", "shared_data")],
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: ("test87", "postgres_data "),
         )
 
         def _fail(*args, **kwargs):  # pragma: no cover - must not be called
@@ -532,8 +533,9 @@ class TestRemoveVolumes:
 
     def test_skips_a_second_pair_for_the_same_physical_volume(self, monkeypatch):
         """One physical volume is attempted once per removal call."""
-        self._owned(
-            monkeypatch, [("first", "shared_volume"), ("second", "shared_volume")]
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: ("test87", "first"),
         )
         calls: list[list[str]] = []
 
@@ -555,14 +557,14 @@ class TestRemoveVolumes:
         """A volume relabelled after the first removal is not deleted."""
         queries: list[str] = []
 
-        def _pairs(project_name):
-            queries.append(project_name)
-            if len(queries) == 1:
-                return [("first", "first_volume")]
-            return [("other", "second_volume")]
+        def _ownership(name):
+            queries.append(name)
+            if name == "first_volume":
+                return ("test87", "first")
+            return ("other", "second")
 
         monkeypatch.setattr(
-            "quickscale_cli.utils._compose_volumes._project_volume_pairs", _pairs
+            "quickscale_cli.utils._compose_volumes._volume_ownership", _ownership
         )
 
         def _run(cmd, **kwargs):
@@ -576,7 +578,49 @@ class TestRemoveVolumes:
 
         assert removed == ["first_volume"]
         assert failed == ["second_volume"]
-        assert queries == ["test87", "test87"]
+        assert queries == ["first_volume", "second_volume"]
+
+    def test_inspects_the_target_immediately_before_each_removal(self, monkeypatch):
+        """The exact target's labels are the last observation before ``rm``."""
+        calls: list[list[str]] = []
+
+        def _run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:3] == ["docker", "volume", "inspect"]:
+                name = cmd[-1]
+                logical = {"db_data": "postgres_data", "media_data": "media"}[name]
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "Name": name,
+                            "Labels": {
+                                "com.docker.compose.project": "test87",
+                                "com.docker.compose.volume": logical,
+                            },
+                        }
+                    ),
+                    stderr="",
+                )
+            if cmd[:3] == ["docker", "volume", "rm"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            raise AssertionError(cmd)
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        removed, failed = remove_volumes(
+            "test87",
+            [("postgres_data", "db_data"), ("media", "media_data")],
+        )
+
+        assert removed == ["db_data", "media_data"]
+        assert failed == []
+        assert calls == [
+            ["docker", "volume", "inspect", "--format", "{{json .}}", "db_data"],
+            ["docker", "volume", "rm", "db_data"],
+            ["docker", "volume", "inspect", "--format", "{{json .}}", "media_data"],
+            ["docker", "volume", "rm", "media_data"],
+        ]
 
 
 class TestUpMigrationFailureRemediation:
@@ -871,7 +915,8 @@ class TestApplyStaleVolumePreflight:
         assert _preflight_stale_docker_volumes(tmp_path).safe is False
         output = capsys.readouterr().out
         assert "InconsistentMigrationHistory" in output
-        assert "docker volume rm test87_postgres_data test87_media_volume" in output
+        assert "quickscale down --volumes" in output
+        assert "docker volume rm" not in output
 
     def test_failed_removal_stops_the_apply(self, tmp_path, monkeypatch, capsys):
         import click
@@ -995,13 +1040,12 @@ class TestApplyChildEnvironment:
         )
         assert captured["PYTHONPATH"] == "/checkout/src"
         assert captured["QS_RESOURCE_PREFIX"] == "run-a"
+        assert "_QS_GENERATED_RESOURCE_PREFIX" not in captured
         assert captured["QS_BACKEND_IMAGE"] == "image"
         assert captured["QS_BACKEND_IMAGE_DIGEST"] == "digest"
 
-    def test_start_docker_does_not_inject_a_checkout_prefix(
-        self, tmp_path, monkeypatch
-    ):
-        """A generated prefix is not an operator constraint for the child."""
+    def test_start_docker_marks_a_generated_prefix(self, tmp_path, monkeypatch):
+        """A generated prefix stays for interpolation but is not an operator constraint."""
         from quickscale_cli.commands._runtime import _start_docker_impl
 
         captured: dict[str, str] = {}
@@ -1037,7 +1081,8 @@ class TestApplyChildEnvironment:
             )
             is True
         )
-        assert "QS_RESOURCE_PREFIX" not in captured
+        assert captured["QS_RESOURCE_PREFIX"] == "generated-prefix"
+        assert captured["_QS_GENERATED_RESOURCE_PREFIX"] == "1"
         assert captured["QS_BACKEND_IMAGE"] == "image"
         assert captured["QS_BACKEND_IMAGE_DIGEST"] == "digest"
 
@@ -1118,15 +1163,19 @@ class TestComposeDown:
     def test_compose_down_reports_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
 
+        calls: list[list[str]] = []
+
+        def _run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "", "boom")
+
         monkeypatch.setattr(
-            docker_utils, "get_docker_compose_command", lambda: ["docker", "compose"]
+            "quickscale_cli.utils._compose_volumes.get_docker_compose_command",
+            lambda: ["docker", "compose"],
         )
-        monkeypatch.setattr(
-            docker_utils.subprocess,
-            "run",
-            lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", "boom"),
-        )
+        monkeypatch.setattr(docker_utils.subprocess, "run", _run)
         assert docker_utils.compose_down(tmp_path) is False
+        assert calls == [["docker", "compose", "down", "--remove-orphans"]]
 
     def test_compose_down_timeout_is_reported_as_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils

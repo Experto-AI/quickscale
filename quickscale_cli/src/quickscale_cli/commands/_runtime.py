@@ -248,8 +248,9 @@ def _preflight_stale_docker_volumes(
             fg="yellow",
         )
         click.echo(
-            "💡 Remove them yourself and re-run 'quickscale apply':\n"
-            "   docker volume rm " + " ".join(name for _, name in stale_volumes)
+            "💡 Keep Docker available and run 'quickscale down --volumes'; it\n"
+            "   removes only volumes whose Compose project, logical key and\n"
+            "   physical name are proven, then re-run 'quickscale apply'."
         )
         return StaleVolumePreflight(False)
 
@@ -318,17 +319,12 @@ def _start_docker_impl(
         child_environment = _apply_support._build_quickscale_env()
         if compose_environment is not None:
             # Keep the nested CLI's import path and other prepared values;
-            # carry only the Compose identity the census inspected.  A
-            # checkout-derived prefix is not an operator constraint, so the
-            # child derives it again and a Compose-declared custom container
-            # name stays reachable.
-            identity_keys = [
+            # carry the Compose identity the census inspected.
+            for key in (
                 _docker_utils.IMAGE_REFERENCE_ENV_VAR,
                 _docker_utils.IMAGE_DIGEST_ENV_VAR,
-            ]
-            if os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is not None:
-                identity_keys.append(_docker_utils.RESOURCE_PREFIX_ENV_VAR)
-            for key in identity_keys:
+                _docker_utils.RESOURCE_PREFIX_ENV_VAR,
+            ):
                 value = compose_environment.get(key)
                 if value is not None:
                     child_environment[key] = value
@@ -336,6 +332,16 @@ def _start_docker_impl(
             child_environment = _docker_utils.build_backend_compose_environment(
                 project_path,
                 base_environment=child_environment,
+            )
+        if (
+            os.environ.get(_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
+            or os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is None
+        ):
+            child_environment[_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR] = "1"
+        else:
+            child_environment.pop(
+                _docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR,
+                None,
             )
     except (_docker_utils.BackendImageIdentityError, ValueError) as error:
         click.secho(

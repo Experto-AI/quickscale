@@ -7,6 +7,7 @@ from typing import Any
 
 from quickscale_core.schema.config_schema import QuickScaleConfig, validate_config
 from .docker_utils import (
+    GENERATED_RESOURCE_PREFIX_ENV_VAR,
     RESOURCE_PREFIX_ENV_VAR,
     ComposeIdentity,
     BackendImageIdentityError,
@@ -147,11 +148,9 @@ def _get_service_container_name(
     instead of guessing a directory-derived name.
     """
     root = project_path if project_path is not None else Path.cwd()
-    explicit_prefix = (
-        environment.get(RESOURCE_PREFIX_ENV_VAR)
-        if environment is not None
-        else os.environ.get(RESOURCE_PREFIX_ENV_VAR)
-    )
+    source = os.environ if environment is None else environment
+    generated_prefix = source.get(GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
+    explicit_prefix = None if generated_prefix else source.get(RESOURCE_PREFIX_ENV_VAR)
     if environment is None:
         try:
             environment = build_backend_compose_environment(root)

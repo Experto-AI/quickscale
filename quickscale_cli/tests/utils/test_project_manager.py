@@ -441,6 +441,40 @@ class TestContainerNames:
         with pytest.raises(ProjectContainerNotFoundError, match="does not belong"):
             get_backend_container_name()
 
+    def test_generated_prefix_does_not_constrain_the_lookup(
+        self, tmp_path, monkeypatch
+    ):
+        """A handoff-marked prefix still allows a Compose-declared name."""
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
+        monkeypatch.setenv("QS_RESOURCE_PREFIX", "generated-prefix")
+        monkeypatch.setenv("_QS_GENERATED_RESOURCE_PREFIX", "1")
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", "custom-backend")},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: [],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.get_running_containers",
+            lambda: ["custom-backend"],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.container_compose_ownership",
+            lambda name: ("myproject", "backend"),
+        )
+
+        assert get_backend_container_name() == "custom-backend"
+
     def test_unresolved_compose_project_refuses_even_with_a_compose_file(
         self, tmp_path, monkeypatch
     ):

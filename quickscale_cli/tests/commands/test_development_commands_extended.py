@@ -1,5 +1,6 @@
 """Extended tests for development_commands.py - covering error paths and missing lines."""
 
+import json
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -1542,6 +1543,22 @@ class TestDownCommandExtended:
 
         def _run(cmd, **kwargs):
             calls.append(cmd)
+            if cmd[:3] == ["docker", "volume", "inspect"]:
+                name = cmd[-1]
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "Name": name,
+                            "Labels": {
+                                "com.docker.compose.project": "resolved-project",
+                                "com.docker.compose.volume": "postgres_data",
+                            },
+                        }
+                    ),
+                    stderr="",
+                )
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         monkeypatch.setattr(

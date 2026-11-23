@@ -144,10 +144,10 @@ def remove_volumes(
 ) -> tuple[list[str], list[str]]:
     """Remove volumes whose exact project, key and physical name still match.
 
-    Ownership is rechecked for every candidate immediately before its
-    deletion, so a volume relabelled after the census is reported failed and
+    The exact physical volume is inspected immediately before each removal,
+    so a volume relabelled or replaced after the census is reported failed and
     left in place.  Docker's removal request carries only the physical name,
-    so a volume replaced between that check and the daemon handling the
+    so a volume replaced between that inspection and the daemon handling the
     request is outside what this control can detect.  Returns
     ``(removed, failed)`` physical-name lists.
     """
@@ -158,8 +158,8 @@ def remove_volumes(
     for logical_key, physical_name in unique_pairs:
         if physical_name in attempted:
             continue
-        owned = _project_volume_pairs(project_name)
-        if owned is None or (logical_key, physical_name) not in owned:
+        ownership = _volume_ownership(physical_name)
+        if ownership != (project_name, logical_key):
             failed.append(physical_name)
             continue
         attempted.add(physical_name)
