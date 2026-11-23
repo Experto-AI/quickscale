@@ -145,7 +145,7 @@ and Django use; `strictPort` is on, and the exact-Host guard rejects a mismatche
 | # | Job | Source | Notes |
 | --- | --- | --- | --- |
 | 1 | **Server shell** | theme `templates/base.html.j2` → `templates/base.html` | The full standalone page shell; renders the header, main region, flash messages and footer through the `qs_ui` kit tags. |
-| 2 | **Theme pages** | theme `templates/{dashboard,profile,settings}.html.j2` | The logged-in launcher pages on the kit; the profile page links the auth module's public account paths. |
+| 2 | **Theme pages** | theme `templates/{dashboard,profile,settings}.html.j2` | The logged-in launcher pages on the kit; the profile page renders an account card only while the Auth module is enabled and its named account route resolves. |
 | 3 | **Project chrome** | generator `templates/`, `common/templates/` | `404.html` and `500.html` render through the `qs_ui` kit partials; Django admin overrides. |
 | 4 | **Module surfaces** | `quickscale_modules/<name>/.../templates/` | Server-rendered module UI and notification email bodies. Found via `APP_DIRS: True`. |
 
@@ -154,8 +154,9 @@ Population 4 is module-owned and updateable; users customise it by template over
 means the override stops receiving upstream fixes.
 
 Context processors `project_settings` and `installed_modules` expose `settings`, the resolved
-`modules.billing.url`, and the enabled module name list every page reads. The list is
-server-rendered data, not a generated client bundle.
+`modules.billing.url`, the resolved `modules.auth` account destinations (null while Auth is
+absent, switched off or a named route does not resolve), and the enabled module name list every
+page reads. The list is server-rendered data, not a generated client bundle.
 
 ---
 
