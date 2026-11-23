@@ -34,9 +34,21 @@ from quickscale_core.runtime.urls import (
     installed_module_context,
 )
 
+_AUTH_ROOT = "qs_test_runtime_urls_auth_root"
 _BILLING_ROOT = "qs_test_runtime_urls_billing_root"
 _EMPTY_ROOT = "qs_test_runtime_urls_empty_root"
 _ORGS_ROOT = "qs_test_runtime_urls_orgs_root"
+
+#: The starter Profile's destinations, in the resolver's public shape.
+_AUTH_LINKS = {
+    "login": "/accounts/login/",
+    "signup": "/accounts/signup/",
+    "profile": "/accounts/profile/",
+    "password_change": "/accounts/password/change/",
+    "password_reset": "/accounts/password/reset/",
+    "account_delete": "/accounts/account/delete/",
+}
+_NO_AUTH_LINKS = {name: None for name in _AUTH_LINKS}
 
 
 def _view(request: HttpRequest) -> HttpResponse:
@@ -61,7 +73,7 @@ def _configured_django() -> Iterator[None]:
     yield
     set_urlconf(None)
     clear_url_caches()
-    for module_name in (_BILLING_ROOT, _EMPTY_ROOT, _ORGS_ROOT):
+    for module_name in (_AUTH_ROOT, _BILLING_ROOT, _EMPTY_ROOT, _ORGS_ROOT):
         sys.modules.pop(module_name, None)
 
 
@@ -232,10 +244,12 @@ def test_installed_module_context_resolves_billing_by_authentication(
     clear_url_caches()
 
     assert installed_module_context(anonymous) == {
-        "billing": {"url": "/billing/pricing/"}
+        "auth": _NO_AUTH_LINKS,
+        "billing": {"url": "/billing/pricing/"},
     }
     assert installed_module_context(authenticated) == {
-        "billing": {"url": "/billing/dashboard/"}
+        "auth": _NO_AUTH_LINKS,
+        "billing": {"url": "/billing/dashboard/"},
     }
 
 
@@ -252,7 +266,10 @@ def test_installed_module_context_is_none_when_the_module_is_off(
     set_urlconf(root)
     clear_url_caches()
 
-    assert installed_module_context(anonymous) == {"billing": {"url": None}}
+    assert installed_module_context(anonymous) == {
+        "auth": _NO_AUTH_LINKS,
+        "billing": {"url": None},
+    }
 
 
 def test_installed_module_context_is_none_without_the_namespace(
@@ -270,4 +287,105 @@ def test_installed_module_context_is_none_without_the_namespace(
     set_urlconf(root)
     clear_url_caches()
 
-    assert installed_module_context(anonymous) == {"billing": {"url": None}}
+    assert installed_module_context(anonymous) == {
+        "auth": _NO_AUTH_LINKS,
+        "billing": {"url": None},
+    }
+
+
+def _mount_auth_root(*, include_password_reset: bool = True) -> types.ModuleType:
+    """Register a stub root URLconf with allauth's and auth's named routes."""
+    account_patterns = [
+        path("login/", _view, name="account_login"),
+        path("signup/", _view, name="account_signup"),
+        path("password/change/", _view, name="account_change_password"),
+    ]
+    if include_password_reset:
+        account_patterns.append(
+            path("password/reset/", _view, name="account_reset_password")
+        )
+    auth_patterns = [
+        path("profile/", _view, name="profile"),
+        path("account/delete/", _view, name="account_delete"),
+    ]
+    root = types.ModuleType(_AUTH_ROOT)
+    root.urlpatterns = [  # type: ignore[attr-defined]
+        path("accounts/", include(account_patterns)),
+        path(
+            "accounts/",
+            include((auth_patterns, "quickscale_auth"), namespace="quickscale_auth"),
+        ),
+    ]
+    sys.modules[_AUTH_ROOT] = root
+    return root
+
+
+def test_installed_module_context_resolves_account_links_by_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The enabled Auth module resolves all six Profile destinations."""
+    root = _mount_auth_root()
+    monkeypatch.setattr(django_settings, "QS_AUTH_ENABLED", True, raising=False)
+    anonymous: Any = types.SimpleNamespace(
+        user=types.SimpleNamespace(is_authenticated=False)
+    )
+
+    set_urlconf(root)
+    clear_url_caches()
+
+    assert installed_module_context(anonymous) == {
+        "auth": _AUTH_LINKS,
+        "billing": {"url": None},
+    }
+
+
+def test_installed_module_context_hides_account_links_when_auth_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A switched-off Auth module emits no destination, even with its routes."""
+    root = _mount_auth_root()
+    monkeypatch.setattr(django_settings, "QS_AUTH_ENABLED", False, raising=False)
+    anonymous: Any = types.SimpleNamespace(
+        user=types.SimpleNamespace(is_authenticated=False)
+    )
+
+    set_urlconf(root)
+    clear_url_caches()
+
+    assert installed_module_context(anonymous)["auth"] == _NO_AUTH_LINKS
+
+
+def test_installed_module_context_hides_account_links_without_auth_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An enabled setting without a mounted Auth URLconf emits no destination."""
+    root = types.ModuleType(_EMPTY_ROOT)
+    root.urlpatterns = []  # type: ignore[attr-defined]
+    sys.modules[_EMPTY_ROOT] = root
+    monkeypatch.setattr(django_settings, "QS_AUTH_ENABLED", True, raising=False)
+    anonymous: Any = types.SimpleNamespace(
+        user=types.SimpleNamespace(is_authenticated=False)
+    )
+
+    set_urlconf(root)
+    clear_url_caches()
+
+    assert installed_module_context(anonymous)["auth"] == _NO_AUTH_LINKS
+
+
+def test_installed_module_context_hides_only_an_unresolved_account_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing named route removes only its own destination."""
+    root = _mount_auth_root(include_password_reset=False)
+    monkeypatch.setattr(django_settings, "QS_AUTH_ENABLED", True, raising=False)
+    anonymous: Any = types.SimpleNamespace(
+        user=types.SimpleNamespace(is_authenticated=False)
+    )
+
+    set_urlconf(root)
+    clear_url_caches()
+
+    expected = dict(_AUTH_LINKS)
+    expected["password_reset"] = None
+    assert installed_module_context(anonymous)["auth"] == expected

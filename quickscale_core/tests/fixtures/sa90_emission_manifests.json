@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
+      "starter-account-links-by-route": "Regenerated 2026-11-23 \u2014 the starter Profile resolves its six account links by their named routes through the runtime resolver, so a project without the Auth module emits no account cards and the template carries no /accounts/ path literal; the generated context processor docstring names the auth links. 2 fixture hashes updated per variant: templates/profile.html and testproject/context_processors.py. All unrelated paths, hashes, and modes remain authoritative.",
       "media-csp-origin": "Regenerated 2026-11-23 \u2014 the generated base settings derive the enforcing image policy's cross-origin sources from the neutral PUBLIC_MEDIA_URL (storage's projected public media base) or an absolute MEDIA_URL through media_csp_img_sources(), and refuse an IPv6 literal the browser cannot express; 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa410": "Regenerated 2026-11-17 \u2014 the generated production settings declare QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY for the durable purge-authority journal (SA410). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa444b": "Regenerated 2026-11-18 \u2014 the generated production settings retire the file purge journal: QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY are refused by the base settings and the database purge history is the sole authority (SA444b). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -431,7 +432,7 @@
     },
     "templates/profile.html": {
       "mode": "644",
-      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+      "sha256": "e961007be81d701b2a7e33807d58031ce2f6bb7ede5cf7575e8179d7b84b7c49"
     },
     "templates/settings.html": {
       "mode": "644",
@@ -455,7 +456,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
+      "sha256": "f2ac361ba3b129f547a9a9cf986dfbb3b8e3cbbe077b01277f6dec7a78496f97"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",
@@ -793,7 +794,7 @@
     },
     "templates/profile.html": {
       "mode": "644",
-      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+      "sha256": "e961007be81d701b2a7e33807d58031ce2f6bb7ede5cf7575e8179d7b84b7c49"
     },
     "templates/settings.html": {
       "mode": "644",
@@ -817,7 +818,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
+      "sha256": "f2ac361ba3b129f547a9a9cf986dfbb3b8e3cbbe077b01277f6dec7a78496f97"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",
@@ -1159,7 +1160,7 @@
     },
     "templates/profile.html": {
       "mode": "644",
-      "sha256": "3c4236d17b50cca2f218d69894a72487a9f4de1a029f2d01b6870cca889cc9be"
+      "sha256": "e961007be81d701b2a7e33807d58031ce2f6bb7ede5cf7575e8179d7b84b7c49"
     },
     "templates/settings.html": {
       "mode": "644",
@@ -1183,7 +1184,7 @@
     },
     "testproject/context_processors.py": {
       "mode": "644",
-      "sha256": "f6a3809085f9d3864b146f7c9229ab7a78bd88976f0f9543040b8dc4fe4b6c57"
+      "sha256": "f2ac361ba3b129f547a9a9cf986dfbb3b8e3cbbe077b01277f6dec7a78496f97"
     },
     "testproject/settings/__init__.py": {
       "mode": "644",

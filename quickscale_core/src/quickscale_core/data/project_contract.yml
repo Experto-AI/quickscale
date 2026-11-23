@@ -2245,3 +2245,17 @@ steps:
     title: "Adopt the reconciliation report withholding"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree: the read-only reconciliation report prints a stored attempt detail only when the current code marked it as a safe restore-failure detail; any other detail is withheld whole with a fixed notice, so an attempt recorded by an earlier build cannot expose a restored row value. The check reads the shipped report; no project-side file edit is needed."
+
+  - id: starter-account-links-by-route
+    class: manual
+    content_check:
+      targets:
+        - path: "templates/profile.html"
+          contains: "{% with links=modules.auth %}"
+        - path: "{package}/context_processors.py"
+          contains: "billing and auth today"
+    minimum: "0.90.0"
+    title: "Adopt the route-resolved starter account links"
+    adoption_steps:
+      - "Compare and manually adopt the current templates/profile.html: the six account cards render only while the Auth module is enabled and each named account route resolves, and each destination comes from the `modules.auth` table instead of an `/accounts/...` path literal. A project without Auth renders the page with no account cards."
+      - "Compare the current {package}/context_processors.py against the project copy: its `installed_module_context(request)` call supplies the new `modules.auth` table once `quickscale-core` is on this release, and its docstring names the auth links. No other project-side edit is needed for the resolver change; the dependency update carries it."

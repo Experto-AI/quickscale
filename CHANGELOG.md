@@ -43,6 +43,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     dashboard, profile, settings and module pages as Django templates on the QuickScale UI kit;
     the React shell, its client seam and page tests are gone, and analytics loads as a static
     build-time module from `base.html`.
+  - **The starter Profile follows the installed Auth routes.** A fresh `showcase_react` project's
+    Profile page renders each account card only while the Auth module is enabled and its named
+    route resolves, so a project without Auth shows no `/accounts/` destinations; an existing
+    project adopts the template through one manual contract step.
   - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
     `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
     page loads its own island entry through django-vite so a page without an island requests no
