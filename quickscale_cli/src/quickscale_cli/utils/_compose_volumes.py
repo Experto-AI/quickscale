@@ -145,11 +145,11 @@ def remove_volumes(
     """Remove volumes whose exact project, key and physical name still match.
 
     The exact physical volume is inspected immediately before each removal,
-    so a volume relabelled or replaced after the census is reported failed and
-    left in place.  Docker's removal request carries only the physical name,
-    so a volume replaced between that inspection and the daemon handling the
-    request is outside what this control can detect.  Returns
-    ``(removed, failed)`` physical-name lists.
+    so a volume whose name or ownership labels no longer match is reported
+    failed and left in place.  A same-named volume recreated with matching
+    labels is outside this name-based check, and Docker's removal request
+    carries only the physical name.  Returns ``(removed, failed)``
+    physical-name lists.
     """
     unique_pairs = list(dict.fromkeys(pairs))
     removed: list[str] = []
