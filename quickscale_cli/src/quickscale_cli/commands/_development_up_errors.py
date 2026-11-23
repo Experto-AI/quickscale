@@ -116,7 +116,9 @@ def _show_inconsistent_migration_history_help(
             "\n   To start from a clean database (destroys its contents):\n"
             "     quickscale down --volumes\n"
             "     quickscale up\n"
-            "\n   The command removes only the proven volumes listed above.",
+            "\n   The command re-resolves the project at execution time and removes\n"
+            "   every volume it can prove; the list above is a snapshot from this\n"
+            "   failure.",
             err=True,
         )
     else:

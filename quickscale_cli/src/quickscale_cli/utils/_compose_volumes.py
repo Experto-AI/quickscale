@@ -8,6 +8,7 @@ from another project is never selected.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 import subprocess
 
 from pathlib import Path
@@ -19,11 +20,60 @@ from ._compose_identity import (
 )
 
 
+def _volume_ownership(volume_name: str) -> tuple[str, str] | None:
+    """Return one volume's exact Compose project and logical labels.
+
+    ``None`` means the volume is absent, unlabelled, malformed or Docker could
+    not answer.  JSON inspection keeps label values byte-exact, including
+    whitespace that a tab-separated listing would lose.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "volume",
+                "inspect",
+                "--format",
+                "{{json .}}",
+                volume_name,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (
+        subprocess.SubprocessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        payload = json.loads(result.stdout)
+    except TypeError, json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or payload.get("Name") != volume_name:
+        return None
+    labels = payload.get("Labels")
+    if not isinstance(labels, dict):
+        return None
+    project = labels.get("com.docker.compose.project")
+    logical_key = labels.get("com.docker.compose.volume")
+    if not isinstance(project, str) or not project:
+        return None
+    if not isinstance(logical_key, str) or not logical_key:
+        return None
+    return project, logical_key
+
+
 def _project_volume_pairs(project_name: str) -> list[tuple[str, str]] | None:
     """Return every Compose volume pair owned by exactly *project_name*.
 
-    Each pair is ``(logical key, physical name)`` from the container labels.
-    ``None`` means Docker could not answer or returned malformed output.
+    Each pair is ``(logical key, physical name)`` from the volume's exact
+    labels.  ``None`` means Docker could not answer or returned malformed or
+    inconsistent output.
     """
     if not project_name:
         return []
@@ -36,7 +86,7 @@ def _project_volume_pairs(project_name: str) -> list[tuple[str, str]] | None:
                 "--filter",
                 f"label=com.docker.compose.project={project_name}",
                 "--format",
-                '{{.Name}}\t{{.Label "com.docker.compose.volume"}}',
+                "{{.Name}}",
             ],
             capture_output=True,
             text=True,
@@ -51,11 +101,14 @@ def _project_volume_pairs(project_name: str) -> list[tuple[str, str]] | None:
         return None
 
     pairs: list[tuple[str, str]] = []
-    for row in result.stdout.splitlines():
-        if not row.strip():
+    for name in result.stdout.split("\n"):
+        if name == "":
             continue
-        name, separator, logical_key = row.partition("\t")
-        if separator != "\t" or not logical_key or not name:
+        ownership = _volume_ownership(name)
+        if ownership is None:
+            return None
+        project, logical_key = ownership
+        if project != project_name:
             return None
         pairs.append((logical_key, name))
     return pairs

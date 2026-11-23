@@ -206,6 +206,11 @@ def test_logs_rejects_a_service_the_compose_file_lacks(
         development_commands, "_validate_project_and_docker", lambda: True
     )
     monkeypatch.setattr(
+        development_commands,
+        "_require_docker_compose_command",
+        lambda: ["docker", "compose"],
+    )
+    monkeypatch.setattr(
         development_commands, "_backend_compose_environment", lambda: {}
     )
     identity = ComposeIdentity(

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 import re
 import socket
@@ -537,25 +538,21 @@ def container_compose_ownership(
     One-off ``compose run`` containers are excluded, so they can never stand
     in for a persistent service.  ``None`` means the container is absent,
     ambiguous, unlabelled, a one-off, or Docker could not answer.  A caller
-    must not treat a name-only match as ownership.
+    must not treat a name-only match as ownership.  JSON inspection keeps
+    label values exact, including surrounding whitespace.
     """
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
             [  # noqa: S607 - PATH-resolved executable by design
                 "docker",
-                "ps",
-                "-a",
-                "--filter",
-                f"name=^/{re.escape(container_name)}$",
-                "--filter",
-                "label=com.docker.compose.oneoff=False",
-                "--format",
-                '{{.Label "com.docker.compose.project"}}\t'
-                '{{.Label "com.docker.compose.service"}}',
+                "inspect",
+                "--type",
+                "container",
+                container_name,
             ],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
             timeout=5,
         )
     except (
@@ -564,13 +561,31 @@ def container_compose_ownership(
         subprocess.TimeoutExpired,
     ):
         return None
-    rows = [line for line in result.stdout.splitlines() if line.strip()]
-    if len(rows) != 1:
+    if result.returncode != 0:
         return None
-    fields = rows[0].split("\t")
-    if len(fields) != 2 or not fields[0].strip() or not fields[1].strip():
+    try:
+        payload = json.loads(result.stdout)
+    except TypeError, json.JSONDecodeError:
         return None
-    return fields[0].strip(), fields[1].strip()
+    if not isinstance(payload, list) or len(payload) != 1:
+        return None
+    entry = payload[0]
+    if not isinstance(entry, dict):
+        return None
+    config = entry.get("Config")
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    if not isinstance(labels, dict):
+        return None
+    project = labels.get("com.docker.compose.project")
+    service = labels.get("com.docker.compose.service")
+    oneoff = labels.get("com.docker.compose.oneoff")
+    if oneoff != "False":
+        return None
+    if not isinstance(project, str) or not project:
+        return None
+    if not isinstance(service, str) or not service:
+        return None
+    return project, service
 
 
 def is_port_available(port: int, host: str = "0.0.0.0") -> bool:  # noqa: S104 - default host for a local port probe

@@ -505,35 +505,102 @@ class TestRunningComposeServiceContainers:
         mock_run.assert_not_called()
 
 
+def _inspect_payload(
+    *,
+    name: str = "resolved-project_backend",
+    labels: dict[str, str] | None | object = ...,
+) -> str:
+    """Return one ``docker inspect`` JSON array for a container."""
+    if labels is ...:
+        labels = {
+            "com.docker.compose.project": "resolved-project",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "False",
+        }
+    return json.dumps([{"Name": name, "Config": {"Labels": labels}}])
+
+
 class TestContainerComposeOwnership:
     """One exact container's labels prove a persistent Compose service."""
 
-    def test_excludes_one_off_containers_and_reads_labels(self):
+    def test_reads_exact_labels_and_excludes_one_off(self):
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(
-                returncode=0, stdout="resolved-project\tbackend\n"
-            )
+            mock_run.return_value = Mock(returncode=0, stdout=_inspect_payload())
 
             result = container_compose_ownership("resolved-project_backend")
 
         assert result == ("resolved-project", "backend")
         command = mock_run.call_args.args[0]
-        assert command[:3] == ["docker", "ps", "-a"]
-        assert "label=com.docker.compose.oneoff=False" in command
+        assert command == [
+            "docker",
+            "inspect",
+            "--type",
+            "container",
+            "resolved-project_backend",
+        ]
+
+    def test_one_off_container_returns_none(self):
+        labels = {
+            "com.docker.compose.project": "resolved-project",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "True",
+        }
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=_inspect_payload(labels=labels)
+            )
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    def test_whitespace_labels_are_returned_exactly(self):
+        labels = {
+            "com.docker.compose.project": "resolved-project ",
+            "com.docker.compose.service": "backend",
+            "com.docker.compose.oneoff": "False",
+        }
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout=_inspect_payload(labels=labels)
+            )
+
+            assert container_compose_ownership("resolved-project_backend") == (
+                "resolved-project ",
+                "backend",
+            )
 
     @pytest.mark.parametrize(
         "stdout",
         [
             "",
-            "resolved-project\tbackend\nforeign-project\tbackend\n",
-            "resolved-project\t\n",
-            "\tbackend\n",
-            "resolved-project\tbackend\textra\n",
+            "not-json",
+            "{}",
+            "[]",
+            json.dumps([{"Name": "a"}, {"Name": "b"}]),
+            json.dumps(["not-a-dict"]),
+            _inspect_payload(labels=None),
+            _inspect_payload(
+                labels={
+                    "com.docker.compose.service": "backend",
+                    "com.docker.compose.oneoff": "False",
+                }
+            ),
+            _inspect_payload(
+                labels={
+                    "com.docker.compose.project": "resolved-project",
+                    "com.docker.compose.oneoff": "False",
+                }
+            ),
         ],
     )
-    def test_absent_ambiguous_or_unlabelled_rows_return_none(self, stdout):
+    def test_absent_ambiguous_or_unlabelled_output_returns_none(self, stdout):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = Mock(returncode=0, stdout=stdout)
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    def test_nonzero_inspect_returns_none(self):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=1, stdout="", stderr="missing")
 
             assert container_compose_ownership("resolved-project_backend") is None
 

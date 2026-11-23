@@ -7,6 +7,7 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -317,12 +318,17 @@ def _start_docker_impl(
         child_environment = _apply_support._build_quickscale_env()
         if compose_environment is not None:
             # Keep the nested CLI's import path and other prepared values;
-            # carry only the Compose identity the census inspected.
-            for key in (
+            # carry only the Compose identity the census inspected.  A
+            # checkout-derived prefix is not an operator constraint, so the
+            # child derives it again and a Compose-declared custom container
+            # name stays reachable.
+            identity_keys = [
                 _docker_utils.IMAGE_REFERENCE_ENV_VAR,
                 _docker_utils.IMAGE_DIGEST_ENV_VAR,
-                _docker_utils.RESOURCE_PREFIX_ENV_VAR,
-            ):
+            ]
+            if os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is not None:
+                identity_keys.append(_docker_utils.RESOURCE_PREFIX_ENV_VAR)
+            for key in identity_keys:
                 value = compose_environment.get(key)
                 if value is not None:
                     child_environment[key] = value

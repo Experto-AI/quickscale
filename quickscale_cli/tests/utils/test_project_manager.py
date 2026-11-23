@@ -211,6 +211,69 @@ class TestContainerNames:
 
         assert get_backend_container_name() == "project_backend_1"
 
+    def test_inexact_project_label_never_proves_ownership(self, tmp_path, monkeypatch):
+        """A project label with surrounding whitespace is not exact proof."""
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", "custom-backend")},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: [],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.get_running_containers",
+            lambda: ["custom-backend"],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.container_compose_ownership",
+            lambda name: ("myproject ", "backend"),
+        )
+
+        with pytest.raises(ProjectContainerNotFoundError, match="does not belong"):
+            get_backend_container_name()
+
+    def test_default_fallback_is_returned_only_with_ownership_proof(
+        self, tmp_path, monkeypatch
+    ):
+        """The default Compose name is accepted only after label proof."""
+        project = tmp_path / "checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", None)},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: [],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.get_running_containers",
+            lambda: ["myproject-backend-1"],
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.container_compose_ownership",
+            lambda name: ("myproject", "backend"),
+        )
+
+        assert get_backend_container_name() == "myproject-backend-1"
+
     def test_get_db_container_name_refuses_an_unresolved_project(
         self, tmp_path, monkeypatch
     ):

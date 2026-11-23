@@ -814,10 +814,10 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`; focused CLI suite,
-  lint and CLI typecheck green. The task-tier CLI suite meets the coverage floor and keeps four
-  failures that reproduce on clean `v90` (apply-backups lifecycle and contract-vintage fixtures).
-  Merge pending. Slice B remains.
+  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`; the A1-A4 ownership
+  criteria are covered by the focused suite, lint and CLI typecheck. The task-tier CLI suite meets
+  the coverage floor and keeps four failures that reproduce on clean `v90` (apply-backups
+  lifecycle and contract-vintage fixtures). Merge pending. Slice B remains.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
   `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
   apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
