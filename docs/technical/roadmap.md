@@ -293,7 +293,7 @@ Next ready work: SA516 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 2 | SA577 | in progress in `quickscale-wt-track2` | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 781d784fe | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
@@ -422,6 +422,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   preflight to the admitted project snapshot and refuse a competing operation or changed input
   before dispatch. Exercise supported approval boundaries. **Decision** D2.
   **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
+  **Progress** Deploy now takes the shared project lock before admission, re-reads the update journal
+  and the apply recovery ledger under it, admits the deployment files, declared contract-check
+  witnesses, frontend build metadata and lock, desired YAML and state as its snapshot, holds the
+  acquisition through the adoption write and remote phase, rechecks the lock and admitted inputs at
+  each mutating call, and publishes adoption only from the state writer's staged payload. Focused
+  deploy/contract-vintage suites, lint and the CLI typecheck pass. The review cycle stopped with the
+  state writer's permission policy correction open, so the task-tier suite and quality gate remain
+  unrun.
+  **Closure criteria** (1) Stage `state.yml` in an exclusively created, invocation-owned file that
+  lets the filesystem creation policy (umask and any default ACL) apply, verify after staging,
+  replace atomically, and prove a refusal neither deletes another writer's stage nor widens
+  permissions, including concurrent saves and a restrictive umask or default ACL. (2) Complete an
+  independent review with no open blocking finding, then run the task-tier CLI suite and the
+  roadmap, quality and core typecheck gates.
 
 - [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
   Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
