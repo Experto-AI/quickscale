@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
-import os
 import subprocess
 
 from pathlib import Path
@@ -18,6 +17,7 @@ from ._compose_identity import (
     ComposeIdentity,
     DockerComposePluginRequiredError,
     get_docker_compose_command,
+    teardown_compose_environment,
 )
 
 
@@ -210,10 +210,7 @@ def compose_down(
 
     command = list(compose_cmd)
     command.extend(["--project-name", identity.project_name, "-f", "-", "down"])
-    child_environment = dict(os.environ if environment is None else environment)
-    child_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
-    child_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
-    child_environment.pop("COMPOSE_ENV_FILES", None)
+    child_environment = teardown_compose_environment(environment)
 
     try:
         result = subprocess.run(  # noqa: S603 - caller-supplied argv, shell never enabled

@@ -172,6 +172,11 @@ def _get_service_container_name(
             f"refusing to guess the {service} container. Run 'docker compose "
             "config' in the project directory, fix the reported error, and retry."
         )
+    if service not in resolved_identity.services:
+        raise ProjectContainerNotFoundError(
+            f"The inspected Compose model does not declare the {service!r} "
+            "service; refusing to address a container outside that model."
+        )
 
     if explicit_prefix is not None:
         candidate = _candidate_service_container(

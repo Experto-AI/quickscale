@@ -138,10 +138,13 @@ it refuses when that census cannot be read or the identity is unresolved. Raw
 `docker compose down -v` has no such ownership check.
 
 `quickscale down` resolves the effective Compose model once and stops only that
-model's declared services; Compose still removes the model's networks. It never
-asks Compose to remove orphans or to re-read the inputs mid-teardown. When the
-model cannot be resolved, `quickscale down` refuses before touching Docker
-instead of falling back to a name-only teardown.
+model's declared services; Compose removes the model's managed networks and
+retains external networks. It never asks Compose to remove orphans or to
+re-read the inputs mid-teardown. When the model cannot be resolved, `quickscale
+down` refuses before touching Docker instead of falling back to a name-only
+teardown. A custom Compose source that derives service or network targets from
+the real image digest is outside the unreadable-input proof; restore the image
+inputs before teardown.
 
 `quickscale down` waits only for a fixed backend host port the effective Compose
 model publishes. A stack that publishes no fixed backend host port (including one

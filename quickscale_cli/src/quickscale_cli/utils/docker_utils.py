@@ -35,6 +35,7 @@ from ._compose_identity import (
     get_port_from_env as get_port_from_env,
     require_expected_compose_config_digest as require_expected_compose_config_digest,
     resolve_compose_identity as resolve_compose_identity,
+    teardown_compose_environment as teardown_compose_environment,
     verifier_compose_project_name as verifier_compose_project_name,
 )
 from ._compose_volumes import (

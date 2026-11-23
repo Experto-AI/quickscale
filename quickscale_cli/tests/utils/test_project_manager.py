@@ -327,7 +327,14 @@ class TestContainerNames:
         (project / "docker-compose.yml").write_text("services: {}\n")
         monkeypatch.chdir(project)
         monkeypatch.setenv("QS_RESOURCE_PREFIX", "run-a1")
-        identity = ComposeIdentity("myproject", project.resolve(), {})
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {
+                "backend": ComposeServiceIdentity("backend", None),
+                "db": ComposeServiceIdentity("db", None),
+            },
+        )
         monkeypatch.setattr(
             "quickscale_cli.utils.project_manager.resolve_compose_identity",
             lambda *args, **kwargs: identity,
@@ -360,7 +367,11 @@ class TestContainerNames:
         (project / "docker-compose.yml").write_text("services: {}\n")
         monkeypatch.chdir(project)
         monkeypatch.setenv("QS_RESOURCE_PREFIX", "run-b")
-        identity = ComposeIdentity("demo", project.resolve(), {})
+        identity = ComposeIdentity(
+            "demo",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", None)},
+        )
         monkeypatch.setattr(
             "quickscale_cli.utils.project_manager.resolve_compose_identity",
             lambda *args, **kwargs: identity,
@@ -503,7 +514,11 @@ class TestContainerNames:
         project.mkdir()
         (project / "docker-compose.yml").write_text("services: {}\n")
         monkeypatch.chdir(project)
-        identity = ComposeIdentity("myproject", project.resolve(), {})
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", None)},
+        )
         monkeypatch.setattr(
             "quickscale_cli.utils.project_manager.resolve_compose_identity",
             lambda *args, **kwargs: identity,

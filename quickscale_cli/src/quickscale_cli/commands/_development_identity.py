@@ -6,6 +6,7 @@ so existing command and test patch targets keep working.
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -48,6 +49,7 @@ def _prove_compose_identity(
     *,
     resolver: Callable[..., ComposeIdentity | None],
     require_volumes: bool = False,
+    require_teardown: bool = False,
 ) -> None:
     """Report and exit when an unreadable-input target cannot be proven."""
     try:
@@ -57,6 +59,7 @@ def _prove_compose_identity(
             environment,
             resolver=resolver,
             require_volumes=require_volumes,
+            require_teardown=require_teardown,
         )
     except ComposeIdentityUnavailableError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
@@ -186,9 +189,10 @@ def _probe_compose_identities(
 
     Compose owns the project-name, volume and interpolation precedence, so ask
     Compose twice with two different synthetic image values.  Agreement
-    between those resolutions and the fallback identity means the current
-    sources derive the same model whatever the real values are; a different or
-    unresolvable result stays unproven.
+    between those resolutions and the fallback identity checks the sampled
+    values only; a custom source that selects its model from the real image
+    digest remains outside this check.  A different or unresolvable result
+    stays unproven.
     """
     if identity is None:
         return None
@@ -217,6 +221,36 @@ def _volume_signature(identity: ComposeIdentity) -> dict[str, tuple[str, bool]]:
     }
 
 
+def _teardown_signature(identity: ComposeIdentity) -> tuple[object, ...]:
+    """Return the service and network targets a teardown would address.
+
+    The full network model is compared, so an external network cannot become
+    removable between the fallback and the probes.  A custom Compose source
+    that derives its targets from the real image digest, rather than the two
+    synthetic values, remains outside this proof; restore the image inputs
+    before teardown.
+    """
+    try:
+        payload = json.loads(identity.config_json)
+    except TypeError, json.JSONDecodeError:
+        return ()
+    if not isinstance(payload, Mapping):
+        return ()
+    services = payload.get("services")
+    networks = payload.get("networks")
+    service_names = (
+        tuple(sorted(str(name) for name in services))
+        if isinstance(services, Mapping)
+        else ()
+    )
+    network_model = (
+        json.dumps(networks, sort_keys=True, default=str)
+        if isinstance(networks, Mapping)
+        else ""
+    )
+    return service_names, network_model
+
+
 def _require_proven_compose_identity(
     identity: ComposeIdentity | None,
     project_path: Path,
@@ -224,6 +258,7 @@ def _require_proven_compose_identity(
     *,
     resolver: Callable[..., ComposeIdentity | None],
     require_volumes: bool = False,
+    require_teardown: bool = False,
 ) -> None:
     """Refuse an inspection target the unreadable image inputs cannot prove."""
     if environment.get(IMAGE_INPUTS_UNREADABLE_ENV_VAR) != "1":
@@ -240,9 +275,18 @@ def _require_proven_compose_identity(
             "image-build inputs cannot be read. Restore them or set "
             "COMPOSE_PROJECT_NAME explicitly."
         )
+    if require_teardown and identity is not None:
+        teardown_fallback = _teardown_signature(identity)
+        if any(_teardown_signature(probe) != teardown_fallback for probe in probes):
+            raise ComposeIdentityUnavailableError(
+                "Could not prove this project's Compose service or network "
+                "targets because the image-build inputs cannot be read. "
+                "Restore the image inputs before teardown; pinning "
+                "COMPOSE_PROJECT_NAME does not prove those targets."
+            )
     if require_volumes and identity is not None:
-        fallback = _volume_signature(identity)
-        if any(_volume_signature(probe) != fallback for probe in probes):
+        volume_fallback = _volume_signature(identity)
+        if any(_volume_signature(probe) != volume_fallback for probe in probes):
             raise ComposeIdentityUnavailableError(
                 "Could not prove this project's Compose volume model because "
                 "the image-build inputs cannot be read. Restore them before "

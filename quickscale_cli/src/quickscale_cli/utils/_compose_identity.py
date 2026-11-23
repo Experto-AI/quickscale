@@ -301,6 +301,29 @@ COMPOSE_CONFIG_DIGEST_REFUSAL = (
 )
 
 
+def teardown_compose_environment(
+    environment: Mapping[str, str] | None,
+) -> dict[str, str]:
+    """Return the child environment for a frozen-model teardown.
+
+    The model is replayed on stdin and the checked project name is passed with
+    ``--project-name``.  Disabling the default dotenv and removing every
+    ambient selector keeps a failed model load from falling back to a
+    name-only project derived from the caller's environment.
+    """
+    child = dict(os.environ if environment is None else environment)
+    child["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    for name in (
+        "COMPOSE_PROJECT_NAME",
+        "COMPOSE_FILE",
+        "COMPOSE_PROFILES",
+        "COMPOSE_ENV_FILES",
+        "COMPOSE_REMOVE_ORPHANS",
+    ):
+        child.pop(name, None)
+    return child
+
+
 def expected_compose_config_digest(
     environment: Mapping[str, str] | None = None,
 ) -> str | None:

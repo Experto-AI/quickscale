@@ -31,6 +31,7 @@ from quickscale_cli.utils.docker_utils import (
     remove_volumes,
     require_expected_compose_config_digest,
     resolve_compose_identity,
+    teardown_compose_environment,
     wait_for_port_release,
 )
 from quickscale_cli.utils.development_state import (
@@ -384,6 +385,7 @@ def down(volumes: bool) -> None:
             environment,
             resolver=resolve_compose_identity,
             require_volumes=volumes,
+            require_teardown=True,
         )
         fingerprint = identity.config_digest if identity is not None else None
         volume_pairs: list[tuple[str, str]] = []
@@ -443,10 +445,7 @@ def down(volumes: bool) -> None:
         # only the model's declared services; `down` still removes the model's
         # networks.  Strip the selectors a caller could otherwise use to ask
         # Compose for a different model or a broader removal.
-        down_environment = dict(environment)
-        down_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
-        down_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
-        down_environment.pop("COMPOSE_ENV_FILES", None)
+        down_environment = teardown_compose_environment(environment)
 
         if volumes:
             current = resolve_compose_identity(

@@ -38,6 +38,9 @@ from quickscale_cli.utils.docker_utils import (
     ComposeServiceIdentity,
     ComposeVolumeIdentity,
     DockerComposePluginRequiredError,
+    compose_down,
+    resolve_compose_identity,
+    teardown_compose_environment,
 )
 from quickscale_cli.utils.project_manager import (
     ProjectConfigLoadError,
@@ -1847,6 +1850,129 @@ class TestInspectionWithoutImageInputs:
         assert "Could not prove this project's Compose namespace" in result.output
         mock_run.assert_not_called()
 
+    def test_down_refuses_a_service_set_the_unreadable_inputs_cannot_prove(
+        self, tmp_path, monkeypatch
+    ):
+        """A profile switched by the image digest is outside the proven teardown."""
+        (tmp_path / "docker-compose.yml").write_text(
+            "name: app\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: app\n"
+            "  debug:\n"
+            "    image: app\n"
+            '    profiles: ["${QS_BACKEND_IMAGE_DIGEST:-debug}"]\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            digest = env.get("QS_BACKEND_IMAGE_DIGEST")
+            services = {"backend": ComposeServiceIdentity("backend", "app_backend")}
+            if not digest:
+                services["debug"] = ComposeServiceIdentity("debug", "app_debug")
+            model = json.dumps(
+                {
+                    "name": "app",
+                    "services": {name: {} for name in services},
+                    "networks": {"default": {"name": "app_default"}},
+                }
+            )
+            return ComposeIdentity("app", tmp_path, services, {}, "", model)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "service or network targets" in result.output
+        mock_run.assert_not_called()
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_down_refuses_a_network_status_the_unreadable_inputs_cannot_prove(
+        self, tmp_path, monkeypatch
+    ):
+        """An external network that may have become removable is not proven."""
+        managed = tmp_path / "managed"
+        external = tmp_path / "external"
+        for project, external_line in (
+            (managed, ""),
+            (external, "    external: true\n"),
+        ):
+            project.mkdir()
+            (project / "docker-compose.yml").write_text(
+                "name: app\n"
+                "services:\n"
+                "  backend:\n"
+                "    image: app\n"
+                "    networks:\n"
+                "      - shared\n"
+                "networks:\n"
+                "  shared:\n"
+                "    name: shared-net\n" + external_line
+            )
+        environment = _clean_compose_environment()
+        managed_identity = resolve_compose_identity(managed, environment=environment)
+        external_identity = resolve_compose_identity(external, environment=environment)
+        assert managed_identity is not None
+        assert external_identity is not None
+        monkeypatch.chdir(managed)
+        self._unreadable_image_inputs(monkeypatch)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            if env.get("QS_BACKEND_IMAGE_DIGEST"):
+                return external_identity
+            return managed_identity
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "service or network targets" in result.output
+        mock_run.assert_not_called()
+
     @pytest.mark.skipif(
         not _docker_compose_available(),
         reason="docker compose is unavailable",
@@ -2130,6 +2256,50 @@ class TestManageOwnershipRefusal:
         assert result.exit_code == 1
         assert "Compose inputs changed after the volume check" in result.output
         lookup.assert_not_called()
+        mock_exec.assert_not_called()
+
+    def test_manage_refuses_an_undeclared_checked_backend(self, monkeypatch):
+        """A matching census does not authorize a backend outside its model."""
+        runner = CliRunner()
+        identity = ComposeIdentity(
+            "resolved",
+            Path("."),
+            {"db": ComposeServiceIdentity("db", "resolved_db")},
+            {},
+            "same-digest",
+            '{"name": "resolved", "services": {"db": {}}}',
+        )
+        monkeypatch.setenv("_QS_COMPOSE_CONFIG_DIGEST", "same-digest")
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.utils.project_manager.get_resource_prefix",
+                return_value="resolved",
+            ),
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value={"resolved_backend": {}},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._run_docker_exec_command"
+            ) as mock_exec,
+        ):
+            result = runner.invoke(manage, ["migrate"])
+
+        assert result.exit_code == 1
+        assert "does not declare" in result.output
         mock_exec.assert_not_called()
 
     def test_manage_accepts_the_matching_apply_compose_digest(self, monkeypatch):
@@ -2653,7 +2823,7 @@ class TestDownTeardownModel:
     """Teardown consumes the inspected model and never invents one."""
 
     @staticmethod
-    def _invoke_down(identity: ComposeIdentity | None, *args):
+    def _invoke_down(identity: ComposeIdentity | None, *args, environment=None):
         with (
             patch(
                 "quickscale_cli.commands.development_commands.is_in_quickscale_project",
@@ -2669,7 +2839,7 @@ class TestDownTeardownModel:
             ),
             patch(
                 "quickscale_cli.commands.development_commands._backend_compose_environment",
-                return_value={},
+                return_value=environment if environment is not None else {},
             ),
             patch(
                 "quickscale_cli.commands.development_commands.resolve_compose_identity",
@@ -2742,26 +2912,54 @@ class TestDownTeardownModel:
         )
         mock_run.assert_not_called()
 
+    def test_teardown_strips_ambient_compose_selectors(self):
+        """A failed replay cannot fall back to an inherited project name."""
+        model = '{"name": "app", "services": {}}'
+        identity = ComposeIdentity("app", Path("."), {}, {}, "", model)
+        environment = {
+            "COMPOSE_PROJECT_NAME": "other",
+            "COMPOSE_FILE": "other.yml",
+            "COMPOSE_PROFILES": "debug",
+            "COMPOSE_REMOVE_ORPHANS": "1",
+            "COMPOSE_ENV_FILES": ".env",
+        }
+
+        result, mock_run = self._invoke_down(identity, environment=environment)
+
+        assert result.exit_code == 0, result.output
+        child = mock_run.call_args.kwargs["env"]
+        for name in (
+            "COMPOSE_PROJECT_NAME",
+            "COMPOSE_FILE",
+            "COMPOSE_PROFILES",
+            "COMPOSE_REMOVE_ORPHANS",
+            "COMPOSE_ENV_FILES",
+        ):
+            assert name not in child
+        assert child["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
     @pytest.mark.skipif(
         not _docker_daemon_available(),
         reason="docker daemon or compose is unavailable",
     )
-    def test_readable_teardown_removes_the_model_network(self):
+    def test_readable_teardown_removes_the_model_network(self, tmp_path):
         """A resolved model keeps Compose's network cleanup."""
         project = f"qs-down-probe-{uuid.uuid4().hex[:12]}"
         network = f"{project}_default"
-        model = json.dumps(
-            {
-                "name": project,
-                "services": {
-                    "backend": {
-                        "image": "alpine:3.20",
-                        "networks": {"default": None},
-                    }
-                },
-                "networks": {"default": {"name": network}},
-            }
+        (tmp_path / "docker-compose.yml").write_text(
+            f"name: {project}\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: alpine:3.20\n"
+            "    networks:\n"
+            "      - default\n"
+            "networks:\n"
+            "  default:\n"
+            f"    name: {network}\n"
         )
+        environment = _clean_compose_environment()
+        identity = resolve_compose_identity(tmp_path, environment=environment)
+        assert identity is not None
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             [
                 "docker",
@@ -2776,31 +2974,22 @@ class TestDownTeardownModel:
             check=True,
             capture_output=True,
             text=True,
-            env=_clean_compose_environment(),
+            env=environment,
         )
         try:
-            result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                [
-                    "docker",
-                    "compose",
-                    "--project-name",
-                    project,
-                    "-f",
-                    "-",
-                    "down",
-                ],
-                input=model,
-                capture_output=True,
-                text=True,
-                env={**_clean_compose_environment(), "COMPOSE_DISABLE_ENV_FILE": "1"},
-                check=False,
+            assert (
+                compose_down(
+                    tmp_path,
+                    identity=identity,
+                    environment=environment,
+                )
+                is True
             )
-            assert result.returncode == 0, result.stderr
             inspect = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
                 ["docker", "network", "inspect", network],
                 capture_output=True,
                 text=True,
-                env=_clean_compose_environment(),
+                env=environment,
                 check=False,
             )
             assert inspect.returncode != 0, inspect.stdout
@@ -2809,9 +2998,48 @@ class TestDownTeardownModel:
                 ["docker", "network", "rm", network],
                 capture_output=True,
                 text=True,
-                env=_clean_compose_environment(),
+                env=environment,
                 check=False,
             )
+
+    @pytest.mark.skipif(
+        not _docker_daemon_available(),
+        reason="docker daemon or compose is unavailable",
+    )
+    def test_failed_replay_never_uses_the_inherited_project_name(self, tmp_path):
+        """The inherited selectors cannot turn a load failure into a fallback."""
+        fallback_file = tmp_path / "fallback-compose.yml"
+        fallback_file.write_text(
+            "name: fallback\nservices:\n  backend:\n    image: alpine:3.20\n"
+        )
+        environment = teardown_compose_environment(
+            {
+                **_clean_compose_environment(),
+                "COMPOSE_PROJECT_NAME": "fallback",
+                "COMPOSE_FILE": str(fallback_file),
+                "COMPOSE_PROFILES": "debug",
+            }
+        )
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                "checked",
+                "--dry-run",
+                "-f",
+                "-",
+                "down",
+            ],
+            input="not a compose model",
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+            cwd=tmp_path,
+        )
+        assert result.returncode != 0, result.stderr
+        assert "No resource found" not in result.stderr
 
     def test_failed_replay_never_retries_without_the_model(self):
         """A failed model replay does not fall back to the ambient files."""

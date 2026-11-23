@@ -487,8 +487,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.
   - **Compose teardown and container lookup prove their target.** `quickscale down` resolves the
-    effective Compose model once, stops only that model's declared services and fails closed
-    instead of running a name-only teardown when the model cannot be resolved; the apply
+    effective Compose model once, stops only that model's declared services, removes its managed networks and
+    fails closed instead of running a name-only teardown when the model cannot
+    be resolved; the apply
     stale-volume preflight releases containers from the same model; `quickscale down --volumes`
     removes only volumes whose Compose project, logical key and physical name still match the
     inspected model and refuses when that census cannot be proven; `quickscale shell`,

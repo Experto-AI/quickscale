@@ -1440,7 +1440,21 @@ class TestComposeDown:
         monkeypatch.setattr(docker_utils.subprocess, "run", _run)
 
         identity = _identity("renamed-checkout")
-        assert docker_utils.compose_down(tmp_path, identity=identity) is True
+        environment = {
+            "COMPOSE_PROJECT_NAME": "other",
+            "COMPOSE_FILE": "other.yml",
+            "COMPOSE_PROFILES": "debug",
+            "COMPOSE_REMOVE_ORPHANS": "1",
+            "COMPOSE_ENV_FILES": ".env",
+        }
+        assert (
+            docker_utils.compose_down(
+                tmp_path,
+                identity=identity,
+                environment=environment,
+            )
+            is True
+        )
         assert calls == [
             [
                 "docker",
@@ -1454,8 +1468,14 @@ class TestComposeDown:
         ]
         assert inputs == [identity.config_json]
         assert environments[0]["COMPOSE_DISABLE_ENV_FILE"] == "1"
-        assert "COMPOSE_REMOVE_ORPHANS" not in environments[0]
-        assert "COMPOSE_ENV_FILES" not in environments[0]
+        for name in (
+            "COMPOSE_PROJECT_NAME",
+            "COMPOSE_FILE",
+            "COMPOSE_PROFILES",
+            "COMPOSE_REMOVE_ORPHANS",
+            "COMPOSE_ENV_FILES",
+        ):
+            assert name not in environments[0]
 
     def test_compose_down_reports_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
