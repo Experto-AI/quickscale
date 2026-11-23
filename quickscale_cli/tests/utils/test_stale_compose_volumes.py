@@ -14,13 +14,13 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import pytest
 
 from quickscale_cli.utils.docker_utils import (
-    compose_declared_volume_names,
-    compose_project_name,
+    ComposeIdentity,
+    ComposeServiceIdentity,
+    ComposeVolumeIdentity,
     find_stale_project_volumes,
-    list_existing_volumes,
+    list_project_volumes,
     remove_volumes,
 )
 
@@ -51,69 +51,153 @@ def _project(tmp_path: Path, name: str = "test87") -> Path:
     return project
 
 
-class TestComposeProjectName:
-    """Compose's project-name normalization."""
-
-    @pytest.mark.parametrize(
-        "directory,expected",
-        [
-            ("test87", "test87"),
-            ("Test87", "test87"),
-            ("my.project", "myproject"),
-            ("my project", "myproject"),
-            ("Some.Project", "someproject"),
-            ("_leading", "leading"),
-            ("keeps-dash_and_underscore", "keeps-dash_and_underscore"),
-        ],
+def _identity(
+    project_name: str = "test87",
+    *,
+    volumes: dict[str, ComposeVolumeIdentity] | None = None,
+) -> ComposeIdentity:
+    if volumes is None:
+        volumes = {
+            "postgres_data": ComposeVolumeIdentity(f"{project_name}_postgres_data"),
+            "static_volume": ComposeVolumeIdentity(f"{project_name}_static_volume"),
+            "media_volume": ComposeVolumeIdentity(f"{project_name}_media_volume"),
+        }
+    return ComposeIdentity(
+        project_name,
+        Path("/project"),
+        {"backend": ComposeServiceIdentity("backend", f"{project_name}_backend")},
+        volumes,
     )
-    def test_normalizes_directory_name(self, tmp_path, directory, expected):
-        path = tmp_path / directory
-        path.mkdir()
-        assert compose_project_name(path) == expected
-
-
-class TestComposeDeclaredVolumeNames:
-    """Top-level `volumes:` parsing."""
-
-    def test_reads_only_top_level_named_volumes(self, tmp_path):
-        project = _project(tmp_path)
-        assert compose_declared_volume_names(project / "docker-compose.yml") == [
-            "postgres_data",
-            "static_volume",
-            "media_volume",
-        ]
-
-    def test_missing_file_yields_no_volumes(self, tmp_path):
-        assert compose_declared_volume_names(tmp_path / "nope.yml") == []
-
-    def test_compose_without_volumes_block_yields_no_volumes(self, tmp_path):
-        compose = tmp_path / "docker-compose.yml"
-        compose.write_text("services:\n  db:\n    image: postgres:18-alpine\n")
-        assert compose_declared_volume_names(compose) == []
 
 
 class TestFindStaleProjectVolumes:
-    """Detection of pre-existing volumes for a project directory."""
+    """Detection of pre-existing volumes for a project's Compose namespace."""
 
-    def test_reports_only_volumes_that_already_exist(self, tmp_path, monkeypatch):
+    def test_reports_only_volumes_in_the_resolved_namespace(
+        self, tmp_path, monkeypatch
+    ):
         project = _project(tmp_path)
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.list_existing_volumes",
-            lambda names: [n for n in names if n != "test87_media_volume"],
+            "quickscale_cli.utils._compose_volumes.list_project_volumes",
+            lambda project_name, volumes: [
+                (logical_key, name)
+                for logical_key, name in volumes.items()
+                if name != "test87_media_volume"
+            ],
         )
 
-        assert find_stale_project_volumes(project) == [
-            "test87_postgres_data",
-            "test87_static_volume",
+        assert find_stale_project_volumes(project, identity=_identity()) == [
+            ("postgres_data", "test87_postgres_data"),
+            ("static_volume", "test87_static_volume"),
         ]
 
-    def test_clean_machine_reports_nothing(self, tmp_path, monkeypatch):
+    def test_uses_the_effective_project_name_not_the_directory(
+        self, tmp_path, monkeypatch
+    ):
+        """COMPOSE_PROJECT_NAME changes the candidate namespace."""
+        project = _project(tmp_path, "renamed-checkout")
+        seen: list[tuple[str, dict[str, str]]] = []
+
+        def _record(project_name, volumes):
+            seen.append((project_name, volumes))
+            return []
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.list_project_volumes", _record
+        )
+
+        assert (
+            find_stale_project_volumes(project, identity=_identity("explicit-scope"))
+            == []
+        )
+        assert seen == [
+            (
+                "explicit-scope",
+                {
+                    "postgres_data": "explicit-scope_postgres_data",
+                    "static_volume": "explicit-scope_static_volume",
+                    "media_volume": "explicit-scope_media_volume",
+                },
+            )
+        ]
+
+    def test_unresolved_identity_reports_nothing(self, tmp_path, monkeypatch):
+        """A failed Compose resolution never falls back to the directory name."""
         project = _project(tmp_path)
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.list_existing_volumes",
-            lambda names: [],
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: {},
         )
-        assert find_stale_project_volumes(project) == []
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: None,
+        )
+        assert find_stale_project_volumes(project) is None
+
+    def test_external_volumes_are_never_candidates(self, tmp_path, monkeypatch):
+        """An operator-declared external volume is outside cleanup ownership."""
+        project = _project(tmp_path)
+        identity = _identity(
+            volumes={
+                "postgres_data": ComposeVolumeIdentity("test87_postgres_data"),
+                "shared_media": ComposeVolumeIdentity(
+                    "demo_postgres_data", external=True
+                ),
+            }
+        )
+        seen: list[dict[str, str]] = []
+
+        def _record(project_name, volumes):
+            seen.append(volumes)
+            return []
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.list_project_volumes", _record
+        )
+
+        assert find_stale_project_volumes(project, identity=identity) == []
+        assert seen == [{"postgres_data": "test87_postgres_data"}]
+
+    def test_external_alias_blocks_a_managed_physical_name(self, tmp_path, monkeypatch):
+        """One external declaration removes that physical name from cleanup."""
+        project = _project(tmp_path)
+        identity = _identity(
+            volumes={
+                "managed": ComposeVolumeIdentity("shared_data"),
+                "external_alias": ComposeVolumeIdentity("shared_data", external=True),
+            }
+        )
+        seen: list[dict[str, str]] = []
+
+        def _record(project_name, volumes):
+            seen.append(volumes)
+            return []
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.list_project_volumes", _record
+        )
+
+        assert find_stale_project_volumes(project, identity=identity) == []
+        assert seen == [{}]
+
+    def test_custom_physical_volume_name_is_used(self, tmp_path, monkeypatch):
+        """A `name:` override is the physical name Compose creates."""
+        project = _project(tmp_path)
+        identity = _identity(
+            volumes={"postgres_data": ComposeVolumeIdentity("custom_database")}
+        )
+        seen: list[dict[str, str]] = []
+
+        def _record(project_name, volumes):
+            seen.append(volumes)
+            return []
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.list_project_volumes", _record
+        )
+
+        assert find_stale_project_volumes(project, identity=identity) == []
+        assert seen == [{"postgres_data": "custom_database"}]
 
     def test_project_without_compose_file_reports_nothing(self, tmp_path):
         project = tmp_path / "no-compose"
@@ -121,56 +205,141 @@ class TestFindStaleProjectVolumes:
         assert find_stale_project_volumes(project) == []
 
 
-class TestListExistingVolumes:
-    """`docker volume ls` interpretation."""
+class TestListProjectVolumes:
+    """`docker volume ls` interpretation with project and logical-key labels."""
 
-    def test_intersects_docker_output_with_candidates(self, monkeypatch):
+    def test_requires_both_project_and_logical_volume_labels(self, monkeypatch):
+        calls: list[list[str]] = []
+
+        def _run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=(
+                    "test87_postgres_data\tpostgres_data\n"
+                    "test87_media\tother_volume\n"
+                    "foreign\tpostgres_data\n"
+                ),
+                stderr="",
+            )
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        assert list_project_volumes(
+            "test87",
+            {
+                "postgres_data": "test87_postgres_data",
+                "media": "test87_media",
+            },
+        ) == [("postgres_data", "test87_postgres_data")]
+        assert "label=com.docker.compose.project=test87" in calls[0]
+        assert "com.docker.compose.volume" in calls[0][-1]
+
+    def test_malformed_output_is_unavailable_not_empty(self, monkeypatch):
         monkeypatch.setattr(
             "quickscale_cli.utils.docker_utils.subprocess.run",
             lambda *args, **kwargs: subprocess.CompletedProcess(
-                args, 0, stdout="other\ntest87_postgres_data\n", stderr=""
+                args, 0, stdout="no-tab-separator\n", stderr=""
             ),
         )
-        assert list_existing_volumes(["test87_postgres_data", "test87_media"]) == [
-            "test87_postgres_data"
-        ]
+        assert (
+            list_project_volumes("test87", {"postgres_data": "test87_postgres_data"})
+            is None
+        )
 
-    def test_docker_unavailable_reports_nothing(self, monkeypatch):
+    def test_docker_unavailable_is_unavailable_not_empty(self, monkeypatch):
         def _boom(*args, **kwargs):
             raise FileNotFoundError("docker")
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _boom)
-        assert list_existing_volumes(["test87_postgres_data"]) == []
+        assert (
+            list_project_volumes("test87", {"postgres_data": "test87_postgres_data"})
+            is None
+        )
 
     def test_no_candidates_skips_docker_entirely(self, monkeypatch):
         def _fail(*args, **kwargs):  # pragma: no cover - must not be called
             raise AssertionError("docker must not be invoked")
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
-        assert list_existing_volumes([]) == []
+        assert list_project_volumes("test87", {}) == []
 
 
 class TestRemoveVolumes:
-    """Volume removal reporting."""
+    """Volume removal reporting and ownership enforcement."""
+
+    def _owned(self, monkeypatch, pairs):
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
+            lambda project_name: list(pairs),
+        )
 
     def test_splits_removed_and_failed(self, monkeypatch):
+        self._owned(monkeypatch, [("first", "ok_volume"), ("second", "busy_volume")])
+
         def _run(cmd, **kwargs):
             code = 0 if cmd[-1] == "ok_volume" else 1
             return subprocess.CompletedProcess(cmd, code, stdout="", stderr="in use")
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
-        removed, failed = remove_volumes(["ok_volume", "busy_volume"])
+        removed, failed = remove_volumes(
+            "test87",
+            [("first", "ok_volume"), ("second", "busy_volume")],
+        )
         assert removed == ["ok_volume"]
         assert failed == ["busy_volume"]
 
     def test_docker_failure_counts_as_failed(self, monkeypatch):
+        self._owned(monkeypatch, [("first", "stuck_volume")])
+
         def _boom(*args, **kwargs):
             raise subprocess.TimeoutExpired(cmd="docker", timeout=30)
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _boom)
-        removed, failed = remove_volumes(["stuck_volume"])
+        removed, failed = remove_volumes("test87", [("first", "stuck_volume")])
         assert removed == []
         assert failed == ["stuck_volume"]
+
+    def test_unavailable_census_refuses_every_removal(self, monkeypatch):
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
+            lambda project_name: None,
+        )
+
+        def _fail(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("docker volume rm must not run")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
+        removed, failed = remove_volumes("test87", [("first", "foreign_volume")])
+        assert removed == []
+        assert failed == ["foreign_volume"]
+
+    def test_rejects_a_changed_logical_key_at_removal(self, monkeypatch):
+        """The exact key that authorized the census must still match."""
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._project_volume_pairs",
+            lambda project_name: [("b", "shared_data")],
+        )
+
+        def _fail(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("docker volume rm must not run")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
+        removed, failed = remove_volumes("test87", [("a", "shared_data")])
+        assert removed == []
+        assert failed == ["shared_data"]
+
+    def test_refuses_a_volume_without_ownership_labels(self, monkeypatch):
+        """A same-named volume outside the project/key labels is never deleted."""
+        self._owned(monkeypatch, [])
+
+        def _fail(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("docker volume rm must not run")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _fail)
+        removed, failed = remove_volumes("test87", [("first", "foreign_volume")])
+        assert removed == []
+        assert failed == ["foreign_volume"]
 
 
 class TestUpMigrationFailureRemediation:
@@ -224,7 +393,9 @@ class TestUpMigrationFailureRemediation:
         monkeypatch.setattr(f"{module}._validate_project_and_docker", lambda: True)
         monkeypatch.setattr(f"{module}.get_project_config", lambda strict=True: None)
         monkeypatch.setattr(f"{module}._backend_compose_environment", lambda: {})
-        monkeypatch.setattr(f"{module}.get_port_from_env", lambda: 8000)
+        monkeypatch.setattr(
+            f"{module}.effective_backend_port", lambda *args, **kwargs: 8000
+        )
         monkeypatch.setattr(f"{module}.is_port_available", lambda port: True)
         monkeypatch.setattr(
             f"{module}._require_docker_compose_command", lambda: ["docker", "compose"]
@@ -234,13 +405,13 @@ class TestUpMigrationFailureRemediation:
             lambda cmd, build, no_cache, environment=None: None,
         )
 
-        def _raise_migrate() -> None:
+        def _raise_migrate(identity=None) -> None:
             raise migrate_error
 
         monkeypatch.setattr(f"{module}._run_migrations_after_up", _raise_migrate)
         monkeypatch.setattr(
             "quickscale_cli.commands._development_up_errors.find_stale_project_volumes",
-            lambda path: ["test87_postgres_data"],
+            lambda path, **kwargs: [("postgres_data", "test87_postgres_data")],
         )
 
         result = CliRunner().invoke(up)
@@ -261,18 +432,32 @@ class TestApplyStaleVolumePreflight:
         monkeypatch.setattr(
             "quickscale_cli.commands._types._AF5_DESTRUCTIVE_CONFIRM_BYPASS", False
         )
+        self.identity = _identity()
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: self.identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: {},
+        )
         monkeypatch.setattr(
             "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
-            lambda path: stale,
+            lambda path, *, identity=None: stale,
         )
         self.compose_down_calls = []
         monkeypatch.setattr(
             "quickscale_cli.utils.docker_utils.compose_down",
-            lambda path: self.compose_down_calls.append(path) or True,
+            lambda path, *, identity=None, environment=None: (
+                self.compose_down_calls.append((path, identity)) or True
+            ),
         )
         monkeypatch.setattr(
             "quickscale_cli.utils.docker_utils.remove_volumes",
-            lambda names: (removed if removed is not None else names, failed or []),
+            lambda project_name, pairs: (
+                removed if removed is not None else [name for _, name in pairs],
+                failed or [],
+            ),
         )
 
     def test_bypass_mode_warns_without_prompting(self, tmp_path, monkeypatch, capsys):
@@ -281,7 +466,7 @@ class TestApplyStaleVolumePreflight:
 
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
-        self._patch_apply(monkeypatch, ["test87_postgres_data"])
+        self._patch_apply(monkeypatch, [("postgres_data", "test87_postgres_data")])
         monkeypatch.setattr(
             "quickscale_cli.commands._types._AF5_DESTRUCTIVE_CONFIRM_BYPASS", True
         )
@@ -291,14 +476,103 @@ class TestApplyStaleVolumePreflight:
 
         monkeypatch.setattr(click, "confirm", _no_prompt)
 
-        assert _preflight_stale_docker_volumes(tmp_path) is True
+        assert _preflight_stale_docker_volumes(tmp_path).safe is True
         assert "Leftover Docker volumes" in capsys.readouterr().out
+
+    def test_unresolved_identity_refuses_startup(self, tmp_path, monkeypatch, capsys):
+        """A project with a Compose file cannot start without a resolved census."""
+        from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
+
+        project = _project(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: {},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: None,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._types._AF5_DESTRUCTIVE_CONFIRM_BYPASS", False
+        )
+
+        assert _preflight_stale_docker_volumes(project).safe is False
+        captured = capsys.readouterr()
+        assert "Could not resolve" in captured.err + captured.out
+
+    def test_input_drift_during_confirmation_stops_before_removal(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """A changed model cannot remove volumes it did not census."""
+        import click
+
+        from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
+
+        self._patch_apply(monkeypatch, [("postgres_data", "test87_postgres_data")])
+        identities = iter(
+            [
+                _identity(),
+                ComposeIdentity(
+                    "test87",
+                    Path("/project"),
+                    {"backend": ComposeServiceIdentity("backend", "x")},
+                    {},
+                    "changed-digest",
+                ),
+            ]
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: next(identities),
+        )
+        monkeypatch.setattr(click, "confirm", lambda *args, **kwargs: True)
+
+        assert _preflight_stale_docker_volumes(tmp_path).safe is False
+        assert "Compose inputs changed" in capsys.readouterr().err
+        assert self.compose_down_calls == []
+
+    def test_failed_census_refuses_startup(self, tmp_path, monkeypatch, capsys):
+        """A failed volume query is not an empty census."""
+        from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
+
+        self._patch_apply(monkeypatch, None)
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
+            lambda path, *, identity=None: None,
+        )
+
+        assert _preflight_stale_docker_volumes(tmp_path).safe is False
+        assert "Could not inspect" in capsys.readouterr().err + capsys.readouterr().out
+
+    def test_census_uses_the_startup_environment(self, tmp_path, monkeypatch, capsys):
+        """The census resolves Compose with the same environment startup uses."""
+        from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
+
+        environment = {"QS_RESOURCE_PREFIX": "run-a", "PORT": "8123"}
+        seen: list[dict[str, str]] = []
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: environment,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: (
+                seen.append(dict(kwargs.get("environment") or {})) or _identity()
+            ),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
+            lambda path, *, identity=None: [],
+        )
+
+        assert _preflight_stale_docker_volumes(tmp_path).safe is True
+        assert seen == [environment]
 
     def test_clean_machine_passes_silently(self, tmp_path, monkeypatch, capsys):
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
         self._patch_apply(monkeypatch, [])
-        assert _preflight_stale_docker_volumes(tmp_path) is True
+        assert _preflight_stale_docker_volumes(tmp_path).safe is True
         assert capsys.readouterr().out == ""
 
     def test_removes_volumes_when_confirmed(self, tmp_path, monkeypatch, capsys):
@@ -306,10 +580,10 @@ class TestApplyStaleVolumePreflight:
 
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
-        self._patch_apply(monkeypatch, ["test87_postgres_data"])
+        self._patch_apply(monkeypatch, [("postgres_data", "test87_postgres_data")])
         monkeypatch.setattr(click, "confirm", lambda *args, **kwargs: True)
 
-        assert _preflight_stale_docker_volumes(tmp_path) is True
+        assert _preflight_stale_docker_volumes(tmp_path).safe is True
         output = capsys.readouterr().out
         assert "Leftover Docker volumes" in output
         assert "Removed volume: test87_postgres_data" in output
@@ -321,10 +595,16 @@ class TestApplyStaleVolumePreflight:
 
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
-        self._patch_apply(monkeypatch, ["test87_postgres_data", "test87_media_volume"])
+        self._patch_apply(
+            monkeypatch,
+            [
+                ("postgres_data", "test87_postgres_data"),
+                ("media", "test87_media_volume"),
+            ],
+        )
         monkeypatch.setattr(click, "confirm", lambda *args, **kwargs: False)
 
-        assert _preflight_stale_docker_volumes(tmp_path) is False
+        assert _preflight_stale_docker_volumes(tmp_path).safe is False
         output = capsys.readouterr().out
         assert "InconsistentMigrationHistory" in output
         assert "docker volume rm test87_postgres_data test87_media_volume" in output
@@ -336,15 +616,42 @@ class TestApplyStaleVolumePreflight:
 
         self._patch_apply(
             monkeypatch,
-            ["test87_postgres_data"],
+            [("postgres_data", "test87_postgres_data")],
             removed=[],
             failed=["test87_postgres_data"],
         )
         monkeypatch.setattr(click, "confirm", lambda *args, **kwargs: True)
 
-        assert _preflight_stale_docker_volumes(tmp_path) is False
+        assert _preflight_stale_docker_volumes(tmp_path).safe is False
         captured = capsys.readouterr()
         assert "Could not remove" in captured.out + captured.err
+
+
+class TestApplyInputDrift:
+    """The child startup refuses inputs that changed after the census."""
+
+    def test_changed_compose_inputs_refuse_startup(self, tmp_path, monkeypatch, capsys):
+        from quickscale_cli.commands._runtime import _start_docker_impl
+
+        project = _project(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
+            lambda *args, **kwargs: {},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: ComposeIdentity(
+                "changed",
+                project,
+                {},
+                {},
+                "different",
+            ),
+        )
+
+        assert _start_docker_impl(project, compose_fingerprint="checked") is False
+        captured = capsys.readouterr()
+        assert "Compose inputs changed" in captured.err + captured.out
 
 
 class TestStaleVolumeCheckScope:
@@ -385,11 +692,40 @@ class TestComposeDown:
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
         helper = TestApplyStaleVolumePreflight()
-        helper._patch_apply(monkeypatch, ["test87_postgres_data"])
+        helper._patch_apply(monkeypatch, [("postgres_data", "test87_postgres_data")])
         monkeypatch.setattr(click, "confirm", lambda *args, **kwargs: True)
 
-        assert _preflight_stale_docker_volumes(tmp_path) is True
-        assert helper.compose_down_calls == [tmp_path]
+        assert _preflight_stale_docker_volumes(tmp_path).safe is True
+        assert helper.compose_down_calls == [(tmp_path, helper.identity)]
+
+    def test_compose_down_pins_the_resolved_project(self, tmp_path, monkeypatch):
+        """Teardown addresses the same project the caller inspected."""
+        from quickscale_cli.utils import docker_utils
+
+        calls: list[list[str]] = []
+
+        def _run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.get_docker_compose_command",
+            lambda: ["docker", "compose"],
+        )
+        monkeypatch.setattr(docker_utils.subprocess, "run", _run)
+
+        identity = _identity("renamed-checkout")
+        assert docker_utils.compose_down(tmp_path, identity=identity) is True
+        assert calls == [
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                "renamed-checkout",
+                "down",
+                "--remove-orphans",
+            ]
+        ]
 
     def test_compose_down_reports_failure(self, tmp_path, monkeypatch):
         from quickscale_cli.utils import docker_utils
@@ -410,5 +746,8 @@ class TestComposeDown:
         def _missing():
             raise docker_utils.DockerComposePluginRequiredError("no plugin")
 
-        monkeypatch.setattr(docker_utils, "get_docker_compose_command", _missing)
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.get_docker_compose_command",
+            _missing,
+        )
         assert docker_utils.compose_down(tmp_path) is False

@@ -478,24 +478,38 @@ def _run_docker_startup_step(
     docker_started: bool | None = None
     if should_run(12):
         if should_auto_start_docker:
-            if _runtime._should_check_stale_volumes(
-                ctx
-            ) and not _runtime._preflight_stale_docker_volumes(
-                ctx.output_path,
-                non_interactive=non_interactive,
-            ):
-                _finalize._abort_after_post_embed_failure(
-                    ctx,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    failed_step=_FAILED_STEP["docker startup"],
-                    reason=(
-                        "Leftover Docker volumes from an earlier project of the "
-                        "same name would corrupt this project's migration history."
-                    ),
+            preflight = _runtime.StaleVolumePreflight(True)
+            if _runtime._should_check_stale_volumes(ctx):
+                preflight = _runtime._preflight_stale_docker_volumes(
+                    ctx.output_path,
+                    non_interactive=non_interactive,
                 )
-            docker_started = _runtime._start_docker(
-                ctx.output_path, ctx.qs_config.docker.build, verbose_docker
-            )
+                if not preflight.safe:
+                    _finalize._abort_after_post_embed_failure(
+                        ctx,
+                        checkpoint_tree_id=checkpoint_tree_id,
+                        failed_step=_FAILED_STEP["docker startup"],
+                        reason=(
+                            "Leftover Docker volumes from an earlier project of "
+                            "the same name would corrupt this project's migration "
+                            "history."
+                        ),
+                    )
+            if preflight.identity is not None:
+                docker_started = _runtime._start_docker(
+                    ctx.output_path,
+                    ctx.qs_config.docker.build,
+                    verbose_docker,
+                    compose_identity=preflight.identity,
+                    compose_fingerprint=preflight.fingerprint,
+                    compose_environment=preflight.environment,
+                )
+            else:
+                docker_started = _runtime._start_docker(
+                    ctx.output_path,
+                    ctx.qs_config.docker.build,
+                    verbose_docker,
+                )
             if not docker_started:
                 _finalize._abort_after_post_embed_failure(
                     ctx,
