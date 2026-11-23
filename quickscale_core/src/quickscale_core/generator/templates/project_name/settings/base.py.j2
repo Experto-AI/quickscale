@@ -16,6 +16,7 @@ from quickscale_core.runtime.settings import (
     CorrelationIdFilter,
     JsonFormatter,
     compose_rest_framework,
+    media_csp_img_sources,
     require_no_retired_env_vars,
 )
 from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources
@@ -76,44 +77,6 @@ ALLOWED_HOSTS = config(
 
 USE_X_FORWARDED_FOR = config("USE_X_FORWARDED_FOR", default=False, cast=bool)
 TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=0, cast=int)
-
-
-# ── Content Security Policy (enforcing) ──────────────────────────────
-#
-# The generated shell sends the design system's policy as the enforcing
-# ``Content-Security-Policy`` header. Development keeps the same policy
-# report-only in ``local.py`` because the Vite dev server's hot-reload preamble
-# is an inline script; production (this file) enforces it. ``script-src``
-# allows only same-origin scripts plus the CSP source the kit exports for its
-# one fixed pre-paint theme bootstrap (``quickscale_ui.settings``): the shell
-# emits that fixed text on pages without an SEO head and ``qs_head`` emits it
-# on SEO pages such as blog and listings. Its text never changes, so a hash,
-# not a nonce, keeps a cached page reusable. ``style-src`` keeps
-# ``'unsafe-inline'`` for the error pages; templates write no ``style=""``
-# attributes. ``frame-src`` allows the shipped social gallery's YouTube and
-# TikTok embeds. Add analytics, CDN or payment origins here when a project
-# uses them.
-SECURE_CSP = {
-    "default-src": [CSP.SELF],
-    "script-src": [
-        CSP.SELF,
-        # The kit shell's fixed pre-paint bootstrap (quickscale_ui.settings).
-        *kit_csp_script_sources(),
-    ],
-    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
-    "img-src": [CSP.SELF, "data:"],
-    "font-src": [CSP.SELF],
-    "connect-src": [CSP.SELF],
-    "frame-src": [CSP.SELF, "https://www.youtube.com", "https://www.tiktok.com"],
-    "object-src": [CSP.NONE],
-    "base-uri": [CSP.SELF],
-    "form-action": [CSP.SELF],
-    "frame-ancestors": [CSP.NONE],
-}
-
-# ``local.py`` keeps this policy report-only under DEBUG. The alias lets the
-# development settings capture it before clearing ``SECURE_CSP``.
-CSP_POLICY = SECURE_CSP
 
 
 # ── Public page caching ──────────────────────────────────────────────
@@ -320,6 +283,51 @@ MEDIA_ROOT = BASE_DIR / "media"
 # Apply managed module settings after base defaults so module-provided overrides
 # (e.g. storage backend, MEDIA_URL) are not clobbered by the template defaults.
 globals().update(MODULE_SETTINGS)
+
+
+# ── Content Security Policy (enforcing) ──────────────────────────────
+#
+# The generated shell sends the design system's policy as the enforcing
+# ``Content-Security-Policy`` header. Development keeps the same policy
+# report-only in ``local.py`` because the Vite dev server's hot-reload preamble
+# is an inline script; production (this file) enforces it. ``script-src``
+# allows only same-origin scripts plus the CSP source the kit exports for its
+# one fixed pre-paint theme bootstrap (``quickscale_ui.settings``): the shell
+# emits that fixed text on pages without an SEO head and ``qs_head`` emits it
+# on SEO pages such as blog and listings. Its text never changes, so a hash,
+# not a nonce, keeps a cached page reusable. ``style-src`` keeps
+# ``'unsafe-inline'`` for the error pages; templates write no ``style=""``
+# attributes. ``frame-src`` allows the shipped social gallery's YouTube and
+# TikTok embeds. ``img-src`` adds the exact origins of the neutral
+# ``PUBLIC_MEDIA_URL`` (storage's projected public media base) and an absolute
+# ``MEDIA_URL``, so cloud-backed media loads while relative local media stays
+# same-origin. Add analytics, CDN or payment origins here when a project uses
+# them.
+MEDIA_CSP_ORIGINS = media_csp_img_sources(
+    media_url=MEDIA_URL,
+    public_media_url=globals().get("PUBLIC_MEDIA_URL", ""),
+)
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [
+        CSP.SELF,
+        # The kit shell's fixed pre-paint bootstrap (quickscale_ui.settings).
+        *kit_csp_script_sources(),
+    ],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],
+    "font-src": [CSP.SELF],
+    "connect-src": [CSP.SELF],
+    "frame-src": [CSP.SELF, "https://www.youtube.com", "https://www.tiktok.com"],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
+
+# ``local.py`` keeps this policy report-only under DEBUG. The alias lets the
+# development settings capture it before clearing ``SECURE_CSP``.
+CSP_POLICY = SECURE_CSP
 
 
 # DRF composition — the fail-closed defaults (the one QuickScale error handler,

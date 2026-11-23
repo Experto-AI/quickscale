@@ -10,6 +10,9 @@ delete the owner-scoped objects whether storage's public surface is on or off.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlparse
+
+from django.conf import settings
 
 
 def storage_services() -> Any | None:
@@ -25,6 +28,34 @@ def storage_services() -> Any | None:
     if not services.is_enabled():
         return None
     return services
+
+
+def build_public_media_url(stored_reference: str) -> str:
+    """Return a public media URL through storage's service, else ``MEDIA_URL``.
+
+    Storage's service resolves its own public base and media settings; while
+    storage is switched off, the fallback reads only the project's
+    ``MEDIA_URL`` and no storage setting.
+    """
+    services = storage_services()
+    if services is not None:
+        return services.build_public_media_url(stored_reference)
+
+    reference = (stored_reference or "").strip()
+    if not reference:
+        return ""
+    parsed = urlparse(reference)
+    if parsed.scheme and parsed.netloc:
+        return reference
+    if reference.startswith("/"):
+        return reference
+
+    media_url = str(settings.MEDIA_URL).strip()
+    if not media_url.startswith("/") and not media_url.startswith("http"):
+        media_url = "/" + media_url
+    if not media_url.endswith("/"):
+        media_url += "/"
+    return f"{media_url}{reference.lstrip('/')}"
 
 
 def media_helpers() -> Any:

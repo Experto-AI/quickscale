@@ -22,9 +22,8 @@ Public API (SA206):
   manifest-declared module throttle scopes, the module-contributed keys, and
   the proxy-derived ``NUM_PROXIES``.
 * :func:`require_production_secret_key` — the production SECRET_KEY guard.
-* :func:`require_production_media_backend` — the production media-durability
-  guard: serving production traffic refuses container-local
-  ``FileSystemStorage`` unless an explicit development flag permits it.
+* :func:`require_production_media_backend` — the production media guard:
+  serving refuses container-local ``FileSystemStorage`` unless a flag permits it.
 * :func:`require_redis_cache_client` — the production Redis-cache client guard.
 * :func:`database_cache_table_missing` — the database-cache readiness prerequisite.
 * :data:`PRIVILEGED_COMMANDS` (also :data:`KNOWN_PRIVILEGED_COMMANDS`),
@@ -47,7 +46,6 @@ Public API (SA206):
   environment name, naming the replacement the module manifest declares where
   one exists and otherwise the ``QS_*`` rewrite.  The map itself is
   Django-free so the CLI deploy preflight can reuse the same refusal.
-
 The import path ``quickscale_core.runtime.settings`` is public API; existing
 projects adopt it through a declared contract step.
 """
@@ -78,6 +76,7 @@ from quickscale_core.runtime._env_retirement import (
 from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
 )
+from quickscale_core.runtime._media_csp import media_csp_img_sources
 from quickscale_core.runtime.cache import database_cache_table_missing
 from quickscale_core.runtime.privilege import (
     PRIVILEGED_COMMANDS,
@@ -99,6 +98,7 @@ __all__ = [
     "compose_rest_framework",
     "correlation_id_var",
     "database_cache_table_missing",
+    "media_csp_img_sources",
     "num_proxies_for",
     "process_serves_requests",
     "redact_sensitive_text",

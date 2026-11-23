@@ -325,7 +325,7 @@ class ListingDetailView(PublicCacheMixin, ListingsPublicReadMixin, DetailView):
         seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
         if self.object.featured_image:
             seo["image"] = self.request.build_absolute_uri(
-                self.object.featured_image.url
+                self.object.get_featured_image_url()
             )
         seo["json_ld"] = _listing_json_ld(self.object, seo)
         context["seo"] = seo

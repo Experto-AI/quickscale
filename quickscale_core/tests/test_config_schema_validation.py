@@ -347,6 +347,69 @@ class TestValidateModules:
                 "modules:\n  storage:\n    custom_domain: cdn.example.com\n"
             )
 
+    def test_storage_cloud_backend_requires_a_public_base_url(self) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    def test_storage_public_base_url_rejects_an_out_of_range_port(self) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                "    public_base_url: https://cdn.example.com:65536/media\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    def test_storage_public_base_url_accepts_a_valid_nondefault_port(self) -> None:
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            "    public_base_url: https://cdn.example.com:8443/media\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+        )
+
+    @pytest.mark.parametrize(
+        "public_base_url",
+        [
+            "https://[2001:db8::1]/media",
+            "https://media..example.com/uploads",
+            "https://cdn.example.com:0/media",
+            "https://cdn.example.com:65536/media",
+        ],
+    )
+    def test_storage_public_base_url_rejects_csp_incompatible_hosts_and_ports(
+        self, public_base_url: str
+    ) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                f"    public_base_url: {public_base_url}\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    @pytest.mark.parametrize(
+        "public_base_url",
+        [
+            "https://cdn.example.com:1/media",
+            "https://cdn.example.com:65535/media",
+            "https://cdn.example.com/media?x=1#f",
+        ],
+    )
+    def test_storage_public_base_url_accepts_boundary_ports_and_query(
+        self, public_base_url: str
+    ) -> None:
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            f"    public_base_url: {public_base_url}\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+        )
+
     def test_billing_enabled_not_bool(self) -> None:
         with pytest.raises(ConfigValidationError, match="enabled"):
             validate_config(

@@ -56,6 +56,8 @@ def _load_frozen_media_table() -> list[tuple[str, str]]:
 
 _MEDIA_URL_CASE_TABLE: list[tuple[str, str]] = _load_frozen_media_table()
 
+_PUBLIC_MEDIA_BASE = "https://cdn.example.com/media"
+
 
 class TestStorageManifestAdapter:
     """Storage adapter backend, settings, and credential-reference contract."""
@@ -107,6 +109,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
             "QS_STORAGE_PUBLIC_BASE_URL": "",
+            "PUBLIC_MEDIA_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
             "AWS_S3_ENDPOINT_URL": "",
             "AWS_S3_REGION_NAME": "",
@@ -142,6 +145,7 @@ class TestStorageManifestAdapter:
             "AWS_QUERYSTRING_AUTH",
             "QS_STORAGE_ACCESS_KEY_ID",
             "QS_STORAGE_SECRET_ACCESS_KEY",
+            "PUBLIC_MEDIA_URL",
             "MARKDOWNX_MARKDOWN_EXTENSIONS",
             "MARKDOWNX_MEDIA_PATH",
             "MARKDOWNX_UPLOAD_CONTENT_TYPES",
@@ -179,10 +183,17 @@ class TestStorageManifestAdapter:
         self, backend: str, extra_options: dict[str, Any]
     ) -> None:
         """S3 and R2 use the same S3-compatible settings projection."""
-        spec = _storage_manifest_adapter({"backend": backend, **extra_options})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": backend,
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                **extra_options,
+            }
+        )
 
         assert spec.apps == ("quickscale_modules_storage",)
         assert spec.settings["QS_STORAGE_BACKEND"] == backend
+        assert spec.settings["PUBLIC_MEDIA_URL"] == _PUBLIC_MEDIA_BASE
         assert spec.settings["STORAGES"] == {
             "default": {
                 "BACKEND": "quickscale_modules_storage._backends.UniqueKeyS3Storage",
@@ -212,6 +223,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_SECRET_ACCESS_KEY",
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
+            "PUBLIC_MEDIA_URL",
             "STORAGES",
             "MARKDOWNX_MARKDOWN_EXTENSIONS",
             "MARKDOWNX_MEDIA_PATH",
@@ -260,6 +272,7 @@ class TestStorageManifestAdapter:
         assert spec.settings["QS_STORAGE_PUBLIC_BASE_URL"] == (
             "https://cdn.example.com"
         )
+        assert spec.settings["PUBLIC_MEDIA_URL"] == "https://cdn.example.com"
         assert spec.settings["MEDIA_URL"] == "/uploads/"
         assert spec.settings["STORAGES"] == {
             "default": {
@@ -284,6 +297,7 @@ class TestStorageManifestAdapter:
         spec = _storage_manifest_adapter(
             {
                 "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
                 "access_key_id_env_var": "CUSTOM_ACCESS",
                 "secret_access_key_env_var": "CUSTOM_SECRET",
             }
@@ -299,15 +313,27 @@ class TestStorageManifestAdapter:
         [
             ({"backend": "invalid"}, "modules.storage.backend"),
             (
-                {"backend": "s3", "access_key_id_env_var": "AKIA1234567890123456"},
+                {
+                    "backend": "s3",
+                    "public_base_url": _PUBLIC_MEDIA_BASE,
+                    "access_key_id_env_var": "AKIA1234567890123456",
+                },
                 "modules.storage.access_key_id_env_var",
             ),
             (
-                {"backend": "s3", "secret_access_key_env_var": "literal-secret"},
+                {
+                    "backend": "s3",
+                    "public_base_url": _PUBLIC_MEDIA_BASE,
+                    "secret_access_key_env_var": "literal-secret",
+                },
                 "modules.storage.secret_access_key_env_var",
             ),
             (
-                {"backend": "s3", "access_key_id_env_var": "lower_case"},
+                {
+                    "backend": "s3",
+                    "public_base_url": _PUBLIC_MEDIA_BASE,
+                    "access_key_id_env_var": "lower_case",
+                },
                 "modules.storage.access_key_id_env_var",
             ),
         ],
@@ -334,6 +360,7 @@ class TestStorageManifestAdapter:
             _storage_manifest_adapter(
                 {
                     "backend": "s3",
+                    "public_base_url": _PUBLIC_MEDIA_BASE,
                     retired_key: "literal-secret",
                 }
             )
@@ -345,10 +372,21 @@ class TestStorageManifestAdapter:
 
     def test_repeated_mixed_calls_do_not_leak_backend_state(self) -> None:
         """Repeated calls remain independent across local, S3, and R2."""
-        s3 = _storage_manifest_adapter({"backend": "s3", "bucket_name": "s3-bucket"})
+        s3 = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "s3-bucket",
+            }
+        )
         local = _storage_manifest_adapter({})
         r2 = _storage_manifest_adapter(
-            {"backend": "r2", "bucket_name": "r2-bucket", "endpoint_url": "https://r2"}
+            {
+                "backend": "r2",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "r2-bucket",
+                "endpoint_url": "https://r2",
+            }
         )
 
         assert s3.settings["QS_STORAGE_BACKEND"] == "s3"
@@ -357,6 +395,7 @@ class TestStorageManifestAdapter:
             "QS_STORAGE_BACKEND": "local",
             "MEDIA_URL": "/media/",
             "QS_STORAGE_PUBLIC_BASE_URL": "",
+            "PUBLIC_MEDIA_URL": "",
             "AWS_STORAGE_BUCKET_NAME": "",
             "AWS_S3_ENDPOINT_URL": "",
             "AWS_S3_REGION_NAME": "",
@@ -384,6 +423,13 @@ class TestStorageManifestAdapter:
 
 class TestStorageMediaUrlContract:
     """MEDIA_URL reproduces the frozen historical matrix through the adapter."""
+
+    def test_public_media_url_is_empty_without_a_public_base(self) -> None:
+        spec = _storage_manifest_adapter(
+            {"media_url": "https://media.example.com/uploads/"}
+        )
+
+        assert spec.settings["PUBLIC_MEDIA_URL"] == ""
 
     @pytest.mark.parametrize(("supplied", "expected"), _MEDIA_URL_CASE_TABLE)
     def test_media_url_matches_frozen_historical_matrix(
@@ -446,7 +492,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         assert spec.settings["STORAGES"]["default"]["BACKEND"] == (
             "quickscale_modules_storage._backends.UniqueKeyS3Storage"
         )
@@ -465,7 +517,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         options = spec.settings["STORAGES"]["default"]["OPTIONS"]
         storage = self._recording_storage(options)
         organization = uuid4()
@@ -496,7 +554,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         options = spec.settings["STORAGES"]["default"]["OPTIONS"]
         storage = self._recording_storage(
             options,
@@ -541,7 +605,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         options = spec.settings["STORAGES"]["default"]["OPTIONS"]
         storage = self._recording_storage(options)
 
@@ -560,7 +630,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         options = spec.settings["STORAGES"]["default"]["OPTIONS"]
         storage = self._recording_storage(options)
 
@@ -576,7 +652,13 @@ class TestCloudUploadKeyUniqueness:
         pytest.importorskip("storages.backends.s3")
         from django.core.files.base import ContentFile
 
-        spec = _storage_manifest_adapter({"backend": "s3", "bucket_name": "bucket"})
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
         options = spec.settings["STORAGES"]["default"]["OPTIONS"]
         storage = self._recording_storage(options)
 

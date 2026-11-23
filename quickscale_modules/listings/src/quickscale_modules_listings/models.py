@@ -200,6 +200,12 @@ class AbstractListing(TenantModel):
         """
         return reverse("quickscale_listings:listing_detail", kwargs={"slug": self.slug})
 
+    def get_featured_image_url(self) -> str:
+        """Return the public featured image URL through storage's services."""
+        if not self.featured_image:
+            return ""
+        return _storage.build_public_media_url(str(self.featured_image.name))
+
     def get_seo(self) -> Seo:
         """Return this listing page's SEO context, canonical relative."""
         return build_seo(

@@ -130,8 +130,13 @@ Retired keys fail hard in `.quickscale/state.yml` as well
 **Storage URL rule:** `modules.storage.public_base_url` is the sole
 public media URL setting for storage-backed assets. Helper-built blog/storage
 URLs must use `public_base_url` when configured and fall back to `MEDIA_URL`
-behavior in local development when it is blank. `custom_domain` is not part of
-the supported storage contract.
+behavior in local development when it is blank, and it is required for the
+`s3` and `r2` backends. `custom_domain` is not part of the supported storage
+contract. The storage adapter projects the configured
+`public_base_url` (when set) as the neutral `PUBLIC_MEDIA_URL` setting for the
+generated enforcing CSP image policy, and the generated settings also derive an
+absolute `MEDIA_URL` fallback; it is a derived read-only setting, not an
+operator setting.
 
 **Backups contract rule:** `modules.backups` artifacts are private operational
 files.

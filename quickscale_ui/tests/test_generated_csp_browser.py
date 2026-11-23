@@ -13,8 +13,15 @@ Run it from the repository root:
 from __future__ import annotations
 
 import ast
+import base64
+from dataclasses import replace
+import importlib
+import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +31,10 @@ from django.test import override_settings
 from django.utils.csp import CSP, build_policy
 from playwright.sync_api import Page, Route, sync_playwright
 from quickscale_core.generator import ProjectGenerator
+from quickscale_core.manifest import load_module_manifest
+from quickscale_core.manifest.settings_schema import compile_settings_schema
+from quickscale_core.module_wiring import render_settings_modules_py
+from quickscale_ui.settings import kit_csp_script_sources
 
 pytestmark = pytest.mark.browser
 
@@ -63,7 +74,65 @@ def generated_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return output
 
 
-def _enforcing_policy() -> dict[str, list[str]]:
+@pytest.fixture(scope="module")
+def cloud_media_boot(
+    generated_project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[dict[str, list[str]], str]:
+    """Boot generated settings with storage and return its policy and asset URL."""
+    project = tmp_path_factory.mktemp("cloud_media") / "project"
+    shutil.copytree(generated_project, project)
+    adapter = importlib.import_module(
+        "quickscale_modules_storage.adapter"
+    ).get_manifest_adapter()
+    spec = adapter(
+        {
+            "enabled": True,
+            "backend": "s3",
+            "media_url": "/media/",
+            "public_base_url": "https://cdn.example.com/media",
+            "bucket_name": "csp-bucket",
+            "region_name": "eu-west-1",
+        },
+        project_package="social_project",
+    )
+    spec = replace(
+        spec,
+        settings_schema=compile_settings_schema(load_module_manifest("storage")),
+    )
+    (project / "social_project" / "settings" / "modules.py").write_text(
+        render_settings_modules_py({"storage": spec})
+    )
+    env = dict(os.environ)
+    env["DJANGO_SETTINGS_MODULE"] = "social_project.settings.base"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json\n"
+                "from django.conf import settings\n"
+                "from quickscale_modules_storage.services import "
+                "build_public_media_url\n"
+                "print(json.dumps({\n"
+                "    'policy': settings.SECURE_CSP,\n"
+                "    'asset_url': build_public_media_url('blog/uploads/hero.png'),\n"
+                "}))\n"
+            ),
+        ],
+        cwd=project,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    payload = json.loads(completed.stdout)
+    return payload["policy"], payload["asset_url"]
+
+
+def _enforcing_policy(
+    media_origins: tuple[str, ...] = (),
+) -> dict[str, list[str]]:
     """Evaluate the generated project's ``SECURE_CSP`` dict literal."""
     source = BASE_TEMPLATE.read_text()
     marker = "SECURE_CSP = {"
@@ -72,7 +141,11 @@ def _enforcing_policy() -> dict[str, list[str]]:
     expression = ast.parse("{" + body + "\n}", mode="eval")
     return eval(  # noqa: S307 - evaluates the repository's own settings template
         compile(expression, "<generated-csp>", "eval"),
-        {"CSP": CSP},
+        {
+            "CSP": CSP,
+            "MEDIA_CSP_ORIGINS": list(media_origins),
+            "kit_csp_script_sources": kit_csp_script_sources,
+        },
     )
 
 
@@ -217,3 +290,78 @@ def test_rendered_gallery_allows_social_frames_and_blocks_other_origins(
     assert any(violation["directive"] == "frame-src" for violation in violations), (
         violations
     )
+
+
+BLOCKED_IMAGE = "https://blocked.example/hero.png"
+_ONE_PIXEL_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+    "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def test_cloud_media_policy_allows_the_configured_origin_and_blocks_another(
+    browser,
+    cloud_media_boot: tuple[dict[str, list[str]], str],
+) -> None:
+    """The enforcing image policy loads the configured origin and blocks another."""
+    raw_policy, cloud_image = cloud_media_boot
+    policy = build_policy(raw_policy)
+    html = (
+        "<!doctype html><html><body>"
+        f'<img id="allowed" src="{cloud_image}" alt="allowed">'
+        f'<img id="blocked" src="{BLOCKED_IMAGE}" alt="blocked">'
+        "</body></html>"
+    )
+    page = browser.new_page(viewport={"width": 800, "height": 600})
+    image_requests: list[str] = []
+    page.add_init_script(
+        """window.__violations = [];
+        document.addEventListener('securitypolicyviolation', (event) => {
+            window.__violations.push({
+                directive: event.violatedDirective,
+                blocked: event.blockedURI,
+            });
+        });"""
+    )
+
+    def handle(route: Route) -> None:
+        url = route.request.url
+        if url == PAGE_URL:
+            route.fulfill(
+                status=200,
+                content_type="text/html",
+                body=html,
+                headers={"Content-Security-Policy": policy},
+            )
+            return
+        if url == cloud_image:
+            image_requests.append(url)
+            route.fulfill(status=200, content_type="image/png", body=_ONE_PIXEL_PNG)
+            return
+        if url == BLOCKED_IMAGE:
+            image_requests.append(url)
+            route.fulfill(status=200, content_type="image/png", body=_ONE_PIXEL_PNG)
+            return
+        route.fulfill(status=404)
+
+    page.route("**/*", handle)
+    page.goto(PAGE_URL)
+    page.wait_for_timeout(300)
+    try:
+        allowed_width = page.evaluate(
+            "() => document.getElementById('allowed').naturalWidth"
+        )
+        blocked_width = page.evaluate(
+            "() => document.getElementById('blocked').naturalWidth"
+        )
+        violations = page.evaluate("() => window.__violations")
+    finally:
+        page.close()
+
+    assert cloud_image in image_requests
+    assert allowed_width == 1
+    assert blocked_width == 0
+    assert any(
+        violation["blocked"] == BLOCKED_IMAGE and violation["directive"] == "img-src"
+        for violation in violations
+    ), violations

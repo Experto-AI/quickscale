@@ -746,6 +746,7 @@ class TestRegisteredAdapterPaths:
             "storage",
             {
                 "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
                 "bucket_name": "test-bucket",
                 "region_name": "us-east-1",
             },
@@ -2063,7 +2064,13 @@ class TestOrgsStorageAdapterFailClosed:
     def test_storage_valid_backend_still_succeeds(self) -> None:
         """Valid storage backend continues to produce a spec (happy path)."""
         spec = build_manifest_wiring_spec(
-            "storage", {"backend": "s3", "bucket_name": "b", "region_name": "r"}
+            "storage",
+            {
+                "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
+                "bucket_name": "b",
+                "region_name": "r",
+            },
         )
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_storage" in spec.apps
@@ -2485,15 +2492,22 @@ class TestSA167bRelocationParity:
         matrix = [
             {},
             {"backend": "local"},
-            {"backend": "s3", "bucket_name": "bucket", "region_name": "us-east-1"},
+            {
+                "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
+                "bucket_name": "bucket",
+                "region_name": "us-east-1",
+            },
             {
                 "backend": "r2",
+                "public_base_url": "https://cdn.example.com/media",
                 "bucket_name": "bucket",
                 "endpoint_url": "https://account.r2.cloudflarestorage.com",
                 "region_name": "auto",
             },
             {
                 "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
                 "bucket_name": "bucket",
                 "access_key_id_env_var": "CUSTOM_ACCESS",
                 "secret_access_key_env_var": "CUSTOM_SECRET",
@@ -2511,10 +2525,19 @@ class TestSA167bRelocationParity:
             {"backend": "invalid"},
             {"private_media_enabled": True},
             {"private_media_enabled": False},
-            {"backend": "s3", "access_key_id_env_var": "AKIA1234567890123456"},
-            {"backend": "s3", "secret_access_key_env_var": "literal-secret"},
             {
                 "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
+                "access_key_id_env_var": "AKIA1234567890123456",
+            },
+            {
+                "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
+                "secret_access_key_env_var": "literal-secret",
+            },
+            {
+                "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
                 "access_key_id": "AKIA1234567890123456",
                 "secret_access_key": "literal-secret",
             },
@@ -2526,9 +2549,18 @@ class TestSA167bRelocationParity:
             assert (new_kind, new_value) == (old_kind, old_value), options
 
         repeated_options = (
-            {"backend": "s3", "bucket_name": "s3-bucket"},
+            {
+                "backend": "s3",
+                "public_base_url": "https://cdn.example.com/media",
+                "bucket_name": "s3-bucket",
+            },
             {},
-            {"backend": "r2", "bucket_name": "r2-bucket", "endpoint_url": "https://r2"},
+            {
+                "backend": "r2",
+                "public_base_url": "https://cdn.example.com/media",
+                "bucket_name": "r2-bucket",
+                "endpoint_url": "https://r2",
+            },
             {"backend": "local"},
         )
         for options in repeated_options:

@@ -13,7 +13,8 @@ Canonical contract:
 
 - Local filesystem remains the default.
 - Cloud storage is opt-in through module configuration and the package's `cloud` extra.
-- `public_base_url` is the only supported public media URL setting.
+- `public_base_url` is the only supported public media URL setting, and it is required for the
+  `s3` and `r2` backends so helper-built URLs reach the stored objects.
 - If `public_base_url` is blank, helper-built URLs fall back to `MEDIA_URL`.
 - S3-compatible backends cover AWS S3 and Cloudflare R2.
 
@@ -42,7 +43,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `enabled` | boolean | `true` | `QS_STORAGE_ENABLED` | Keep the module's vendor-credential startup check active. Off keeps the app, its settings, and its data untouched (the storage backend stays projected) and skips the check, so a project switching storage off is not refused startup by a half-configured credential pair. |
 | `backend` | string | `local` | `QS_STORAGE_BACKEND` | Storage backend: `local`, `s3`, or `r2`. |
 | `media_url` | string | `/media/` | `MEDIA_URL` | Base media URL for local/public delivery. |
-| `public_base_url` | string | `""` | `QS_STORAGE_PUBLIC_BASE_URL` | Optional absolute CDN/base URL used as the canonical source for helper-built public media URLs. |
+| `public_base_url` | string | `""` | `QS_STORAGE_PUBLIC_BASE_URL` | Absolute public media base; required for `s3`/`r2`. |
 | `bucket_name` | string | `""` | `AWS_STORAGE_BUCKET_NAME` | S3-compatible bucket name when cloud storage is enabled. |
 | `endpoint_url` | string | `""` | `AWS_S3_ENDPOINT_URL` | Optional S3 endpoint URL (required for Cloudflare R2). |
 | `region_name` | string | `""` | `AWS_S3_REGION_NAME` | Cloud provider region name (or `auto` for endpoint providers). |
@@ -201,7 +202,14 @@ Cloudflare R2:
 Use `public_base_url` for the final public media host, including host+path shapes such as
 `https://cdn.example.com/media`. Storage helpers generate immutable-style filenames for uploaded
 assets; for public media, keep `querystring_auth: false` so CDN caches can reuse those stable
-URLs without signed-query churn.
+URLs without signed-query churn. The storage adapter projects the configured
+`public_base_url` as the neutral `PUBLIC_MEDIA_URL` setting, the generated settings also derive an
+absolute `MEDIA_URL` fallback, and the enforcing CSP adds each exact origin to `img-src`, so the
+CDN host serves images without a wildcard. The builder joins the stored key into the base path
+before any query or fragment. A relative `media_url` keeps same-origin delivery; an invalid
+absolute `MEDIA_URL` fallback contributes no origin rather than blocking startup. Use a DNS
+hostname with a port between 1 and 65535 for the public base: a bracketed IPv6 literal, a wildcard
+or an out-of-range port is refused because browsers cannot express it as a CSP host source.
 
 ### Migration guide: local media to cloud-backed media
 

@@ -57,6 +57,7 @@ FIXTURE_OPTIONS: dict[str, dict[str, Any]] = {
     "storage": {
         "enabled": True,
         "backend": "s3",
+        "public_base_url": "https://cdn.example.com/media",
         "bucket_name": "demo-bucket",
         "region_name": "eu-central-1",
     },

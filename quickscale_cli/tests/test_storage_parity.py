@@ -65,6 +65,7 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
 
 _CLOUD_OPTIONS: dict[str, object] = {
     "backend": "s3",
+    "public_base_url": "https://cdn.example.com/media",
     "bucket_name": "bucket",
     "region_name": "us-east-1",
 }
@@ -325,12 +326,18 @@ class TestStorageValidation:
 
     @pytest.mark.parametrize("backend", ["local", "s3", "r2"])
     def test_every_declared_backend_passes(self, backend: str) -> None:
-        assert validate_module_options(_manifest(), {"backend": backend}) == []
+        options: dict[str, object] = {"backend": backend}
+        if backend in {"s3", "r2"}:
+            options["public_base_url"] = "https://cdn.example.com/media"
+        assert validate_module_options(_manifest(), options) == []
 
     @pytest.mark.parametrize("backend", ["S3", "R2", "Local"])
     def test_case_insensitive_backend_passes_validation(self, backend: str) -> None:
         """Mixed-case valid backends are canonicalized before validation."""
-        assert validate_module_options(_manifest(), {"backend": backend}) == []
+        options: dict[str, object] = {"backend": backend}
+        if backend.lower() in {"s3", "r2"}:
+            options["public_base_url"] = "https://cdn.example.com/media"
+        assert validate_module_options(_manifest(), options) == []
 
     @pytest.mark.parametrize("backend", ["gcs", "azure", "ftp", "S3GCS"])
     def test_invalid_backend_fails(self, backend: str) -> None:
@@ -401,7 +408,11 @@ class TestStorageConfigurator:
         entry = MODULE_CONFIGURATOR_REGISTRY["storage"]
         config = entry.configure(
             non_interactive=True,
-            existing_config={"backend": " S3 ", "bucket_name": "  bucket  "},
+            existing_config={
+                "backend": " S3 ",
+                "public_base_url": " https://cdn.example.com/media ",
+                "bucket_name": "  bucket  ",
+            },
         )
         assert config["backend"] == "s3"
         assert config["bucket_name"] == "bucket"
@@ -424,6 +435,8 @@ class TestStorageConfigurator:
             choices = getattr(prompt_type, "choices", [])
             if "s3" in choices:
                 return "s3"
+            if "public" in message.lower():
+                return "https://cdn.example.com/media"
             return kwargs.get("default")
 
         mock_prompt.side_effect = _answer
@@ -454,6 +467,8 @@ class TestStorageConfigurator:
             choices = getattr(prompt_type, "choices", [])
             if "s3" in choices:
                 return "s3"
+            if "public" in message.lower():
+                return "https://cdn.example.com/media"
             return kwargs.get("default")
 
         mock_prompt.side_effect = _answer
