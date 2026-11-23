@@ -121,6 +121,17 @@ def _execute_portable_env_sync(
     context: DisasterRecoveryContext,
     env_sync_plan: dict[str, Any],
 ) -> dict[str, Any]:
+    if str(env_sync_plan.get("status", "")).strip() == "unavailable":
+        return {
+            "status": "failed",
+            "error": str(
+                env_sync_plan.get("reason", "env-var manifest is unavailable")
+            ),
+            "copied": [],
+            "failed": [],
+            "manual_requirements": [],
+            "portable_conflicts": [],
+        }
     source_live_variables = _dr_adapter._load_source_live_variables(context)
     variables_to_copy = {
         name: source_live_variables[name]

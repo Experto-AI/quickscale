@@ -181,7 +181,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Disaster Recovery & Promotion Commands:**
 - `quickscale dr capture` - Capture and store a route snapshot.
 - `quickscale dr plan` - Build and validate a stored route plan.
-- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot.
+- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot; a selected surface that ends `failed` or `partial` reports failure after the aggregated report is stored and printed, and a failed verification-report write reports failure without printing that report; completed surfaces and intentional skips remain successful.
 - `quickscale dr report` - Review stored plan and execute records for a route snapshot.
 
 **Module Management Commands:**
