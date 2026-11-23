@@ -15,6 +15,13 @@ from quickscale_cli.main import cli
 from quickscale_cli.utils.docker_utils import ComposeIdentity, ComposeServiceIdentity
 
 
+@pytest.fixture(autouse=True)
+def _clear_inherited_census_digest(monkeypatch):
+    """Keep an operator shell's census handoff out of the help tests."""
+    monkeypatch.delenv("_QS_COMPOSE_CONFIG_DIGEST", raising=False)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+
+
 def _invoke(runner: CliRunner, args: list[str]):
     return runner.invoke(cli, args, prog_name="quickscale")
 

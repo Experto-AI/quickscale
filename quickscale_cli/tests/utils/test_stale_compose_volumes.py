@@ -1075,6 +1075,7 @@ class TestApplyComposeModelHandoff:
         monkeypatch.setattr(
             "quickscale_cli.commands._runtime._git_ops._run_command", _run
         )
+        monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
 
         assert (
             _run_migrations_in_docker_impl(
@@ -1087,6 +1088,46 @@ class TestApplyComposeModelHandoff:
         assert "COMPOSE_PROJECT_NAME" not in captured
         assert captured["_QS_COMPOSE_CONFIG_DIGEST"] == "census-digest"
         assert captured["QS_RESOURCE_PREFIX"] == "run-a"
+
+    def test_migrations_preserve_an_explicit_compose_project_name(
+        self, tmp_path, monkeypatch
+    ):
+        """An operator-selected project name reaches the migration child."""
+        from quickscale_cli.commands._runtime import _run_migrations_in_docker_impl
+
+        project = _project(tmp_path)
+        identity = ComposeIdentity(
+            "operator-project",
+            project,
+            {"backend": ComposeServiceIdentity("backend", "operator-project_backend")},
+            {},
+            "census-digest",
+        )
+        captured: dict[str, str] = {}
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+        monkeypatch.setenv("COMPOSE_PROJECT_NAME", "operator-project")
+
+        assert (
+            _run_migrations_in_docker_impl(
+                project,
+                compose_fingerprint="census-digest",
+                compose_environment={"QS_RESOURCE_PREFIX": "run-a"},
+            )
+            is True
+        )
+        assert captured["COMPOSE_PROJECT_NAME"] == "operator-project"
+        assert captured["_QS_COMPOSE_CONFIG_DIGEST"] == "census-digest"
 
     def test_startup_step_returns_its_census_preflight(self, tmp_path, monkeypatch):
         from unittest.mock import Mock

@@ -222,16 +222,6 @@ def _compose_volume_identities(
     return volumes
 
 
-def _drop_null_entries(mapping: object) -> bool:
-    """Remove unset entries Compose would refill from launch-time dotenv."""
-    if not isinstance(mapping, dict):
-        return False
-    unset = [key for key, value in mapping.items() if value is None]
-    for key in unset:
-        del mapping[key]
-    return bool(unset)
-
-
 def _drop_inactive_dependencies(
     services: Mapping,
     active: set[str],
@@ -275,12 +265,11 @@ def _frozen_config_text(payload: Mapping, raw: str) -> str:
     """Return a launchable model that keeps the inspected composition fixed.
 
     ``docker compose config`` records the active profile on each selected
-    service but omits the inactive ones, and it leaves unset environment or
-    build-argument entries as ``null``.  Removing the profile markers preserves
-    the checked service set, removing the unset entries prevents a later
-    ``.env`` edit from supplying a value the census never saw, and optional
-    dependencies on omitted services are dropped so the snapshot remains
-    valid.
+    service but omits the inactive ones.  Removing the profile markers
+    preserves the checked service set, and optional dependencies on omitted
+    services are dropped so the snapshot remains valid.  ``null`` environment
+    or build-argument entries stay as Compose's explicit-unset form; the
+    launch disables the project ``.env`` so a later edit cannot fill them.
     """
     services = payload.get("services")
     if not isinstance(services, Mapping):
@@ -292,11 +281,6 @@ def _frozen_config_text(payload: Mapping, raw: str) -> str:
             continue
         if "profiles" in service:
             service.pop("profiles", None)
-            stripped = True
-        if _drop_null_entries(service.get("environment")):
-            stripped = True
-        build = service.get("build")
-        if isinstance(build, dict) and _drop_null_entries(build.get("args")):
             stripped = True
     dependencies_stripped = _drop_inactive_dependencies(services, active)
     if dependencies_stripped is None:

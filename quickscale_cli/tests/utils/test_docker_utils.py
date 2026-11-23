@@ -289,6 +289,7 @@ def _docker_compose_available() -> bool:
             text=True,
             check=False,
             timeout=5,
+            env=_clean_compose_environment(),
         )
     except OSError, subprocess.SubprocessError:
         return False
@@ -458,6 +459,37 @@ class TestCensusDigestEquivalence:
         assert set(identity.services) == {"backend"}
         frozen = json.loads(identity.config_json)
         assert "db" not in frozen["services"]["backend"].get("depends_on", {})
+
+        raw = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["docker", "compose", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        assert raw.stdout != identity.config_json
+        uncorrected = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "compose",
+                "--project-name",
+                identity.project_name,
+                "-f",
+                "-",
+                "config",
+                "--format",
+                "json",
+            ],
+            input=raw.stdout,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=False,
+        )
+        assert uncorrected.returncode != 0, uncorrected.stdout
+        assert "depends on undefined service" in uncorrected.stderr
 
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             [  # noqa: S607 - PATH-resolved executable by design
@@ -1065,7 +1097,7 @@ services:
             (project / "docker-compose.yml").write_text(compose)
             environment = build_backend_child_environment(
                 identity,
-                base_environment={"PORT": port},
+                base_environment={**_clean_compose_environment(), "PORT": port},
                 project_path=project,
             )
             resolved = resolve_compose_identity(project, environment=environment)
@@ -1145,8 +1177,8 @@ class TestResolveComposeIdentity:
         assert identity.host_ports("backend") == ()
         assert backend_host_port(identity) is None
 
-    def test_frozen_config_drops_unset_service_environment(self, tmp_path):
-        """Compose cannot refill a null entry from a later dotenv edit."""
+    def test_frozen_config_preserves_explicit_unset_environment(self, tmp_path):
+        """Compose's explicit-unset entry survives the frozen model."""
         project = self._project(tmp_path)
         payload = _compose_config_payload()
         payload["services"]["backend"]["environment"] = {
@@ -1160,7 +1192,10 @@ class TestResolveComposeIdentity:
 
         assert identity is not None
         frozen = json.loads(identity.config_json)
-        assert frozen["services"]["backend"]["environment"] == {"KEPT": "value"}
+        assert frozen["services"]["backend"]["environment"] == {
+            "DATABASE_URL": None,
+            "KEPT": "value",
+        }
 
     @pytest.mark.skipif(
         not _docker_compose_available(),
@@ -1182,8 +1217,11 @@ class TestResolveComposeIdentity:
         identity = resolve_compose_identity(project, environment=environment)
         assert identity is not None
 
+        frozen = json.loads(identity.config_json)
+        assert frozen["services"]["backend"]["environment"] == {"DATABASE_URL": None}
         (project / ".env").write_text("DATABASE_URL=postgres://late\n")
-        clean_environment = {"PATH": os.environ.get("PATH", "")}
+        clean_environment = _clean_compose_environment()
+        clean_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             ["docker", "compose", "-f", "-", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
             input=identity.config_json,
@@ -1194,9 +1232,7 @@ class TestResolveComposeIdentity:
             check=True,
         )
         payload = json.loads(result.stdout)
-        assert "DATABASE_URL" not in payload["services"]["backend"].get(
-            "environment", {}
-        )
+        assert payload["services"]["backend"]["environment"] == {"DATABASE_URL": None}
 
     def test_frozen_config_keeps_the_checked_services_active(self, tmp_path):
         """The launchable model drops the active-profile markers, not services."""

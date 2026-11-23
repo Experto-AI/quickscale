@@ -46,6 +46,7 @@ from quickscale_cli.utils.project_manager import (
     ProjectContainerNotFoundError,
 )
 from quickscale_cli.commands._development_identity import (
+    IMAGE_INPUTS_UNREADABLE_ENV_VAR,
     _backend_compose_environment as _backend_compose_environment,
     _prove_compose_identity as _prove_compose_identity,
     _port_owned_by_running_project as _port_owned_by_running_project,
@@ -165,8 +166,26 @@ def _execute_compose_up(
     environment: dict[str, str] | None,
     stdin_text: str | None = None,
 ) -> None:
-    """Run one prepared Compose command with the requested output policy."""
+    """Run one prepared Compose command with the requested output policy.
+
+    A frozen stdin model omits services behind inactive profiles, so Compose
+    cannot distinguish them from removed services. This child never asks
+    Compose to remove orphans, and it suppresses both default and explicitly
+    selected dotenv reads so an explicit unset entry cannot be filled after
+    the model was checked. Launch-only settings Compose does not serialize in
+    its ``config`` output, such as ``DOCKER_DEFAULT_PLATFORM``, must come from
+    the process environment; a value set only in a dotenv file is outside the
+    frozen startup's checked contract.
+
+    A service that declares a bare entry for one of those replay-control names
+    (for example ``COMPOSE_DISABLE_ENV_FILE``) receives the control value; the
+    names are QuickScale launch controls, not project settings.
+    """
     child_environment = dict(environment or os.environ)
+    if stdin_text is not None:
+        child_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
+        child_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
+        child_environment.pop("COMPOSE_ENV_FILES", None)
     if show_output:
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             cmd,
@@ -242,18 +261,22 @@ def _run_up_services(
                     err=True,
                 )
                 sys.exit(1)
-        compose_kwargs: dict[str, str] = {}
-        if identity is not None:
-            compose_kwargs["project_name"] = identity.project_name
-            if identity.config_json:
-                compose_kwargs["config_json"] = identity.config_json
-        _run_docker_compose_up(
-            compose_cmd,
-            should_build,
-            no_cache,
-            environment=compose_environment,
-            **compose_kwargs,
-        )
+        if identity is None:
+            _run_docker_compose_up(
+                compose_cmd,
+                should_build,
+                no_cache,
+                environment=compose_environment,
+            )
+        else:
+            _run_docker_compose_up(
+                compose_cmd,
+                should_build,
+                no_cache,
+                environment=compose_environment,
+                project_name=identity.project_name,
+                config_json=identity.config_json or None,
+            )
 
         # Update build timestamp if build was performed
         if should_build:
@@ -405,7 +428,21 @@ def down(volumes: bool) -> None:
         )
         if compose_project:
             cmd.extend(["--project-name", compose_project])
-        cmd.extend(["down", "--remove-orphans"])
+        frozen_model = (
+            identity.config_json
+            if identity is not None and identity.config_json
+            else None
+        )
+        if frozen_model is not None:
+            cmd.extend(["-f", "-"])
+        cmd.append("down")
+        if environment.get(IMAGE_INPUTS_UNREADABLE_ENV_VAR) != "1":
+            # The unreadable-input fallback proves the project namespace but
+            # not the complete service set, so it must not remove containers
+            # for services absent from the resolved model.
+            cmd.append("--remove-orphans")
+        down_environment = dict(environment)
+        down_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
 
         if volumes:
             current = resolve_compose_identity(
@@ -433,7 +470,9 @@ def down(volumes: bool) -> None:
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             cmd,
             check=True,
-            env=environment,
+            text=True,
+            env=down_environment,
+            input=frozen_model,
         )  # noqa: S603 - fixed argv list, shell disabled
 
         if volume_project is not None:

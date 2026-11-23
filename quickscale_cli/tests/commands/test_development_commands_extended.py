@@ -1,6 +1,7 @@
 """Extended tests for development_commands.py - covering error paths and missing lines."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -48,6 +49,14 @@ from quickscale_cli.utils.project_manager import (
 # ============================================================================
 
 
+def _clean_compose_environment() -> dict[str, str]:
+    """Return a minimal Compose environment without inherited selectors."""
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", "/tmp"),
+    }
+
+
 def _docker_compose_available() -> bool:
     """Return whether the Docker Compose plugin can answer a version probe."""
     if shutil.which("docker") is None:
@@ -59,6 +68,7 @@ def _docker_compose_available() -> bool:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                env=_clean_compose_environment(),
             ).returncode
             == 0
         )
@@ -1129,8 +1139,9 @@ class TestUpCommandExtended:
         targets["_run_up_services"].assert_not_called()
 
     @patch("quickscale_cli.commands.development_commands.subprocess.run")
-    def test_frozen_config_is_piped_to_compose(self, mock_run):
+    def test_frozen_config_is_piped_to_compose(self, mock_run, monkeypatch):
         """The startup consumes the model the last resolution checked."""
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = Mock(returncode=0)
 
         _run_docker_compose_up(
@@ -1150,6 +1161,28 @@ class TestUpCommandExtended:
             "-d",
         ]
         assert mock_run.call_args.kwargs["input"] == '{"name": "app"}'
+        assert mock_run.call_args.kwargs["env"]["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    @patch("quickscale_cli.commands.development_commands.subprocess.run")
+    def test_frozen_launch_strips_dotenv_selectors(self, mock_run):
+        """A frozen model cannot tell a disabled service from a removed one."""
+        mock_run.return_value = Mock(returncode=0)
+
+        _run_docker_compose_up(
+            ["docker", "compose"],
+            False,
+            False,
+            environment={
+                "COMPOSE_REMOVE_ORPHANS": "1",
+                "COMPOSE_ENV_FILES": ".env",
+            },
+            config_json='{"name": "app"}',
+        )
+
+        environment = mock_run.call_args.kwargs["env"]
+        assert "COMPOSE_REMOVE_ORPHANS" not in environment
+        assert "COMPOSE_ENV_FILES" not in environment
+        assert environment["COMPOSE_DISABLE_ENV_FILE"] == "1"
 
     def test_up_launches_from_the_checked_compose_model(self):
         identity = ComposeIdentity(
@@ -1545,10 +1578,16 @@ class TestInspectionWithoutImageInputs:
 
     def test_down_works_without_readable_image_inputs(self, tmp_path, monkeypatch):
         """Teardown needs the Compose project, not the image build inputs."""
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.delenv("QS_BACKEND_IMAGE", raising=False)
+        monkeypatch.delenv("QS_BACKEND_IMAGE_DIGEST", raising=False)
+        monkeypatch.setenv("COMPOSE_REMOVE_ORPHANS", "1")
         (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
         monkeypatch.chdir(tmp_path)
         self._unreadable_image_inputs(monkeypatch)
-        identity = ComposeIdentity("app", tmp_path, {})
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
 
         with (
             patch(
@@ -1577,18 +1616,59 @@ class TestInspectionWithoutImageInputs:
             "compose",
             "--project-name",
             "app",
+            "-f",
+            "-",
             "down",
-            "--remove-orphans",
         ]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
         environment = mock_run.call_args.kwargs["env"]
         assert environment["QS_RESOURCE_PREFIX"] == tmp_path.name
         assert "QS_BACKEND_IMAGE" not in environment
+        assert "COMPOSE_REMOVE_ORPHANS" not in environment
+
+    def test_down_preserves_an_inherited_image_override(self, tmp_path, monkeypatch):
+        """An operator-supplied image value survives the inspection fallback."""
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.setenv("QS_BACKEND_IMAGE", "operator-image")
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 0, result.output
+        environment = mock_run.call_args.kwargs["env"]
+        assert environment["QS_BACKEND_IMAGE"] == "operator-image"
 
     def test_logs_works_without_readable_image_inputs(self, tmp_path, monkeypatch):
         (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
         monkeypatch.chdir(tmp_path)
         self._unreadable_image_inputs(monkeypatch)
-        identity = ComposeIdentity("app", tmp_path, {})
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
 
         with (
             patch(
@@ -1624,7 +1704,9 @@ class TestInspectionWithoutImageInputs:
         (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
         monkeypatch.chdir(tmp_path)
         self._unreadable_image_inputs(monkeypatch)
-        identity = ComposeIdentity("app", tmp_path, {})
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
 
         with (
             patch(
@@ -1750,8 +1832,7 @@ class TestInspectionWithoutImageInputs:
     )
     def test_down_refuses_a_dotenv_project_name_override(self, tmp_path, monkeypatch):
         """A dotenv project name that interpolates the image digest is unproven."""
-        monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
-        monkeypatch.delenv("COMPOSE_FILE", raising=False)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
         (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
         (tmp_path / ".env").write_text(
             "COMPOSE_PROJECT_NAME=${QS_BACKEND_IMAGE_DIGEST:-app}\n"
@@ -1792,8 +1873,7 @@ class TestInspectionWithoutImageInputs:
     )
     def test_down_accepts_a_literal_dotenv_project_name(self, tmp_path, monkeypatch):
         """A literal dotenv name is independent of the unreadable image inputs."""
-        monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
-        monkeypatch.delenv("COMPOSE_FILE", raising=False)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
         (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
         (tmp_path / ".env").write_text("COMPOSE_PROJECT_NAME=app\n")
         monkeypatch.chdir(tmp_path)
@@ -1896,7 +1976,14 @@ class TestInspectionWithoutImageInputs:
         (tmp_path / "docker-compose.yml").write_text("services: {}\n")
         monkeypatch.chdir(tmp_path)
         self._unreadable_image_inputs(monkeypatch)
-        identity = ComposeIdentity(tmp_path.name, tmp_path, {})
+        identity = ComposeIdentity(
+            tmp_path.name,
+            tmp_path,
+            {},
+            {},
+            "",
+            f'{{"name": "{tmp_path.name}", "services": {{}}}}',
+        )
 
         with (
             patch(
@@ -1925,9 +2012,11 @@ class TestInspectionWithoutImageInputs:
             "compose",
             "--project-name",
             tmp_path.name,
+            "-f",
+            "-",
             "down",
-            "--remove-orphans",
         ]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
 
     def test_up_still_requires_readable_image_inputs(self, tmp_path, monkeypatch):
         """Starting or rebuilding a stack still needs its image inputs."""

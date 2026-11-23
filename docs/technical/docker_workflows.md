@@ -116,6 +116,12 @@ quickscale up --build
 quickscale up --build --no-cache
 ```
 
+The frozen startup described under "Compose inputs changed after the volume
+check" also applies to a manual `quickscale up`: the project `.env` is disabled
+for that launch, so a launch-only setting Compose does not serialize in its
+`config` output (for example `DOCKER_DEFAULT_PLATFORM`) must come from the
+process environment.
+
 ### Stopping Services
 
 ```bash
@@ -278,10 +284,19 @@ lsof -i :8000
 resolves the effective Compose model once, checks the project's existing volumes
 against it, and starts the backend and container migration only while that same
 model still resolves. Editing the Compose file, the project `.env`, or a file it
-includes between the check and startup produces this refusal.
+includes so that the effective Compose model changes between the check and
+startup produces this refusal.
 
 **Solution**: Re-run `quickscale apply` without changing the Compose inputs. An
 established project's stack re-uses its existing volumes and skips the census.
+See [Starting Services Manually](#starting-services-manually) for the same
+frozen-launch rule on a manual `quickscale up`.
+
+The frozen startup disables the project `.env` so a late edit cannot change the
+launched model. A launch-only setting Compose does not serialize in its
+`config` output (for example `DOCKER_DEFAULT_PLATFORM`) must come from the
+process environment; a value set only in `.env` is outside the frozen startup's
+checked contract.
 
 ---
 

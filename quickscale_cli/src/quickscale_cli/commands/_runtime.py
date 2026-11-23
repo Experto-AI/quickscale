@@ -135,8 +135,8 @@ def _run_migrations_in_docker_impl(
 
     When the volume census resolved a model, migrations may run only while
     that exact model still resolves.  The child CLI receives the census
-    digest and project name so its own resolution validates the same model
-    again.
+    digest and the checked interpolation values, resolves the model again,
+    and validates the digest before it addresses a container.
     """
     if compose_fingerprint is not None:
         current_identity = _docker_utils.resolve_compose_identity(
@@ -236,8 +236,9 @@ def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
 class StaleVolumePreflight:
     """Result of the pre-start volume census.
 
-    ``identity`` and ``fingerprint`` are carried into the child ``up`` launch
-    so the checked Compose model, not a fresh re-read, starts the stack.
+    The census and the child share one checked model: the fingerprint crosses
+    the child boundary, the child re-resolves and validates it, and the frozen
+    launch pins the resolved project name with its flag.
     """
 
     safe: bool
