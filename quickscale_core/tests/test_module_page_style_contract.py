@@ -630,6 +630,7 @@ def test_generated_shell_renders_through_the_kit() -> None:
 
     assert "{% load static qs_ui %}" in shell
     for tag in (
+        "{% qs_page_metadata %}",
         "{% qs_header %}",
         "{% qs_main %}",
         "{% qs_messages %}",

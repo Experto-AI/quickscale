@@ -25,8 +25,8 @@ def installed_modules(request: HttpRequest) -> dict[str, Any]:
     """Provide installed module context for server-rendered pages.
 
     ``modules`` carries the route-derived URLs the shared kit pages link
-    (billing today); ``enabled_modules`` is the installed-and-enabled module
-    name list the dashboard, settings page and browser checks read.
+    (billing and auth today); ``enabled_modules`` is the installed-and-enabled
+    module name list the dashboard, settings page and browser checks read.
     """
     enabled = seam_module_flags(django_settings)
     return {

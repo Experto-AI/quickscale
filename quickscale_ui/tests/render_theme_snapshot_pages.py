@@ -144,6 +144,16 @@ def _fixture_context(social: str | None = None) -> dict[str, object]:
     context: dict[str, object] = {
         "project_name": SNAPSHOT_PROJECT_SLUG,
         "enabled_modules": list(SNAPSHOT_MODULES),
+        "modules": {
+            "auth": {
+                "login": "/accounts/login/",
+                "signup": "/accounts/signup/",
+                "profile": "/accounts/profile/",
+                "password_change": "/accounts/password/change/",
+                "password_reset": "/accounts/password/reset/",
+                "account_delete": "/accounts/account/delete/",
+            }
+        },
         "messages": [],
         "settings": types.SimpleNamespace(
             DEBUG=False,

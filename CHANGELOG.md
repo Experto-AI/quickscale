@@ -43,6 +43,16 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     dashboard, profile, settings and module pages as Django templates on the QuickScale UI kit;
     the React shell, its client seam and page tests are gone, and analytics loads as a static
     build-time module from `base.html`.
+  - **The starter Profile follows the installed Auth routes.** A fresh `showcase_react` project's
+    Profile page renders each account card only while the Auth module is enabled and its named
+    route resolves, so a project without Auth shows no `/accounts/` destinations; an existing
+    project adopts the template through one manual contract step.
+  - **The starter landing page carries an explicit metadata classification.** A fresh
+    `showcase_react` project's shell enforces one kit-owned page-metadata policy: the landing page
+    is public and supplies a `seo` object, the profile and settings pages and every unclassified
+    page without usable metadata render `noindex`, and a public page that omits metadata fails
+    instead of emitting an indexable title-only document; an existing project adopts the shell
+    and views through one manual contract step.
   - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
     `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
     page loads its own island entry through django-vite so a page without an island requests no
@@ -173,9 +183,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     name.
   - **Public pages carry SEO metadata and sitemaps.** The generated `templates/base.html` renders a
     page's `seo` context through `{% qs_head %}` (title, description, Open Graph, canonical and
-    optional JSON-LD), while a page without one keeps its plain title; blog and listings views pass
-    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page,
-    and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+    optional JSON-LD), while a page that supplies neither a classification nor a usable `seo`
+    object renders the shell's explicit `noindex` classification; blog and listings views pass
+    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered
+    page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
   - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
     published returns 404, a previously published one returns 410 Gone, and a renamed slug
     permanently redirects to the object's current URL.
@@ -784,6 +795,20 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     fresh candidate in `dist/`, and `test`/`prod`/`full` either build that candidate or consume an
     explicitly supplied `--manifest`/`--dist-dir` pair, smoke its exact files, and upload only the
     manifest-listed wheel and sdist per distribution; a changed or stale artifact is refused.
+  - **Publication reconciles the indexed bytes.** After a PyPI upload, the release gate compares
+    every verified candidate filename and SHA-256 with the index before the GitHub Release is
+    created, including a file an earlier attempt already uploaded; a differing digest fails, and a
+    transient index error uses the same bounded retry budget as a slow index.
+  - **Production promotion follows a verified TestPyPI stage.** The tag publish path uploads the
+    one verified release candidate to TestPyPI, then promotes it to PyPI only after an unprivileged
+    job confirms every candidate filename and SHA-256 there; a failed staging upload, a changed
+    file or missing index evidence stops the promotion, while manual production-only publication
+    keeps its exact-file check and operator approval.
+  - **Release-candidate package and generated-install coverage is recorded against the shared
+    manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
+    the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
+    pins and complete mapped output set of a generation from the installed candidate; the resolved
+    lockfile remains the normal generation path and is excluded from the offline probe.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

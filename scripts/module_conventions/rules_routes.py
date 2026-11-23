@@ -215,9 +215,6 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ("generator/templates/templates/404.html.j2", "billing"): (
         "the 404 hint tests the requested path against the module's mount; it declares no route"
     ),
-    ("generator/templates/themes/showcase_react/templates/profile.html.j2", "auth"): (
-        "the theme's project-owned profile hub links the auth module's public account paths"
-    ),
     ("generator/templates/tests/test_performance_budgets.py.j2", "auth"): (
         "the generated performance-budget suite requests the documented "
         "public page; it declares no route"

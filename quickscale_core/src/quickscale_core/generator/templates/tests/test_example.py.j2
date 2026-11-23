@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.template import TemplateSyntaxError
 from django.test import RequestFactory, override_settings
 
 from {{ package_name }} import views
@@ -77,12 +78,23 @@ class TestProjectSurface:
         response = client.get("/")
         assert response.status_code == 200
         assert "dashboard.html" in [template.name for template in response.templates]
+        assert b"<title>Welcome to {{ project_name }}</title>" in response.content
+        assert b'name="description"' in response.content
+        assert b'rel="canonical"' in response.content
+        assert b'name="robots" content="noindex"' not in response.content
+
+    def test_home_page_requires_its_metadata(self, client, monkeypatch):
+        """A public landing route without SEO fails instead of guessing."""
+        monkeypatch.setattr(views, "build_seo", lambda *args, **kwargs: None)
+        with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+            client.get("/")
 
     def test_settings_page_renders(self, client):
         """The settings route serves its Django template."""
         response = client.get("/settings/")
         assert response.status_code == 200
         assert "settings.html" in [template.name for template in response.templates]
+        assert b'name="robots" content="noindex"' in response.content
 
     @override_settings(DEBUG=False)
     def test_unknown_url_returns_404(self, client):
@@ -117,3 +129,4 @@ class TestProjectSurface:
         response = client.get("/profile/")
         assert response.status_code == 200
         assert "profile.html" in [template.name for template in response.templates]
+        assert b'name="robots" content="noindex"' in response.content
