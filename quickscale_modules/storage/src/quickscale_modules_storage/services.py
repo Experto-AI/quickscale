@@ -57,6 +57,7 @@ __all__ = [
     "detect_image_format",
     "image_extension_for_format",
     "is_enabled",
+    "join_media_url",
     "list_s3_compatible_media_inventory",
     "make_cache_friendly_name",
     "media_owner_identifier",
@@ -75,14 +76,32 @@ def build_public_media_url(
 ) -> str:
     """Build a public media URL from one of storage's stored references.
 
-    Rule 3: the canonical public base and the media URL prefix come from
-    storage's own declared settings, so a caller never reads them.
+    Rule 3: the canonical public base and the media URL prefix come from the
+    applied storage settings, so a caller never reads them.  The adapter
+    projects Django's effective ``MEDIA_URL`` path and the neutral
+    ``MEDIA_URL_SUFFIX`` separately, so a runtime media path stays authoritative
+    while the authored query and fragment survive the joined key.
     """
     return _build_public_media_url(
         stored_reference,
         request=request,
         public_base_url=str(settings.QS_STORAGE_PUBLIC_BASE_URL),
         media_url=str(settings.MEDIA_URL),
+        media_url_suffix=str(settings.MEDIA_URL_SUFFIX),
+    )
+
+
+def join_media_url(stored_reference: str) -> str:
+    """Join a stored key into the effective media URL, before any suffix.
+
+    Rule 4: the public helper another module uses for its own switched-off
+    fallback.  It reads storage's applied settings and never asks whether
+    storage is enabled.
+    """
+    return _build_public_media_url(
+        stored_reference,
+        media_url=str(settings.MEDIA_URL),
+        media_url_suffix=str(settings.MEDIA_URL_SUFFIX),
     )
 
 

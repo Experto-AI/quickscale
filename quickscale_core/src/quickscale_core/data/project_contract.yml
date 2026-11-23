@@ -1362,6 +1362,94 @@ steps:
       - "Compare and manually adopt the current <package>/settings/base.py: keep the policy in `CSP_POLICY` and assign `SECURE_CSP = CSP_POLICY`, so `local.py` can capture it before clearing enforcement."
       - "Compare and manually adopt the current <package>/settings/local.py: set `SECURE_CSP_REPORT_ONLY = CSP_POLICY` and `SECURE_CSP = {}` under `DEBUG`. This avoids mypy's used-before-def on the reassigned `SECURE_CSP` name while keeping the Vite dev server report-only."
 
+  - id: sa496-media-csp-origin
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/base.py"
+          contains: "media_csp_img_sources("
+        - path: "{package}/settings/base.py"
+          contains: 'public_media_url=globals().get("PUBLIC_MEDIA_URL", "")'
+        - path: "{package}/settings/base.py"
+          contains: '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS]'
+    minimum: "0.90.0"
+    title: "Allow the configured public media origin in the image policy"
+    adoption_steps:
+      - "Compare and manually adopt the current <package>/settings/base.py: import `media_csp_img_sources` from `quickscale_core.runtime.settings`, define `MEDIA_CSP_ORIGINS = media_csp_img_sources(media_url=MEDIA_URL, public_media_url=globals().get(\"PUBLIC_MEDIA_URL\", \"\"))` after `globals().update(MODULE_SETTINGS)`, and spread `*MEDIA_CSP_ORIGINS` into the enforcing `SECURE_CSP` `img-src` beside `'self'` and `data:`. The helper reduces the configured public media base and an absolute `MEDIA_URL` to their exact scheme, host and port, so documented cloud-backed images load without a wildcard; a relative media URL contributes no cross-origin source and keeps local delivery same-origin; an invalid absolute `MEDIA_URL` fallback is ignored rather than blocking startup. The cloud public base must use an exact DNS hostname and a port between 1 and 65535, and the storage builder joins object keys into the base path before any query or fragment. Keep the policy enforcing in the base settings and the report-only alias in `local.py` unchanged."
+      - "Update the `quickscale-core` lockstep pin so the helper is installed, and adopt the sibling `sa496-storage-public-media-url` step when storage is installed so its public base is projected as the neutral `PUBLIC_MEDIA_URL`. Then run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step once the base settings carry both the helper call and its `img-src` use. A project that currently assigns a CDN `MEDIA_URL` in `production.py` moves that value to `quickscale.yml`'s `modules.storage.public_base_url` (required for S3 and R2) and removes the late override: the enforcing policy is built in `base.py` before `production.py` runs, so a late override cannot update it. An absolute `modules.storage.media_url` is the local fallback only, not a substitute for the cloud public base. A project that keeps the previous same-origin `img-src` reports its cloud-backed images as CSP violations; allow the configured public origin rather than adding a wildcard or every bucket host by hand."
+
+  - id: sa496-storage-public-media-url
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/module.yml"
+          contains: "required for the s3 and r2 backends"
+        - path: "modules/storage/src/quickscale_modules_storage/adapter.py"
+          contains: 'settings["PUBLIC_MEDIA_URL"] ='
+        - path: "modules/storage/src/quickscale_modules_storage/markdownx_urls.py"
+          contains: "return build_public_media_url(saved_name)"
+        - path: "{package}/settings/modules.py"
+          contains: "PUBLIC_MEDIA_URL"
+    minimum: "0.90.0"
+    title: "Adopt the neutral public media base setting"
+    adoption_steps:
+      - "Update the embedded storage module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: its adapter projects the configured `public_base_url` as the neutral `PUBLIC_MEDIA_URL` in the managed `<package>/settings/modules.py`, so the generated base settings' enforcing image policy can allow that exact origin without naming a module setting. A project without storage does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once `settings/modules.py` carries `PUBLIC_MEDIA_URL`, then confirm a cloud-backed image loads without a CSP violation and an unrelated origin is still blocked. An IPv6 literal public media host, a wildcard, an empty DNS label or an out-of-range port is refused at config validation and settings startup because browsers cannot express it as a CSP host source; use an exact DNS hostname and a port between 1 and 65535."
+
+  - id: sa496b-storage-media-query-fragment
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/_public_url.py"
+          contains: "def _join_media_reference"
+        - path: "modules/storage/src/quickscale_modules_storage/_helpers.py"
+          contains: "from quickscale_modules_storage._public_url import build_public_media_url"
+        - path: "modules/storage/src/quickscale_modules_storage/adapter.py"
+          contains: 'settings["MEDIA_URL_SUFFIX"] ='
+        - path: "modules/storage/src/quickscale_modules_storage/services.py"
+          contains: "MEDIA_URL_SUFFIX"
+        - path: "{package}/settings/modules.py"
+          contains: "MEDIA_URL_SUFFIX"
+    minimum: "0.90.0"
+    title: "Keep query and fragment text in public media URLs"
+    adoption_steps:
+      - "Update the embedded storage module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: the public media builder lives in `_public_url.py` and appends a missing trailing slash to the base's path before any query or fragment, so a base such as `https://cdn.example.com/media?build=1#release` keeps its query and fragment on every built asset URL on both the public-base and absolute-`MEDIA_URL` paths. The adapter projects Django's `MEDIA_URL` as the slash-terminated path base, because Django requires the setting to end in `/`, and keeps the authored query and fragment in the neutral `MEDIA_URL_SUFFIX` setting the public URL service appends after the joined key. A project without storage does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once `settings/modules.py` carries `MEDIA_URL_SUFFIX`, then confirm a media URL built from a base with a query or fragment keeps both after the joined object key and `manage.py check` still passes."
+
+  - id: sa496c-listings-media-fallback
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/_storage.py"
+          contains: "join_media_url"
+        - path: "modules/listings/src/quickscale_modules_listings/models.py"
+          contains: 'quote(str(self.featured_image.name), safe="/")'
+    minimum: "0.90.0"
+    title: "Keep listings media paths encoded through the switched-off fallback"
+    adoption_steps:
+      - "Update the embedded listings module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: its featured-image URL percent-encodes the raw stored key, so a legacy name containing a space or a delimiter stays part of the path, and its switched-off fallback joins the key through storage's public join service before any query or fragment. A project without listings does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once the module carries both changes, then confirm a legacy featured-image name renders as its encoded path and a fallback base keeps its query and fragment."
+
+  - id: sa496-listings-public-media-url
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/models.py"
+          contains: "def get_featured_image_url"
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "listing.get_featured_image_url"
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_detail.html"
+          contains: "listing.get_featured_image_url"
+    minimum: "0.90.0"
+    title: "Adopt the public listing image URL"
+    adoption_steps:
+      - "Update the embedded listings module (`quickscale update`, or `quickscale apply` when it is not embedded) from a clean tree: its featured image URLs resolve through storage's public media service, so a configured public media base is the URL the generated enforcing CSP allows. A local or switched-off storage keeps the project's `MEDIA_URL` delivery, and a project without listings does not need this step."
+      - "Run `quickscale apply` or `quickscale update` to record the step once the listing model and both listing templates carry the public URL, then confirm a rendered listing image loads under enforcement and an unrelated origin stays blocked."
+
   - id: sa379b-generated-playwright-checks
     class: informational
     minimum: "0.90.0"
@@ -2121,3 +2209,39 @@ steps:
     title: "Adopt the qualified readiness cache-configuration wording"
     adoption_steps:
       - "Compare and manually adopt the current `<package>/urls.py` readiness docstring and `OPERATIONS.md` probes section: both tabulate the `503` cases and name the cache-configuration errors that fail the request instead of reporting ready. This is a wording-only step; the behavior is adopted through `sa495-readiness-cache-bootstrap`."
+
+  - id: core-restore-diagnostic-withholding
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the raw restore diagnostic withholding helper"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` re-exports `redact_addresses`, `mark_safe_restore_detail`, `safe_restore_detail`, `BackupLookupError`, `safe_backup_failure_message`, `safe_restore_failure_message` and `SAFE_DR_ERROR_MARKER` from the runtime facade, and the DR engine's safe-failure module owns the classification. A restore surface renders only a QuickScale-authored stage, preflight, lookup, tooling or lease message; any other exception becomes a fixed withheld message. A saved-report source identity, and a retained report's label, is rendered only when every component is a plain token; any other value is withheld whole, because a URL redactor stops at a libpq apostrophe password. A system check keeps verified model or field object labels and its check id; its reason and hint stay in the read-only check output. A stored attempt detail carries the safe-format marker only when the current code wrote it, and the reconciliation report withholds an unmarked detail whole. The routed CLI accepts only the bridge's marked safe failure frame and withholds unmarked or malformed child output whole. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed; the embedded backups update is the manual step `backups-restore-diagnostic-withholding-v2`."
+
+  - id: backups-restore-diagnostic-withholding-v2
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "raise CommandError(safe_restore_failure_message(exc)) from None"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_dr_adapter_call.py"
+          contains: "SAFE_DR_ERROR_MARKER"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_dr_adapter_call.py"
+          contains: "safe_backup_failure_message"
+    minimum: "0.90.0"
+    title: "Adopt the backups restore failure withholding"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: the guarded restore command classifies the failure before it records `restore_error` and raises the operator-facing `CommandError`. Only a QuickScale-authored stage, preflight, lookup, tooling or lease message is shown; any other exception becomes the fixed `Restore failed; raw diagnostics are withheld` message. The saved-report bridge scopes the restore classifier to restore adapters, classifies other authored refusals with `safe_backup_failure_message`, and prefixes its failure with `SAFE_DR_ERROR_MARKER`; the routed CLI withholds any unmarked child output whole. Both boundaries raise `from None` so the raw exception chain cannot echo an unredacted restored row value. The check reads both shipped command boundaries, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: orgs-reconcile-diagnostic-withholding-v2
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/management/commands/quickscale_orgs_reconcile_restore.py"
+      contains: "safe_restore_detail(attempt.detail)"
+    minimum: "0.90.0"
+    title: "Adopt the reconciliation report withholding"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the read-only reconciliation report prints a stored attempt detail only when the current code marked it as a safe restore-failure detail; any other detail is withheld whole with a fixed notice, so an attempt recorded by an earlier build cannot expose a restored row value. The check reads the shipped report; no project-side file edit is needed."

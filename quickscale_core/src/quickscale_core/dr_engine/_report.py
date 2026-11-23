@@ -14,6 +14,7 @@ from typing import Any
 
 
 import quickscale_core.dr_engine.primitives as _primitives
+from quickscale_core.dr_engine._safe_failures import safe_report_label
 import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.verification as _verification
@@ -81,9 +82,11 @@ def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]
     identity with the restored artifact's and unions the matching captured
     purge histories, so restoring an older point keeps purges recorded only in
     newer reports.  A retained report that cannot supply readable metadata
-    refuses the restore: a partial catalog could omit a recorded purge.  A
-    pending or failed capture without a dump is not a report; a ready snapshot
-    without its authoritative dump refuses.
+    refuses the restore: a partial catalog could omit a recorded purge.  The
+    refusal keeps the restore blocked and escalates; it never tells the
+    operator to remove a retained record whose purge evidence cannot be
+    recovered.  A pending or failed capture without a dump is not a report; a
+    ready snapshot without its authoritative dump refuses.
     """
     reports: list[tuple[str, dict[str, Any]]] = []
     for snapshot in _persistence.iter_retained_snapshots():
@@ -94,15 +97,19 @@ def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]
         if artifact is None:
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' has no authoritative database dump; repair or "
-                "remove the retained record before restoring."
+                f"{safe_report_label(label)} has no authoritative database "
+                "dump; recover or corroborate the retained record's purge "
+                "evidence before restoring, or keep the restore blocked and "
+                "escalate."
             )
         metadata = getattr(artifact, "metadata_json", None)
         if not isinstance(metadata, dict):
             raise BackupRestoreBlocked(
                 "Restore blocked because retained snapshot report "
-                f"'{label}' records unreadable capture metadata; repair or "
-                "remove the retained record before restoring."
+                f"{safe_report_label(label)} records unreadable capture "
+                "metadata; recover or corroborate the retained record's purge "
+                "evidence before restoring, or keep the restore blocked and "
+                "escalate."
             )
         reports.append((label, metadata))
     return tuple(reports)

@@ -8,7 +8,10 @@ from pathlib import Path
 
 import click
 
-from quickscale_cli.utils.docker_utils import find_stale_project_volumes
+from quickscale_cli.utils.docker_utils import (
+    ComposeIdentity,
+    find_stale_project_volumes,
+)
 
 
 def _handle_up_error(error: subprocess.CalledProcessError) -> None:
@@ -69,42 +72,75 @@ def _is_inconsistent_migration_history(error: subprocess.CalledProcessError) -> 
     return "InconsistentMigrationHistory" in output
 
 
-def _show_inconsistent_migration_history_help() -> None:
+def _show_inconsistent_migration_history_help(
+    identity: ComposeIdentity | None = None,
+) -> None:
     """Explain the leftover-volume cause of an inconsistent migration history.
 
-    Compose names volumes after the project directory, so a project reusing an
-    earlier project's directory name attaches to that project's database.  Its
-    recorded migration history predates the modules embedded now (a swapped
-    ``AUTH_USER_MODEL`` in particular), and Django refuses to continue.
+    Compose names volumes after its effective project name, so a project that
+    resolves to an earlier project's namespace attaches to that project's
+    database.  Its recorded migration history predates the modules embedded
+    now (a swapped ``AUTH_USER_MODEL`` in particular), and Django refuses to
+    continue.
     """
 
-    stale_volumes = find_stale_project_volumes(Path.cwd())
+    stale_volumes = find_stale_project_volumes(Path.cwd(), identity=identity)
     click.echo(
         "\n💡 This usually means the database predates the modules embedded in "
         "this project.\n"
-        "   Docker volumes are named after the project directory, so a new "
-        "project reuses\n"
-        "   the database of any earlier project with the same name.",
+        "   Docker volumes are named after the effective Compose project "
+        "namespace\n"
+        "   (the directory name by default), so a new project reuses the "
+        "database of\n"
+        "   any earlier project with the same namespace.",
         err=True,
     )
+    if stale_volumes is None:
+        click.echo(
+            "\n   Could not inspect this project's Docker volumes, so no removal "
+            "target is assumed.\n"
+            "   After Docker is available, run 'quickscale down --volumes'; it "
+            "removes only\n   volumes whose Compose project, logical key and "
+            "physical name are proven.",
+            err=True,
+        )
+        return
     if stale_volumes:
-        click.echo("\n   Volumes currently attached to this project:", err=True)
-        for volume in stale_volumes:
-            click.echo(f"     • {volume}", err=True)
+        click.echo(
+            "\n   Volumes currently attached to this project's Compose namespace:",
+            err=True,
+        )
+        for _logical_key, physical_name in stale_volumes:
+            click.echo(f"     • {physical_name}", err=True)
+        click.echo(
+            "\n   To start from a clean database (destroys its contents):\n"
+            "     quickscale down --volumes\n"
+            "     quickscale up\n"
+            "\n   The command re-resolves the project at execution time and removes\n"
+            "   every volume it can prove; the list above is a snapshot from this\n"
+            "   failure.",
+            err=True,
+        )
+    else:
+        click.echo(
+            "\n   No volumes are currently attached to this project's Compose "
+            "namespace.\n"
+            "   If you need to clear the database, run 'quickscale down --volumes'\n"
+            "   and then 'quickscale up'.",
+            err=True,
+        )
     click.echo(
-        "\n   To start from a clean database (destroys its contents):\n"
-        "     quickscale down\n"
-        "     docker volume rm "
-        + (" ".join(stale_volumes) if stale_volumes else "<project>_postgres_data")
-        + "\n"
-        "     quickscale up\n"
         "\n   To keep the data instead, inspect it with 'quickscale logs backend' "
         "and reconcile\n   the migration history manually.",
         err=True,
     )
 
 
-def _handle_up_process_error(error: subprocess.CalledProcessError) -> None:
+def _handle_up_process_error(
+    error: subprocess.CalledProcessError,
+    *,
+    identity: ComposeIdentity | None = None,
+) -> None:
     """Report a failed post-start action or Compose invocation."""
     if _command_contains(error, "manage.py", "migrate"):
         click.secho(
@@ -115,7 +151,7 @@ def _handle_up_process_error(error: subprocess.CalledProcessError) -> None:
         if error.stderr:
             click.echo(f"\nError output:\n{error.stderr}", err=True)
         if _is_inconsistent_migration_history(error):
-            _show_inconsistent_migration_history_help()
+            _show_inconsistent_migration_history_help(identity=identity)
         else:
             click.echo(
                 "💡 Tip: Run 'quickscale manage migrate' and inspect logs with 'quickscale logs backend'",

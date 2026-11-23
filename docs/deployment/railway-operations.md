@@ -341,6 +341,7 @@ quickscale dr execute \
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, and a `manual_required` surface remains a reported follow-up; a receipt error reports failure without printing the aggregated report, and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`
 
 ### Media and env-var expectations
@@ -375,6 +376,24 @@ Before the window, name two people in the change record:
 Record the target service and environment, the source database name, the artifact ID, filename
 and SHA-256, the snapshot ID, the capture time, the validation result, the rollback point, and
 the maintenance start and end. A restore without a named rollback owner is not an M5 restore.
+
+A restore also brings back account data as held in the selected restore artifact. This is the
+account state of the artifact selected for the restore, separately from the fallback rollback
+point recorded above. Account deletion or anonymization completed after that artifact's recovery
+point is not replayed, so the restored database carries those accounts as the backup captured
+them; record that consequence when the rollback owner accepts the selected artifact's recovery
+point. Every recorded organization purge is still replayed. Keep account identifiers out of the
+maintenance record, command transcripts and change tickets: record the recovery point, artifact
+and organization-level effects, never an account's email address, username or display name.
+QuickScale withholds raw `pg_dump`/`pg_restore` child diagnostics from operator output and
+persisted records; it renders only a QuickScale-authored stage, preflight, lookup, tooling or
+lease message, and any other exception becomes a fixed withheld message. The post-restore system
+check keeps each check's verified object label and id; its reason and hint stay in the
+read-only check output. A stored attempt detail carries a safe-format marker only when the current code
+wrote it, and the read-only reconciliation report withholds an unmarked or older detail whole.
+The routed CLI accepts only the bridge's marked safe failure and withholds unmarked child output
+whole. Run the report for the safe stage and never paste raw child output into the record. See the
+[DR policy](../technical/decisions.md#backup-artifact-format-f5--m10).
 
 ### Before the window: prove the rollback point
 
@@ -624,6 +643,13 @@ cross-database history can prevent `--clear` while the report still authorizes a
 `Next step: retry ...`, `Safe to clear: yes` or `Keep the deploy blocked and escalate`, and never
 treat a clear-only blocker as a retry authorization without that named next step.
 
+The report and the command show the safe stage, exit status and target; they do not carry a raw
+attempt detail. For the diagnosis, read the failed step's own evidence on the same target:
+the PostgreSQL server log for a `pg_restore` or migration child, `python manage.py showmigrations`
+and `python manage.py makemigrations --check --dry-run` for a forward-migration failure, and
+`python manage.py check` for a system-check failure. Those reads diagnose the failure; they do
+not authorize a retry, and the report's named next action remains the only authorization.
+
 If the command reports that the database was replaced but the restore did not finalize — for
 example the database restore completed but purge replay or the forward migration failed — the
 marker remains set. Keep traffic off and read the reconciliation report; a retry is admitted only
@@ -686,8 +712,10 @@ reconciliation report says `Replay marker: none`; `python manage.py check` passe
 already ran, so do not rerun it. For a row-backed restore, finalization is proved by the
 no-marker report, the retired attempt evidence and the recorded artifact. For a saved-report
 restore, use the no-marker report, the retired attempt evidence and the same invocation's exact
-`Post-restore system check failed for target <identity>: ...` diagnostic, carried directly or
-in the routed report's database error. That diagnostic is emitted after the restore returned and
+`Post-restore system check failed for target <identity>.` diagnostic, followed by its
+`<object>: (<check id>) see the documented read-only check output for the reason.` lines; an
+unbound field has no verified object label, so its line starts with `(<check id>)` instead. The
+diagnostic is carried directly or in the routed report's database error. That diagnostic is emitted after the restore returned and
 the finalizer cleared, so it proves the database was replaced even though the invocation exited
 nonzero; do not require a `status: completed` result from the failed invocation. A preflight
 refusal or any other error, even one that names the target, is not this evidence; reconcile and

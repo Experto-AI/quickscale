@@ -24,6 +24,7 @@ _DR_EXECUTE_RETRYABLE_STATUSES = {
     "manual_required",
     "partial",
 }
+_DR_EXECUTE_FAILURE_STATUSES = frozenset({"failed", "partial"})
 
 
 def _build_plan_payload(
@@ -173,6 +174,19 @@ def _surface_result_requires_follow_up(surface_payload: dict[str, Any]) -> bool:
     return (
         str(surface_payload.get("status") or "").strip()
         in _DR_EXECUTE_RETRYABLE_STATUSES
+    )
+
+
+def _surface_result_failed(surface_payload: dict[str, Any]) -> bool:
+    """Return whether one executed surface ended in failure or partial failure.
+
+    ``manual_required`` is not a failure: the surface reported a follow-up for
+    the operator rather than a failed execution. ``incomplete`` is synthesized
+    only after an earlier failure in the same run, so the earlier result already
+    carries the failure.
+    """
+    return (
+        str(surface_payload.get("status") or "").strip() in _DR_EXECUTE_FAILURE_STATUSES
     )
 
 

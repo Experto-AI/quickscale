@@ -123,8 +123,13 @@ quickscale up --build --no-cache
 quickscale down
 
 # Stop and remove volumes (⚠️ destroys database!)
-docker compose down -v
+quickscale down --volumes
 ```
+
+`quickscale down --volumes` resolves the effective Compose project and removes
+only volumes whose project, logical-volume and physical-name labels are proven;
+it refuses when that census cannot be read or the identity is unresolved. Raw
+`docker compose down -v` has no such ownership check.
 
 ### Checking Status
 
@@ -237,8 +242,7 @@ quickscale down
 quickscale up --build --no-cache
 
 # Still not working? Nuclear option:
-quickscale down
-docker compose down -v  # ⚠️ Destroys database!
+quickscale down --volumes  # ⚠️ Destroys the proven project volumes
 quickscale up --build
 quickscale manage migrate
 quickscale manage createsuperuser
@@ -326,8 +330,7 @@ quickscale up --build
 quickscale manage migrate
 
 # Or rebuild everything:
-quickscale down
-docker compose down -v  # ⚠️ Destroys database
+quickscale down --volumes  # ⚠️ Destroys the proven project volumes
 quickscale up --build
 quickscale manage migrate
 ```

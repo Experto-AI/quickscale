@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
+      "media-csp-origin": "Regenerated 2026-11-23 \u2014 the generated base settings derive the enforcing image policy's cross-origin sources from the neutral PUBLIC_MEDIA_URL (storage's projected public media base) or an absolute MEDIA_URL through media_csp_img_sources(), and refuse an IPv6 literal the browser cannot express; 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa410": "Regenerated 2026-11-17 \u2014 the generated production settings declare QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY for the durable purge-authority journal (SA410). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa444b": "Regenerated 2026-11-18 \u2014 the generated production settings retire the file purge journal: QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY are refused by the base settings and the database purge history is the sole authority (SA444b). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "compose-frontend-install-retries": "Regenerated 2026-09-25 \u2014 docker-compose.yml frontend startup raises pnpm's fetch retry budget (--config.fetch-retries=5) so a single stalled registry request does not abort the dev install and leave `quickscale up` with a failed-to-start frontend. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
@@ -462,7 +463,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
+      "sha256": "e188d8c0f913272506b5600cd75240a34f92cfea3dcccdc5a470d5a26c7d7469"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -474,7 +475,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
+      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -824,7 +825,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
+      "sha256": "e188d8c0f913272506b5600cd75240a34f92cfea3dcccdc5a470d5a26c7d7469"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -836,7 +837,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
+      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -1190,7 +1191,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "a24d0b98497ec0a8cc29667794d92700e7669aa76d28886d216e7412e84f345e"
+      "sha256": "e188d8c0f913272506b5600cd75240a34f92cfea3dcccdc5a470d5a26c7d7469"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1202,7 +1203,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "6be5c2d674a7265b7363b2529e2b9cf410704192536a36d286f3bd26c4b98584"
+      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
     },
     "testproject/urls.py": {
       "mode": "644",

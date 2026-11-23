@@ -122,6 +122,23 @@ class TestSharedMarkdownxGuard:
         assert response.status_code == 200
         assert "image_code" in response.json()
 
+    def test_staff_upload_returns_the_public_media_url(
+        self, settings, tmp_path
+    ) -> None:
+        """The editor receives the configured public media URL."""
+        settings.MEDIA_ROOT = tmp_path
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.MEDIA_URL = "/media/"
+        client, user = _staff_client_with_user()
+
+        response = _upload(client, "dot.png", _ONE_PIXEL_PNG, "image/png")
+
+        assert response.status_code == 200
+        assert (
+            f"https://cdn.example.com/media/user/{user.pk}/markdownx/uploads/"
+            in response.json()["image_code"]
+        )
+
     def test_staff_upload_key_carries_the_uploader(self, settings, tmp_path) -> None:
         """The stored key starts with the staff uploader's ``user/<id>/`` segment."""
         settings.MEDIA_ROOT = tmp_path

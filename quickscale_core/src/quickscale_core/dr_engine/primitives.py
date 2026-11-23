@@ -19,6 +19,19 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from quickscale_core.dr_engine._errors import (
+    BackupConfigurationError as BackupConfigurationError,
+    BackupError as BackupError,
+)
+from quickscale_core.dr_engine._safe_failures import (
+    RAW_BACKUP_DIAGNOSTIC_WITHHELD_MESSAGE as RAW_BACKUP_DIAGNOSTIC_WITHHELD_MESSAGE,
+    RAW_DIAGNOSTIC_WITHHELD_MESSAGE as RAW_DIAGNOSTIC_WITHHELD_MESSAGE,
+    SAFE_DR_ERROR_MARKER as SAFE_DR_ERROR_MARKER,
+    BackupLookupError as BackupLookupError,
+    BackupStageError as BackupStageError,
+    safe_backup_failure_message as safe_backup_failure_message,
+    safe_restore_failure_message as safe_restore_failure_message,
+)
 from quickscale_core.purge_authority import (
     registered_dump_excluded_tables,
     registered_purge_history_tables,
@@ -75,14 +88,6 @@ _PRIVATE_FILE_MODE: int = 0o600
 # ---------------------------------------------------------------------------
 # Error classes
 # ---------------------------------------------------------------------------
-
-
-class BackupError(Exception):
-    """Base error for backup operations."""
-
-
-class BackupConfigurationError(BackupError):
-    """Raised when backup policy settings are invalid for the requested operation."""
 
 
 _DATABASE_CONNECTION_URL_PATTERN = re.compile(
@@ -180,12 +185,12 @@ def _postgresql_18_client_tooling_guidance() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _missing_executable_backup_error(executable: str) -> BackupError:
+def _missing_executable_backup_error(executable: str) -> BackupConfigurationError:
     """Build a consistent missing-executable error for shell-backed operations."""
     hint = ""
     if executable in {"pg_dump", "pg_restore"}:
         hint = _postgresql_18_client_tooling_guidance()
-    return BackupError(
+    return BackupConfigurationError(
         f"Required executable '{executable}' is not installed in this runtime.{hint}"
     )
 
@@ -211,8 +216,10 @@ def _run_shell_command(
         executable = str(command[0]).strip() if command else "command"
         raise _missing_executable_backup_error(executable) from exc
     if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise BackupError(f"Command failed: {' '.join(command)} :: {stderr}")
+        raise BackupStageError(
+            f"Command failed: {command[0]} (exit {result.returncode}); "
+            "raw diagnostics are withheld."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -264,18 +271,22 @@ def _get_postgresql_tool_version(executable: str) -> str:
     except FileNotFoundError as exc:
         raise _missing_executable_backup_error(executable) from exc
     except OSError as exc:
-        raise BackupError(f"Unable to execute {executable}: {exc}{guidance}") from exc
+        raise BackupConfigurationError(
+            f"Unable to execute {executable}; check the runtime's PostgreSQL "
+            "client installation." + guidance
+        ) from exc
 
     if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise BackupError(
-            f"Unable to determine {executable} version: {stderr}{guidance}"
+        raise BackupConfigurationError(
+            f"Unable to determine the {executable} version; the version probe "
+            "exited nonzero. Check the installed PostgreSQL client tooling." + guidance
         )
 
     output = result.stdout.strip() or result.stderr.strip()
     if not output:
-        raise BackupError(
-            f"Unable to determine {executable} version: command returned no output."
+        raise BackupConfigurationError(
+            f"Unable to determine the {executable} version; the version probe "
+            "returned no output. Check the installed PostgreSQL client tooling."
             + guidance
         )
     return output

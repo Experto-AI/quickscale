@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from django.db import models
@@ -199,6 +200,19 @@ class AbstractListing(TenantModel):
         All listings use the flat route ``/listings/<slug>/`` (D1).
         """
         return reverse("quickscale_listings:listing_detail", kwargs={"slug": self.slug})
+
+    def get_featured_image_url(self) -> str:
+        """Return the public featured image URL through storage's services.
+
+        The stored name is a raw key, so its path is percent-encoded before the
+        URL is built; a delimiter in a legacy name otherwise reads as a query
+        or fragment instead of part of the key.
+        """
+        if not self.featured_image:
+            return ""
+        return _storage.build_public_media_url(
+            quote(str(self.featured_image.name), safe="/")
+        )
 
     def get_seo(self) -> Seo:
         """Return this listing page's SEO context, canonical relative."""

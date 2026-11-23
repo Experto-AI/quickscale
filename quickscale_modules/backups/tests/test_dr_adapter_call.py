@@ -118,10 +118,16 @@ def test_dr_adapter_call_returns_exit_code_one_for_adapter_failure(
             )
 
     assert exc_info.value.code == 1
-    assert (
-        "DR adapter 'capture_snapshot' failed: adapter exploded"
-        in capsys.readouterr().err
+    captured = capsys.readouterr().err
+    marker = "QS_SAFE_DR_ERROR/v1: "
+    assert marker in captured
+    payload = json.loads(captured.split(marker, 1)[1].strip())
+    assert payload["message"] == (
+        "DR adapter 'capture_snapshot' failed: Backup operation failed; raw "
+        "diagnostics are withheld. Run the documented read-only checks for the "
+        "diagnosis."
     )
+    assert "adapter exploded" not in captured
 
 
 # ============================================================================

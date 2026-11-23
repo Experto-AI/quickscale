@@ -37,6 +37,12 @@ if TYPE_CHECKING:
 import quickscale_core.dr_engine._archive_catalog as _archive_catalog
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._cross_database as _cross_database
+from quickscale_core.dr_engine._safe_failures import (
+    SOURCE_IDENTITY_WITHHELD,
+    safe_report_label,
+    safe_report_label_value,
+    safe_source_identity_text,
+)
 from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_manifest_version,
 )
@@ -254,11 +260,10 @@ class _SourceLostWindow:
     def describe(self) -> str:
         """Return the operator-facing boundary phrase."""
         if self.basis == "newest_retained_capture" and self.started_at is not None:
-            label = self.retained_report_label or "unknown"
             return (
                 "the newest retained capture of that source "
                 f"({self.started_at.astimezone(timezone.utc).isoformat()}, "
-                f"snapshot '{label}')"
+                f"snapshot {safe_report_label(self.retained_report_label)})"
             )
         if self.started_at is not None:
             return (
@@ -332,20 +337,30 @@ def _collect_source_lost_restore_warnings(
     """Warn that a lost source's post-window purges cannot be re-applied."""
     if history.source_lost_database is None:
         return ()
-    source_database = history.source_lost_database
+    source_database = safe_source_identity_text(history.source_lost_database)
+    source_label = (
+        f"'{source_database}'"
+        if source_database is not None
+        else f"({SOURCE_IDENTITY_WITHHELD})"
+    )
     details = {
-        "source_database": source_database,
+        "source_database": (
+            source_database if source_database is not None else SOURCE_IDENTITY_WITHHELD
+        ),
         "window_basis": window.basis,
     }
     if window.started_at is not None:
         details["window_start"] = window.started_at.astimezone(timezone.utc).isoformat()
     if window.retained_report_label is not None:
-        details["retained_report"] = window.retained_report_label
+        details["retained_report"] = (
+            safe_report_label_value(window.retained_report_label)
+            or SOURCE_IDENTITY_WITHHELD
+        )
     return (
         RestoreWarning(
             code="source_lost_purges_not_reapplied",
             message=(
-                f"The source database '{source_database}' was acknowledged lost; "
+                f"The source database {source_label} was acknowledged lost; "
                 f"purges completed on it after {window.describe()} cannot be "
                 "re-applied, so verify them before serving the restored database."
             ),
@@ -366,12 +381,18 @@ def _source_lost_restore_record(
     retained_capture = None
     if window.retained_report_label is not None and window.started_at is not None:
         retained_capture = {
-            "snapshot_id": window.retained_report_label,
+            "snapshot_id": (
+                safe_report_label_value(window.retained_report_label)
+                or SOURCE_IDENTITY_WITHHELD
+            ),
             "captured_at": window.started_at.astimezone(timezone.utc).isoformat(),
         }
     return {
         "source_lost_acknowledgement": {
-            "source_database": history.source_lost_database,
+            "source_database": (
+                safe_source_identity_text(history.source_lost_database)
+                or SOURCE_IDENTITY_WITHHELD
+            ),
             "acknowledged_at": restored_at.isoformat(),
             "warning_code": "source_lost_purges_not_reapplied",
             "window_start": (
@@ -519,7 +540,7 @@ def _private_archive_copy(
         shutil.rmtree(directory, ignore_errors=True)
         raise BackupRestoreBlocked(
             "Restore blocked because the archive could not be copied to a "
-            f"stable private path: {exc}"
+            "stable private path; check the archive path and permissions."
         ) from exc
     return replace(restore_source, local_path=copy_path), directory
 
@@ -628,9 +649,9 @@ def _require_forward_restore_target_compatible(
     except Exception as exc:  # noqa: BLE001 - any connection failure must refuse
         raise BackupRestoreBlocked(
             "Restore blocked because the forward-restore target's schema "
-            f"inventory could not be read ({type(exc).__name__}); check the "
-            "target connection, or use a replacement target whose objects the "
-            "archive defines instead of an in-place forward restore."
+            "inventory could not be read; check the target connection, or use a "
+            "replacement target whose objects the archive defines instead of an "
+            "in-place forward restore."
         ) from exc
     issues = _primitives._forward_restore_target_issues(
         archive_objects,
@@ -658,7 +679,7 @@ def _require_restore_client_tooling() -> None:
     )
     tool_major = _primitives._extract_any_major_version(tool_version)
     if tool_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL restore requires PostgreSQL "
             f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"{_primitives._PG_RESTORE_BINARY} tooling, but the installed tool "
@@ -666,11 +687,11 @@ def _require_restore_client_tooling() -> None:
             + _primitives._postgresql_18_client_tooling_guidance()
         )
     if tool_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL restore requires PostgreSQL "
             f"{_primitives._REQUIRED_POSTGRESQL_MAJOR} "
-            f"{_primitives._PG_RESTORE_BINARY} tooling, found '{tool_version}'."
-            + _primitives._postgresql_18_client_tooling_guidance()
+            f"{_primitives._PG_RESTORE_BINARY} tooling, found major version "
+            f"{tool_major}." + _primitives._postgresql_18_client_tooling_guidance()
         )
 
 
@@ -1019,10 +1040,11 @@ def _execute_restore_for_resolved_source(
                         cross_database_history.refresh(),
                     )
                 except BackupRestoreBlocked as exc:
-                    raise _primitives.BackupError(
+                    raise _primitives.BackupStageError(
                         "The database restore completed, but the source database "
-                        f"purge history could not be re-read: {exc}. Retry the "
-                        "restore before serving it."
+                        "purge history could not be re-read. Keep traffic off and "
+                        "run `manage.py quickscale_orgs_reconcile_restore`; retry "
+                        "only when its report names it."
                     ) from exc
             except Exception as exc:
                 # A step after pg_restore failed.  The database may already
@@ -1036,8 +1058,8 @@ def _execute_restore_for_resolved_source(
                         _purge_replay.reapply_recorded_purges(purge_history)
                     except _primitives.BackupError as replay_exc:
                         replay_exc.add_note(
-                            "The post-restore step that raised first was "
-                            f"{type(exc).__name__}: {exc}"
+                            "An earlier post-restore step also failed; its raw "
+                            "diagnostics are withheld."
                         )
                         raise replay_exc from exc
                 raise

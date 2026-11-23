@@ -110,6 +110,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     and carries the SPA runtime seam in a non-executable JSON data block hydrated by
     `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
     projects adopt it as a manual contract step.
+  - **Configured cloud media loads under the enforcing image policy.** A generated project's
+    `img-src` adds the exact origin of the configured public media base or an absolute
+    `MEDIA_URL`, and helper-built media URLs keep the base's query and fragment after the joined
+    object key.
   - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
     project ships Playwright checks that fail when a server-rendered public page's content or links
     depend on JavaScript, when a page raises an uncaught exception or console error, when a
@@ -319,6 +323,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     attempt, a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence
     and the marker, and `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it
     cannot prove rolled back.
+  - **Restore diagnostics withhold untrusted text.** A restore failure, stored attempt detail,
+    saved-report source identity and retained-report label are shown only when QuickScale authored
+    the message or the identity is provably plain; anything else becomes a fixed withheld message
+    or a withheld-identity marker, and a retained record with unreadable evidence keeps the restore
+    blocked and asks the operator to recover or corroborate it rather than delete it.
   - **Purge-journal variables are retired.** Fresh projects declare neither
     `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
     generated settings at startup, and an existing file journal imports once with
@@ -466,6 +475,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.
+  - **Compose teardown and container lookup prove their target.** `quickscale down --volumes`
+    removes only volumes whose Compose project, logical key and physical name still match the
+    inspected model and refuses when that census cannot be proven; `quickscale shell`, `manage`
+    and the post-start Django commands refuse to guess a backend container when Compose identity
+    or its service labels cannot be verified, and one-off `compose run` containers are never
+    treated as a persistent service.
   - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
     `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
     "uncommitted changes" error before the first subtree embed.
@@ -730,6 +745,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
     and when a task audit field, decision source, Deferred table or audit section cites a slug
     absent from every audit index or audit prose.
+  - **A failed DR surface fails the command.** `quickscale dr execute` stores and prints the
+    same aggregated report and reports failure when a selected surface ends `failed` or
+    `partial`, while completed surfaces and intentional skips keep their success status and
+    `manual_required` surfaces remain reported follow-ups.
   - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
     rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
     changes, refuses a retry until the earlier writer is proved stopped and the report authorizes

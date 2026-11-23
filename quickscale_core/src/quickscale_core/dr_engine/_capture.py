@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine._connection as _connection
+from quickscale_core.dr_engine._safe_failures import safe_source_identity_text
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._paths as _paths
@@ -33,6 +34,22 @@ import quickscale_core.dr_engine._lock as _lock
 from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import django
 import shutil
+
+_SAFE_CAPTURE_EXCEPTIONS = (
+    _primitives.BackupStageError,
+    _primitives.BackupConfigurationError,
+    _primitives.BackupLookupError,
+)
+
+
+def _capture_refusal_with_snapshot(
+    snapshot: Any,
+    exc: BaseException,
+    *,
+    stage: str,
+) -> BaseException:
+    """Return the same safe refusal class with the snapshot identity added."""
+    return type(exc)(f"{stage} for snapshot '{snapshot.snapshot_id}': {exc}")
 
 
 def _complete_capture_after_dump(
@@ -270,35 +287,46 @@ def _validate_resume_preconditions(
         raise _primitives.BackupConfigurationError("; ".join(issues))
 
     if snapshot.status == "deleted":
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because it has already been deleted."
         )
 
     source_environment = _metadata._get_source_environment()
     if snapshot.source_environment != source_environment:
-        raise _primitives.BackupError(
+        stored_environment = safe_source_identity_text(snapshot.source_environment)
+        active_environment = safe_source_identity_text(source_environment)
+        if stored_environment is None or active_environment is None:
+            raise _primitives.BackupConfigurationError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}': its recorded "
+                "source environment does not match the active environment. "
+                "Capture a new snapshot instead."
+            )
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' from environment "
-            f"'{source_environment}' because it was captured from "
-            f"'{snapshot.source_environment}'."
+            f"'{active_environment}' because it was captured from "
+            f"'{stored_environment}'."
         )
 
     media_issue = _get_resume_media_issue(snapshot)
     if media_issue is not None:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because {media_issue}; "
-            "capture a new snapshot instead."
+        # The media issue's parenthetical lists inventory paths and filenames;
+        # keep the authored reason and drop the untrusted detail.
+        safe_reason = media_issue.split(" (", 1)[0]
+        raise _primitives.BackupConfigurationError(
+            f"Cannot resume snapshot '{snapshot.snapshot_id}' because "
+            f"{safe_reason}; capture a new snapshot instead."
         )
 
     if (
         _paths._snapshot_uses_private_remote(snapshot)
         and not snapshot.remote_root_key.strip()
     ):
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because its private remote root is missing."
         )
 
     if _paths._snapshot_capture_is_complete(snapshot):
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Backup snapshot '{snapshot.snapshot_id}' is already complete; resume is not needed."
         )
     return resolved_policy
@@ -346,23 +374,31 @@ def _resume_new_artifact(
     )
     source_purge_history = _metadata._collect_source_purge_history()
 
-    (
-        local_path,
-        backup_format,
-        filename,
-        database_server_version,
-        database_server_major,
-        dump_client_version,
-        dump_client_major,
-    ) = _metadata._create_database_dump(
-        engine,
-        resolved_policy,
-        shell_runner=shell_runner,
-        now=now,
-        database_directory=database_directory,
-        operation="backup capture resume",
-        backup_connection=backup_connection,
-    )
+    try:
+        (
+            local_path,
+            backup_format,
+            filename,
+            database_server_version,
+            database_server_major,
+            dump_client_version,
+            dump_client_major,
+        ) = _metadata._create_database_dump(
+            engine,
+            resolved_policy,
+            shell_runner=shell_runner,
+            now=now,
+            database_directory=database_directory,
+            operation="backup capture resume",
+            backup_connection=backup_connection,
+        )
+    except Exception as exc:
+        if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
+            # Keep the safe class and add the validated resume snapshot id.
+            raise _capture_refusal_with_snapshot(
+                snapshot, exc, stage="Snapshot resume failed"
+            ) from exc
+        raise
 
     checksum = _primitives._compute_sha256(local_path)
     size_bytes = local_path.stat().st_size
@@ -659,6 +695,11 @@ def create_backup(
                 snapshot,
                 failure_note=f"snapshot preparation failed: {exc}",
             )
+            if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
+                # Keep the classified stage/exit and add the snapshot identity.
+                raise _capture_refusal_with_snapshot(
+                    snapshot, exc, stage="Snapshot capture failed"
+                ) from exc
             raise _primitives.BackupError(
                 f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
             ) from exc

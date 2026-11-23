@@ -37,8 +37,8 @@ The complete vocabulary, as Module Conventions rule 12 records it:
   ``path_or_absolute_url`` is the relative-or-absolute path kind: it strips
   whitespace, resolves a blank value through the owning option's declared
   default, prepends ``/`` to a value that neither starts with ``/`` nor
-  literally with ``http``, appends ``/`` when absent, and preserves every
-  other byte.
+  literally with ``http``, appends ``/`` to the path when absent (before any
+  query or fragment), and preserves every other byte.
 
 Each key applies only to the option types it can check — ``min``/``max`` to
 an ``integer``, ``pattern`` to a ``string``, ``not_empty`` to a ``string`` or

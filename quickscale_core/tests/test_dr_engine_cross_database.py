@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
@@ -46,6 +47,17 @@ TARGET_IDENTITY = {
     "port": "5432",
     "name": "target_db",
 }
+_UNSAFE_SOURCE_IDENTITIES = (
+    "postgresql://backup:plain-s3cr3t@prod.example/app",
+    "postgresql://backup:pa'ss-s3cr3t@prod.example/app",
+)
+_UNSAFE_IDENTITY_FRAGMENTS = (
+    "postgresql://",
+    "backup:",
+    "plain-s3cr3t",
+    "pa'ss-s3cr3t",
+    "prod.example/app",
+)
 
 
 def _record(
@@ -1460,7 +1472,9 @@ def test_unreadable_retained_report_refuses_and_names_the_report(
 
     with pytest.raises(
         BackupRestoreBlocked,
-        match="retained snapshot report 'snap-broken'.*no valid UUID",
+        match=(
+            "retained snapshot report 'snap-broken' records unreadable capture metadata"
+        ),
     ):
         _cross_database.resolve_cross_database_history(
             artifact=_artifact(identity=TARGET_IDENTITY, history=[]),
@@ -1644,7 +1658,7 @@ def test_retained_report_reader_returns_every_report_label_and_metadata() -> Non
 
 
 def test_retained_report_reader_refuses_a_ready_snapshot_without_a_dump() -> None:
-    """A ready retained snapshot with no dump is an unreadable report."""
+    """A ready retained snapshot with no dump is unreadable; escalate, never delete."""
     from quickscale_core.dr_engine import _report
 
     snapshot = SimpleNamespace(
@@ -1662,6 +1676,349 @@ def test_retained_report_reader_refuses_a_ready_snapshot_without_a_dump() -> Non
         pytest.raises(
             BackupRestoreBlocked,
             match="retained snapshot report 'snap-orphan'.*no authoritative",
-        ),
+        ) as caught,
     ):
         _report.collect_retained_report_metadata()
+
+    message = str(caught.value)
+    assert "recover or corroborate" in message
+    assert "escalate" in message
+    assert "remove the retained record" not in message
+
+
+def test_retained_report_reader_refuses_unreadable_metadata_with_escalation() -> None:
+    """Unreadable capture metadata keeps the restore blocked and escalates."""
+    from quickscale_core.dr_engine import _report
+
+    snapshot = SimpleNamespace(
+        pk=10,
+        snapshot_id="snap-unreadable",
+        authoritative_dump=SimpleNamespace(metadata_json=None),
+    )
+
+    with (
+        patch.object(
+            _report._persistence,
+            "iter_retained_snapshots",
+            return_value=iter([snapshot]),
+        ),
+        pytest.raises(
+            BackupRestoreBlocked,
+            match="retained snapshot report 'snap-unreadable'.*unreadable capture metadata",
+        ) as caught,
+    ):
+        _report.collect_retained_report_metadata()
+
+    message = str(caught.value)
+    assert "recover or corroborate" in message
+    assert "escalate" in message
+    assert "remove the retained record" not in message
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_retained_report_reader_withholds_an_unsafe_label(
+    credential_url: str,
+) -> None:
+    """A retained report label that is a credential URL is withheld whole."""
+    from quickscale_core.dr_engine import _report
+
+    snapshot = SimpleNamespace(
+        pk=11,
+        snapshot_id=credential_url,
+        authoritative_dump=SimpleNamespace(metadata_json=None),
+    )
+
+    with (
+        patch.object(
+            _report._persistence,
+            "iter_retained_snapshots",
+            return_value=iter([snapshot]),
+        ),
+        pytest.raises(BackupRestoreBlocked) as caught,
+    ):
+        _report.collect_retained_report_metadata()
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+def _unsafe_source_identity(credential_url: str) -> dict[str, str]:
+    """Return a saved report identity whose name is a credential URL."""
+    return {
+        "engine": "django.db.backends.postgresql",
+        "host": "prod.example",
+        "port": "5432",
+        "name": credential_url,
+    }
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_recorded_source_identity_is_withheld_from_the_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    credential_url: str,
+) -> None:
+    """A saved report's credential-shaped identity is withheld whole."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=_unsafe_source_identity(credential_url),
+                history=[],
+            ),
+            target_settings=TARGET_SETTINGS,
+        )
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    assert _cross_database.SOURCE_DB_URL_ENV_VAR in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_recorded_source_identity_is_withheld_from_the_declared_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+    credential_url: str,
+) -> None:
+    """The declared-source mismatch withholds an unsafe recorded identity."""
+    monkeypatch.setenv(
+        _cross_database.SOURCE_DB_URL_ENV_VAR,
+        "postgresql://postgres@prod.example:5432/other_db",
+    )
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=_unsafe_source_identity(credential_url),
+                history=[],
+            ),
+            target_settings=TARGET_SETTINGS,
+        )
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    assert _cross_database.SOURCE_DB_URL_ENV_VAR in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_source_lost_target_is_withheld_from_the_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    credential_url: str,
+) -> None:
+    """A mis-typed lost-source acknowledgement withholds an unsafe identity."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(
+                identity=_unsafe_source_identity(credential_url),
+                history=[],
+            ),
+            target_settings=TARGET_SETTINGS,
+            source_lost_confirmation="not_the_recorded_name",
+        )
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_retained_report_label_is_withheld(
+    monkeypatch: pytest.MonkeyPatch,
+    credential_url: str,
+) -> None:
+    """A retained report label that is a credential URL is withheld whole."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    malformed = _metadata(
+        TARGET_IDENTITY,
+        [
+            {
+                "table_name": "history_table",
+                "organization_id": "not-a-uuid",
+                "purge_id": str(uuid.uuid4()),
+                "completed_at": NOW.isoformat(),
+            }
+        ],
+    )
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=TARGET_IDENTITY, history=[]),
+            target_settings=TARGET_SETTINGS,
+            retained_reports_loader=lambda: ((credential_url, malformed),),
+        )
+
+    message = str(caught.value)
+    assert "retained snapshot report" in message
+    assert "identity withheld" in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_lost_source_identity_is_withheld_from_warning_and_record(
+    credential_url: str,
+) -> None:
+    """The lost-source warning and durable record withhold an unsafe identity."""
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database=credential_url,
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(NOW, True),
+    )
+    warnings = _restore._collect_source_lost_restore_warnings(history, window)
+    record = _restore._source_lost_restore_record(history, window, restored_at=NOW)
+
+    assert "identity withheld" in warnings[0].message
+    assert warnings[0].details["source_database"] == "identity withheld"
+    acknowledgement = record["source_lost_acknowledgement"]
+    assert acknowledgement["source_database"] == "identity withheld"
+    rendered = json.dumps(
+        [warnings[0].message, warnings[0].details, record],
+        default=str,
+    )
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in rendered
+
+
+@pytest.mark.parametrize("credential_url", _UNSAFE_SOURCE_IDENTITIES)
+def test_unsafe_retained_capture_label_is_withheld_from_the_window(
+    credential_url: str,
+) -> None:
+    """The lost-source window withholds an unsafe retained report label."""
+    retained_at = NOW + timedelta(hours=1)
+    history = _cross_database.CrossDatabaseHistory(
+        history=(),
+        cross_database=True,
+        refresh=MagicMock(return_value=()),
+        source_lost_database="source_db",
+        newest_retained_capture=_cross_database.RetainedCapture(
+            retained_at,
+            credential_url,
+        ),
+    )
+
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(NOW, True),
+    )
+    warnings = _restore._collect_source_lost_restore_warnings(history, window)
+    record = _restore._source_lost_restore_record(history, window, restored_at=NOW)
+
+    assert window.started_at == retained_at
+    assert "identity withheld" in warnings[0].message
+    assert warnings[0].details["retained_report"] == "identity withheld"
+    retained = record["source_lost_acknowledgement"]["newest_retained_capture"]
+    assert retained["snapshot_id"] == "identity withheld"
+    assert retained["captured_at"] == retained_at.isoformat()
+    rendered = json.dumps(
+        [warnings[0].message, warnings[0].details, record],
+        default=str,
+    )
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in rendered
+
+
+def test_unsafe_host_withholds_the_whole_recorded_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One unsafe component withholds the whole displayed identity."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    unsafe = {
+        "engine": "django.db.backends.postgresql",
+        "host": _UNSAFE_SOURCE_IDENTITIES[1],
+        "port": "5432",
+        "name": "source_db",
+    }
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database.resolve_cross_database_history(
+            artifact=_artifact(identity=unsafe, history=[]),
+            target_settings=TARGET_SETTINGS,
+        )
+
+    message = str(caught.value)
+    assert "identity withheld" in message
+    assert "source_db" not in message
+    for fragment in _UNSAFE_IDENTITY_FRAGMENTS:
+        assert fragment not in message
+
+
+def test_unsafe_host_withholds_the_name_after_a_lost_source_acknowledgement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successful acknowledgement follows the same whole-identity rule."""
+    monkeypatch.delenv(_cross_database.SOURCE_DB_URL_ENV_VAR, raising=False)
+    unsafe = {
+        "engine": "django.db.backends.postgresql",
+        "host": _UNSAFE_SOURCE_IDENTITIES[1],
+        "port": "5432",
+        "name": "source_db",
+    }
+
+    history = _cross_database.resolve_cross_database_history(
+        artifact=_artifact(identity=unsafe, history=[]),
+        target_settings=TARGET_SETTINGS,
+        source_lost_confirmation="source_db",
+    )
+
+    assert history.source_lost_database == "identity withheld"
+    window = _restore._source_lost_window(
+        history,
+        _restore._RestoredCapture(NOW, True),
+    )
+    warnings = _restore._collect_source_lost_restore_warnings(history, window)
+    record = _restore._source_lost_restore_record(history, window, restored_at=NOW)
+    assert "source_db" not in warnings[0].message
+    assert warnings[0].details["source_database"] == "identity withheld"
+    assert (
+        record["source_lost_acknowledgement"]["source_database"] == "identity withheld"
+    )
+
+
+def test_credential_assignment_is_not_a_plain_identity_token() -> None:
+    """A standalone credential assignment is withheld, while ``pk=`` stays safe."""
+    from quickscale_core.dr_engine import _safe_failures
+
+    assert _safe_failures.safe_source_identity_text("password=s3cr3t") is None
+    assert _safe_failures.safe_source_identity_text("source_db") == "source_db"
+    assert _safe_failures.safe_report_label_value("pk=9") == "pk=9"
+    assert (
+        _safe_failures.safe_report_label("postgresql://u:p@h/d")
+        == "(label identity withheld)"
+    )
+
+
+def test_unregistered_history_table_name_is_withheld_from_the_read_refusal() -> None:
+    """A captured table name is not echoed into a classified read refusal."""
+    cursor = MagicMock()
+    cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation missing")
+
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database._read_source_table(cursor, "rowan_account")
+
+    message = str(caught.value)
+    assert "an unverified purge-history table" in message
+    assert "rowan_account" not in message
+
+
+def test_unregistered_history_table_name_is_withheld_from_the_row_refusal() -> None:
+    """An unregistered table name is not echoed into a malformed-row refusal."""
+    with pytest.raises(BackupRestoreBlocked) as caught:
+        _cross_database._record_from_row("rowan_account", (1, 2))
+
+    message = str(caught.value)
+    assert "an unverified purge-history table" in message
+    assert "rowan_account" not in message

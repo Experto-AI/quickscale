@@ -175,7 +175,7 @@ class TestParsePostgresqlUrl:
         database_url: str,
         reason: str,
     ) -> None:
-        """A malformed URL reports its variable, class and reason only."""
+        """A malformed URL reports its variable and safe reason only."""
         with pytest.raises(BackupConfigurationError) as failure:
             _postgresql_settings_from_url(
                 database_url,
@@ -186,7 +186,8 @@ class TestParsePostgresqlUrl:
         assert "s3cr3t-parse" not in message
         assert "postgresql://" not in message
         assert "QS_BACKUPS_DB_URL" in message
-        assert "ProgrammingError" in message
+        assert "ProgrammingError" not in message
+        assert "ValueError" not in message
         assert reason in message
         # The chained psycopg2 message still carries the URL, so it must not
         # ride along in a traceback either.

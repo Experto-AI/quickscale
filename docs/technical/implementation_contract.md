@@ -181,7 +181,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Disaster Recovery & Promotion Commands:**
 - `quickscale dr capture` - Capture and store a route snapshot.
 - `quickscale dr plan` - Build and validate a stored route plan.
-- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot.
+- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot; a selected surface that ends `failed` or `partial` reports failure after the aggregated report is stored and printed, and a failed verification-report write reports failure without printing that report; completed surfaces and intentional skips remain successful.
 - `quickscale dr report` - Review stored plan and execute records for a route snapshot.
 
 **Module Management Commands:**
@@ -335,9 +335,11 @@ conditions required; `omit_if_blank` lists declared string options and omits
 the setting if any canonical value is empty. These keys are refused on other
 derivation types and wiring projections. Omission contributes nothing; it does
 not delete a baseline setting. Storage's manifests use these guards for the two
-cloud-only deferred AWS credential aliases; its hook owns only the `STORAGES`
-composite and provider filtering. The relative-or-absolute media normalizer
-canonicalizes a substituted string default exactly as an omitted value.
+cloud-only deferred AWS credential aliases; its hook owns the `STORAGES`
+composite, provider filtering and the neutral public media projections
+(`PUBLIC_MEDIA_URL`, the slash-terminated `MEDIA_URL` path and
+`MEDIA_URL_SUFFIX`). The relative-or-absolute media normalizer canonicalizes a
+substituted string default exactly as an omitted value.
 
 ### Configuration Boundaries
 

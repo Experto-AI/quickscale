@@ -908,6 +908,31 @@ class TestResolveRestoreSource:
             ):
                 pass  # pragma: no cover
 
+    def test_remote_materialization_failure_withholds_provider_text(
+        self,
+    ) -> None:
+        """A provider diagnostic never reaches the restore refusal."""
+        artifact = FakeArtifact(
+            local_path="/nonexistent.dump",
+            filename="remote.dump",
+            remote_key="remote/key",
+        )
+
+        def materializer(remote_key: str, policy: Any, destination: Path) -> None:
+            del remote_key, policy, destination
+            raise RuntimeError("sensitive provider diagnostic")
+
+        with pytest.raises(BackupRestoreBlocked) as caught:
+            with _resolve_restore_source(
+                artifact=artifact,
+                remote_materializer=materializer,
+            ):
+                pass  # pragma: no cover
+
+        message = str(caught.value)
+        assert "private remote materialization failed for remote.dump" in message
+        assert "sensitive provider diagnostic" not in message
+
     def test_artifact_local_missing_local_only_raises(self) -> None:
         artifact = FakeArtifact(
             local_path="/nonexistent.dump",
