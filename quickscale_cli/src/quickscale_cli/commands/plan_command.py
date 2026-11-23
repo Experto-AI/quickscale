@@ -151,7 +151,7 @@ def plan(
     output_path = _plan_new_project._determine_output_path_for_plan(
         validated_slug, output
     )
-    _plan_new_project._check_output_path_exists(
+    source_snapshot = _plan_new_project._check_output_path_exists(
         output_path,
         non_interactive=non_interactive,
     )
@@ -184,4 +184,7 @@ def plan(
         validated_slug,
         yaml_content,
         non_interactive=non_interactive,
+        expected_source=source_snapshot.source,
+        expected_identity=source_snapshot.identity,
+        expect_absent=source_snapshot.absent,
     )

@@ -50,6 +50,56 @@ def _target_entry_snapshot(
     return tuple(sorted(entries))
 
 
+def _admit_replaced_config_entry(
+    output_path: Path,
+    snapshot: tuple[tuple[str, int, int], ...],
+    preserved: Path | None,
+    expected_text: str | None,
+    expected_identity: tuple[int, int] | None,
+) -> tuple[tuple[str, int, int], ...]:
+    """Admit only the config owner's own atomic replacement of the preserved YAML.
+
+    The desired-config writer publishes its text with one ``os.replace``, so
+    the preserved configuration keeps its path but takes a new identity.  The
+    replacement is admitted only when every other entry still matches the
+    admission snapshot and the current file is the regular file carrying both
+    the identity and the text the config owner reported writing; anything else
+    leaves the snapshot unchanged so the ordinary refusal fires.
+    """
+    if preserved is None or expected_text is None or expected_identity is None:
+        return snapshot
+    try:
+        relative = preserved.relative_to(output_path).as_posix()
+    except ValueError:
+        return snapshot
+    current = {
+        name: (device, inode)
+        for name, device, inode in _target_entry_snapshot(output_path)
+    }
+    admitted = {name: (device, inode) for name, device, inode in snapshot}
+    if set(current) != set(admitted):
+        return snapshot
+    changed = {
+        name for name, identity in current.items() if admitted.get(name) != identity
+    }
+    if changed != {relative}:
+        return snapshot
+    if current[relative] != expected_identity:
+        return snapshot
+    entry = output_path / relative
+    try:
+        if entry.is_symlink() or not entry.is_file():
+            return snapshot
+        if entry.read_text(encoding="utf-8") != expected_text:
+            return snapshot
+    except OSError:
+        return snapshot
+    admitted[relative] = current[relative]
+    return tuple(
+        sorted((name, device, inode) for name, (device, inode) in admitted.items())
+    )
+
+
 def _tree_identities(root: Path) -> dict[str, tuple[int, int]]:
     """Return every entry path below *root* and its inode identity."""
 
@@ -91,6 +141,32 @@ def _tree_paths(root: Path) -> tuple[str, ...]:
     return tuple(sorted(paths))
 
 
+def _verify_preserved_entry_identity(
+    output_path: Path,
+    snapshot: tuple[tuple[str, int, int], ...],
+    preserved_name: str | None,
+) -> None:
+    """Refuse a preserved configuration replaced after its admitted identity."""
+    if preserved_name is None:
+        return
+    expected = {path: (device, inode) for path, device, inode in snapshot}.get(
+        preserved_name
+    )
+    if expected is None:
+        return
+    try:
+        info = os.lstat(output_path / preserved_name)
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to inspect the apply target {output_path}: {error}"
+        ) from error
+    if (info.st_dev, info.st_ino) != expected:
+        raise _BackupChangedError(
+            "The apply target changed while apply backed it up: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
+
+
 def _verify_backup_paths(
     backup_dir: Path,
     output_path: Path,
@@ -98,6 +174,7 @@ def _verify_backup_paths(
     preserved_name: str | None,
 ) -> None:
     """Prove the backup holds exactly the admitted inodes, no later arrival."""
+    _verify_preserved_entry_identity(output_path, snapshot, preserved_name)
     expected = {path: (dev, ino) for path, dev, ino in snapshot}
     expected.pop(".quickscale", None)
     expected.pop(".quickscale/state.lock", None)

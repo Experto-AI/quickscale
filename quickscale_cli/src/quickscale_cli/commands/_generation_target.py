@@ -177,3 +177,42 @@ def _target_is_publishable_empty(
             continue
         return False
     return True
+
+
+def _require_created_target_identity(
+    output_path: Path,
+    created_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse when the fresh target is no longer the directory apply created."""
+    if created_identity is None:
+        return
+    try:
+        same_directory = _files._directory_identity(output_path) == created_identity
+    except OSError:
+        same_directory = False
+    if not same_directory:
+        raise click.ClickException(
+            "The apply target changed while apply prepared its publication: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
+
+
+def _refuse_changed_fresh_target(
+    output_path: Path,
+    created_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse publishing into a fresh target another owner has written to."""
+    _require_created_target_identity(output_path, created_identity)
+    if not _target_is_publishable_empty(output_path):
+        raise click.ClickException(
+            "The apply target changed while apply prepared its publication: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
+
+
+def _determine_output_path(config_path: Path, project_slug: str) -> Path:
+    """Determine output directory for project."""
+    config_path = config_path.resolve()
+    if config_path.parent.name == project_slug:
+        return config_path.parent
+    return Path.cwd() / project_slug

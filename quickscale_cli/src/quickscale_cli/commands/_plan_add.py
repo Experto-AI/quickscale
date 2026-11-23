@@ -16,6 +16,7 @@ from quickscale_core.schema.state_schema import QuickScaleState
 import quickscale_cli.commands.plan_selection as _plan_selection
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
+import quickscale_cli.commands._config_write as _config_write
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_core.schema.state_schema as _state_schema
@@ -259,6 +260,9 @@ def _preview_and_save_added_config(
     new_modules: list[str],
     *,
     non_interactive: bool = False,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+    expect_absent: bool = False,
 ) -> None:
     """Preview and save the updated configuration for add mode."""
     click.echo("\n" + "=" * 50)
@@ -278,8 +282,13 @@ def _preview_and_save_added_config(
     )
 
     config_path = project_path / "quickscale.yml"
-    with open(config_path, "w") as f:
-        f.write(yaml_content)
+    _config_write._write_desired_config(
+        config_path,
+        yaml_content,
+        expected_source=expected_source,
+        expected_identity=expected_identity,
+        expect_absent=expect_absent,
+    )
 
     click.secho(f"\n✅ Configuration updated: {config_path}", fg="green", bold=True)
 
@@ -294,6 +303,9 @@ def _handle_add_modules(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+    expect_absent: bool = False,
 ) -> None:
     """Handle --add flag: add modules to existing project
 
@@ -368,4 +380,7 @@ def _handle_add_modules(
         yaml_content,
         new_modules,
         non_interactive=non_interactive,
+        expected_source=expected_source,
+        expected_identity=expected_identity,
+        expect_absent=expect_absent,
     )

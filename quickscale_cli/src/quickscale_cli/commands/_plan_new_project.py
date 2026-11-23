@@ -14,6 +14,7 @@ from quickscale_core.schema.config_schema import QuickScaleConfig
 import quickscale_core.utils.file_utils as _file_utils
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
+import quickscale_cli.commands._config_write as _config_write
 import quickscale_core.schema.config_schema as _config_schema
 import click
 import pathlib as _pathlib
@@ -137,10 +138,11 @@ def _check_output_path_exists(
     output_path: Path,
     *,
     non_interactive: bool = False,
-) -> None:
-    """Check if output path exists and confirm overwrite."""
+) -> _plan_shared._ConfigSourceSnapshot:
+    """Check if output path exists, confirm overwrite, and snapshot its source."""
+    snapshot = _plan_shared._snapshot_config_source(output_path)
     if not output_path.exists():
-        return
+        return snapshot
 
     click.secho(
         f"\n⚠️  Configuration file already exists: {output_path}",
@@ -151,9 +153,17 @@ def _check_output_path_exists(
         default=False,
         non_interactive=non_interactive,
     )
+    return snapshot
 
 
-def _save_config_with_validation(yaml_content: str, output_path: Path) -> None:
+def _save_config_with_validation(
+    yaml_content: str,
+    output_path: Path,
+    *,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+    expect_absent: bool = False,
+) -> None:
     """Validate and save configuration."""
     try:
         _config_schema.validate_config(yaml_content)
@@ -163,8 +173,13 @@ def _save_config_with_validation(yaml_content: str, output_path: Path) -> None:
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, "w") as f:
-        f.write(yaml_content)
+    _config_write._write_desired_config(
+        output_path,
+        yaml_content,
+        expected_source=expected_source,
+        expected_identity=expected_identity,
+        expect_absent=expect_absent,
+    )
 
 
 def _build_new_project_config(
@@ -234,6 +249,9 @@ def _preview_and_save_new_config(
     yaml_content: str,
     *,
     non_interactive: bool = False,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+    expect_absent: bool = False,
 ) -> None:
     """Preview, preflight, and save a new-project configuration."""
     click.echo("\n" + "=" * 50)
@@ -268,7 +286,13 @@ def _preview_and_save_new_config(
                 click.echo(f"  • {line}", err=True)
             raise click.Abort()
 
-    _save_config_with_validation(yaml_content, output_path)
+    _save_config_with_validation(
+        yaml_content,
+        output_path,
+        expected_source=expected_source,
+        expected_identity=expected_identity,
+        expect_absent=expect_absent,
+    )
 
     click.secho(f"\n✅ Configuration saved to {output_path}", fg="green", bold=True)
 

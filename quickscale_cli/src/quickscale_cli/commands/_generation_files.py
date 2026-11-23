@@ -50,8 +50,10 @@ from quickscale_cli.commands._generation_private import (
     _reconcile_move as _reconcile_move,
     _remove_owned_tree_at as _remove_owned_tree_at,
     _target_entry_snapshot as _target_entry_snapshot,
+    _admit_replaced_config_entry as _admit_replaced_config_entry,
     _tree_paths as _tree_paths,
     _verify_backup_paths as _verify_backup_paths,
+    _verify_preserved_entry_identity as _verify_preserved_entry_identity,
     _verify_target_entry_snapshot as _verify_target_entry_snapshot,
     _rename_no_replace as _rename_no_replace,
     _rename_supported as _rename_supported,
@@ -574,7 +576,7 @@ def _move_staged_project_items(
     output_path: Path,
     preserved_name: str | None,
     verify: Callable[[], None] | None = None,
-) -> None:
+) -> list[tuple[Path, tuple[int, int], bool]]:
     """Publish staged contents, keeping the lock and user-owned config in place.
 
     Every entry is installed with an atomic exclusive operation: a directory
@@ -583,6 +585,10 @@ def _move_staged_project_items(
     admitted is therefore refused instead of replaced or nested into.  Entries
     installed before a refusal are removed again, leaving the competing entry
     in place and preserving the mode of any surviving directory.
+
+    Returns:
+        The installed entries, so a caller's post-move proof can remove them
+        if it refuses publication.
     """
     installed: list[tuple[Path, tuple[int, int], bool]] = []
     try:
@@ -613,6 +619,7 @@ def _move_staged_project_items(
                 installed,
                 verify=verify,
             )
+        return installed
     except BaseException:
         if verify is None:
             _remove_installed_entries(installed)
@@ -624,6 +631,44 @@ def _move_staged_project_items(
             else:
                 _remove_installed_entries(installed)
         raise
+
+
+def _move_staged_project_items_with_post_check(
+    temp_project: Path,
+    output_path: Path,
+    preserved_name: str | None,
+    verify: Callable[[], None] | None,
+    post_check: Callable[[], None] | None,
+) -> list[tuple[Path, tuple[int, int], bool]]:
+    """Publish staged contents, then prove the caller's post-move condition.
+
+    The post-check runs after the move and inside the caller's rollback scope;
+    a refusal removes the entries this call installed so the caller can
+    restore the backup without leaving staged output.
+    """
+    installed = _move_staged_project_items(
+        temp_project,
+        output_path,
+        preserved_name,
+        verify=verify,
+    )
+    if post_check is not None:
+        try:
+            post_check()
+        except BaseException:
+            if verify is None:
+                _remove_installed_entries(installed)
+            else:
+                try:
+                    verify()
+                except click.ClickException:
+                    # The lock no longer owns the target: leave the new
+                    # owner's entries untouched for the outer rollback.
+                    pass
+                else:
+                    _remove_installed_entries(installed)
+            raise
+    return installed
 
 
 def _verify_before_rollback(

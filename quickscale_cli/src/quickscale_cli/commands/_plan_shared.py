@@ -5,8 +5,10 @@ that module re-exports every name defined here (Module Conventions
 rule 28), so existing import paths and test patch targets keep working.
 """
 
+import os
+import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 from quickscale_core.schema.config_schema import ModuleConfig, QuickScaleConfig
@@ -18,6 +20,46 @@ import quickscale_core.schema.config_schema as _config_schema
 import click
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.module_config as _module_config
+
+
+class _ConfigSourceSnapshot(NamedTuple):
+    """Desired-config bytes and identity inspected before a plan write."""
+
+    source: str | None
+    identity: tuple[int, int] | None
+    absent: bool
+
+
+def _snapshot_config_source(config_path: Path) -> _ConfigSourceSnapshot:
+    """Capture the desired-config source before a prompt or preview is built.
+
+    The open is nonblocking and its descriptor is checked for a regular file
+    before any read, so a FIFO or device never blocks the planner; a path that
+    changes type after the check is refused without reading.  An undecodable
+    existing file keeps its identity so the overwrite still detects a
+    concurrent replacement, while the confirmed overwrite keeps working.
+    """
+    try:
+        descriptor = os.open(config_path, os.O_RDONLY | os.O_NONBLOCK)
+    except FileNotFoundError:
+        # A dangling symlink is a present entry whose referent is absent.
+        return _ConfigSourceSnapshot(None, None, not os.path.lexists(config_path))
+    except OSError:
+        return _ConfigSourceSnapshot(None, None, False)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            return _ConfigSourceSnapshot(None, None, False)
+        try:
+            with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+                descriptor = -1
+                source = handle.read()
+        except UnicodeError:
+            return _ConfigSourceSnapshot(None, (info.st_dev, info.st_ino), False)
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+    return _ConfigSourceSnapshot(source, (info.st_dev, info.st_ino), False)
 
 
 def _copy_module_options(

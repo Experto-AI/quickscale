@@ -838,10 +838,10 @@ def test_normalization_snapshot_is_the_written_text_not_a_reread(
     )
 
     assert written is not None
-    assert written == config_path.read_text()
-    config_path.write_text(written.replace("start: false", "start: true"))
+    assert written.text == config_path.read_text()
+    config_path.write_text(written.text.replace("start: false", "start: true"))
     with pytest.raises(click.ClickException, match="desired configuration changed"):
-        _config._read_desired_config_after_lock(config_path, written)
+        _config._read_desired_config_after_lock(config_path, written.text)
 
 
 def test_public_apply_keeps_comments_when_no_module_normalization_is_needed(

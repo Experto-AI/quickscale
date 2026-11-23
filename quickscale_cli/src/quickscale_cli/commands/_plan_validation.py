@@ -11,6 +11,7 @@ from pathlib import Path
 from quickscale_core.schema.config_schema import QuickScaleConfig
 
 import quickscale_cli.commands.apply_support as _apply_support
+import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import click
 import pathlib as _pathlib
@@ -92,8 +93,14 @@ def _validate_existing_project_config_or_abort(config: QuickScaleConfig) -> str:
 def _detect_existing_project(
     *,
     strict_config_validation: bool = False,
+    source_snapshot: _plan_shared._ConfigSourceSnapshot | None = None,
 ) -> tuple[Path | None, QuickScaleConfig | None]:
     """Detect if we're in an existing QuickScale project
+
+    Args:
+        strict_config_validation: Raise when a present config is invalid.
+        source_snapshot: The nonblocking source snapshot taken before the
+            planner prompted; it is parsed instead of reopening the path.
 
     Returns:
         Tuple of (project_path, existing_config) if project found, (None, None) otherwise
@@ -104,11 +111,13 @@ def _detect_existing_project(
     # Check for quickscale.yml in current directory
     config_path = cwd / "quickscale.yml"
     state_path = cwd / ".quickscale" / "state.yml"
+    snapshot = source_snapshot or _plan_shared._snapshot_config_source(config_path)
 
-    if config_path.exists():
+    if not snapshot.absent:
         try:
-            yaml_content = config_path.read_text()
-            config = _config_schema.validate_config(yaml_content)
+            if snapshot.source is None:
+                raise ValueError("the configuration could not be read")
+            config = _config_schema.validate_config(snapshot.source)
             return cwd, config
         except Exception:
             # Config exists but is invalid - treat as existing project anyway
