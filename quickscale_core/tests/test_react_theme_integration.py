@@ -79,6 +79,7 @@ class TestStarterThemeGeneration:
         assert "{% qs_messages %}" in base
         assert "{% qs_theme_toggle %}" in base
         assert "{% qs_header_actions %}" in base
+        assert "{% qs_page_metadata %}" in base
         assert "{% qs_shell_head %}" in base
         assert "{% qs_shell_scripts %}" in base
         assert "{% qs_shell_banner %}" in base
@@ -396,6 +397,17 @@ class TestStarterThemeGeneration:
         assert 'template_name="dashboard.html"' in views_py
         assert 'template_name="profile.html"' in views_py
         assert 'template_name="settings.html"' in views_py
+        assert (
+            "from quickscale_ui.pages import NoIndexPageMixin, PublicPageMixin"
+            in views_py
+        )
+        assert "class HomeView(PublicPageMixin, TemplateView)" in views_py
+        assert "class AppPageView(NoIndexPageMixin, TemplateView)" in views_py
+        assert "from quickscale_core.runtime import build_seo" in views_py
+        assert "build_seo(" in views_py
+        assert (
+            'home_view = HomeView.as_view(template_name="dashboard.html")' in views_py
+        )
         assert "react_shell_view" not in views_py
         assert 'path("", views.home_view, name="home")' in urls_py
         assert 'path("profile/", views.profile_view, name="profile")' in urls_py
@@ -965,6 +977,122 @@ class TestStarterThemeBaseTemplate:
         assert f"<title>{project_name}</title>" in fallback
         assert "application/ld+json" not in fallback
         assert 'name="description"' not in fallback
+        assert '<meta name="robots" content="noindex">' in fallback
+
+        from django.template import TemplateSyntaxError
+
+        with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+            engine.get_template("base.html").render(
+                Context(
+                    {
+                        "messages": [],
+                        "enabled_modules": [],
+                        "settings": settings,
+                        "page_classification": "public",
+                    }
+                )
+            )
+
+        noindex = engine.get_template("base.html").render(
+            Context(
+                {
+                    "messages": [],
+                    "enabled_modules": [],
+                    "settings": settings,
+                    "page_classification": "noindex",
+                }
+            )
+        )
+        assert '<meta name="robots" content="noindex">' in noindex
+        assert f"<title>{project_name}</title>" in noindex
+
+        public = engine.get_template("base.html").render(
+            Context(
+                {
+                    "messages": [],
+                    "enabled_modules": [],
+                    "settings": settings,
+                    "page_classification": "public",
+                    "seo": build_seo("A public page"),
+                }
+            )
+        )
+        assert "<title>A public page</title>" in public
+        assert 'name="robots"' not in public
+        assert (
+            "{% qs_page_metadata %}"
+            in (output_path / "templates" / "base.html").read_text()
+        )
+
+    def test_react_home_view_requires_its_metadata(self, tmp_path, monkeypatch):
+        """The generated landing view is public and its page requires SEO."""
+        import importlib.util
+
+        from django.conf import settings as django_settings
+        from django.template import Context, Engine, Library, TemplateSyntaxError
+        from django.test import RequestFactory
+
+        if not django_settings.configured:
+            django_settings.configure(
+                DEBUG=False,
+                SECRET_KEY="quickscale-test-key",
+                USE_I18N=False,
+                USE_TZ=False,
+            )
+        monkeypatch.setattr(django_settings, "ALLOWED_HOSTS", ["localhost"])
+
+        generator = ProjectGenerator(theme="showcase_react")
+        project_name = "react_home_metadata_test"
+        output_path = tmp_path / project_name
+        generator.generate(project_name, output_path)
+
+        static_tags = Library()
+
+        @static_tags.simple_tag
+        def static(path):
+            return f"/static/{path}"
+
+        static_module = types.ModuleType("_quickscale_home_static_tags")
+        static_module.register = static_tags
+        monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
+
+        engine = Engine(
+            dirs=[str(output_path / "templates"), str(_kit_template_dir())],
+            libraries={
+                "static": static_module.__name__,
+                "qs_ui": "quickscale_ui.templatetags.qs_ui",
+            },
+        )
+        settings = types.SimpleNamespace(DEBUG=False, QS_FRONTEND_ORIGIN="")
+        spec = importlib.util.spec_from_file_location(
+            f"_qs_generated_views_{project_name}",
+            output_path / project_name / "views.py",
+        )
+        assert spec is not None and spec.loader is not None
+        views = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(views)
+
+        view = views.HomeView()
+        view.request = RequestFactory().get("/", HTTP_HOST="localhost")
+        context = view.get_context_data()
+        assert context["page_classification"] == "public"
+        assert context["seo"]["title"] == f"Welcome to {project_name}"
+
+        monkeypatch.setattr(views, "build_seo", lambda *args, **kwargs: None)
+        context = view.get_context_data()
+        with pytest.raises(TemplateSyntaxError, match="public page must supply"):
+            engine.get_template("dashboard.html").render(
+                Context(
+                    {
+                        "messages": [],
+                        "enabled_modules": [],
+                        "settings": settings,
+                        "page_classification": context["page_classification"],
+                        "seo": context["seo"],
+                    }
+                )
+            )
 
     def test_react_base_html_is_valid_html(self, tmp_path):
         """base.html should be a valid standalone HTML document."""

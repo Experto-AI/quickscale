@@ -9,7 +9,8 @@ input, select, textarea, checkbox, radio, pagination, header, footer and the
 flash-message region; the interactive widgets (dialog, dropdown, tabs, toast);
 and the app set (table, empty state, loading indicator, avatar, breadcrumb).
 It also inlines the vendored Lucide icon set through ``{% qs_icon %}``, renders
-the document head through ``{% qs_head %}``, the kit-owned page-shell wiring
+the document head through ``{% qs_head %}``, applies the page classification
+policy through ``{% qs_page_metadata %}``, the kit-owned page-shell wiring
 through ``{% qs_shell_head %}``, ``{% qs_shell_scripts %}`` and
 ``{% qs_shell_banner %}``, and the dark-mode toggle through
 ``{% qs_theme_toggle %}``.
@@ -115,6 +116,7 @@ from quickscale_ui.templatetags._layout import (
     qs_toast_region as qs_toast_region,
 )
 from quickscale_ui.templatetags._shell import (
+    qs_page_metadata as qs_page_metadata,
     qs_shell_banner as qs_shell_banner,
     qs_shell_head as qs_shell_head,
     qs_shell_scripts as qs_shell_scripts,

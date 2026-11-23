@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
+      "starter-landing-metadata-classification": "Regenerated 2026-11-23 \u2014 the generated shell classifies each page's metadata through the kit's {% qs_page_metadata %} policy: the starter landing page is public with a build_seo object, the profile and settings pages are explicitly noindex, and a page with neither a public classification nor a usable seo object renders noindex instead of an indexable title-only document while a non-empty seo object without a classification keeps its own public metadata; the generated example test asserts the landing metadata, the noindex app pages, and the actual landing route rejection when its SEO construction is suppressed. 3 fixture hashes updated per variant: templates/base.html, testproject/views.py, tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-account-links-by-route": "Regenerated 2026-11-23 \u2014 the starter Profile resolves its six account links by their named routes through the runtime resolver, so a project without the Auth module emits no account cards and the template carries no /accounts/ path literal; the generated context processor docstring names the auth links. 2 fixture hashes updated per variant: templates/profile.html and testproject/context_processors.py. All unrelated paths, hashes, and modes remain authoritative.",
       "media-csp-origin": "Regenerated 2026-11-23 \u2014 the generated base settings derive the enforcing image policy's cross-origin sources from the neutral PUBLIC_MEDIA_URL (storage's projected public media base) or an absolute MEDIA_URL through media_csp_img_sources(), and refuse an IPv6 literal the browser cannot express; 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "sa410": "Regenerated 2026-11-17 \u2014 the generated production settings declare QS_PURGE_AUTHORITY_DIRECTORY and QS_ALLOW_LOCAL_PURGE_AUTHORITY for the durable purge-authority journal (SA410). 1 fixture hash updated per variant: testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -254,13 +255,13 @@
       "mode": "644",
       "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
     },
-    "frontend/e2e/lighthouserc.cjs": {
-      "mode": "644",
-      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
-    },
     "frontend/e2e/lighthouse-ttfb.cjs": {
       "mode": "644",
       "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
@@ -424,7 +425,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "1090fb8ade4746838aacb4e80a3e5d0df4bad4e8d6f6673058a4a8ae622a9a49"
+      "sha256": "284598826ac6d9c242a29f9fb11b459f8f3126a44acd06d771781968729c672b"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -488,7 +489,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
+      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -504,7 +505,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
+      "sha256": "b4084191ea4d825d7024f0c1c9d778409635aeb2fc49280fc6a1fc9b18dd63c9"
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
@@ -616,13 +617,13 @@
       "mode": "644",
       "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
     },
-    "frontend/e2e/lighthouserc.cjs": {
-      "mode": "644",
-      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
-    },
     "frontend/e2e/lighthouse-ttfb.cjs": {
       "mode": "644",
       "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
@@ -786,7 +787,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "1090fb8ade4746838aacb4e80a3e5d0df4bad4e8d6f6673058a4a8ae622a9a49"
+      "sha256": "284598826ac6d9c242a29f9fb11b459f8f3126a44acd06d771781968729c672b"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -850,7 +851,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
+      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -866,7 +867,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
+      "sha256": "b4084191ea4d825d7024f0c1c9d778409635aeb2fc49280fc6a1fc9b18dd63c9"
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
@@ -978,13 +979,13 @@
       "mode": "644",
       "sha256": "4056a002bfb25a64250b8ae1430aab7b8c731c038302ff491f5fc5a6a55b6bbc"
     },
-    "frontend/e2e/lighthouserc.cjs": {
-      "mode": "644",
-      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
-    },
     "frontend/e2e/lighthouse-ttfb.cjs": {
       "mode": "644",
       "sha256": "50ef5068f532a913dce1481fadf71d07de005376f290954a3870171d3620082d"
+    },
+    "frontend/e2e/lighthouserc.cjs": {
+      "mode": "644",
+      "sha256": "c1b9e3735cd68e89901db740c31110ba793322fdd2134bcc5c13eb50273990b1"
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
@@ -1152,7 +1153,7 @@
     },
     "templates/base.html": {
       "mode": "644",
-      "sha256": "1090fb8ade4746838aacb4e80a3e5d0df4bad4e8d6f6673058a4a8ae622a9a49"
+      "sha256": "284598826ac6d9c242a29f9fb11b459f8f3126a44acd06d771781968729c672b"
     },
     "templates/dashboard.html": {
       "mode": "644",
@@ -1216,7 +1217,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "53d28806035cfc98189ceb37325b4eef76266a95022e574fcb06f9c8c08dcd18"
+      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -1232,7 +1233,7 @@
     },
     "tests/test_example.py": {
       "mode": "644",
-      "sha256": "dd537419b6e3d79db92c2035fab32231a230e65a6b0139533d19538278cb5322"
+      "sha256": "b4084191ea4d825d7024f0c1c9d778409635aeb2fc49280fc6a1fc9b18dd63c9"
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",

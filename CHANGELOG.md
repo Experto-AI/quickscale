@@ -47,6 +47,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     Profile page renders each account card only while the Auth module is enabled and its named
     route resolves, so a project without Auth shows no `/accounts/` destinations; an existing
     project adopts the template through one manual contract step.
+  - **The starter landing page carries an explicit metadata classification.** A fresh
+    `showcase_react` project's shell enforces one kit-owned page-metadata policy: the landing page
+    is public and supplies a `seo` object, the profile and settings pages and every unclassified
+    page without usable metadata render `noindex`, and a public page that omits metadata fails
+    instead of emitting an indexable title-only document; an existing project adopts the shell
+    and views through one manual contract step.
   - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
     `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
     page loads its own island entry through django-vite so a page without an island requests no
@@ -177,9 +183,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     name.
   - **Public pages carry SEO metadata and sitemaps.** The generated `templates/base.html` renders a
     page's `seo` context through `{% qs_head %}` (title, description, Open Graph, canonical and
-    optional JSON-LD), while a page without one keeps its plain title; blog and listings views pass
-    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered page,
-    and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+    optional JSON-LD), while a page that supplies neither a classification nor a usable `seo`
+    object renders the shell's explicit `noindex` classification; blog and listings views pass
+    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered
+    page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
   - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
     published returns 404, a previously published one returns 410 Gone, and a renamed slug
     permanently redirects to the object's current URL.

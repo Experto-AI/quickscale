@@ -176,8 +176,7 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA509, SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
-| SA501 | Give the starter landing page an explicit metadata classification | 1 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA501, SA513, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -229,7 +228,7 @@ operation or failed release proof that requires early delivery.
 | SA532 | Bound Forms retention work by batch | 4 | SA530, SA573, SA397 | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | SA530, SA397 | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | SA397, SA573 | Optional |
-| SA535 | Classify the public Billing pricing page through the kit | 4 | SA501, SA573, SA397 | Optional |
+| SA535 | Classify the public Billing pricing page through the kit | 4 | SA573, SA397 | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535, SA397, SA573 | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537, SA397 | Optional |
 | SA539 | Protect media writes when a Blog insert fails | 4 | SA397, SA573 | Optional |
@@ -241,7 +240,7 @@ operation or failed release proof that requires early delivery.
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551, SA397 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531, SA397, SA581 | Optional |
-| SA567 | Classify Social public pages in both runtime modes | 4 | SA501, SA397, SA573 | Optional |
+| SA567 | Classify Social public pages in both runtime modes | 4 | SA397, SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573, SA397 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568, SA397 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568, SA397 | Optional |
@@ -250,7 +249,7 @@ operation or failed release proof that requires early delivery.
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488, SA397 | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570, SA397 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA501, SA573 | Optional |
+| SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490, SA397 | Optional |
 | QST4 | Remove ticket IDs from shipped surfaces | 2 | — | Optional |
@@ -271,23 +270,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA501 → SA579 … SA396 ► SA397 ► SA490 → SA549 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA490 → SA549 … SA571
 Track 2: — ► SA546 → SA580 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA501 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA501 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (SA501) | yes | task tier | after review, serialized queue | SA500, SA513, SA506 |
 | 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
 | 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
@@ -342,7 +341,8 @@ remain verification scope with SA476 or SA580 as applicable.
   4's SA575 and are untouched by SA505+SA582. SA509 is in progress with a blocked delta, and SA499 and SA511 consume its
   Compose identity. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
-  SA501 precedes the embedded metadata adopters. SA548 precedes SA562 on installation.
+  The starter landing page's metadata classification precedes the embedded metadata adopters.
+  SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
   file or reads a file another task is changing, add a dependency before running them concurrently.
@@ -412,12 +412,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA497 — Resolve starter account links from active routes.**
 
-- [ ] **SA501 — Give the starter landing page an explicit metadata classification. Tier 2-full, Track 1.**
-  Before migration. **Ownership** starter home view and generated shell. **Scope and acceptance**
-  Wire one package-owned policy hook into the generated shell and classify the starter landing page.
-  Prove missing context fails on required routes and project-owned pages have an explicit
-  classification path. Embedded page adoption follows after release.
-  **Audit** T `public-page-seo-head`. **Dependencies** —.
+- [x] **SA501 — Give the starter landing page an explicit metadata classification.**
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -429,7 +424,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   one-time workflow needs a deferred protection, record the hazard, the slice and the workflows
   that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the inventory and
   required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA501, SA513, SA506.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA513, SA506.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
@@ -1091,7 +1086,7 @@ docstrings, prose and file names only, never behavior.
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
   acceptance** Supply canonical metadata to public pricing and prove the pageload and
   missing-context checks.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA501, SA573, SA397.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA573, SA397.
 
 - [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
   After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
@@ -1141,7 +1136,7 @@ docstrings, prose and file names only, never behavior.
   After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
   the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
   views against direct serving.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA501, SA397, SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA397, SA573.
 
 - [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
@@ -1165,7 +1160,7 @@ docstrings, prose and file names only, never behavior.
 - [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 4.**
   After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
   metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA397, SA501, SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** SA397, SA573.
 
 ## Out of scope for this release
 
