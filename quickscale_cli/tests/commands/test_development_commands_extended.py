@@ -1391,10 +1391,6 @@ class TestDownCommandExtended:
                     "quickscale_cli.commands.development_commands.resolve_compose_identity",
                     return_value=None,
                 ),
-                patch(
-                    "quickscale_cli.commands.development_commands.compose_project_present",
-                    return_value=True,
-                ),
                 patch("subprocess.run") as mock_run,
             ):
                 result = runner.invoke(down, ["--volumes"])
@@ -1402,6 +1398,87 @@ class TestDownCommandExtended:
         assert result.exit_code == 1
         assert "refusing to remove volumes" in result.output
         mock_run.assert_not_called()
+
+    def test_down_volumes_refuses_a_failed_census(self):
+        """A failed volume query stops before the stack is touched."""
+        runner = CliRunner()
+        identity = ComposeIdentity("resolved-project", Path("."), {})
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.find_stale_project_volumes",
+                return_value=None,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = runner.invoke(down, ["--volumes"])
+
+        assert result.exit_code == 1
+        assert "Could not inspect" in result.output
+        mock_run.assert_not_called()
+
+    def test_down_volumes_reports_a_failed_removal(self):
+        """A volume that fails its final ownership proof keeps the failure visible."""
+        runner = CliRunner()
+        identity = ComposeIdentity("resolved-project", Path("."), {})
+        pairs = [("postgres_data", "resolved-project_postgres_data")]
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.find_stale_project_volumes",
+                return_value=pairs,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.remove_volumes",
+                return_value=([], ["resolved-project_postgres_data"]),
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)),
+        ):
+            result = runner.invoke(down, ["--volumes"])
+
+        assert result.exit_code == 1
+        assert "Could not remove" in result.output
+        assert "resolved-project_postgres_data" in result.output
 
     def test_down_pins_the_resolved_compose_project(self):
         """Teardown addresses the same project startup resolves."""

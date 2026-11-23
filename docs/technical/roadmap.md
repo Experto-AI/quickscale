@@ -818,22 +818,19 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Checkpoint `3a9e12bc` on `wt-track3`, not merged; focused CLI suite, lint and CLI
-  typecheck green; full task gate not run. **Slices** A (next): teardown and ownership safety in
-  `_compose_volumes.py`, `docker_utils.py`, `project_manager.py`, `development_commands.py` and
-  their tests. B (after A): apply/startup identity binding and wrapper resilience in
-  `_compose_identity.py`, `_runtime.py`, `_steps.py`, `_development_identity.py` and their tests.
-  **Closure criteria** (A1) `down --volumes` deletes only volumes whose project, logical key and
-  physical name were proven, and preserves a foreign-named volume; (A2) wrapper lookup refuses an
-  unresolved Compose project or a failed ownership query instead of guessing a name; (A3) one-off
-  Compose containers never satisfy a persistent service lookup; (A4) each removal re-proves
-  ownership immediately before deletion. (B1) apply child `up` and step-13 migration validate the
-  exact effective Compose digest the census inspected, including a Compose-derived project name;
-  (B2) `down`, `logs` and `ps` work without readable image-build inputs; (B3) a stack with no fixed
-  backend host publication skips the port probe and wait instead of inventing 8000.
-  **Resume** Read `git log -1 3a9e12bc` first. The next delivery reviews `faa41049..HEAD` as one
-  delta, checkpoint included. Implement slice A, review, merge only if clean; then slice B.
-  **Audit** `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
+  **Progress** Slice A delivered on `wt-track3` from checkpoint `3a9e12bc`, merged to `v90`;
+  focused CLI suite, lint, CLI typecheck and the task-tier CLI suite green. Slice B remains.
+  **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
+  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
+  apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
+  `_steps.py`, `_development_identity.py` and their tests. **Closure criteria** (B1) apply child
+  `up` and step-13 migration validate the exact effective Compose digest the census inspected,
+  including a Compose-derived project name; (B2) `down`, `logs` and `ps` work without readable
+  image-build inputs; (B3) a stack with no fixed backend host publication skips the port probe and
+  wait instead of inventing 8000. **Resume** Read
+  `git log -1 --grep 'SA509 — close slice A'` on `wt-track3` first. The next delivery implements
+  slice B against the merged slice-A tree. **Audit**
+  `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 - [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 3.**
   Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config.py` and plan writers. **Scope and acceptance** Stage
   desired YAML beside the destination through one owner. Preserve permissions and prior bytes on

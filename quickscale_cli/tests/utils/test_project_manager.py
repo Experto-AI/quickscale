@@ -81,22 +81,39 @@ class TestGetProjectState:
 class TestContainerNames:
     """Tests for container name functions."""
 
-    def test_get_backend_container_name_fallback(self, tmp_path, monkeypatch):
-        """Test getting backend container name fallback when no containers running."""
+    def test_get_backend_container_name_refuses_an_unresolved_project(
+        self, tmp_path, monkeypatch
+    ):
+        """No effective Compose project is not a directory-derived container name."""
         monkeypatch.chdir(tmp_path)
 
-        with patch(
-            "quickscale_cli.utils.project_manager.get_running_containers"
-        ) as mock_containers:
-            mock_containers.return_value = []
-            result = get_backend_container_name()
-            assert result == f"{tmp_path.name}-backend-1"
+        with (
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value=[],
+            ),
+            pytest.raises(ProjectContainerNotFoundError, match="Could not resolve"),
+        ):
+            get_backend_container_name()
 
     def test_get_backend_container_name_found(self, tmp_path, monkeypatch):
         """Test getting backend container name when container is found."""
         project = tmp_path / "myproject"
         project.mkdir()
         monkeypatch.chdir(project)
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"backend": ComposeServiceIdentity("backend", "myproject_backend_1")},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: ["myproject_backend_1"],
+        )
 
         with patch(
             "quickscale_cli.utils.project_manager.get_running_containers"
@@ -105,29 +122,42 @@ class TestContainerNames:
                 "myproject_backend_1",
                 "myproject_db_1",
             ]
-            monkeypatch.setattr(
-                "quickscale_cli.utils.project_manager.container_compose_ownership",
-                lambda name: ("myproject", "backend"),
-            )
             result = get_backend_container_name()
             assert result == "myproject_backend_1"
 
-    def test_get_db_container_name_fallback(self, tmp_path, monkeypatch):
-        """Test getting database container name fallback when no containers running."""
+    def test_get_db_container_name_refuses_an_unresolved_project(
+        self, tmp_path, monkeypatch
+    ):
+        """No effective Compose project is not a directory-derived container name."""
         monkeypatch.chdir(tmp_path)
 
-        with patch(
-            "quickscale_cli.utils.project_manager.get_running_containers"
-        ) as mock_containers:
-            mock_containers.return_value = []
-            result = get_db_container_name()
-            assert result == f"{tmp_path.name}-db-1"
+        with (
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value=[],
+            ),
+            pytest.raises(ProjectContainerNotFoundError, match="Could not resolve"),
+        ):
+            get_db_container_name()
 
     def test_get_db_container_name_found(self, tmp_path, monkeypatch):
         """Test getting database container name when container is found."""
         project = tmp_path / "myproject"
         project.mkdir()
         monkeypatch.chdir(project)
+        identity = ComposeIdentity(
+            "myproject",
+            project.resolve(),
+            {"db": ComposeServiceIdentity("db", "myproject_db_1")},
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: ["myproject_db_1"],
+        )
 
         with patch(
             "quickscale_cli.utils.project_manager.get_running_containers"
@@ -136,25 +166,27 @@ class TestContainerNames:
                 "myproject_backend_1",
                 "myproject_db_1",
             ]
-            monkeypatch.setattr(
-                "quickscale_cli.utils.project_manager.container_compose_ownership",
-                lambda name: ("myproject", "db"),
-            )
             result = get_db_container_name()
             assert result == "myproject_db_1"
 
-    def test_explicit_resource_prefix_uses_exact_backend_and_db_names(
+    def test_explicit_resource_prefix_requires_the_compose_owner(
         self, tmp_path, monkeypatch
     ):
-        """A run prefix cannot match a similarly named foreign container."""
-        monkeypatch.chdir(tmp_path)
+        """A run-prefix candidate is accepted only when Compose labels prove it."""
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
         monkeypatch.setenv("QS_RESOURCE_PREFIX", "run-a1")
-        with patch(
-            "quickscale_cli.utils.project_manager.get_running_containers",
-            return_value=["run-a1_backend_extra", "run-a1_db_other"],
-        ):
-            assert get_backend_container_name() == "run-a1_backend"
-            assert get_db_container_name() == "run-a1_db"
+        identity = ComposeIdentity("myproject", project.resolve(), {})
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: [],
+        )
 
         with (
             patch(
@@ -164,13 +196,60 @@ class TestContainerNames:
             patch(
                 "quickscale_cli.utils.project_manager.container_compose_ownership",
                 side_effect=lambda name: (
-                    tmp_path.name,
+                    "myproject",
                     "backend" if name.endswith("backend") else "db",
                 ),
             ),
         ):
             assert get_backend_container_name() == "run-a1_backend"
             assert get_db_container_name() == "run-a1_db"
+
+    def test_unresolved_compose_project_refuses_even_with_a_compose_file(
+        self, tmp_path, monkeypatch
+    ):
+        """A present but unreadable Compose model never becomes a name guess."""
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: None,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value=[],
+            ),
+            pytest.raises(ProjectContainerNotFoundError, match="Could not resolve"),
+        ):
+            get_backend_container_name()
+
+    def test_failed_service_ownership_query_refuses(self, tmp_path, monkeypatch):
+        """Docker failing to answer the label query is not an empty result."""
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(project)
+        identity = ComposeIdentity("myproject", project.resolve(), {})
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.resolve_compose_identity",
+            lambda *args, **kwargs: identity,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils.project_manager.running_compose_service_containers",
+            lambda project_name, service: None,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value=[],
+            ),
+            pytest.raises(ProjectContainerNotFoundError, match="Docker did not answer"),
+        ):
+            get_backend_container_name()
 
     def test_resolves_the_compose_container_after_a_rename(self, tmp_path, monkeypatch):
         """Direct Compose keeps the generated slug after a checkout rename."""

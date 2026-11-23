@@ -15,6 +15,7 @@ from quickscale_cli.commands.development_commands import (
     shell,
     up,
 )
+from quickscale_cli.utils.docker_utils import ComposeIdentity
 
 
 class TestUpCommand:
@@ -459,12 +460,57 @@ class TestDownCommand:
         assert result.exit_code == 0
         assert "Services stopped successfully!" in result.output
 
-    def test_down_with_volumes(self):
-        """Test down command with volumes flag."""
-        result, mock_run = self._invoke_down("--volumes")
+    def test_down_with_volumes_removes_only_the_proven_pairs(self):
+        """Compose stops the stack; only the pre-proven pairs are removed."""
+        identity = ComposeIdentity("resolved-project", Path("."), {})
+        pairs = [("postgres_data", "resolved-project_postgres_data")]
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.find_stale_project_volumes",
+                return_value=pairs,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.remove_volumes",
+                return_value=(["resolved-project_postgres_data"], []),
+            ) as remove,
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+            patch(
+                "quickscale_cli.commands.development_commands.wait_for_port_release",
+                return_value=True,
+            ),
+        ):
+            result = CliRunner().invoke(down, ["--volumes"])
 
-        assert result.exit_code == 0
-        assert "--volumes" in mock_run.call_args[0][0]
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "resolved-project",
+            "down",
+            "--remove-orphans",
+        ]
+        remove.assert_called_once_with("resolved-project", pairs)
 
 
 class TestShellCommand:

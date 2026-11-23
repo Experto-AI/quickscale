@@ -91,23 +91,21 @@ def remove_volumes(
 ) -> tuple[list[str], list[str]]:
     """Remove volumes whose exact project, key and physical name still match.
 
-    Ownership is rechecked at the deletion boundary.  A pair whose project or
-    logical-volume label changed is reported failed and left in place.
-    Returns ``(removed, failed)`` physical-name lists.
+    Ownership is rechecked for every candidate immediately before its
+    deletion, so a volume replaced or relabelled after the census is reported
+    failed and left in place.  Returns ``(removed, failed)`` physical-name
+    lists.
     """
     unique_pairs = list(dict.fromkeys(pairs))
-    owned = _project_volume_pairs(project_name)
-    if owned is None:
-        return [], list(dict.fromkeys(name for _, name in unique_pairs))
-    owned_set = set(owned)
     removed: list[str] = []
     failed: list[str] = []
     attempted: set[str] = set()
     for logical_key, physical_name in unique_pairs:
-        if (logical_key, physical_name) not in owned_set:
-            failed.append(physical_name)
-            continue
         if physical_name in attempted:
+            continue
+        owned = _project_volume_pairs(project_name)
+        if owned is None or (logical_key, physical_name) not in owned:
+            failed.append(physical_name)
             continue
         attempted.add(physical_name)
         try:

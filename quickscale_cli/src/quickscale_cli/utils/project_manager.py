@@ -7,13 +7,11 @@ from typing import Any
 
 from quickscale_core.schema.config_schema import QuickScaleConfig, validate_config
 from .docker_utils import (
-    RESOURCE_PREFIX_ENV_VAR,
     ComposeIdentity,
     BackendImageIdentityError,
     build_backend_compose_environment,
     container_compose_ownership,
     find_docker_compose,
-    get_compose_project_name,
     get_resource_prefix,
     get_running_containers,
     resolve_compose_identity,
@@ -89,6 +87,11 @@ def _owned_service_container(
     """Return a proven owned container for *service*, or ``None``."""
     resolved_name = identity.container_name(service)
     owned = running_compose_service_containers(identity.project_name, service)
+    if owned is None:
+        raise ProjectContainerNotFoundError(
+            f"Could not verify the running {service!r} container for Compose "
+            f"project {identity.project_name!r}: Docker did not answer."
+        )
     if len(owned) == 1:
         return owned[0]
     if resolved_name is not None and resolved_name in owned:
@@ -133,10 +136,12 @@ def _get_service_container_name(
     """Resolve one service without substring or cross-project matching.
 
     The running container is selected by its Compose project and service
-    labels, so another checkout's same-named stack is never chosen.  The
-    Compose-declared container name wins within that project when several
-    candidates exist, and the resource-prefix candidates remain the fallback
-    for stacks the CLI started with its managed prefix.
+    labels, so another checkout's same-named stack is never chosen.  When
+    Compose cannot resolve a project, or Docker cannot answer the ownership
+    query, the lookup refuses instead of guessing a directory-derived name.
+    The Compose-declared container name wins within a resolved project, and
+    the resource-prefix candidates remain the fallback for stacks the CLI
+    started with its managed prefix.
     """
     root = project_path if project_path is not None else Path.cwd()
     if environment is None:
@@ -145,56 +150,47 @@ def _get_service_container_name(
         except BackendImageIdentityError, ValueError:
             environment = None
     source_environment = os.environ if environment is None else environment
+    # Validate the managed prefix before the identity lookup so an invalid
+    # QS_RESOURCE_PREFIX still reports its own configuration error.
+    prefix = get_resource_prefix(root, environment=source_environment)
     containers = get_running_containers()
     resolved_identity = (
         identity
         if identity is not None
         else resolve_compose_identity(root, environment=environment)
     )
+    if resolved_identity is None:
+        raise ProjectContainerNotFoundError(
+            "Could not resolve this project's effective Compose configuration; "
+            f"refusing to guess the {service} container. Run 'docker compose "
+            "config' in the project directory, fix the reported error, and retry."
+        )
 
-    if resolved_identity is not None:
-        owned = _owned_service_container(resolved_identity, service, containers)
-        if owned is not None:
-            return owned
+    owned = _owned_service_container(resolved_identity, service, containers)
+    if owned is not None:
+        return owned
 
-    explicit_prefix = source_environment.get(RESOURCE_PREFIX_ENV_VAR)
-    prefix = get_resource_prefix(root, environment=source_environment)
     candidates = _container_name_candidates(prefix, service)
-    expected_project = (
-        resolved_identity.project_name
-        if resolved_identity is not None
-        else get_compose_project_name(root, environment=source_environment)
-    )
     candidate = _candidate_service_container(
         candidates,
-        expected_project,
+        resolved_identity.project_name,
         service,
         containers,
     )
     if candidate is not None:
         return candidate
 
-    if resolved_identity is not None:
-        fallback = (
-            resolved_identity.container_name(service)
-            or f"{resolved_identity.project_name}-{service}-1"
+    fallback = (
+        resolved_identity.container_name(service)
+        or f"{resolved_identity.project_name}-{service}-1"
+    )
+    if fallback in containers:
+        raise ProjectContainerNotFoundError(
+            f"The running {fallback!r} container does not belong to "
+            f"Compose project {resolved_identity.project_name!r} service "
+            f"{service!r}."
         )
-        if fallback in containers:
-            raise ProjectContainerNotFoundError(
-                f"The running {fallback!r} container does not belong to "
-                f"Compose project {resolved_identity.project_name!r} service "
-                f"{service!r}."
-            )
-        return fallback
-
-    # An explicit run prefix is authoritative.  Do not fall back to a
-    # similarly named container from the ordinary project namespace.
-    if explicit_prefix is not None:
-        return candidates[0]
-
-    # Preserve the historical ordinary-project fallback and its hyphenated
-    # Compose form, while keeping the lookup itself exact.
-    return candidates[1]
+    return fallback
 
 
 def get_backend_container_name(

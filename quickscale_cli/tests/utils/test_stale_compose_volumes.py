@@ -11,6 +11,7 @@ real cause.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -204,6 +205,34 @@ class TestFindStaleProjectVolumes:
         project.mkdir()
         assert find_stale_project_volumes(project) == []
 
+    def test_explicit_identity_does_not_require_a_local_compose_file(
+        self, tmp_path, monkeypatch
+    ):
+        """A COMPOSE_FILE project has an identity without docker-compose.yml."""
+        project = tmp_path / "external-file"
+        project.mkdir()
+        seen: list[tuple[str, dict[str, str]]] = []
+
+        def _record(project_name, volumes):
+            seen.append((project_name, volumes))
+            return []
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes.list_project_volumes", _record
+        )
+
+        assert find_stale_project_volumes(project, identity=_identity()) == []
+        assert seen == [
+            (
+                "test87",
+                {
+                    "postgres_data": "test87_postgres_data",
+                    "static_volume": "test87_static_volume",
+                    "media_volume": "test87_media_volume",
+                },
+            )
+        ]
+
 
 class TestListProjectVolumes:
     """`docker volume ls` interpretation with project and logical-key labels."""
@@ -340,6 +369,33 @@ class TestRemoveVolumes:
         removed, failed = remove_volumes("test87", [("first", "foreign_volume")])
         assert removed == []
         assert failed == ["foreign_volume"]
+
+    def test_reproves_each_removal_at_its_own_boundary(self, monkeypatch):
+        """A volume relabelled after the first removal is not deleted."""
+        queries: list[str] = []
+
+        def _pairs(project_name):
+            queries.append(project_name)
+            if len(queries) == 1:
+                return [("first", "first_volume")]
+            return [("other", "second_volume")]
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._project_volume_pairs", _pairs
+        )
+
+        def _run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        removed, failed = remove_volumes(
+            "test87",
+            [("first", "first_volume"), ("second", "second_volume")],
+        )
+
+        assert removed == ["first_volume"]
+        assert failed == ["second_volume"]
+        assert queries == ["test87", "test87"]
 
 
 class TestUpMigrationFailureRemediation:
@@ -548,6 +604,15 @@ class TestApplyStaleVolumePreflight:
         """The census resolves Compose with the same environment startup uses."""
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes
 
+        # The preflight deliberately exports the startup identity.  Restore
+        # the original values so this test cannot leak them into the session.
+        exported = (
+            "COMPOSE_PROJECT_NAME",
+            "QS_RESOURCE_PREFIX",
+            "QS_BACKEND_IMAGE",
+            "QS_BACKEND_IMAGE_DIGEST",
+        )
+        original = {key: os.environ.get(key) for key in exported}
         environment = {"QS_RESOURCE_PREFIX": "run-a", "PORT": "8123"}
         seen: list[dict[str, str]] = []
         monkeypatch.setattr(
@@ -565,8 +630,15 @@ class TestApplyStaleVolumePreflight:
             lambda path, *, identity=None: [],
         )
 
-        assert _preflight_stale_docker_volumes(tmp_path).safe is True
-        assert seen == [environment]
+        try:
+            assert _preflight_stale_docker_volumes(tmp_path).safe is True
+            assert seen == [environment]
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
     def test_clean_machine_passes_silently(self, tmp_path, monkeypatch, capsys):
         from quickscale_cli.commands._runtime import _preflight_stale_docker_volumes

@@ -490,12 +490,14 @@ def get_running_containers() -> list[str]:
 def running_compose_service_containers(
     project_name: str,
     service: str,
-) -> list[str]:
+) -> list[str] | None:
     """Return running container names for exactly one Compose project service.
 
     The Compose project and service labels are the ownership proof.  A
-    same-named container from another checkout's project, or a container for
-    another service, is never returned.
+    same-named container from another checkout's project, a container for
+    another service, and a one-off ``compose run`` container are never
+    returned.  ``None`` means Docker could not answer, which callers must
+    treat as an unproven lookup rather than an empty result.
     """
     if not project_name or not service:
         return []
@@ -508,6 +510,8 @@ def running_compose_service_containers(
                 f"label=com.docker.compose.project={project_name}",
                 "--filter",
                 f"label=com.docker.compose.service={service}",
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
                 "--format",
                 "{{.Names}}",
             ],
@@ -521,7 +525,7 @@ def running_compose_service_containers(
         FileNotFoundError,
         subprocess.TimeoutExpired,
     ):
-        return []
+        return None
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
@@ -530,8 +534,10 @@ def container_compose_ownership(
 ) -> tuple[str, str] | None:
     """Return one exact container's Compose project and service labels.
 
-    ``None`` means the container is absent, ambiguous, unlabelled or Docker
-    could not answer.  A caller must not treat a name-only match as ownership.
+    One-off ``compose run`` containers are excluded, so they can never stand
+    in for a persistent service.  ``None`` means the container is absent,
+    ambiguous, unlabelled, a one-off, or Docker could not answer.  A caller
+    must not treat a name-only match as ownership.
     """
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
@@ -541,6 +547,8 @@ def container_compose_ownership(
                 "-a",
                 "--filter",
                 f"name=^/{re.escape(container_name)}$",
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
                 "--format",
                 '{{.Label "com.docker.compose.project"}}\t'
                 '{{.Label "com.docker.compose.service"}}',
@@ -559,10 +567,10 @@ def container_compose_ownership(
     rows = [line for line in result.stdout.splitlines() if line.strip()]
     if len(rows) != 1:
         return None
-    project, separator, service = rows[0].partition("\t")
-    if separator != "\t" or not project.strip() or not service.strip():
+    fields = rows[0].split("\t")
+    if len(fields) != 2 or not fields[0].strip() or not fields[1].strip():
         return None
-    return project.strip(), service.strip()
+    return fields[0].strip(), fields[1].strip()
 
 
 def is_port_available(port: int, host: str = "0.0.0.0") -> bool:  # noqa: S104 - default host for a local port probe
@@ -699,14 +707,15 @@ def find_stale_project_volumes(
     effective model.  A physical name declared ``external`` by any entry is
     never eligible, and an unreadable identity or Docker query returns
     ``None`` so cleanup refuses instead of treating a failed census as empty.
+    An explicit identity stands on its own, including a ``COMPOSE_FILE``
+    project without a local ``docker-compose.yml``.
     """
-    compose_file = project_path / "docker-compose.yml"
-    if not compose_file.exists():
-        return []
-
-    resolved = (
-        identity if identity is not None else resolve_compose_identity(project_path)
-    )
+    if identity is None:
+        if not compose_project_present(project_path):
+            return []
+        resolved = resolve_compose_identity(project_path)
+    else:
+        resolved = identity
     if resolved is None:
         return None
 

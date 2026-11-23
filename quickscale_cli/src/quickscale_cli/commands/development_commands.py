@@ -22,9 +22,11 @@ from quickscale_cli.utils.docker_utils import (
     ComposeIdentityUnavailableError,
     compose_project_present,
     effective_backend_port,
+    find_stale_project_volumes,
     is_docker_running,
     is_interactive,
     is_port_available,
+    remove_volumes,
     resolve_compose_identity,
     wait_for_port_release,
 )
@@ -410,18 +412,34 @@ def down(volumes: bool) -> None:
             environment=environment,
         )
         fingerprint = identity.config_digest if identity is not None else None
-        if (
-            volumes
-            and identity is None
-            and compose_project_present(Path.cwd(), environment=environment)
-        ):
-            click.secho(
-                "❌ Error: Could not resolve this project's effective Compose "
-                "configuration; refusing to remove volumes.",
-                fg="red",
-                err=True,
-            )
-            sys.exit(1)
+        volume_pairs: list[tuple[str, str]] = []
+        volume_project: str | None = None
+        if volumes:
+            if identity is None:
+                click.secho(
+                    "❌ Error: Could not resolve this project's effective Compose "
+                    "configuration; refusing to remove volumes.",
+                    fg="red",
+                    err=True,
+                )
+                sys.exit(1)
+            inspected = find_stale_project_volumes(Path.cwd(), identity=identity)
+            if inspected is None:
+                click.secho(
+                    "❌ Error: Could not inspect this project's Docker volumes; "
+                    "refusing to remove volumes.",
+                    fg="red",
+                    err=True,
+                )
+                click.echo(
+                    "💡 Make sure Docker is running, then re-run "
+                    "'quickscale down --volumes'.",
+                    err=True,
+                )
+                sys.exit(1)
+            volume_pairs = inspected
+            volume_project = identity.project_name
+
         port = effective_backend_port(identity)
         cmd = list(compose_cmd)
         if identity is not None:
@@ -429,9 +447,6 @@ def down(volumes: bool) -> None:
         cmd.extend(["down", "--remove-orphans"])
 
         if volumes:
-            cmd.append("--volumes")
-
-        if volumes and identity is not None:
             current = resolve_compose_identity(
                 Path.cwd(),
                 environment=environment,
@@ -459,6 +474,23 @@ def down(volumes: bool) -> None:
             check=True,
             env=environment,
         )  # noqa: S603 - fixed argv list, shell disabled
+
+        if volume_project is not None:
+            removed, failed = remove_volumes(volume_project, volume_pairs)
+            for volume in removed:
+                click.secho(f"🗑️  Removed volume: {volume}", fg="green")
+            if failed:
+                click.secho(
+                    "❌ Error: Could not remove: " + ", ".join(failed),
+                    fg="red",
+                    err=True,
+                )
+                click.echo(
+                    "💡 A volume still in use, or one no longer labelled for "
+                    "this Compose project, cannot be removed.",
+                    err=True,
+                )
+                sys.exit(1)
 
         # Wait for the same port the resolved stack published.  The identity
         # is carried from before teardown so a concurrent `.env` edit cannot

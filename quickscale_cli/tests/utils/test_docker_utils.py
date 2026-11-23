@@ -26,6 +26,7 @@ from quickscale_cli.utils.docker_utils import (
     VERIFY_COMPOSE_PROJECT_ENV_VAR,
     build_backend_child_environment,
     build_backend_image_identity,
+    container_compose_ownership,
     exec_in_container,
     find_docker_compose,
     get_compose_project_name,
@@ -489,11 +490,12 @@ class TestRunningComposeServiceContainers:
         command = mock_run.call_args.args[0]
         assert "label=com.docker.compose.project=renamed-checkout" in command
         assert "label=com.docker.compose.service=backend" in command
+        assert "label=com.docker.compose.oneoff=False" in command
         assert command[-2:] == ["--format", "{{.Names}}"]
 
-    def test_docker_failure_returns_no_containers(self):
+    def test_docker_failure_is_unavailable_not_empty(self):
         with patch("subprocess.run", side_effect=FileNotFoundError):
-            assert running_compose_service_containers("project", "backend") == []
+            assert running_compose_service_containers("project", "backend") is None
 
     def test_empty_inputs_skip_docker(self):
         with patch("subprocess.run") as mock_run:
@@ -501,6 +503,51 @@ class TestRunningComposeServiceContainers:
             assert running_compose_service_containers("project", "") == []
 
         mock_run.assert_not_called()
+
+
+class TestContainerComposeOwnership:
+    """One exact container's labels prove a persistent Compose service."""
+
+    def test_excludes_one_off_containers_and_reads_labels(self):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout="resolved-project\tbackend\n"
+            )
+
+            result = container_compose_ownership("resolved-project_backend")
+
+        assert result == ("resolved-project", "backend")
+        command = mock_run.call_args.args[0]
+        assert command[:3] == ["docker", "ps", "-a"]
+        assert "label=com.docker.compose.oneoff=False" in command
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            "",
+            "resolved-project\tbackend\nforeign-project\tbackend\n",
+            "resolved-project\t\n",
+            "\tbackend\n",
+            "resolved-project\tbackend\textra\n",
+        ],
+    )
+    def test_absent_ambiguous_or_unlabelled_rows_return_none(self, stdout):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=stdout)
+
+            assert container_compose_ownership("resolved-project_backend") is None
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            subprocess.CalledProcessError(1, "docker"),
+            subprocess.TimeoutExpired("docker", 5),
+            FileNotFoundError(),
+        ],
+    )
+    def test_docker_failure_returns_none(self, error):
+        with patch("subprocess.run", side_effect=error):
+            assert container_compose_ownership("resolved-project_backend") is None
 
 
 class TestIsPortAvailable:
