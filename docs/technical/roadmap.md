@@ -290,8 +290,8 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA497 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
 | 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` | yes: resume note 58d051be5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
 4. Track 4 holds the restore path and migration-verification tooling before release. SA564 and
@@ -780,20 +780,24 @@ docstrings, prose and file names only, never behavior.
 
 - [ ] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI Docker utilities, project manager and development wrappers.
-  **Progress** Slice A merged to `v90` from checkpoint `3a9e12bc`; the A1-A4 ownership criteria
-  are covered by the focused suite, lint and CLI typecheck. The task-tier CLI suite meets the
-  coverage floor and keeps four failures that reproduce on clean `v90` (apply-backups lifecycle
-  and contract-vintage fixtures). Slice B remains.
+  **Progress** Slice A is merged to `v90`; slice B is checkpoint `58d051be5` on `wt-track3`, not
+  merged, green: focused CLI, Docker-utility and Compose-replay tests (675 passed), lint and CLI
+  typecheck. The checkpoint carries the effective Compose identity binding, the apply census digest
+  handoff, the frozen launch model, teardown and inspection proofs, port selection and the wrapper
+  fallbacks. The last review stopped with two test-isolation corrections applied but not yet
+  independently reviewed.
   **Slices** A (delivered): teardown and ownership safety in `_compose_volumes.py`,
-  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B (next):
-  apply/startup identity binding and wrapper resilience in `_compose_identity.py`, `_runtime.py`,
-  `_steps.py`, `_development_identity.py` and their tests. **Closure criteria** (B1) apply child
-  `up` and step-13 migration validate the exact effective Compose digest the census inspected,
-  including a Compose-derived project name; (B2) `down`, `logs` and `ps` work without readable
-  image-build inputs; (B3) a stack with no fixed backend host publication skips the port probe and
-  wait instead of inventing 8000. **Resume** Read
-  `git log -1 --grep 'SA509 — close slice A'` on `wt-track3` first. The next delivery implements
-  slice B against the slice-A tree. **Audit**
+  `docker_utils.py`, `project_manager.py`, `development_commands.py` and their tests. B
+  (checkpointed): apply/startup identity binding and wrapper resilience in `_compose_identity.py`,
+  `_runtime.py`, `_steps.py`, `_steps_docker.py`, `_development_identity.py`,
+  `development_commands.py`, `_development_up.py` and their tests.
+  **Closure criteria** (B1-B3 delivered in the checkpoint) An independent review of
+  `1ee6093dd..HEAD` confirms the frozen optional-dependency replay is daemon-free and still rejects
+  the uncorrected snapshot, and that every real-Compose test uses a controlled Compose environment
+  so an inherited selector cannot change its result. The task-tier CLI suite then matches the four
+  recorded base failures and the delta merges.
+  **Resume** Read `git log -1 58d051be5` first. The next delivery reviews `1ee6093dd..HEAD` as one
+  delta, checkpoint included. **Audit**
   `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
