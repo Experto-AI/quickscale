@@ -292,9 +292,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
+| 1 | SA496 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
 | 2 | SA544 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes | task tier | after a clean review, serialized queue | — |
 | 4 | SA520 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -418,6 +418,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   required explicit origin configuration. Test public cloud-backed assets and local defaults. **Decision**
   D10.
   **Audit** T `generated-csp-blocks-cloud-media` D10. **Dependencies** —.
+  **Progress** Uncommitted delta in `quickscale-wt-track1` from `faa41049`, not merged:
+  generated settings and runtime CSP helper, storage manifest/adapter/URL builder, listings and
+  Markdownx public URL consumers, adoption steps, docs and tests. Focused core/CLI/browser suites
+  and both module integration suites pass; the recorded base reds remain `make typecheck` at
+  `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` and the backups module-convention
+  diagnostics. Blocked on independent review closure.
+  **Closure criteria** Preserve query and fragment content through media URL normalization and the
+  storage URL builder on both the public-base and absolute-media paths, with full-URL regressions;
+  return `quickscale_modules/storage/src/quickscale_modules_storage/_helpers.py` below the
+  800-line quality limit; keep the S3 endpoint URL contract independent of the stricter public-base
+  pattern so `endpoint_url: http://localhost:09000` remains accepted.
+  **Resume** Read `git log -1 faa41049` and `git status` in `quickscale-wt-track1`; the next
+  delivery reviews the uncommitted delta from `faa41049`, resolves the closure criteria, and runs
+  the task and module gates.
 
 - [ ] **SA497 — Resolve starter account links from active routes. Tier 2-full, Track 1.**
   Before migration. **Ownership** starter Profile template and route resolver. **Scope and
