@@ -3,14 +3,28 @@ set -euo pipefail
 
 # QuickScale Publishing Script for PyPI
 # Usage:
-#   scripts/publish.sh test       # Publish to TestPyPI only
-#   scripts/publish.sh prod       # Publish to production PyPI only
-#   scripts/publish.sh full       # Publish to TestPyPI, verify, then PyPI
-#   scripts/publish.sh build      # Build packages only (no publish)
+#   scripts/publish.sh test       # Build/verify one candidate, smoke it, publish to TestPyPI
+#   scripts/publish.sh prod       # Build/verify one candidate, smoke it, publish to PyPI
+#   scripts/publish.sh full       # Build/verify one candidate, smoke it, TestPyPI, confirm, PyPI
+#   scripts/publish.sh build      # Build one candidate (no publish)
+#   scripts/publish.sh <command> --manifest /abs/candidate.json --dist-dir /abs/dist
+#                                 # Publish an explicitly supplied verified candidate
+#
+# Manual publication consumes one release candidate.  Without --manifest the
+# script always builds a fresh bundle in <repo>/dist and writes
+# <repo>/release-candidate.json; it never reuses per-package dist/ directories.
+# With --manifest/--dist-dir it verifies the supplied candidate and leaves it
+# unchanged.  Either way it smokes those exact files and stages one wheel and
+# one sdist per release distribution for upload, so a stale or mutated artifact
+# fails closed.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$ROOT/VERSION"
 VERSION_TOOL="$ROOT/scripts/version_tool.sh"
+if [[ -f "$ROOT/scripts/_python_requirement.sh" ]]; then
+    # shellcheck source=./_python_requirement.sh
+    source "$ROOT/scripts/_python_requirement.sh"
+fi
 
 # Package directories in publish order.  The workspace roster
 # (`scripts/gate_registry.json` entries with a `release_order`) owns membership
@@ -62,17 +76,15 @@ load_release_roster() {
     local exporter="$ROOT/scripts/workspace_packages.py"
     local release_list=""
     local distribution_list=""
-    local python_bin="${PYTHON:-python3}"
-
     if [[ ! -f "$exporter" ]]; then
         log_error "Workspace roster export not found at $exporter"
         exit 1
     fi
-    if ! release_list="$("$python_bin" "$exporter" --format=shell)"; then
+    if ! release_list="$(run_repo_python "$exporter" --format=shell)"; then
         log_error "Workspace roster package export failed"
         exit 1
     fi
-    if ! distribution_list="$("$python_bin" "$exporter" --format=shell --field=distribution)"; then
+    if ! distribution_list="$(run_repo_python "$exporter" --format=shell --field=distribution)"; then
         log_error "Workspace roster distribution export failed"
         exit 1
     fi
@@ -99,6 +111,16 @@ ensure_release_roster() {
 # prepared form behind.
 PREPARED_PACKAGES=""
 PUBLICATION_VERSION=""
+
+# One verified release candidate: a flat directory holding one wheel and one
+# sdist per release distribution plus its manifest and checksum companion.
+# The smoke and both index uploads use one private snapshot so a concurrent
+# build cannot replace the candidate between phases.
+CANDIDATE_DIST_DIR=""
+CANDIDATE_MANIFEST=""
+CANDIDATE_SUPPLIED=0
+CANDIDATE_SNAPSHOT_DIR=""
+SMOKE_PYTHON_VENV=""
 
 mark_prepared() {
     local pkg_name="$1"
@@ -130,6 +152,12 @@ cleanup_publication_state() {
             restore_pyproject "$ROOT/$pkg_name" "$PUBLICATION_VERSION" || true
         done
         PREPARED_PACKAGES=""
+    fi
+    if [[ -n "$CANDIDATE_SNAPSHOT_DIR" && -d "$CANDIDATE_SNAPSHOT_DIR" ]]; then
+        rm -rf "$CANDIDATE_SNAPSHOT_DIR" || true
+    fi
+    if [[ -n "$SMOKE_PYTHON_VENV" && -d "$SMOKE_PYTHON_VENV" ]]; then
+        rm -rf "$SMOKE_PYTHON_VENV" || true
     fi
     exit "$status"
 }
@@ -246,14 +274,13 @@ run_tests() {
     log_info "Running tests for all release packages..."
 
     local exporter="$ROOT/scripts/workspace_packages.py"
-    local python_bin="${PYTHON:-python3}"
     local failed=0
     local repo_pythonpath="$ROOT/quickscale/src:$ROOT/quickscale_core/src:$ROOT/quickscale_cli/src"
     local tests_list=""
     local tests_root=""
     local package=""
 
-    if ! tests_list="$("$python_bin" "$exporter" --format=shell --field=tests)"; then
+    if ! tests_list="$(run_repo_python "$exporter" --format=shell --field=tests)"; then
         log_error "Workspace roster test export failed"
         exit 1
     fi
@@ -304,6 +331,39 @@ run_prepare_helper() {
     if ! (cd "$ROOT" && poetry run python "$ROOT/scripts/prepare_publish.py" \
             "$subcommand" --repo-root "$ROOT" "$@"); then
         log_error "prepare_publish.py $subcommand failed"
+        return 1
+    fi
+}
+
+repo_python_executable() {
+    # Prefer the configured project interpreter for repository helpers.  A
+    # clean setup may not expose python3 on PATH even though Poetry has a
+    # usable environment.
+    if [[ -n "${PYTHON:-}" ]]; then
+        printf '%s\n' "$PYTHON"
+        return 0
+    fi
+    local env_path=""
+    if env_path="$(poetry env info --path 2>/dev/null)" \
+        && [[ -n "$env_path" && -x "$env_path/bin/python" ]]; then
+        printf '%s\n' "$env_path/bin/python"
+        return 0
+    fi
+    command -v python3 || true
+}
+
+run_repo_python() {
+    # Run a repository Python helper through Poetry's project environment.
+    # This keeps the early publish path independent of a python3 executable on
+    # PATH, which a clean setup may not provide.
+    (cd "$ROOT" && poetry run python "$@")
+}
+
+run_release_candidate() {
+    # Run the shared candidate manifest reader in the repository environment.
+    local subcommand="$1"
+    if ! (cd "$ROOT" && poetry run python "$ROOT/scripts/release_candidate.py" "$@"); then
+        log_error "release_candidate.py $subcommand failed"
         return 1
     fi
 }
@@ -460,7 +520,13 @@ build_package() {
     # package builds in place.
     local build_status=0
     if [[ "$pkg_name" == "quickscale_core" ]]; then
-        "$ROOT/scripts/build_core_wheel.sh" --root "$ROOT" --package-dir "$pkg_dir" || build_status=$?
+        local core_python=""
+        local -a core_args=(--root "$ROOT" --package-dir "$pkg_dir")
+        core_python="$(repo_python_executable)"
+        if [[ -n "$core_python" ]]; then
+            core_args+=(--python "$core_python")
+        fi
+        "$ROOT/scripts/build_core_wheel.sh" "${core_args[@]}" || build_status=$?
     else
         cd "$pkg_dir"
         poetry build || build_status=$?  # non-core wheel build
@@ -489,6 +555,7 @@ build_package() {
 publish_package() {
     local pkg_name="$1"
     local repository="$2"  # "testpypi" or "pypi"
+    local dist_dir="${3:-}"
     local pkg_dir="$ROOT/$pkg_name"
 
     log_info "Publishing $pkg_name to $repository..."
@@ -504,10 +571,19 @@ publish_package() {
     # Temporarily disable exit-on-error to handle expected failures
     set +e
     if [[ "$repository" == "testpypi" ]]; then
-        poetry publish --repository testpypi 2>&1 | tee "$temp_output"
+        if [[ -n "$dist_dir" ]]; then
+            poetry publish --dist-dir "$dist_dir" --repository testpypi --skip-existing \
+                2>&1 | tee "$temp_output"
+        else
+            poetry publish --repository testpypi 2>&1 | tee "$temp_output"
+        fi
         exit_code=${PIPESTATUS[0]}
     else
-        poetry publish 2>&1 | tee "$temp_output"
+        if [[ -n "$dist_dir" ]]; then
+            poetry publish --dist-dir "$dist_dir" --skip-existing 2>&1 | tee "$temp_output"
+        else
+            poetry publish 2>&1 | tee "$temp_output"
+        fi
         exit_code=${PIPESTATUS[0]}
     fi
     set -e
@@ -518,9 +594,14 @@ publish_package() {
 
     echo ""  # Add newline for better formatting
 
-    # Check if publish succeeded
+    # Check if publish succeeded.  Poetry can exit zero after skipping every
+    # already-present file, so do not claim an upload in that case.
     if [[ $exit_code -eq 0 ]]; then
-        log_success "Published $pkg_name to $repository"
+        if echo "$output" | grep -Eiq 'skipping|already exists'; then
+            log_warning "$pkg_name had already-present files on $repository; Poetry skipped those files"
+        else
+            log_success "Published $pkg_name to $repository"
+        fi
         cd "$ROOT"
         return 0
     fi
@@ -559,26 +640,360 @@ build_all_packages() {
     log_success "All packages built successfully"
 }
 
-publish_to_testpypi() {
-    prepare_for_publish
+parse_candidate_options() {
+    CANDIDATE_DIST_DIR=""
+    CANDIDATE_MANIFEST=""
+    CANDIDATE_SUPPLIED=0
 
-    log_info "Publishing to TestPyPI..."
-
-    local failed=0
-    for pkg in "${PACKAGES[@]}"; do
-        if ! publish_package "$pkg" "testpypi"; then
-            failed=1
-            break
-        fi
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --manifest)
+                if [[ $# -lt 2 || -z "$2" ]]; then
+                    log_error "--manifest requires a path"
+                    exit 2
+                fi
+                CANDIDATE_MANIFEST="$2"
+                shift 2
+                ;;
+            --dist-dir)
+                if [[ $# -lt 2 || -z "$2" ]]; then
+                    log_error "--dist-dir requires a path"
+                    exit 2
+                fi
+                CANDIDATE_DIST_DIR="$2"
+                shift 2
+                ;;
+            *)
+                log_error "Unknown argument: $1"
+                usage
+                exit 2
+                ;;
+        esac
     done
 
-    restore_all_pyprojects
+    if [[ -n "$CANDIDATE_MANIFEST" && -z "$CANDIDATE_DIST_DIR" ]] \
+        || [[ -z "$CANDIDATE_MANIFEST" && -n "$CANDIDATE_DIST_DIR" ]]; then
+        log_error "Pass both --manifest and --dist-dir, or neither."
+        exit 2
+    fi
 
-    if [[ $failed -eq 1 ]]; then
+    if [[ -n "$CANDIDATE_MANIFEST" ]]; then
+        if [[ "$CANDIDATE_MANIFEST" != /* || "$CANDIDATE_DIST_DIR" != /* ]]; then
+            log_error "--manifest and --dist-dir must be absolute paths."
+            exit 2
+        fi
+        CANDIDATE_SUPPLIED=1
+    fi
+}
+
+build_candidate() {
+    ensure_release_roster
+    local version
+    version=$(read_version)
+    CANDIDATE_DIST_DIR="$ROOT/dist"
+    CANDIDATE_MANIFEST="$ROOT/release-candidate.json"
+
+    log_info "Building one fresh release candidate (version $version)..."
+    rm -rf "$CANDIDATE_DIST_DIR"
+    rm -f "$CANDIDATE_MANIFEST" "$ROOT/release-candidate.sha256"
+    mkdir -p "$CANDIDATE_DIST_DIR"
+
+    # build_package cleans each package dist, prepares and restores its
+    # metadata, and builds the wheel and sdist through the shared core step.
+    build_all_packages
+
+    local pkg
+    for pkg in "${PACKAGES[@]}"; do
+        if ! compgen -G "$ROOT/$pkg/dist/*" >/dev/null; then
+            log_error "No build artifacts found for $pkg"
+            exit 1
+        fi
+        cp "$ROOT/$pkg"/dist/* "$CANDIDATE_DIST_DIR"/
+    done
+
+    run_release_candidate write \
+        --repo-root "$ROOT" \
+        --dist-dir "$CANDIDATE_DIST_DIR" \
+        --manifest "$CANDIDATE_MANIFEST"
+
+    log_success "Release candidate ready: $CANDIDATE_MANIFEST"
+    log_info "Candidate artifacts: $CANDIDATE_DIST_DIR"
+}
+
+verify_candidate_manifest() {
+    if ! run_release_candidate verify \
+            --repo-root "$ROOT" \
+            --dist-dir "$CANDIDATE_DIST_DIR" \
+            --manifest "$CANDIDATE_MANIFEST"; then
+        exit 1
+    fi
+    if ! run_release_candidate check-sums --manifest "$CANDIDATE_MANIFEST"; then
+        exit 1
+    fi
+}
+
+pin_candidate() {
+    # Copy the selected candidate into an invocation-private snapshot.  Smoke
+    # and both index uploads then consume the same bytes even if another
+    # process rebuilds or replaces the workspace candidate.
+    local source_dist="$1"
+    local source_manifest="$2"
+    local source_sums
+    source_sums="$(dirname "$source_manifest")/release-candidate.sha256"
+
+    if [[ ! -d "$source_dist" ]]; then
+        log_error "Candidate dist directory not found: $source_dist"
+        exit 1
+    fi
+    if [[ ! -f "$source_manifest" ]]; then
+        log_error "Candidate manifest not found: $source_manifest"
+        exit 1
+    fi
+    if [[ ! -f "$source_sums" ]]; then
+        log_error "Candidate checksum companion not found: $source_sums"
         exit 1
     fi
 
-    log_success "All packages published to TestPyPI"
+    CANDIDATE_SNAPSHOT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-candidate-XXXXXX")"
+    CANDIDATE_DIST_DIR="$CANDIDATE_SNAPSHOT_DIR/dist"
+    CANDIDATE_MANIFEST="$CANDIDATE_SNAPSHOT_DIR/release-candidate.json"
+    mkdir -p "$CANDIDATE_DIST_DIR"
+    cp -a "$source_dist"/. "$CANDIDATE_DIST_DIR"/
+    # The source bundle may be read-only.  The private copy must stay
+    # removable without changing the supplied directory.
+    chmod -R u+rwX "$CANDIDATE_DIST_DIR"
+    cp "$source_manifest" "$CANDIDATE_MANIFEST"
+    cp "$source_sums" "$CANDIDATE_SNAPSHOT_DIR/release-candidate.sha256"
+
+    verify_candidate_manifest
+    log_info "Pinned candidate snapshot: $CANDIDATE_SNAPSHOT_DIR"
+}
+
+resolve_candidate() {
+    ensure_release_roster
+    if [[ "$CANDIDATE_SUPPLIED" == "1" ]]; then
+        log_info "Using supplied release candidate: $CANDIDATE_MANIFEST"
+        pin_candidate "$CANDIDATE_DIST_DIR" "$CANDIDATE_MANIFEST"
+    else
+        run_tests
+        build_candidate
+        pin_candidate "$CANDIDATE_DIST_DIR" "$CANDIDATE_MANIFEST"
+    fi
+}
+
+requires_python_spec() {
+    if declare -F quickscale_requires_python_spec >/dev/null 2>&1; then
+        quickscale_requires_python_spec "$ROOT"
+    else
+        return 1
+    fi
+}
+
+interpreter_meets_requires_python() {
+    local candidate="$1"
+    local spec
+    if ! spec="$(requires_python_spec)"; then
+        # A sourced test fixture may not carry the project requirement file.
+        return 0
+    fi
+    "$candidate" - "$spec" <<'PY'
+import sys
+
+spec = sys.argv[1]
+version = sys.version_info[:3]
+for part in (item.strip() for item in spec.split(",") if item.strip()):
+    if part.startswith(">="):
+        bound = tuple(int(value) for value in part[2:].split("."))
+        if not version >= bound + (0,) * (3 - len(bound)):
+            sys.exit(1)
+    elif part.startswith("<"):
+        bound = tuple(int(value) for value in part[1:].split("."))
+        if not version < bound + (0,) * (3 - len(bound)):
+            sys.exit(1)
+    else:
+        sys.exit(1)
+sys.exit(0)
+PY
+}
+
+interpreter_has_smoke_deps() {
+    [[ "$1" != *" "* ]] \
+        && "$1" -c 'import packaging, poetry.core' >/dev/null 2>&1 \
+        && interpreter_meets_requires_python "$1"
+}
+
+poetry_python() {
+    # Poetry's launcher shebang names the interpreter of its own environment,
+    # which ships poetry-core and packaging even when the project environment
+    # does not.
+    local launcher shebang candidate
+    launcher="$(command -v poetry || true)"
+    [[ -n "$launcher" ]] || return 1
+    IFS= read -r shebang < "$launcher" || true
+    shebang="${shebang#\#\!}"
+    candidate="${shebang%% *}"
+    if [[ "$candidate" == *python* && -x "$candidate" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+    fi
+    return 1
+}
+
+provision_smoke_python() {
+    # A clean project environment and Poetry's own environment can both be
+    # unsuitable for candidate smoke.  Build a throwaway interpreter with the
+    # smoke dependencies instead of asking the operator to mutate either one.
+    # Compatible callers are tried first, including the project environment
+    # when it lacks the smoke dependencies.
+    local base base_path candidate
+    local -a bases=("$@")
+    local template="${TMPDIR:-/tmp}/quickscale-smoke-python-XXXXXX"
+    if [[ "$template" == *" "* ]]; then
+        template="/tmp/quickscale-smoke-python-XXXXXX"
+    fi
+    for base in "${bases[@]}" python3.15 python3.14 python3; do
+        if [[ -z "$base" ]]; then
+            continue
+        fi
+        if [[ "$base" == */* ]]; then
+            base_path="$base"
+        else
+            base_path="$(command -v "$base" 2>/dev/null || true)"
+        fi
+        if [[ -z "$base_path" || ! -x "$base_path" ]]; then
+            continue
+        fi
+        if ! interpreter_meets_requires_python "$base_path"; then
+            continue
+        fi
+        if ! SMOKE_PYTHON_VENV="$(mktemp -d "$template")"; then
+            printf '[ERROR] Cannot allocate a temporary smoke interpreter directory.\n' >&2
+            SMOKE_PYTHON_VENV=""
+            return 1
+        fi
+        printf '[INFO] Provisioning a temporary smoke interpreter with packaging and poetry-core...\n' >&2
+        if "$base_path" -m venv "$SMOKE_PYTHON_VENV" >&2 \
+            && "$SMOKE_PYTHON_VENV/bin/python" -m pip install --disable-pip-version-check \
+                --quiet packaging poetry-core >&2; then
+            candidate="$SMOKE_PYTHON_VENV/bin/python"
+            if interpreter_has_smoke_deps "$candidate"; then
+                return 0
+            fi
+        fi
+        rm -rf "$SMOKE_PYTHON_VENV" || true
+        SMOKE_PYTHON_VENV=""
+    done
+    return 1
+}
+
+candidate_python() {
+    # Candidate smoke needs one executable that can import packaging and
+    # poetry-core and satisfies the project requires-python range.  The
+    # selected path is returned in CANDIDATE_PYTHON so provisioning can keep
+    # its temporary environment visible to this shell's cleanup trap.
+    CANDIDATE_PYTHON=""
+    if [[ -n "${PYTHON:-}" ]]; then
+        CANDIDATE_PYTHON="$PYTHON"
+        return 0
+    fi
+
+    local env_path="" candidate="" project_python="" poetry_candidate="" system_candidate=""
+    if env_path="$(poetry env info --path 2>/dev/null)" \
+        && [[ -n "$env_path" && -x "$env_path/bin/python" ]]; then
+        project_python="$env_path/bin/python"
+        if interpreter_has_smoke_deps "$project_python"; then
+            CANDIDATE_PYTHON="$project_python"
+            return 0
+        fi
+    fi
+
+    poetry_candidate="$(poetry_python || true)"
+    if [[ -n "$poetry_candidate" ]] && interpreter_has_smoke_deps "$poetry_candidate"; then
+        CANDIDATE_PYTHON="$poetry_candidate"
+        return 0
+    fi
+
+    system_candidate="$(command -v python3 || true)"
+    if [[ -n "$system_candidate" ]] && interpreter_has_smoke_deps "$system_candidate"; then
+        CANDIDATE_PYTHON="$system_candidate"
+        return 0
+    fi
+
+    if provision_smoke_python "$project_python" "$poetry_candidate" "$system_candidate"; then
+        CANDIDATE_PYTHON="$SMOKE_PYTHON_VENV/bin/python"
+        return 0
+    fi
+
+    printf '[ERROR] Candidate smoke needs an interpreter that imports packaging and poetry-core and satisfies the project requires-python range.\n' >&2
+    printf '[ERROR] Set PYTHON=<executable>, or install both for python3, then retry.\n' >&2
+    return 1
+}
+
+smoke_candidate() {
+    local python_bin
+    if ! candidate_python; then
+        exit 1
+    fi
+    python_bin="$CANDIDATE_PYTHON"
+
+    log_info "Smoking the exact release candidate artifacts..."
+    if ! _QS_CANDIDATE_DIST_DIR="$CANDIDATE_DIST_DIR" \
+        _QS_CANDIDATE_MANIFEST="$CANDIDATE_MANIFEST" \
+        PYTHON="$python_bin" \
+        "$ROOT/scripts/smoke_install.sh"; then
+        log_error "Release candidate smoke failed; refusing to publish."
+        exit 1
+    fi
+}
+
+publish_candidate() {
+    local repository="$1"
+    ensure_release_roster
+
+    # A candidate that changed after its smoke check must not reach an index.
+    log_info "Re-verifying the candidate before upload..."
+    verify_candidate_manifest
+
+    local staging_root
+    staging_root="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-publish-XXXXXX")"
+    local status=0
+
+    # The subshell runs with its own errexit.  Do not put it in an `||` list:
+    # Bash disables errexit for a compound command in that position, so a
+    # failed stage could fall through to an upload.
+    set +e
+    (
+        set -euo pipefail
+        local index pkg distribution stage
+        for index in "${!PACKAGES[@]}"; do
+            pkg="${PACKAGES[$index]}"
+            distribution="${DISTRIBUTIONS[$index]}"
+            stage="$staging_root/$pkg"
+            mkdir -p "$stage"
+            run_release_candidate stage \
+                --manifest "$CANDIDATE_MANIFEST" \
+                --dist-dir "$CANDIDATE_DIST_DIR" \
+                --distribution "$distribution" \
+                --output "$stage" >/dev/null
+            publish_package "$pkg" "$repository" "$stage"
+        done
+    )
+    status=$?
+    set -e
+
+    rm -rf "$staging_root"
+    if [[ $status -ne 0 ]]; then
+        log_error "Publication stopped after a failed upload."
+        return "$status"
+    fi
+}
+
+publish_to_testpypi() {
+    log_info "Publishing the verified candidate to TestPyPI..."
+
+    publish_candidate "testpypi"
+
+    log_success "Candidate files are present on TestPyPI (already-present files were skipped)"
 
     local version
     version=$(read_version)
@@ -603,25 +1018,11 @@ publish_to_pypi() {
         exit 1
     fi
 
-    prepare_for_publish
+    log_info "Publishing the verified candidate to PyPI..."
 
-    log_info "Publishing to PyPI..."
+    publish_candidate "pypi"
 
-    local failed=0
-    for pkg in "${PACKAGES[@]}"; do
-        if ! publish_package "$pkg" "pypi"; then
-            failed=1
-            break
-        fi
-    done
-
-    restore_all_pyprojects
-
-    if [[ $failed -eq 1 ]]; then
-        exit 1
-    fi
-
-    log_success "All packages published to PyPI"
+    log_success "Candidate files are present on PyPI (already-present files were skipped)"
 
     if ! verify_published_release; then
         exit 1
@@ -655,61 +1056,62 @@ verify_published_release() {
     return 1
 }
 
+print_candidate_publish_commands() {
+    printf '  ./scripts/publish.sh test --manifest %q --dist-dir %q\n' \
+        "$CANDIDATE_MANIFEST" "$CANDIDATE_DIST_DIR"
+    printf '  ./scripts/publish.sh prod --manifest %q --dist-dir %q\n' \
+        "$CANDIDATE_MANIFEST" "$CANDIDATE_DIST_DIR"
+    printf '  ./scripts/publish.sh full --manifest %q --dist-dir %q\n' \
+        "$CANDIDATE_MANIFEST" "$CANDIDATE_DIST_DIR"
+}
+
 cmd_build() {
+    parse_candidate_options "$@"
+    if [[ "$CANDIDATE_SUPPLIED" == "1" ]]; then
+        log_error "build creates a fresh candidate; do not pass --manifest or --dist-dir"
+        exit 2
+    fi
+
     check_prerequisites
     check_version_consistency
     run_tests
-    build_all_packages
+    build_candidate
 
-    log_success "Build complete! Packages are in dist/ directories."
-    log_info "To publish, run:"
-    echo "  ./scripts/publish.sh test   # Publish to TestPyPI"
-    echo "  ./scripts/publish.sh prod   # Publish to PyPI"
-    echo "  ./scripts/publish.sh full   # Publish to both"
+    log_success "Build complete! Candidate files are in $CANDIDATE_DIST_DIR"
+    log_info "Candidate manifest: $CANDIDATE_MANIFEST"
+    log_info "To publish this exact candidate, pass its manifest and dist directory:"
+    print_candidate_publish_commands
+    log_info "Without those flags, test/prod/full build a new candidate first."
 }
 
 cmd_test() {
+    parse_candidate_options "$@"
     check_prerequisites
     check_pypi_config "testpypi"
     check_version_consistency
-    run_tests
-    build_all_packages
+    resolve_candidate
+    smoke_candidate
     publish_to_testpypi
 }
 
 cmd_prod() {
+    parse_candidate_options "$@"
     check_prerequisites
     check_pypi_config "pypi"
     check_version_consistency
-    ensure_release_roster
-
-    # Check if packages are already built
-    local all_built=true
-    for pkg in "${PACKAGES[@]}"; do
-        if [[ ! -d "$ROOT/$pkg/dist" ]] || [[ -z "$(ls -A "$ROOT/$pkg/dist" 2>/dev/null)" ]]; then
-            all_built=false
-            break
-        fi
-    done
-
-    if [[ "$all_built" == false ]]; then
-        log_warning "Packages not built yet. Building now..."
-        run_tests
-        build_all_packages
-    else
-        log_info "Using existing builds in dist/ directories"
-    fi
-
+    resolve_candidate
+    smoke_candidate
     publish_to_pypi
 }
 
 cmd_full() {
+    parse_candidate_options "$@"
     check_prerequisites
     check_pypi_config "testpypi"
     check_pypi_config "pypi"
     check_version_consistency
-    run_tests
-    build_all_packages
+    resolve_candidate
+    smoke_candidate
     publish_to_testpypi
 
     echo ""
@@ -723,14 +1125,26 @@ usage() {
     cat <<EOF
 QuickScale Publishing Script for PyPI
 
-Usage: $0 <command>
+Usage: $0 <command> [--manifest PATH --dist-dir PATH]
 
 Commands:
-  build    Build all packages (no publish)
-  test     Build and publish to TestPyPI only
-  prod     Build and publish to production PyPI
-  full     Build, publish to TestPyPI, verify, then publish to PyPI
+  build    Build one fresh release candidate (no publish)
+  test     Build/verify a candidate, smoke it, publish to TestPyPI only
+  prod     Build/verify a candidate, smoke it, publish to production PyPI
+  full     Build/verify a candidate, smoke it, publish TestPyPI, confirm, PyPI
   verify   Verify the current VERSION is fully published on PyPI
+
+Candidate input:
+  --manifest PATH   Publish an explicitly supplied, already-verified candidate
+                    manifest instead of building. Requires --dist-dir.
+  --dist-dir PATH   Directory holding the supplied candidate artifacts.
+                    Both paths must be absolute.
+
+  Without --manifest, test/prod/full always build a fresh bundle in
+  <repo>/dist with <repo>/release-candidate.json and
+  <repo>/release-candidate.sha256.  Stale per-package dist/ contents are never
+  reused.  The exact candidate files are smoked before upload and staged one
+  wheel and one sdist per distribution for publication.
 
 Prerequisites:
   - Poetry installed and configured
@@ -741,10 +1155,12 @@ Prerequisites:
 
 Workflow:
   1. The script checks version consistency
-  2. Runs tests for all packages
-  3. Builds every coordinated-release package in roster release order
-  4. Automatically handles path dependencies (backs up, replaces, restores)
-  5. Publishes to TestPyPI and/or PyPI
+  2. Without --manifest it runs tests and builds every coordinated-release
+     package in roster release order
+  3. Automatically handles path dependencies (backs up, replaces, restores)
+  4. Verifies the candidate manifest and its checksum companion
+  5. Smokes the exact candidate artifacts
+  6. Publishes those same files to TestPyPI and/or PyPI
 
 Maintainer-only packages (e.g. quickscale_devtools):
   - This script publishes ONLY the coordinated release entries in
@@ -758,21 +1174,25 @@ Maintainer-only packages (e.g. quickscale_devtools):
     package docs in the same change).
 
 Examples:
-  # Safe workflow: test on TestPyPI first
-  $0 test
-  # After verifying, publish to production
-  $0 prod
-
-  # Or do everything in one go (with verification step)
+  # Safe workflow: build once, smoke, publish TestPyPI, verify, then publish
+  # the same candidate to production.
   $0 full
 
-  # Just build without publishing
+  # Production-only route; builds and smokes a new candidate unless
+  # --manifest/--dist-dir selects an already-verified candidate.
+  $0 prod
+
+  # Build a candidate without publishing
   $0 build
+
+  # Publish a candidate produced and verified elsewhere without rebuilding
+  $0 prod --manifest /abs/candidate/release-candidate.json --dist-dir /abs/candidate/dist
 
 Notes:
   - Always test on TestPyPI before publishing to production
-  - The script automatically handles path→version dependency conversion
+  - The script automatically handles path to version dependency conversion
   - All pyproject.toml files are restored after build
+  - Publication always re-verifies the candidate before upload
   - Git working tree should be clean (warnings if not)
 
 EOF
@@ -789,14 +1209,18 @@ main() {
 
     case "$cmd" in
         build)
-            cmd_build ;;
+            cmd_build "$@" ;;
         test)
-            cmd_test ;;
+            cmd_test "$@" ;;
         prod)
-            cmd_prod ;;
+            cmd_prod "$@" ;;
         full)
-            cmd_full ;;
+            cmd_full "$@" ;;
         verify)
+            if [[ $# -gt 0 ]]; then
+                log_error "verify takes no arguments"
+                exit 2
+            fi
             verify_published_release ;;
         -h|--help|help)
             usage ;;

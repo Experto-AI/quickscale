@@ -761,6 +761,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     candidate manifest, then an isolated job verifies that manifest, builds each archived sdist and
     installs exactly the recorded wheels before either index upload; a mutated or extra artifact is
     refused.
+  - **Manual publication ships the same verified candidate.** `scripts/publish.sh build` writes one
+    fresh candidate in `dist/`, and `test`/`prod`/`full` either build that candidate or consume an
+    explicitly supplied `--manifest`/`--dist-dir` pair, smoke its exact files, and upload only the
+    manifest-listed wheel and sdist per distribution; a changed or stale artifact is refused.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

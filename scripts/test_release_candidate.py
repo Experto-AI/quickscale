@@ -893,3 +893,149 @@ def test_cli_lists_only_the_requested_kind(tmp_path: Path) -> None:
     lines = result.stdout.splitlines()
     assert len(lines) == 2
     assert all(line.endswith(SDIST_SUFFIX) for line in lines)
+
+
+def test_checksum_companion_must_match_the_manifest(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    sums = manifest.with_name(candidate.SUMS_NAME)
+    lines = sums.read_text(encoding="utf-8").splitlines()
+    lines[0] = "0" * 64 + "  " + lines[0].split("  ", 1)[1]
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    violations = candidate.verify_sums_file(manifest)
+
+    assert any("digest" in violation for violation in violations)
+
+
+def test_checksum_companion_rejects_missing_and_extra_entries(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    sums = manifest.with_name(candidate.SUMS_NAME)
+    lines = sums.read_text(encoding="utf-8").splitlines()
+    sums.write_text("\n".join(lines[1:]) + "\n", encoding="utf-8")
+
+    violations = candidate.verify_sums_file(manifest)
+
+    assert any("missing entry" in violation for violation in violations)
+
+    lines.append("0" * 64 + "  extra.whl")
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    violations = candidate.verify_sums_file(manifest)
+    assert any("not listed in the manifest" in violation for violation in violations)
+
+
+def test_stage_distribution_copies_only_its_manifest_files(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    output = tmp_path / "stage"
+
+    staged = candidate.stage_distribution(manifest, repo / "dist", "quickscale-core", output)
+
+    assert [path.name for path in staged] == [
+        f"quickscale_core-{VERSION}-py3-none-any.whl",
+        f"quickscale_core-{VERSION}.tar.gz",
+    ]
+    assert all(path.is_file() for path in staged)
+    assert all(path.read_bytes() == (repo / "dist" / path.name).read_bytes() for path in staged)
+
+
+def test_stage_distribution_refuses_a_non_empty_output(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    output = tmp_path / "stage"
+    output.mkdir()
+    (output / "leftover.whl").write_text("old\n", encoding="utf-8")
+
+    with pytest.raises(InspectionError, match="not empty"):
+        candidate.stage_distribution(manifest, repo / "dist", "quickscale-core", output)
+
+
+def test_stage_distribution_refuses_an_unknown_distribution(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+
+    with pytest.raises(InspectionError, match="no wheel or sdist"):
+        candidate.stage_distribution(manifest, repo / "dist", "not-released", tmp_path / "stage")
+
+
+def test_stage_distribution_refuses_a_symlinked_artifact(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    artifact = next((repo / "dist").glob("*quickscale_core*.whl"))
+    target = repo / "dist" / "real.whl"
+    artifact.rename(target)
+    artifact.symlink_to(target)
+
+    with pytest.raises(InspectionError, match="symlink"):
+        candidate.stage_distribution(manifest, repo / "dist", "quickscale-core", tmp_path / "stage")
+
+
+def test_list_can_filter_to_one_distribution(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+
+    paths = candidate.manifest_paths(
+        manifest, repo / "dist", candidate.WHEEL_KIND, "quickscale-cli"
+    )
+
+    assert [path.name for path in paths] == [f"quickscale_cli-{VERSION}-py3-none-any.whl"]
+
+
+def test_cli_check_sums_and_stage_use_the_shared_reader(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    output = tmp_path / "stage"
+
+    checksums = _run_cli(repo, "check-sums", "--manifest", str(manifest))
+    assert checksums.returncode == 0, checksums.stderr
+
+    staged = _run_cli(
+        repo,
+        "stage",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(repo / "dist"),
+        "--distribution",
+        "quickscale_cli",
+        "--output",
+        str(output),
+    )
+    assert staged.returncode == 0, staged.stderr
+    assert sorted(path.name for path in output.iterdir()) == [
+        f"quickscale_cli-{VERSION}-py3-none-any.whl",
+        f"quickscale_cli-{VERSION}.tar.gz",
+    ]
+
+    sums = manifest.with_name(candidate.SUMS_NAME)
+    lines = sums.read_text(encoding="utf-8").splitlines()
+    sums.write_text("\n".join(lines[1:]) + "\n", encoding="utf-8")
+    bad_checksums = _run_cli(repo, "check-sums", "--manifest", str(manifest))
+    assert bad_checksums.returncode == 1
+    assert "missing entry" in bad_checksums.stdout
+
+
+def test_stage_distribution_verifies_the_destination_bytes(monkeypatch, tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    manifest = _write(repo)
+    original_copy = candidate.shutil.copy2
+
+    def corrupt_copy(source: Path, target: Path) -> None:
+        original_copy(source, target)
+        Path(target).write_bytes(Path(target).read_bytes() + b"corrupt")
+
+    monkeypatch.setattr(candidate.shutil, "copy2", corrupt_copy)
+
+    with pytest.raises(InspectionError, match="staged SHA-256"):
+        candidate.stage_distribution(manifest, repo / "dist", "quickscale-core", tmp_path / "stage")
+
+
+def test_hyphenated_artifact_filename_is_rejected(tmp_path: Path) -> None:
+    repo = _fixture(tmp_path)
+    sdist = next((repo / "dist").glob("*quickscale_cli*.tar.gz"))
+    sdist.rename(repo / "dist" / f"quickscale-cli-{VERSION}.tar.gz")
+
+    violations = candidate.write_manifest(repo, repo / "dist", _manifest(repo))
+
+    assert any("Poetry's quickscale_cli-" in value for value in violations)

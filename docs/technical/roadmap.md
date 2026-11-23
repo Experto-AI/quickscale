@@ -188,10 +188,9 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA545 | Bind manual publication to the verified candidate | 2 | — | Required |
 | SA546 | Reconcile publication against exact indexed bytes | 2 | — | Required |
 | SA580 | Record package and generated-install coverage for the verified candidate | 2 | — | Required |
-| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA545, SA546, SA580 | Required |
+| SA547 | Require TestPyPI verification before normal PyPI promotion | 2 | SA546, SA580 | Required |
 | SA577 | Attest exact release bytes at closeout | 2 | SA547 | Required |
 | SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA397 | Optional |
@@ -277,25 +276,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA496 → SA497 → SA501 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA490 → SA549 → SA550 → SA560 → SA562 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA545 → SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | SA546 → SA580 → SA547 → SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | QST9 → SA581 → SA503 → SA504 → SA548 → SA563 → SA566 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA509 → SA516 → SA510 → SA511 → SA512 → SA513 → SA506 | — | SA475 → SA482 → SA489 → SA583 → SA491 → SA507 → SA508 → SA586 → SA514 → SA584 → SA518 → SA558 → SA559 → SA561 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA575 → SA520 → SA499 → SA500 | — | SA556 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA496 → SA497 … SA396 ► SA397 ► SA490 → SA549 … SA571
-Track 2: — ► SA545 → SA546 … QST8 ► QST9 → SA581 … SA536
+Track 2: — ► SA546 → SA580 … QST8 ► QST9 → SA581 … SA536
 Track 3: SA509 → SA516 … SA506 ► — ► SA475 → SA482 … SA578
 Track 4: SA575 → SA520 … SA500 ► — ► SA556 → SA530 … SA576
-Next ready work: SA545 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA496 | in progress in `quickscale-wt-track1` | yes | task tier, generated-project lane | after a clean review, serialized queue | — |
-| 2 | SA545 | yes: no open dependency | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` | yes | task tier | after a clean review, serialized queue | — |
-| 4 | SA575 | in progress in `quickscale-wt-track4` | yes | task tier | after review, serialized queue | — |
+| 2 | SA546 | in progress in `quickscale-wt-track2` (SA545) | yes | release tier (shared publication workflow) | after review, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes | task tier | after a clean review, serialized queue | — |
+| 4 | SA575 | in progress in `quickscale-wt-track4` (SA520) | yes | task tier | after review, serialized queue | — |
 
 SA509 shares `_steps.py` and `_context.py` with the closed SA505+SA582 delivery, and Track 4's
 SA499 waits for SA509. The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -313,7 +312,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA505/SA506 put journal admission and deployment behind a project lock and settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA544–SA547 derive and prepare one release candidate, exercise it before publishing and bind index verification to the same filenames and digests. SA577/SA580 carry that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA546–SA547 bind index verification to the verified candidate's filenames and digests. SA577/SA580 carry that evidence to closeout. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -603,12 +602,7 @@ deletion is operator-gated.
 
 - [x] **SA544 — Make the hosted build and install smoke consume one release candidate. Tier 2-full, Track 2.**
 
-- [ ] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
-  Before publication. **Ownership** `scripts/publish.sh` and shared candidate manifest reader. **Scope
-  and acceptance** Require a fresh scoped bundle or an explicitly supplied verified manifest. Smoke
-  those same files and reject stale workspace output. Test manual staging and production-only paths
-  with fake publishers.
-  **Audit** `independently-rebuilt-release-candidates` `manual-publish-stale-dist` `release-wheel-dependency-rewrite-parity`. **Dependencies** —.
+- [x] **SA545 — Bind manual publication to the verified candidate. Tier 2-full, Track 2.**
 
 - [ ] **SA546 — Reconcile publication against exact indexed bytes. Tier 2-full, Track 2.**
   Before publication. **Ownership** index verifier and shared bundle manifest. **Scope and
@@ -621,16 +615,16 @@ deletion is operator-gated.
   Before publication. **Ownership** installed release-artifact smoke, generated output and adoption
   fixtures. **Scope and acceptance** Run the source-unverified packages/U slice against an installed
   0.90 candidate. Check manifest inventory, dependency metadata, generated lock pins and managed
-  ownership. Use SA544’s candidate input when it becomes available.
+  ownership. Use the shared release-candidate input when it becomes available.
   **Audit** `independently-rebuilt-release-candidates`, coherence package artifact coverage. **Dependencies** —.
 
 - [ ] **SA547 — Require TestPyPI verification before normal PyPI promotion. Tier 2-full, Track 2.**
   Before publication. **Ownership** publish workflow promotion jobs. **Scope and acceptance**
   Gate the normal production publisher on exact-bundle install proof and successful TestPyPI
   verification of the same filenames and digests. Reject changed files, failed staging or
-  missing evidence. Preserve the documented manual production-only route under SA545’s exact-file
-  verification and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
-  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA545, SA546, SA580.
+  missing evidence. Preserve the documented manual production-only route under its verified-candidate
+  exact-file check and existing approval. Exercise the job graph and fake uploads. **Decision** D6.
+  **Audit** `independently-rebuilt-release-candidates` `release-testpypi-promotion`. **Dependencies** SA546, SA580.
 
 - [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
   Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
