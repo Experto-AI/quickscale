@@ -290,7 +290,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA497 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
 | 2 | SA546 | in progress in `quickscale-wt-track2` | yes | release tier (shared publication workflow) | after review, serialized queue | — |
-| 3 | SA509 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 58d051be5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 3 | SA509 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: resume note 58d051be5 | task tier | after a clean review of v90..HEAD, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note 95bed2663 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 is about eight slots on each of Tracks 1, 3 and
@@ -792,12 +792,12 @@ docstrings, prose and file names only, never behavior.
   `_runtime.py`, `_steps.py`, `_steps_docker.py`, `_development_identity.py`,
   `development_commands.py`, `_development_up.py` and their tests.
   **Closure criteria** (B1-B3 delivered in the checkpoint) An independent review of
-  `1ee6093dd..HEAD` confirms the frozen optional-dependency replay is daemon-free and still rejects
+  the checkpoint delta (`v90..HEAD`; the branch already contains the base) confirms the frozen optional-dependency replay is daemon-free and still rejects
   the uncorrected snapshot, and that every real-Compose test uses a controlled Compose environment
   so an inherited selector cannot change its result. The task-tier CLI suite then matches the four
   recorded base failures and the delta merges.
-  **Resume** Read `git log -1 58d051be5` first. The next delivery reviews `1ee6093dd..HEAD` as one
-  delta, checkpoint included. **Audit**
+  **Resume** Read `git log -1 58d051be5` first. The next delivery reviews the post-sync
+  `v90..HEAD` checkpoint delta as one delta, checkpoint included. **Audit**
   `stale-volume-uses-directory-not-compose-project`,`cli-compose-target-identity`,`compose-port-dotenv-ignored`. **Dependencies** —.
 
 - [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
