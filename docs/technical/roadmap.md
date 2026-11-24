@@ -293,7 +293,7 @@ Next ready work: QST5 (Track 2), SA511 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (QST10) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 1 | SA579 | no: SA500, SA513 | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
