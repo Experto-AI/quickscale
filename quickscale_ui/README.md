@@ -23,7 +23,7 @@ The kit has three layers, each built on the project design tokens:
 The component classes cover the kit v1 set — button, badge, card, alert, input, select,
 textarea, checkbox, radio, dialog, dropdown, tabs, pagination, header, footer, flash messages,
 table, empty state, loading indicator, toast, avatar and breadcrumb. They are emitted into a
-generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` (SA367) and
+generated project as the managed, version-stamped `frontend/src/quickscaleUi.css` and
 imported by the theme entry. The form renderer templates and the `qs_ui` partials use them; the
 generated shell renders its header, main region, flash messages and footer through those partials.
 
