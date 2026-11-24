@@ -292,7 +292,7 @@ Next ready work: QST10 (Track 1), QST4 (Track 2), SA511 (Track 3)
 | 1 | QST10 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 2 | QST4 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` | yes: resume note aacd466b1 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note aacd466b1 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers the
 QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
