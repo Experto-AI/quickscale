@@ -291,7 +291,9 @@ def _load_and_validate_config(
     click.echo(f"\n📋 Reading configuration: {config_path}")
     try:
         yaml_content = (
-            source_text if source_text is not None else config_path.read_text()
+            source_text
+            if source_text is not None
+            else config_path.read_bytes().decode("utf-8")
         )
         qs_config = _config_schema.validate_config(yaml_content)
         sanitized_modules = _sanitize_loaded_module_configs(qs_config)
@@ -567,8 +569,8 @@ def _persist_normalized_desired_config(
         if not config_path.is_file():
             return None
         try:
-            current = config_path.read_text()
-        except OSError as error:
+            current = config_path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError) as error:
             raise click.ClickException(
                 f"Failed to normalize {config_path}: {error}"
             ) from error

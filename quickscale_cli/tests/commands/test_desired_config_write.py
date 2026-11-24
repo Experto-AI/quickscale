@@ -126,7 +126,7 @@ def test_interrupted_handle_write_leaves_the_original_intact(
     assert list(tmp_path.iterdir()) == [target]
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o640, 0o664])
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o664, 0o2750])
 def test_rewrite_preserves_the_targets_permission_bits(tmp_path, mode) -> None:
     """A successful rewrite leaves the target's permission bits unchanged."""
     target = tmp_path / "quickscale.yml"
@@ -880,6 +880,55 @@ def test_force_apply_refuses_a_render_time_config_replacement(
     assert not (project / "manage.py").exists()
 
 
+def test_force_apply_refuses_a_render_time_line_ending_save(
+    tmp_path, monkeypatch
+) -> None:
+    """An in-place CRLF save during rendering refuses instead of matching text."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    config = project / "quickscale.yml"
+    original = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  backups:\n"
+        '    naming_prefix: " db "\n'
+        "docker:\n"
+        "  start: false\n"
+    )
+    config.write_text(original)
+    saved = original.replace("\n", "\r\n").encode("utf-8")
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        # An editor saves the same YAML in place with CRLF line endings.
+        config.write_bytes(saved)
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "myapp/quickscale.yml",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "changed while apply waited for the project lock" in result.output
+    assert config.read_bytes() == saved
+    assert not (project / "manage.py").exists()
+
+
 def test_new_project_plan_keeps_an_edit_saved_at_the_overwrite_prompt(
     tmp_path, monkeypatch
 ) -> None:
@@ -1559,6 +1608,29 @@ def test_plan_creates_the_referent_of_a_stable_dangling_link(
     assert result.exit_code == 0
     assert target.is_symlink()
     assert "myapp" in referent.read_text()
+
+
+def test_plan_creates_the_referent_through_a_directory_only_link(
+    tmp_path, monkeypatch
+) -> None:
+    """An intermediate link ending in a slash still reaches the new file."""
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    bridge = tmp_path / "bridge"
+    bridge.symlink_to("storage/")
+    target = tmp_path / "out.yml"
+    target.symlink_to(bridge / "desired.yml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        plan,
+        ["myapp", "--output", "out.yml"],
+        input="\n1\n\ny\ny\nn\ny\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert target.is_symlink()
+    assert "myapp" in (storage / "desired.yml").read_text()
 
 
 def test_long_destination_name_uses_a_bounded_stage_name(tmp_path) -> None:
@@ -4312,3 +4384,225 @@ def test_apply_refuses_an_arrival_after_the_empty_sample(tmp_path, monkeypatch) 
     assert (project / "notes.txt").read_text() == "arrived\n"
     assert not (project / "manage.py").exists()
     assert not (project / ".git").exists()
+
+
+def test_apply_output_path_uses_a_nested_project_through_an_ancestor_alias(
+    tmp_path,
+) -> None:
+    """An alias above the project does not select the outer same-slug root."""
+    work = tmp_path / "work"
+    outer = work / "myapp"
+    nested = outer / "checkouts" / "myapp"
+    nested.mkdir(parents=True)
+    alias = tmp_path / "checkout-alias"
+    alias.symlink_to(work, target_is_directory=True)
+
+    direct = _generation._determine_output_path(
+        work / "myapp" / "checkouts" / "myapp" / "intent.yml", "myapp"
+    )
+    aliased = _generation._determine_output_path(
+        alias / "myapp" / "checkouts" / "myapp" / "intent.yml", "myapp"
+    )
+
+    assert direct == nested.resolve()
+    assert aliased == direct
+
+
+def test_force_apply_publishes_a_nested_project_through_an_ancestor_alias(
+    tmp_path, monkeypatch
+) -> None:
+    """An ancestor alias keeps the explicit nested checkout as the target."""
+    work = tmp_path / "work"
+    outer = work / "myapp"
+    outer.mkdir(parents=True)
+    (outer / "keep.txt").write_text("keep\n")
+    nested = outer / "checkouts" / "myapp"
+    nested.mkdir(parents=True)
+    (nested / "intent.yml").write_text(_ORIGINAL)
+    (tmp_path / "checkout-alias").symlink_to(work, target_is_directory=True)
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _stop(*args, **kwargs):
+        raise click.ClickException("post-publication stop")
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.setattr(_generation._git_ops, "_init_git_with_config", _stop)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "checkout-alias/myapp/checkouts/myapp/intent.yml",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "post-publication stop" in result.output
+    assert (outer / "keep.txt").read_text() == "keep\n"
+    assert not (outer / "manage.py").exists()
+    assert not (outer / ".quickscale").exists()
+    assert (nested / "manage.py").exists()
+
+
+def test_apply_output_path_ignores_the_config_referent_checkout(
+    tmp_path, monkeypatch
+) -> None:
+    """A config referent in another same-slug checkout does not select its root."""
+    work = tmp_path / "work"
+    work.mkdir()
+    archive_project = tmp_path / "archive" / "myapp"
+    archive_project.mkdir(parents=True)
+    referent = archive_project / "desired.yml"
+    referent.write_text(_ORIGINAL)
+    config = work / "intent.yml"
+    config.symlink_to(referent)
+    monkeypatch.chdir(work)
+
+    assert _generation._determine_output_path(config, "myapp") == work / "myapp"
+
+
+def test_force_apply_ignores_an_external_same_slug_config_referent(
+    tmp_path, monkeypatch
+) -> None:
+    """An external same-slug config referent is never the publication root."""
+    work = tmp_path / "work"
+    work.mkdir()
+    archive = tmp_path / "archive" / "myapp"
+    archive.mkdir(parents=True)
+    (archive / "keep.txt").write_text("keep\n")
+    (archive / "desired.yml").write_text(_ORIGINAL)
+    (work / "intent.yml").symlink_to(archive / "desired.yml")
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _stop(*args, **kwargs):
+        raise click.ClickException("post-publication stop")
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.setattr(_generation._git_ops, "_init_git_with_config", _stop)
+    monkeypatch.chdir(work)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "intent.yml",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "post-publication stop" in result.output
+    assert (work / "myapp" / "manage.py").exists()
+    assert (archive / "keep.txt").read_text() == "keep\n"
+    assert not (archive / "manage.py").exists()
+    assert not (archive / ".quickscale").exists()
+
+
+def test_apply_output_path_keeps_a_symlink_free_path_from_an_ancestor(
+    tmp_path, monkeypatch
+) -> None:
+    """An unrelated slug-named ancestor does not select the publication root."""
+    work = tmp_path / "work"
+    work.mkdir()
+    configs = tmp_path / "imports" / "myapp" / "configs"
+    configs.mkdir(parents=True)
+    config = configs / "intent.yml"
+    config.write_text(_ORIGINAL)
+    monkeypatch.chdir(work)
+
+    assert _generation._determine_output_path(config, "myapp") == work / "myapp"
+
+
+def test_force_apply_publishes_under_cwd_for_a_symlink_free_external_config(
+    tmp_path, monkeypatch
+) -> None:
+    """A symlink-free external config keeps the cwd slug target and leaves it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    configs = tmp_path / "imports" / "myapp" / "configs"
+    configs.mkdir(parents=True)
+    config = configs / "intent.yml"
+    config.write_text(_ORIGINAL)
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _stop(*args, **kwargs):
+        raise click.ClickException("post-publication stop")
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.setattr(_generation._git_ops, "_init_git_with_config", _stop)
+    monkeypatch.chdir(work)
+    expected_config_bytes = config.read_bytes()
+    imports_root = tmp_path / "imports"
+    source_tree = sorted(
+        (
+            path.relative_to(imports_root).as_posix(),
+            path.is_dir(),
+            None if path.is_dir() else path.read_bytes(),
+        )
+        for path in imports_root.rglob("*")
+    )
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            str(config),
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "post-publication stop" in result.output
+    assert (work / "myapp" / "manage.py").exists()
+    assert config.read_bytes() == expected_config_bytes
+    assert (
+        sorted(
+            (
+                path.relative_to(imports_root).as_posix(),
+                path.is_dir(),
+                None if path.is_dir() else path.read_bytes(),
+            )
+            for path in imports_root.rglob("*")
+        )
+        == source_tree
+    )
+
+
+def test_apply_output_path_accepts_a_dotdot_after_a_real_component(
+    tmp_path, monkeypatch
+) -> None:
+    """Only a ``..`` immediately after a symlink is refused as ambiguous."""
+    real = tmp_path / "real"
+    project = real / "myapp"
+    project.mkdir(parents=True)
+    (project / "sub").mkdir()
+    (tmp_path / "alias").symlink_to(real, target_is_directory=True)
+    monkeypatch.chdir(tmp_path)
+
+    assert (
+        _generation._determine_output_path(
+            tmp_path / "alias" / "myapp" / "sub" / ".." / "intent.yml",
+            "myapp",
+        )
+        == project.resolve()
+    )

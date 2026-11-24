@@ -179,11 +179,10 @@ operation or failed release proof that requires early delivery.
 | SA506 | Keep deploy on the settled project snapshot | 1 | — | Required |
 | SA499 | Make website-migration verification own its Compose project | 4 | — | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
-| SA510 | Make desired config writes atomic | 4 | — | Required |
 | SA516 | Use the shared schema authority in native development | 3 | — | Required |
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA516 | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
-| SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
+| SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512 | Required |
 | QST10 | Inventory both sites' migration shapes | 1 | — | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | QST10, SA500, SA513, SA506 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
@@ -215,7 +214,7 @@ operation or failed release proof that requires early delivery.
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | SA516 | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA560 | Describe the shipped starter and migration boundaries | 1 | — | Optional |
-| SA561 | Print the selected desired config in plan guidance | 4 | SA510 | Optional |
+| SA561 | Print the selected desired config in plan guidance | 4 | — | Optional |
 | SA562 | Keep the previous CLI install active through failed activation | 2 | SA548 | Optional |
 | SA563 | Give scanner downloads a clear cleanup owner | 2 | — | Optional |
 | SA566 | Validate supplied content on bodyless JSON actions | 2 | — | Optional |
@@ -280,23 +279,23 @@ a join and reads the merged files.
 | 1 | SA506 → QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA516 → SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA510 → SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: SA516 (Track 3)
+Track 4: SA499 → SA500 ► — ► SA556 → SA561 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (SA510) | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
@@ -345,11 +344,11 @@ remain verification scope with SA476 as applicable.
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release; Track 1 takes SA506, which changes only
-  the deploy command and consumes the delivered admission owner. Before release, Track 4 owns SA510 and the
+  the deploy command and consumes the delivered admission owner. Before release, Track 4 owns the
   SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior. Rebalanced
   2026-11-23 to fill idle slots: Track 2 takes SA490 (gate registry) and SA562 (global install,
-  after SA548); Track 4 takes SA561 (plan guidance over its SA510 writers), SA558 (development
+  after SA548); Track 4 takes SA561 (plan guidance over its config writers), SA558 (development
   wrappers) and SA586 (publication rollback races).
 - Cross-track files follow explicit edges. SA509 delivers the effective Compose identity; SA499 and SA511 consume it. SA579 consumes the island-output ownership inventory and the
   migration verification and promotion work from SA499–SA500.
@@ -800,7 +799,7 @@ SA476 starts or wait for SA397.
   Accept already tracked legacy journals without erasing user history, and refuse unverified refs.
   Exercise interrupted multi-module embeds and inspect the commit.
   **Audit** T `apply-commits-transient-recovery-ledger`,`apply-drops-partial-embed-provenance` `apply-step-ids-persisted-positional`.
-  **Dependencies** SA512, SA510.
+  **Dependencies** SA512.
 
 #### Post-release audit work
 
@@ -969,14 +968,7 @@ SA476 starts or wait for SA397.
 
 #### Migration-bound audit work
 
-- [ ] **SA510 — Make desired config writes atomic. Tier 2-full, Track 4.**
-  Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_config_write.py`, `_config.py` and plan writers. **Scope and acceptance** Stage
-  desired YAML beside the destination through one owner. Preserve permissions and prior bytes on
-  failure and reopen through the same parser.
-  **Progress** Checkpoint `4cad7e2e5` on `wt-track4`, not merged, green: lint, CLI typecheck, 178 writer/theme focused tests. Delivered: the atomic writer with parser re-open and prior-byte/mode/owner/ACL preservation, plan source/identity/link snapshots, inspected-source theme validation, apply's reread/post-move proofs, selected-config/publication-root handling, preserved target-root link chains and aliases, bounded component-order resolution, the pre-replacement reachability and referent-appearance proofs, the custom selected-config and alias/empty-target regressions, and the release-note/contract layout wording. The task-tier `make test-unit -- --cli` gate is red on five failures that reproduce on clean v90 (website-migration identity classification, two module-lifecycle backups fixtures, two contract-vintage readiness checks); the merge remains.
-  **Closure criteria** (1) the five pre-existing task-tier failures are repaired by their owning areas and `make test-unit -- --cli` is green on the merged candidate; (2) the delta is reviewed clean over `1ee6093dd..HEAD`, checkpoint included; (3) the release note, implementation contract, audit reconciliation and CHANGELOG line are restored on delivery and the delta is merged.
-  **Resume** Read `git log -1 4cad7e2e5` first. The next delivery reviews `1ee6093dd..HEAD` as one delta, checkpoint included.
-  **Audit** T `desired-config-truncate-on-write-failure`. **Dependencies** —.
+- [x] **SA510 — Make desired config writes atomic. Tier 2-full, Track 4.**
 
 - [ ] **SA499 — Make website-migration verification own its Compose project. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/verification_environment.py` and
@@ -1002,7 +994,7 @@ SA476 starts or wait for SA397.
 - [ ] **SA561 — Print the selected desired config in plan guidance. Tier 2-fast, Track 4.**
   After release. **Ownership** CLI plan guidance. **Scope and acceptance** Generate the follow-up
   invocation from the config selected by the caller and verify custom file and default.
-  **Audit** T `plan-custom-config-next-command`. **Dependencies** SA510.
+  **Audit** T `plan-custom-config-next-command`. **Dependencies** —.
 
 - [ ] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 4.**
   After release. **Ownership** CLI development wrappers, child runner and help. **Scope and
@@ -1215,7 +1207,6 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - `make check`'s module-conventions live-tree control remains red on `v90`: SA485's generated `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2` name `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` (rules 30 and 37), reproduced on the clean base; repair it in the owning Track 1 delivery. (found in SA502)
 - Release-tier checks on the merged tree remain red outside this task's surface and reproduce on clean `c8ec92f9`: security static-analysis (two Bandit B105 findings in the SA486 website-migration helpers), website-migration smoke (`.dockerignore` scaffold identity), split-facade imports (two core DR re-export imports), quality (17 fail-column findings) and secret scanning (four history findings); the typecheck, module-conventions and coverage reds are recorded above, and the vintage range checker passes directly but exceeds its focused test's 180s budget at a merge-commit HEAD. (found in SA565)
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
-- The `v90` task-tier CLI suite has five pre-existing failures; each reproduces on clean `v90`: `test_website_migration_classification.py::test_identity_normalization_keeps_generated_files_untouched`, `test_module_lifecycle_cycle.py::test_apply_backups_local_adds_private_gitignore_and_state`, `test_module_lifecycle_cycle.py::test_apply_backups_private_remote_stays_offline_with_env_var_refs`, `test_contract_vintage_enforcement.py::test_every_declared_manual_check_passes_on_a_generated_project` and `test_contract_vintage_enforcement.py::test_manual_checks_tolerate_disabled_modules_and_renamed_credentials`. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),

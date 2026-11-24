@@ -123,7 +123,7 @@ def _read_regular_text(
             (info.st_dev, info.st_ino) != expected_identity
         ):
             raise _ChangedDesiredFile(str(path))
-        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "r", encoding="utf-8", newline="") as handle:
             descriptor = -1
             try:
                 return info, handle.read()
@@ -256,7 +256,10 @@ def _walk_existing_components(path: Path, depth: int) -> Path | None:
                 link_text = os.readlink(candidate)
             except OSError:
                 return None
-            if _link_requires_directory(link_text):
+            # Directory-only syntax on an intermediate link is resolved by the
+            # kernel when its target is a directory; only the final leaf must
+            # be a regular file.
+            if last and _link_requires_directory(link_text):
                 return None
             target = (
                 Path(link_text)
@@ -345,7 +348,7 @@ def _write_desired_config(
     )
     prepared_acl: bytes | None | object = _ACL_UNSUPPORTED
     try:
-        stage_mode = os.fstat(descriptor).st_mode & 0o777
+        stage_mode = stat.S_IMODE(os.fstat(descriptor).st_mode)
         handle = os.fdopen(descriptor, "w", encoding="utf-8", newline="")
         descriptor = -1
         with handle:
@@ -371,7 +374,14 @@ def _write_desired_config(
                     f"be preserved: {error}"
                 ) from error
             prepared_acl = _copy_posix_acl(target, temporary_path)
-            temporary_path.chmod(destination.st_mode & 0o777)
+            temporary_path.chmod(stat.S_IMODE(destination.st_mode))
+            if stat.S_IMODE(temporary_path.stat().st_mode) != stat.S_IMODE(
+                destination.st_mode
+            ):
+                raise click.ClickException(
+                    f"Refusing to replace {config_path}: its permissions "
+                    "cannot be preserved"
+                )
         else:
             # Restore the mode ordinary creation produced, including a
             # directory default ACL's mask, instead of the umask default.
@@ -507,7 +517,7 @@ def _require_same_link(config_path: Path, target: Path, symlinked: bool) -> None
 
 def _permissions(info: os.stat_result) -> tuple[int, int, int]:
     """Return the mode, owner and group the stage was prepared from."""
-    return info.st_mode & 0o777, info.st_uid, info.st_gid
+    return stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid
 
 
 def _verify_access_acl(

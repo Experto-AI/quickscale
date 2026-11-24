@@ -215,12 +215,16 @@ def _refuse_changed_fresh_target(
 def _determine_output_path(config_path: Path, project_slug: str) -> Path:
     """Determine the output directory for a project.
 
-    Collapse ``..`` lexically; a ``..`` after a symlink is ambiguous and
-    refused before mutation. A symlink-free parent path selects the direct
-    project directory (the immediate config parent) when it is named the
-    project slug; a path with a symlink component uses the first slug-named
-    directory on the resolved walk. A config outside any matching directory
-    uses ``cwd / slug``.
+    A symlink-free path selects the immediate parent when it is named the
+    project slug, and ``cwd / slug`` otherwise, so an unrelated ancestor named
+    like the project never captures the path.  A path with a symlink component
+    walks its directory links in the order they were written; the nearest real
+    directory named the project slug becomes the root, an ancestor alias above
+    the project is followed, and a link inside the project never moves the root
+    to an external same-slug directory.  ``..`` is applied to the components
+    already walked; a ``..`` immediately after a symlink is ambiguous and
+    refused before mutation.  The config link's own referent never selects the
+    root.
     """
     absolute = config_path.absolute()
     parts = absolute.parts
@@ -239,18 +243,32 @@ def _determine_output_path(config_path: Path, project_slug: str) -> Path:
             stack.pop()
             continue
         stack.append(part)
+
     normalized = Path(*stack)
-    if _path_has_symlink(normalized):
-        current = Path(normalized.parts[0])
-        for part in normalized.parts[1:]:
-            current = current / part
-            if current.is_symlink():
-                current = current.resolve()
-            if current.name == project_slug:
-                return current
+    if not _path_has_symlink(normalized):
+        if normalized.name == project_slug:
+            return normalized.resolve()
         return Path.cwd() / project_slug
-    if normalized.name == project_slug:
-        return normalized.resolve()
+
+    candidate: Path | None = None
+    current = Path(normalized.parts[0])
+    for part in normalized.parts[1:]:
+        component = current / part
+        if component.is_symlink():
+            if candidate is not None:
+                return candidate
+            try:
+                current = component.resolve()
+            except OSError, RuntimeError:
+                return Path.cwd() / project_slug
+            if current.name == project_slug and current.is_dir():
+                candidate = current
+            continue
+        current = component
+        if current.name == project_slug and current.is_dir():
+            candidate = current
+    if candidate is not None:
+        return candidate
     return Path.cwd() / project_slug
 
 

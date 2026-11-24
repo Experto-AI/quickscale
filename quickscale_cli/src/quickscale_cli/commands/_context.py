@@ -193,7 +193,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     # persist normalization only after admission; the pre-lock text is kept so
     # the locked write can detect a concurrent user edit.
     try:
-        with config_path.open(encoding="utf-8") as handle:
+        with config_path.open(encoding="utf-8", newline="") as handle:
             desired_source = handle.read()
             desired_stat = os.fstat(handle.fileno())
     except OSError as error:
