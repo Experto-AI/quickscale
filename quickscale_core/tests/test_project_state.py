@@ -1367,7 +1367,7 @@ class TestStateManagerErrorPaths:
             del args, kwargs
             raise OSError("state read unavailable")
 
-        monkeypatch.setattr("builtins.open", _fail_open)
+        monkeypatch.setattr("quickscale_core.utils.regular_file.os.open", _fail_open)
 
         with pytest.raises(
             StateError, match="flushing consolidated sections"

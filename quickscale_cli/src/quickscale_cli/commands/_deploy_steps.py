@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import click
@@ -81,18 +81,50 @@ def _verify_dependencies_step() -> None:
 
 def _check_poetry_lock_step(
     verify: Callable[[], None] | None = None,
+    *,
+    pyproject_bytes: bytes | None = None,
+    lock_bytes: bytes | None = None,
+    admitted: bool = False,
+    metadata_bytes: Mapping[str, bytes | None] | None = None,
 ) -> bytes | None:
     """Check poetry.lock consistency and offer to fix.
 
-    Returns the repaired lockfile's bytes when the operator approved a repair
-    that rewrote it, so deploy can admit exactly that output into its settled
-    snapshot.  Returns ``None`` when no repair ran.
+    With *admitted*, the check consumes a private copy of exactly the admitted
+    *pyproject_bytes*, *lock_bytes* and *metadata_bytes* and treats ``None`` as
+    admitted absence; an incomplete check (missing Poetry, timeout, a
+    non-verdict exit) is reported separately and never offers a lock
+    regeneration.  Returns the repaired lockfile's bytes
+    when the operator approved a repair that rewrote it, so deploy can admit
+    exactly that output into its settled snapshot.  Returns ``None`` when no
+    repair ran.
     """
     repaired: bytes | None = None
-    is_consistent, lock_message = _railway_project.check_poetry_lock_consistency()
+    if admitted:
+        is_consistent, lock_message = _railway_project.check_poetry_lock_consistency(
+            pyproject_bytes,
+            lock_bytes,
+            admitted=True,
+            metadata_bytes=metadata_bytes,
+        )
+    else:
+        is_consistent, lock_message = _railway_project.check_poetry_lock_consistency()
     if not is_consistent:
         click.secho(f"⚠️  Warning: {lock_message}", fg="yellow")
-        if "not found" not in lock_message.lower():
+        message = lock_message.lower()
+        unverified = any(
+            marker in message
+            for marker in (
+                "timed out",
+                "unable to verify",
+                "poetry not found",
+                "did not complete",
+            )
+        )
+        if unverified:
+            raise click.ClickException(
+                f"{lock_message}. Fix the Poetry environment and re-run the deployment."
+            )
+        elif "not found" not in message:
             click.echo(
                 "💡 The lock file needs to be regenerated to match pyproject.toml"
             )

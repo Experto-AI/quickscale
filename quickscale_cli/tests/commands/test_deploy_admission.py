@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -658,6 +659,37 @@ def test_deploy_refuses_a_fifo_snapshot_input(tmp_path: Path) -> None:
     assert not (project / ".quickscale" / "state.lock").exists()
 
 
+def test_deploy_refuses_a_fifo_planted_after_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A FIFO swapped in after admission refuses without blocking the lock."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    railway_json = project / "railway.json"
+    railway_json.write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(project)
+
+    def _plant_fifo(*_args: object, **_kwargs: object) -> None:
+        railway_json.unlink()
+        os.mkfifo(railway_json)
+
+    with (
+        patch(
+            "quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step",
+            side_effect=_plant_fifo,
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"
+        ) as cli_step,
+    ):
+        result = _invoke_in(project, ["--project-name", "myapp"])
+
+    assert result.exit_code == 1
+    assert "not a regular file" in result.output
+    cli_step.assert_not_called()
+    assert not (project / ".quickscale" / "state.lock").exists()
+
+
 def test_postgres_create_rechecks_before_adding(monkeypatch) -> None:
     """The PostgreSQL helper re-proves admission between its read and its create."""
     from quickscale_cli.commands import _deploy_steps
@@ -676,20 +708,43 @@ def test_postgres_create_rechecks_before_adding(monkeypatch) -> None:
 
 
 def test_deploy_refuses_a_state_replacement_after_adoption(tmp_path: Path) -> None:
-    """A replacement after the recorder returns refuses before any Railway step."""
+    """A replacement after the recorder's published write refuses before Railway."""
     project = tmp_path / "myapp"
     project.mkdir()
+    state_dir = project / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        "version: '1'\n"
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules: {}\n",
+        encoding="utf-8",
+    )
     real_record = _contract_vintage.record_confirmed_adoption
+    adoption = SimpleNamespace(already_recorded=False)
 
     def _record_then_replace(project_path, **kwargs):
         result = real_record(project_path, **kwargs)
-        (project_path / ".quickscale").mkdir(exist_ok=True)
+        assert result.written_state_bytes is not None
         (project_path / ".quickscale" / "state.yml").write_text(
             "replaced: true\n", encoding="utf-8"
         )
         return result
 
     with (
+        patch(
+            "quickscale_cli.commands.contract_vintage.apply_contract_adoption",
+            return_value=adoption,
+        ),
+        patch(
+            "quickscale_cli.commands.contract_vintage.report_contract_adoption",
+            return_value="Recorded contract steps",
+        ),
+        patch(
+            "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+        ),
         patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
         patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
         patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
@@ -1145,17 +1200,52 @@ def test_poetry_verifies_after_progress_output(monkeypatch, tmp_path) -> None:
 
 
 def test_deploy_refuses_a_legacy_import_input_change(tmp_path: Path) -> None:
-    """An active legacy compatibility input is admitted and checked."""
+    """An active legacy compatibility input is read through, admitted and checked."""
     project = tmp_path / "myapp"
     project.mkdir()
-    (project / ".quickscale").mkdir()
-    legacy = project / ".quickscale" / "config.yml"
-    legacy.write_text("modules: {}", encoding="utf-8")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        "version: '1'\n"
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n",
+        encoding="utf-8",
+    )
+    legacy = state_dir / "config.yml"
+    legacy.write_text(
+        "default_remote: https://github.com/Experto-AI/quickscale.git\n"
+        "modules:\n"
+        "  auth:\n"
+        "    prefix: modules/auth\n"
+        "    branch: splits/auth-module\n"
+        '    installed_version: "0.89.0"\n'
+        '    installed_at: "2026-01-01T00:00:00"\n',
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    def _capture(state, module_names, **_kwargs: object) -> None:
+        captured["state"] = state
 
     def _change_legacy(*_args: object, **_kwargs: object) -> None:
-        legacy.write_text("modules: {auth: {}}", encoding="utf-8")
+        legacy.write_text(
+            "default_remote: https://github.com/Experto-AI/quickscale.git\n"
+            "modules:\n"
+            "  blog:\n"
+            "    prefix: modules/blog\n"
+            "    branch: splits/blog-module\n"
+            '    installed_version: "0.89.0"\n'
+            '    installed_at: "2026-01-01T00:00:00"\n',
+            encoding="utf-8",
+        )
 
     with (
+        patch(
+            "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage",
+            side_effect=_capture,
+        ),
         patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
         patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
         patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
@@ -1171,9 +1261,519 @@ def test_deploy_refuses_a_legacy_import_input_change(tmp_path: Path) -> None:
     ):
         result = _invoke_in(project, ["--project-name", "myapp"])
 
+    imported = captured["state"]
+    assert imported is not None
+    assert imported.modules["auth"].branch == "splits/auth-module"
     assert result.exit_code == 1
     assert "project snapshot changed" in result.output
     assert ".quickscale/config.yml" in result.output
+    init_step.assert_not_called()
+
+
+def test_legacy_config_loader_refuses_a_fifo_without_blocking(
+    tmp_path: Path,
+) -> None:
+    """The legacy config reader refuses a FIFO instead of blocking the load."""
+    from quickscale_core.config.module_config import load_config
+
+    (tmp_path / ".quickscale").mkdir()
+    os.mkfifo(tmp_path / ".quickscale" / "config.yml")
+
+    with pytest.raises(OSError, match="not a regular file"):
+        load_config(tmp_path)
+
+
+def test_legacy_hash_loader_skips_a_fifo_without_blocking(tmp_path: Path) -> None:
+    """A FIFO legacy hash ledger is skipped without blocking the state load."""
+    from quickscale_core.project_state_manager import ProjectStateManager
+
+    state_dir = tmp_path / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        "version: '1'\n"
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n",
+        encoding="utf-8",
+    )
+    os.mkfifo(state_dir / "file_hashes.yml")
+
+    state = ProjectStateManager(tmp_path).load_state()
+
+    assert state is not None
+
+
+def test_poetry_lock_check_fails_closed_on_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timed-out Poetry check refuses instead of reporting success."""
+    from quickscale_cli.utils import _railway_project
+
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "poetry.lock").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    def _timeout(*_args: object, **_kwargs: object) -> None:
+        raise subprocess.TimeoutExpired("poetry", 10)
+
+    monkeypatch.setattr(_railway_project.subprocess, "run", _timeout)
+
+    consistent, message = _railway_project.check_poetry_lock_consistency()
+
+    assert consistent is False
+    assert "timed out" in message
+
+
+def test_poetry_lock_check_consumes_admitted_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Poetry consumer checks a private copy of the admitted bytes."""
+    from quickscale_cli.utils import _railway_project
+
+    monkeypatch.chdir(tmp_path)
+    seen: dict[str, bytes] = {}
+
+    def _run(_command, **kwargs: object) -> SimpleNamespace:
+        directory = Path(str(kwargs["cwd"]))
+        seen["pyproject"] = (directory / "pyproject.toml").read_bytes()
+        seen["lock"] = (directory / "poetry.lock").read_bytes()
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(_railway_project.subprocess, "run", _run)
+
+    consistent, _ = _railway_project.check_poetry_lock_consistency(
+        b"admitted-pyproject", b"admitted-lock", admitted=True
+    )
+
+    assert consistent is True
+    assert seen == {
+        "pyproject": b"admitted-pyproject",
+        "lock": b"admitted-lock",
+    }
+
+
+def test_poetry_lock_check_restores_the_declared_readme(
+    tmp_path: Path,
+) -> None:
+    """The private Poetry copy carries the metadata file Poetry validates."""
+    import shutil
+
+    from quickscale_cli.utils import _railway_project
+    from quickscale_core.utils.poetry_env import build_isolated_poetry_env
+
+    if shutil.which("poetry") is None:
+        pytest.skip("poetry is unavailable")
+    project = tmp_path / "probe"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry]\n"
+        'name = "probe"\n'
+        'version = "0.1.0"\n'
+        'description = "Probe"\n'
+        'authors = ["Probe <probe@example.com>"]\n'
+        'readme = ["README.md", "DETAILS.md"]\n'
+        "\n[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n',
+        encoding="utf-8",
+    )
+    (project / "README.md").write_text("Probe\n", encoding="utf-8")
+    (project / "DETAILS.md").write_text("Details\n", encoding="utf-8")
+    lock = subprocess.run(
+        ["poetry", "lock", "--no-interaction"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=build_isolated_poetry_env(),
+    )
+    if lock.returncode != 0:
+        pytest.skip(f"poetry lock is unavailable: {lock.stderr.strip()[:200]}")
+    pyproject_bytes = (project / "pyproject.toml").read_bytes()
+    lock_bytes = (project / "poetry.lock").read_bytes()
+    readme_bytes = (project / "README.md").read_bytes()
+    details_bytes = (project / "DETAILS.md").read_bytes()
+    (project / "README.md").unlink()
+    (project / "DETAILS.md").unlink()
+
+    consistent, message = _railway_project.check_poetry_lock_consistency(
+        pyproject_bytes,
+        lock_bytes,
+        admitted=True,
+        metadata_bytes={
+            "README.md": readme_bytes,
+            "DETAILS.md": details_bytes,
+        },
+    )
+
+    assert consistent is True, message
+
+    missing, _ = _railway_project.check_poetry_lock_consistency(
+        pyproject_bytes,
+        lock_bytes,
+        admitted=True,
+        metadata_bytes={"README.md": readme_bytes, "DETAILS.md": None},
+    )
+
+    assert missing is False
+
+
+def test_poetry_metadata_paths_cover_both_tables() -> None:
+    """Both the Poetry and PEP 621 metadata tables are admitted."""
+    from quickscale_cli.utils import _railway_project
+
+    pyproject = (
+        b"[project]\n"
+        b"name = 'probe'\n"
+        b"readme = {file = 'README.md'}\n"
+        b"\n"
+        b"[tool.poetry]\n"
+        b"license = {file = 'LICENSE'}\n"
+    )
+
+    assert set(_railway_project._poetry_metadata_paths(pyproject)) == {
+        "README.md",
+        "LICENSE",
+    }
+
+
+def test_poetry_lock_step_does_not_offer_a_repair_when_unverified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An incomplete lock check does not ask to regenerate the lock."""
+    from quickscale_cli.commands import _deploy_steps
+
+    monkeypatch.setattr(
+        _deploy_steps._railway_project,
+        "check_poetry_lock_consistency",
+        lambda *_args, **_kwargs: (False, "check timed out; re-run when idle"),
+    )
+    confirm = Mock()
+    monkeypatch.setattr(_deploy_steps._interaction, "confirm", confirm)
+    monkeypatch.setattr(
+        _deploy_steps._interaction,
+        "confirm_or_cancel",
+        lambda *_args, **_kwargs: None,
+    )
+
+    with pytest.raises(click.ClickException, match="timed out"):
+        _deploy_steps._check_poetry_lock_step(admitted=True)
+
+    confirm.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "The poetry.lock consistency check timed out; re-run once the project is idle",
+        "The poetry.lock consistency check did not complete (exit -15); re-run once "
+        "the project is idle",
+    ],
+)
+def test_deploy_refuses_an_unverified_lock_check(tmp_path: Path, message: str) -> None:
+    """An unverified lock check stops deploy before Railway setup."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+
+    with (
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch(
+            "quickscale_cli.utils._railway_project.check_poetry_lock_consistency",
+            return_value=(False, message),
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"
+        ) as cli_step,
+    ):
+        result = _invoke_in(project, ["--project-name", "myapp"])
+
+    assert result.exit_code == 1
+    assert "did not complete" in result.output or "timed out" in result.output
+    cli_step.assert_not_called()
+    assert not (project / ".quickscale" / "state.lock").exists()
+
+
+def test_poetry_lock_check_reports_a_non_verdict_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signal-terminated check is unverified, not lock drift."""
+    from quickscale_cli.utils import _railway_project
+
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "poetry.lock").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        _railway_project.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=-15, stdout="", stderr=""),
+    )
+
+    consistent, message = _railway_project.check_poetry_lock_consistency()
+
+    assert consistent is False
+    assert "did not complete" in message
+
+
+def test_poetry_lock_check_admitted_parse_failure_is_unverified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An admitted check that fails to parse the lock is unverified."""
+    from quickscale_cli.utils import _railway_project
+
+    monkeypatch.setattr(
+        _railway_project.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="Expected '=' after a key in a key/value pair",
+        ),
+    )
+
+    consistent, message = _railway_project.check_poetry_lock_consistency(
+        b"probe", b"probe", admitted=True
+    )
+
+    assert consistent is False
+    assert "did not complete" in message
+
+
+def test_deploy_refuses_a_poetry_parse_failure_without_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parse failure reaches neither the repair prompt nor Railway setup."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("", encoding="utf-8")
+    (project / "poetry.lock").write_text("", encoding="utf-8")
+    from quickscale_cli.commands import _deploy_steps
+    from quickscale_cli.utils import _railway_project
+
+    monkeypatch.setattr(
+        _railway_project.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="Expected '=' after a key in a key/value pair",
+        ),
+    )
+    repair = Mock(return_value=True)
+    continue_anyway = Mock(return_value=None)
+    monkeypatch.setattr(_deploy_steps._interaction, "confirm", repair)
+    monkeypatch.setattr(
+        _deploy_steps._interaction, "confirm_or_cancel", continue_anyway
+    )
+
+    with (
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"
+        ) as cli_step,
+    ):
+        result = _invoke_in(project, ["--project-name", "myapp"])
+
+    assert result.exit_code == 1
+    assert "did not complete" in result.output
+    repair.assert_not_called()
+    continue_anyway.assert_not_called()
+    cli_step.assert_not_called()
+    assert not (project / ".quickscale" / "state.lock").exists()
+
+
+def test_confirmed_adoption_treats_admitted_absence_as_absent(
+    tmp_path: Path,
+) -> None:
+    """Confirmed adoption never loads a state the caller admitted as absent."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    (project / ".quickscale").mkdir()
+
+    result = _contract_vintage.record_confirmed_adoption(
+        project,
+        operation="deploy",
+        verify_state_bytes=True,
+        expected_state_bytes=None,
+        admitted=True,
+        admitted_state_bytes=None,
+    )
+
+    assert result.state is None
+    assert result.written_state_bytes is None
+
+    (project / ".quickscale" / "state.yml").write_text(
+        "version: '1'\n", encoding="utf-8"
+    )
+    with pytest.raises(click.ClickException, match="changed before"):
+        _contract_vintage.record_confirmed_adoption(
+            project,
+            operation="deploy",
+            verify_state_bytes=True,
+            expected_state_bytes=None,
+            admitted=True,
+            admitted_state_bytes=None,
+        )
+
+
+def test_state_load_admitted_absence_ignores_a_live_legacy_file(
+    tmp_path: Path,
+) -> None:
+    """An admitted-absent legacy input is not read from the live path."""
+    from quickscale_core.project_state_manager import ProjectStateManager
+
+    state_dir = tmp_path / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        "version: '1'\n"
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n",
+        encoding="utf-8",
+    )
+    (state_dir / "config.yml").write_text(
+        "default_remote: https://github.com/Experto-AI/quickscale.git\n"
+        "modules:\n"
+        "  auth:\n"
+        "    prefix: modules/auth\n"
+        "    branch: splits/auth-module\n"
+        '    installed_version: "0.89.0"\n'
+        '    installed_at: "2026-01-01T00:00:00"\n',
+        encoding="utf-8",
+    )
+
+    state = ProjectStateManager(tmp_path).load_state(
+        admitted=True,
+        state_bytes=(
+            b"version: '1'\n"
+            b"project:\n"
+            b"  slug: myapp\n"
+            b"  package: myapp\n"
+            b"  theme: showcase_react\n"
+        ),
+        legacy_config_bytes=None,
+        legacy_hashes_bytes=None,
+    )
+
+    assert state is not None
+    assert state.modules == {}
+
+
+def test_state_load_consumes_provided_bytes_without_reopening(
+    tmp_path: Path,
+) -> None:
+    """Admitted state and legacy bytes are parsed without touching live paths."""
+    from quickscale_core.project_state_manager import ProjectStateManager
+
+    state_dir = tmp_path / ".quickscale"
+    state_dir.mkdir()
+    os.mkfifo(state_dir / "state.yml")
+    os.mkfifo(state_dir / "config.yml")
+    os.mkfifo(state_dir / "file_hashes.yml")
+
+    state = ProjectStateManager(tmp_path).load_state(
+        state_bytes=(
+            b"version: '1'\n"
+            b"project:\n"
+            b"  slug: myapp\n"
+            b"  package: myapp\n"
+            b"  theme: showcase_react\n"
+        ),
+        legacy_config_bytes=(
+            b"default_remote: https://github.com/Experto-AI/quickscale.git\n"
+            b"modules:\n"
+            b"  auth:\n"
+            b"    prefix: modules/auth\n"
+            b"    branch: splits/auth-module\n"
+            b'    installed_version: "0.89.0"\n'
+            b'    installed_at: "2026-01-01T00:00:00"\n'
+        ),
+        legacy_hashes_bytes=b"version: '1'\nfiles: []\n",
+    )
+
+    assert state is not None
+    assert state.modules["auth"].branch == "splits/auth-module"
+
+
+def test_deploy_ignores_legacy_inputs_behind_consolidated_state(
+    tmp_path: Path,
+) -> None:
+    """An inert leftover legacy symlink cannot refuse a consolidated project."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    state_dir = project / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        "version: '1'\n"
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules: {}\n",
+        encoding="utf-8",
+    )
+    (state_dir / "config.yml").symlink_to(tmp_path / "missing-config.yml")
+
+    with (
+        patch(
+            "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+        ),
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_cli_step",
+            side_effect=SystemExit(1),
+        ) as cli_step,
+    ):
+        result = _invoke_in(project, ["--project-name", "myapp"])
+
+    assert "cannot be read" not in result.output
+    assert result.exit_code == 1
+    cli_step.assert_called_once()
+
+
+def test_deploy_refuses_a_changed_frontend_env(tmp_path: Path) -> None:
+    """The Vite build's frontend env files are admitted and checked."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+    frontend = project / "frontend"
+    frontend.mkdir()
+    env_local = frontend / ".env.local"
+    env_local.write_text("VITE_FLAG=old\n", encoding="utf-8")
+    (frontend / ".env").write_text("VITE_SHARED=old\n", encoding="utf-8")
+    (frontend / ".env.production").write_text("VITE_MODE=old\n", encoding="utf-8")
+    (frontend / ".env.production.local").write_text(
+        "VITE_LOCAL_MODE=old\n", encoding="utf-8"
+    )
+
+    def _change_env(*_args: object, **_kwargs: object) -> None:
+        env_local.write_text("VITE_FLAG=new\n", encoding="utf-8")
+
+    with (
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+        patch("quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_auth_step",
+            side_effect=_change_env,
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_steps._init_railway_project_step"
+        ) as init_step,
+    ):
+        result = _invoke_in(project, ["--project-name", "myapp"])
+
+    assert result.exit_code == 1
+    assert "project snapshot changed" in result.output
+    assert "frontend/.env.local" in result.output
     init_step.assert_not_called()
 
 

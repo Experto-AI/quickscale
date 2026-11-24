@@ -3720,18 +3720,18 @@ def test_state_save_stages_in_an_invocation_owned_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A refusing save removes only its own stage, never a shared state.tmp."""
-    from quickscale_core.schema import state_schema as _state_schema
+    from quickscale_core.schema import _state_writer, state_schema as _state_schema
 
     StateManager(tmp_path).save(_state("0.87.0", modules=()))
     stages: list[Path] = []
-    real_open = _state_schema.os.open
+    real_open = _state_writer.os.open
 
     def _record_open(path, flags, mode=0o777):
         if flags & os.O_CREAT and flags & os.O_EXCL:
             stages.append(Path(path))
         return real_open(path, flags, mode)
 
-    monkeypatch.setattr(_state_schema.os, "open", _record_open)
+    monkeypatch.setattr(_state_writer.os, "open", _record_open)
 
     def _refuse() -> None:
         raise click.ClickException("refused")

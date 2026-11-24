@@ -176,7 +176,6 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA506 | Keep deploy on the settled project snapshot | 1 | — | Required |
 | SA499 | Make website-migration verification own its Compose project | 4 | — | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 4 | — | Required |
@@ -185,7 +184,7 @@ operation or failed release proof that requires early delivery.
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
 | QST10 | Inventory both sites' migration shapes | 1 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | QST10, SA500, SA513, SA506 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | QST10, SA500, SA513 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -202,7 +201,7 @@ operation or failed release proof that requires early delivery.
 | SA491 | Prototype archive fencing on isolated PostgreSQL | 3 | SA583, SA397 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
-| SA507 | Give removal a durable recovery record | 3 | SA506 | Optional |
+| SA507 | Give removal a durable recovery record | 3 | — | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA507 | Optional |
 | SA586 | Harden publication rollback against concurrent replacement | 4 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
@@ -277,29 +276,29 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA506 → QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA516 → SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
+Track 1: QST10 → SA579 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: SA516 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 1 | QST10 | in progress in `quickscale-wt-track1` (SA506) | yes | task tier | after review, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
-and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
+The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers the
+QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the
 release/CI tasks from SA490, Track 3 the removal/update recovery and lifecycle cleanup from SA507,
@@ -344,8 +343,8 @@ remain verification scope with SA476 as applicable.
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
-  apply and deploy workflow, and DR internals after release; Track 1 takes SA506, which changes only
-  the deploy command and consumes the delivered admission owner. Before release, Track 4 owns SA510 and the
+  apply and deploy workflow, and DR internals after release; Track 1 took SA506, which changed only
+  the deploy command and consumed the delivered admission owner. Before release, Track 4 owns SA510 and the
   SA499–SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior. Rebalanced
   2026-11-23 to fill idle slots: Track 2 takes SA490 (gate registry) and SA562 (global install,
@@ -416,25 +415,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Migration-bound audit work
 
-- [ ] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 1.**
-  Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py` and CLI vintage adoption lock. **Scope and
-  acceptance** Consume project admission before local adoption and remote effects. Bind deployment
-  preflight to the admitted project snapshot and refuse a competing operation or changed input
-  before dispatch. Exercise supported approval boundaries. **Decision** D2.
-  **Audit** `apply-update-journal-recheck` `cli-update-journal-check-at-operation` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  **Progress** Checkpoint `a55262c15` on `wt-track1`, not merged, green: focused deploy and
-  contract suites 468 passed, lint and CLI typecheck pass; the core typecheck is red only on the
-  pre-existing `_lock.py:212`. The review cycle stopped with the state-writer permission policy
-  correction open.
-  **Closure criteria** (1) Review the exclusive-create/no-chmod state staging and publication
-  verification, including concurrent saves and a restrictive umask or default ACL, and close the
-  final permission findings. (2) Complete an independent review with no open blocking finding, then
-  run the task-tier CLI suite, the quality gate and the roadmap/quality checks.
-  **Resume** Read `git log -1 a55262c15` first. The next delivery reviews `deff81112..HEAD` as one
-  delta, checkpoint included.
-  **Merge** `v90` first. Expect a `docs/others/coherence-audit.md` conflict: keep both resolutions
-  (SA509's Compose identity and this task's update-journal recheck), drop both slugs from the open
-  hand-off lists, and keep both 2026-11-23 reconciliation-log rows.
+- [x] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 1.**
 
 - [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
   Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
@@ -454,7 +435,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
   workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
   inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** QST10, SA500, SA513, SA506.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** QST10, SA500, SA513.
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
@@ -866,7 +847,7 @@ SA476 starts or wait for SA397.
   for verified owned bytes and expose interrupted removal to other mutators. Prove restart refusal
   on ambiguous edits and exact compensation in a scratch repo. No automatic restore of ambiguous
   files. **Decision** D2.
-  **Audit** `remove-interrupt-skips-rollback` `project-recovery-admission-procedural` D2. **Dependencies** SA506 (shared project operation admission).
+  **Audit** `remove-interrupt-skips-rollback` `project-recovery-admission-procedural` D2. **Dependencies** —.
 
 - [ ] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
   After release. **Ownership** update journal, ownership checks and finalization. **Scope and

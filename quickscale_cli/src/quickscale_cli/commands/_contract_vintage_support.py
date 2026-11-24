@@ -519,3 +519,71 @@ def declared_check_target_paths(package: str | None) -> tuple[str, ...]:
                 continue
             paths.append(expanded)
     return tuple(dict.fromkeys(paths))
+
+
+def pending_mechanical_step_ids(
+    state: QuickScaleState | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+    step_classes: frozenset[str] | None = None,
+) -> tuple[str, ...]:
+    """Return the managed/region steps whose deterministic write is pending."""
+    if not isinstance(state, QuickScaleState):
+        return ()
+    adopted = set(state.project.adopted_contract_steps or ())
+    applied_classes = step_classes or MECHANICAL_CONTRACT_STEP_CLASSES
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else tuple(load_project_contract_vintage().steps)
+    )
+    return tuple(
+        step.id
+        for step in steps
+        if step.step_class in applied_classes and step.id not in adopted
+    )
+
+
+def pending_package_step_ids(
+    state: QuickScaleState | None,
+    project_path: Path | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+) -> tuple[str, ...]:
+    """Return the pin-proven package steps the project has not recorded."""
+    if not isinstance(state, QuickScaleState) or project_path is None:
+        return ()
+    adopted = set(state.project.adopted_contract_steps or ())
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else tuple(load_project_contract_vintage().steps)
+    )
+    return tuple(
+        step_id
+        for step_id in _satisfied_package_step_ids(steps, project_path)
+        if step_id not in adopted
+    )
+
+
+def pending_automatic_step_ids(
+    state: QuickScaleState | None,
+    project_path: Path | None,
+    *,
+    project_steps: Sequence[ProjectContractStep] | None = None,
+) -> tuple[str, ...]:
+    """Return the unrecorded steps a plain apply/update records with no flag."""
+    if not isinstance(state, QuickScaleState) or project_path is None:
+        return ()
+    steps = (
+        tuple(project_steps)
+        if project_steps is not None
+        else tuple(load_project_contract_vintage().steps)
+    )
+    automatic = _automatic_step_ids(
+        steps,
+        state,
+        project_path,
+        writes_managed_files=True,
+    )
+    return tuple(step.id for step in steps if step.id in automatic)

@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path as Path
 
 import click as click
+import yaml
 
 from quickscale_cli.cli_help import QuickScaleGroup
 from quickscale_cli.commands.contract_vintage import (
@@ -25,6 +26,7 @@ from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_ROLE as QS_RUNTIME_DB_ROLE,
 )
 from quickscale_core.project_state import ProjectStateManager as ProjectStateManager
+from quickscale_core.project_state_legacy import state_data_has_consolidated_sections
 from quickscale_core.schema.state_schema import StateError as StateError
 
 from quickscale_cli.utils.railway_utils import (
@@ -76,10 +78,30 @@ _SNAPSHOT_FILES = (
     "pyproject.toml",
     "poetry.lock",
     "quickscale.yml",
-    ".quickscale/config.yml",
-    ".quickscale/file_hashes.yml",
     ".quickscale/state.yml",
 )
+
+# Read-through compatibility inputs.  They are admitted only while the
+# authoritative state still lacks consolidated sections; otherwise the state
+# manager ignores them, so a leftover or unreadable copy must not refuse a
+# deployment.
+_LEGACY_STATE_INPUTS = (
+    ".quickscale/config.yml",
+    ".quickscale/file_hashes.yml",
+)
+
+
+def _state_document_uses_legacy_inputs(state_bytes: bytes | None) -> bool:
+    """Return True when read-through import can consume the legacy inputs."""
+    if state_bytes is None:
+        return False
+    try:
+        data = yaml.safe_load(state_bytes.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    return not state_data_has_consolidated_sections(data)
 
 
 def _read_snapshot_file(project_path: Path, relative: str) -> bytes | None:
@@ -134,6 +156,75 @@ def _verify_admitted_snapshot(
             "Re-run 'quickscale deploy railway' after checking for a competing "
             "project operation."
         )
+
+
+def _admit_project_snapshot(
+    project_path: Path,
+) -> tuple[_state_schema.QuickScaleState | None, dict[str, bytes | None]]:
+    """Capture the admitted inputs and parse state from those exact bytes.
+
+    The legacy compatibility inputs join the snapshot only while read-through
+    import can consume them: consolidated state ignores them, so an inert
+    leftover cannot refuse the deployment.  A live state or legacy input that
+    changed while it was parsed refuses before any contract or remote work.
+    """
+    snapshot = _admitted_project_snapshot(project_path)
+    legacy_inputs: tuple[str, ...] = ()
+    if _state_document_uses_legacy_inputs(snapshot[".quickscale/state.yml"]):
+        legacy_inputs = _LEGACY_STATE_INPUTS
+        for relative in legacy_inputs:
+            snapshot[relative] = _read_snapshot_file(project_path, relative)
+    try:
+        state = _project_state_manager.ProjectStateManager(project_path).load_state(
+            admitted=True,
+            state_bytes=snapshot[".quickscale/state.yml"],
+            legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+            legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
+        )
+    except (_state_schema.StateError, OSError) as error:
+        raise click.ClickException(
+            f"Unable to read project state for the contract-vintage check: {error}"
+        ) from error
+    if (
+        _read_snapshot_file(project_path, ".quickscale/state.yml")
+        != snapshot[".quickscale/state.yml"]
+    ):
+        raise click.ClickException(
+            "The project state changed while deployment admission read it. "
+            "Re-run 'quickscale deploy railway'."
+        )
+    for relative in legacy_inputs:
+        if _read_snapshot_file(project_path, relative) != snapshot[relative]:
+            raise click.ClickException(
+                "The project state changed while deployment admission read it. "
+                f"Re-run 'quickscale deploy railway'. Changed: {relative}"
+            )
+    admitted_inputs = list(snapshot)
+    package = state.project.package if state is not None else None
+    admitted_inputs.extend(_contract_vintage.declared_check_target_paths(package))
+    if package:
+        admitted_inputs.append(f"{package}/settings/production.py")
+    admitted_inputs.extend(
+        (
+            "frontend/package.json",
+            "frontend/pnpm-lock.yaml",
+            "frontend/pnpm-workspace.yaml",
+            "frontend/tsconfig.json",
+            "frontend/vite.config.ts",
+            "frontend/.env",
+            "frontend/.env.local",
+            "frontend/.env.production",
+            "frontend/.env.production.local",
+        )
+    )
+    if snapshot["pyproject.toml"] is not None:
+        admitted_inputs.extend(
+            _railway_project._poetry_metadata_paths(snapshot["pyproject.toml"])
+        )
+    for relative in dict.fromkeys(admitted_inputs):
+        if relative not in snapshot:
+            snapshot[relative] = _read_snapshot_file(project_path, relative)
+    return state, snapshot
 
 
 @click.group(cls=QuickScaleGroup)
@@ -199,42 +290,7 @@ def railway(
             click.secho(f"❌ {error}", fg="red", err=True)
             raise click.Abort() from error
         _operation_admission.enforce_project_admission(project_path, operation="deploy")
-        # Capture the admitted inputs before reading state, then prove the
-        # parsed state came from those exact bytes.
-        snapshot = _admitted_project_snapshot(project_path)
-        try:
-            state = _project_state_manager.ProjectStateManager(
-                project_path
-            ).load_state()
-        except (_state_schema.StateError, OSError) as error:
-            raise click.ClickException(
-                f"Unable to read project state for the contract-vintage check: {error}"
-            ) from error
-        if (
-            _read_snapshot_file(project_path, ".quickscale/state.yml")
-            != snapshot[".quickscale/state.yml"]
-        ):
-            raise click.ClickException(
-                "The project state changed while deployment admission read it. "
-                "Re-run 'quickscale deploy railway'."
-            )
-        admitted_inputs = list(_SNAPSHOT_FILES)
-        package = state.project.package if state is not None else None
-        admitted_inputs.extend(_contract_vintage.declared_check_target_paths(package))
-        if package:
-            admitted_inputs.append(f"{package}/settings/production.py")
-        admitted_inputs.extend(
-            (
-                "frontend/package.json",
-                "frontend/pnpm-lock.yaml",
-                "frontend/pnpm-workspace.yaml",
-                "frontend/tsconfig.json",
-                "frontend/vite.config.ts",
-            )
-        )
-        for relative in dict.fromkeys(admitted_inputs):
-            if relative not in snapshot:
-                snapshot[relative] = _read_snapshot_file(project_path, relative)
+        state, snapshot = _admit_project_snapshot(project_path)
 
         def _verify_admission() -> None:
             _verify_admitted_snapshot(project_path, snapshot, lock)
@@ -270,6 +326,10 @@ def railway(
                 expected_state_bytes=snapshot[".quickscale/state.yml"],
                 verify_state_bytes=True,
                 verify_project=_verify_admission,
+                admitted=True,
+                admitted_state_bytes=snapshot[".quickscale/state.yml"],
+                legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+                legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
             )
             if adoption.state is not None:
                 state = adoption.state
@@ -279,8 +339,22 @@ def railway(
                 snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
         _deploy_steps._verify_railway_files_step()
         _deploy_steps._verify_dependencies_step()
+        poetry_metadata = (
+            {
+                relative: snapshot.get(relative)
+                for relative in _railway_project._poetry_metadata_paths(
+                    snapshot["pyproject.toml"]
+                )
+            }
+            if snapshot["pyproject.toml"] is not None
+            else {}
+        )
         repaired_poetry_lock = _deploy_steps._check_poetry_lock_step(
-            verify=_verify_admission
+            verify=_verify_admission,
+            pyproject_bytes=snapshot["pyproject.toml"],
+            lock_bytes=snapshot["poetry.lock"],
+            admitted=True,
+            metadata_bytes=poetry_metadata,
         )
         if isinstance(repaired_poetry_lock, bytes):
             # The operator approved the one local repair; exactly the bytes the

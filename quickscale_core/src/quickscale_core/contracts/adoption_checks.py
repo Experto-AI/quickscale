@@ -36,6 +36,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from string import Formatter
 
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 from quickscale_core.manifest.schema import (
     ContentCheckTarget,
     ContractContentCheck,
@@ -287,12 +291,27 @@ def check_applies(
     return set(check.requires_modules) <= set(installed_modules)
 
 
-def _manifest_enabled_setting_problem(manifest_path: Path, expected: str) -> str | None:
+def _manifest_enabled_setting_problem(
+    manifest_path: Path,
+    expected: str,
+    *,
+    content: bytes | None = None,
+) -> str | None:
     """Return why a manifest's effective enabled setting differs, or ``None``."""
-    from quickscale_core.manifest import ManifestError, load_manifest_from_path
+    from quickscale_core.manifest import ManifestError, load_manifest
 
     try:
-        manifest = load_manifest_from_path(manifest_path, require_vintage_id=False)
+        payload = content if content is not None else read_regular_bytes(manifest_path)
+    except ProjectInputError as error:
+        return f"target manifest could not be read: {error}"
+    if payload is None:
+        return "target manifest is missing"
+    try:
+        manifest = load_manifest(
+            payload.decode("utf-8"),
+            manifest_path.parent.name,
+            require_vintage_id=False,
+        )
         declared = manifest.get_django_settings_mapping()["enabled"]
     except (ManifestError, UnicodeDecodeError) as error:
         return f"target manifest is invalid: {error}"
@@ -336,8 +355,16 @@ def _check_target(
 
     contains = _expand_contains(target.contains, package)
     try:
-        data = resolved.read_bytes()
-    except FileNotFoundError:
+        data = read_regular_bytes(resolved)
+    except ProjectInputError as error:
+        return ContentCheckResult(
+            step_id=step.id,
+            path=relative_path,
+            outcome=CHECK_FAILED,
+            reason=f"target could not be read: {error}",
+            contains=contains,
+        )
+    if data is None:
         if target.optional:
             return ContentCheckResult(
                 step_id=step.id,
@@ -352,18 +379,10 @@ def _check_target(
             reason="target is missing",
             contains=contains,
         )
-    except OSError as error:
-        return ContentCheckResult(
-            step_id=step.id,
-            path=relative_path,
-            outcome=CHECK_FAILED,
-            reason=f"target could not be read: {error}",
-            contains=contains,
-        )
 
     if target.manifest_enabled_setting is not None:
         problem = _manifest_enabled_setting_problem(
-            resolved, target.manifest_enabled_setting
+            resolved, target.manifest_enabled_setting, content=data
         )
         if problem is not None:
             return ContentCheckResult(
@@ -645,8 +664,14 @@ def _source_version(source_path: Path) -> str | None:
     )
     for candidate in candidates:
         try:
-            text = candidate.read_text(encoding="utf-8")
-        except OSError, UnicodeDecodeError:
+            payload = read_regular_bytes(candidate)
+        except ProjectInputError:
+            continue
+        if payload is None:
+            continue
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError:
             continue
         match = _SOURCE_VERSION_RE.search(text)
         if match is not None:
@@ -666,10 +691,14 @@ def declared_core_version(project_path: Path) -> str | None:
     """
     pyproject_path = project_path / "pyproject.toml"
     try:
-        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        payload = read_regular_bytes(pyproject_path)
+    except ProjectInputError:
         return None
-    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
+    if payload is None:
+        return None
+    try:
+        data = tomllib.loads(payload.decode("utf-8"))
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
         return None
 
     tool = data.get("tool")

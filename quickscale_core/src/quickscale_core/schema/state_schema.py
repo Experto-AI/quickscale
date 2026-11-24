@@ -10,8 +10,6 @@ are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
-import os
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,20 +20,15 @@ import yaml
 
 from quickscale_core.config import normalize_installed_version
 from quickscale_core.contracts.module_options import sanitize_module_options
+from quickscale_core.schema._state_writer import (
+    StateError,
+    StateVerificationError as StateVerificationError,
+    publish_payload,
+)
 from quickscale_core.utils.regular_file import (
     ProjectInputError,
     read_regular_bytes,
 )
-
-
-class StateError(Exception):
-    """State file operation error"""
-
-    pass
-
-
-class StateVerificationError(StateError):
-    """Publication verification refused the staged state write."""
 
 
 @dataclass
@@ -526,62 +519,25 @@ class StateManager:
 
         Raises:
             StateVerificationError: If *verify* refuses the publication.
-            StateError: If state cannot be saved.
+            StateError: If state cannot be saved or its stage was replaced or
+                modified before publication.
         """
-        try:
-            # Ensure .quickscale directory exists
-            self.state_dir.mkdir(parents=True, exist_ok=True)
+        data = payload if payload is not None else build_state_payload(state)
+        return self._publish_payload(data, verify=verify)
 
-            data = payload if payload is not None else build_state_payload(state)
-
-            # Stage the payload in an exclusively created, invocation-owned
-            # file.  The mode argument is masked by the operator's umask and
-            # any default ACL, exactly like a plain create; no later chmod may
-            # widen it, and a shared state.tmp name cannot be another writer's.
-            text = yaml.dump(data, default_flow_style=False, sort_keys=False)
-            temp_file = None
-            descriptor: int | None = None
-            for _ in range(8):
-                candidate = self.state_dir / (
-                    f".{self.state_file.name}.{secrets.token_hex(8)}.tmp"
-                )
-                try:
-                    descriptor = os.open(
-                        candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666
-                    )
-                except FileExistsError:
-                    continue
-                temp_file = candidate
-                break
-            if descriptor is None or temp_file is None:
-                raise StateError("Unable to stage state.yml: no unique temporary file")
-            try:
-                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                    handle.write(text)
-            except Exception:
-                temp_file.unlink(missing_ok=True)
-                raise
-
-            if verify is not None:
-                try:
-                    verify()
-                except Exception as error:
-                    temp_file.unlink(missing_ok=True)
-                    raise StateVerificationError(str(error)) from error
-
-            try:
-                # Atomic rename (POSIX guarantees atomicity)
-                temp_file.replace(self.state_file)
-            except Exception:
-                temp_file.unlink(missing_ok=True)
-                raise
-
-            return text.encode("utf-8")
-
-        except StateVerificationError:
-            raise
-        except Exception as e:
-            raise StateError(f"Failed to save state: {e}") from e
+    def _publish_payload(
+        self,
+        data: dict[str, Any],
+        *,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Stage *data* in an invocation-owned file and publish it atomically."""
+        return publish_payload(
+            self.state_dir,
+            self.state_file,
+            data,
+            verify=verify,
+        )
 
     def flush_empty_consolidated_sections(self) -> None:
         """Rewrite state.yml with explicit empty consolidated sections.
@@ -596,14 +552,22 @@ class StateManager:
         from "pre-M2 state that never had consolidated sections."
 
         This is a no-op when the state file already contains explicit
-        consolidated keys.
+        consolidated keys.  Its read uses the shared regular-file reader and
+        its write uses the same invocation-owned staging and filesystem
+        creation policy as :meth:`save`.
         """
-        if not self.state_file.exists():
+        try:
+            payload = read_regular_bytes(self.state_file)
+        except ProjectInputError as error:
+            raise StateError(
+                "Failed to read state file while flushing consolidated sections: "
+                f"{error}"
+            ) from error
+        if payload is None:
             return
         try:
-            with open(self.state_file) as fh:
-                data = yaml.safe_load(fh)
-        except (yaml.YAMLError, OSError) as error:
+            data = yaml.safe_load(payload.decode("utf-8"))
+        except yaml.YAMLError as error:
             raise StateError(
                 "Failed to read state file while flushing consolidated sections: "
                 f"{error}"
@@ -625,15 +589,7 @@ class StateManager:
         if not needs_write:
             return
 
-        temp_file = self.state_file.with_suffix(".tmp")
-        try:
-            with open(temp_file, "w") as fh:
-                yaml.dump(data, fh, default_flow_style=False, sort_keys=False)
-            temp_file.replace(self.state_file)
-        except Exception:
-            if temp_file.exists():
-                temp_file.unlink()
-            raise
+        self._publish_payload(data)
 
     def update(self, state: QuickScaleState) -> None:
         """Update state file with new last_applied timestamp and save

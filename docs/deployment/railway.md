@@ -19,6 +19,11 @@ connection before serving under the restricted URL (see
 - Node.js/npm installed (for Railway CLI)
   - **Note**: QuickScale will automatically install/upgrade Railway CLI if needed
   - Railway CLI v4.0+ is required for multi-service project support
+- Poetry installed and able to inspect the project (`poetry check --lock`): the deploy preflight
+  checks the admitted `pyproject.toml`/`poetry.lock` pair and stops before Railway setup when the
+  check cannot complete (missing Poetry, timeout or an interrupted check). Repair the Poetry
+  environment and re-run `quickscale deploy railway`; an unverified lock check is never treated as
+  success.
 - QuickScale project generated via `quickscale plan` + `quickscale apply`
 - Git repository for your project (recommended)
 - For **manual** deployments only: a PostgreSQL runtime role with ``NOSUPERUSER``/``NOBYPASSRLS``
@@ -31,6 +36,8 @@ Railway project setup, including the restricted runtime database role. Before th
 - ✅ Upgrades Railway CLI if version < 4.0.0
 - ✅ Handles authentication via browserless login if not authenticated
 - ✅ Performs pre-flight checks (uncommitted changes, railway.json, Dockerfile, dependencies)
+- ✅ Verifies the lock on the admitted `pyproject.toml`/`poetry.lock` pair and stops if Poetry
+  cannot complete the check
 
 **Note**: Railway CLI v4+ is required for multi-service project support. Earlier versions may have API compatibility issues. QuickScale handles this automatically.
 

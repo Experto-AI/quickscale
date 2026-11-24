@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from quickscale_core.utils.regular_file import read_regular_bytes
+
 
 class ConfigError(Exception):
     """Raised when ``.quickscale/config.yml`` cannot be parsed or loaded.
@@ -121,23 +123,32 @@ def load_config(project_path: Path | None = None) -> ModuleConfig:
     """
     config_path = get_config_path(project_path)
 
-    if not config_path.exists():
+    payload = read_regular_bytes(config_path)
+    if payload is None:
         # Return default config if file doesn't exist
         return ModuleConfig(
             default_remote="https://github.com/Experto-AI/quickscale.git"
         )
 
+    return load_config_bytes(payload, source=config_path)
+
+
+def load_config_bytes(
+    payload: bytes,
+    *,
+    source: str | Path = "config.yml",
+) -> ModuleConfig:
+    """Parse module configuration from already-read bytes."""
     try:
-        with open(config_path) as f:
-            data = yaml.safe_load(f)
+        data = yaml.safe_load(payload.decode("utf-8"))
     except yaml.YAMLError as error:
-        raise ConfigError(f"Failed to parse {config_path}: {error}") from error
+        raise ConfigError(f"Failed to parse {source}: {error}") from error
 
     try:
         return ModuleConfig.from_dict(data)
     except (KeyError, TypeError, AttributeError) as error:
         raise ConfigError(
-            f"Failed to parse {config_path}: invalid config structure — {error}"
+            f"Failed to parse {source}: invalid config structure — {error}"
         ) from error
 
 

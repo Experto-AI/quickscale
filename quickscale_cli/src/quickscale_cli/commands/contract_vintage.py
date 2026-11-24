@@ -65,6 +65,9 @@ from quickscale_cli.commands._contract_vintage_support import (
     check_contract_vintage as check_contract_vintage,
     declared_check_target_paths as declared_check_target_paths,
     declared_project_vintage as declared_project_vintage,
+    pending_automatic_step_ids as pending_automatic_step_ids,
+    pending_mechanical_step_ids as pending_mechanical_step_ids,
+    pending_package_step_ids as pending_package_step_ids,
     load_shipped_contract_manifests as load_shipped_contract_manifests,
     report_contract_adoption as report_contract_adoption,
 )
@@ -256,74 +259,6 @@ def enforce_shipped_contract_vintage(
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
     )
-
-
-def pending_mechanical_step_ids(
-    state: QuickScaleState | None,
-    *,
-    project_steps: Sequence[ProjectContractStep] | None = None,
-    step_classes: frozenset[str] | None = None,
-) -> tuple[str, ...]:
-    """Return the managed/region steps whose deterministic write is pending."""
-    if not isinstance(state, QuickScaleState):
-        return ()
-    adopted = set(state.project.adopted_contract_steps or ())
-    applied_classes = step_classes or MECHANICAL_CONTRACT_STEP_CLASSES
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else load_declared_project_steps()
-    )
-    return tuple(
-        step.id
-        for step in steps
-        if step.step_class in applied_classes and step.id not in adopted
-    )
-
-
-def pending_package_step_ids(
-    state: QuickScaleState | None,
-    project_path: Path | None,
-    *,
-    project_steps: Sequence[ProjectContractStep] | None = None,
-) -> tuple[str, ...]:
-    """Return the pin-proven package steps the project has not recorded."""
-    if not isinstance(state, QuickScaleState) or project_path is None:
-        return ()
-    adopted = set(state.project.adopted_contract_steps or ())
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else load_declared_project_steps()
-    )
-    return tuple(
-        step_id
-        for step_id in _satisfied_package_step_ids(steps, project_path)
-        if step_id not in adopted
-    )
-
-
-def pending_automatic_step_ids(
-    state: QuickScaleState | None,
-    project_path: Path | None,
-    *,
-    project_steps: Sequence[ProjectContractStep] | None = None,
-) -> tuple[str, ...]:
-    """Return the unrecorded steps a plain apply/update records with no flag."""
-    if not isinstance(state, QuickScaleState) or project_path is None:
-        return ()
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else load_declared_project_steps()
-    )
-    automatic = _automatic_step_ids(
-        steps,
-        state,
-        project_path,
-        writes_managed_files=True,
-    )
-    return tuple(step.id for step in steps if step.id in automatic)
 
 
 def _automatic_adoption(
@@ -670,6 +605,10 @@ def record_confirmed_adoption(
     expected_state_bytes: bytes | None = None,
     verify_state_bytes: bool = False,
     verify_project: Callable[[], None] | None = None,
+    admitted: bool = False,
+    admitted_state_bytes: bytes | None = None,
+    legacy_config_bytes: bytes | None = None,
+    legacy_hashes_bytes: bytes | None = None,
 ) -> ConfirmedAdoptionResult:
     """Reload current state under the advisory lock, then record adoption.
 
@@ -690,9 +629,14 @@ def record_confirmed_adoption(
     state the caller admitted.  The check runs before the load and again at
     the save boundary; the result reports the bytes this invocation actually
     wrote, so a caller never treats a fresh disk read after return as its own.
-    *verify_project* runs at the publication boundary, after the payload is
-    built and immediately before the save, so a caller can refuse a write
-    whose admitted inputs or lock acquisition changed while checks ran.
+    With *admitted*, the state and legacy read-through are parsed from the
+    caller's admitted bytes (``None`` means admitted absent) instead of
+    reopening the live paths; the pre-load byte check still refuses a live
+    state that differs from them.  The
+    save boundary also re-proves the supplied lock acquisition, and
+    *verify_project* runs last, after the payload is staged and immediately
+    before state.yml is replaced, so a caller can refuse a write whose
+    admitted inputs changed while checks ran.
     """
     held = lock
     expected_lock_path = Path(project_path) / ".quickscale" / "state.lock"
@@ -735,7 +679,15 @@ def record_confirmed_adoption(
                 "recorded. Re-run the command so it records adoption on the "
                 "admitted state."
             )
-        state = ProjectStateManager(project_path).load_state()
+        if admitted:
+            state = ProjectStateManager(project_path).load_state(
+                admitted=True,
+                state_bytes=admitted_state_bytes,
+                legacy_config_bytes=legacy_config_bytes,
+                legacy_hashes_bytes=legacy_hashes_bytes,
+            )
+        else:
+            state = ProjectStateManager(project_path).load_state()
         if state is None:
             return ConfirmedAdoptionResult(None, None, None)
         adoption = apply_contract_adoption(
@@ -747,23 +699,32 @@ def record_confirmed_adoption(
             return ConfirmedAdoptionResult(
                 report_contract_adoption(adoption), state, None
             )
-        if verify_state_bytes and _state_bytes(project_path) != expected_state_bytes:
-            raise click.ClickException(
-                "The project state changed before the contract adoption was "
-                "saved. Re-run the command so it records adoption on the "
-                "admitted state."
-            )
-        if not held.verify_ownership():
-            raise click.ClickException(
-                "Cannot record the contract adoption: the project lock no longer "
-                "owns the acquisition. Re-run the command after checking for a "
-                "competing project operation."
-            )
+
+        def _verify_publication_boundary() -> None:
+            """Re-prove the admitted state and lock at the save boundary."""
+            if (
+                verify_state_bytes
+                and _state_bytes(project_path) != expected_state_bytes
+            ):
+                raise click.ClickException(
+                    "The project state changed before the contract adoption was "
+                    "saved. Re-run the command so it records adoption on the "
+                    "admitted state."
+                )
+            if not held.verify_ownership():
+                raise click.ClickException(
+                    "Cannot record the contract adoption: the project lock no longer "
+                    "owns the acquisition. Re-run the command after checking for a "
+                    "competing project operation."
+                )
+            if verify_project is not None:
+                verify_project()
+
         try:
             published = ProjectStateManager(project_path).save_state(
                 state,
                 payload=build_state_payload(state),
-                verify=verify_project,
+                verify=_verify_publication_boundary,
             )
         except StateVerificationError as error:
             raise click.ClickException(str(error)) from error
