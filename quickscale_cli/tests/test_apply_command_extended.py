@@ -956,7 +956,7 @@ class TestPostGenerationHelpers:
     def test_migrations_uses_isolated_poetry_env(
         self, mock_run: Mock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Migrations must strip ambient Poetry and virtualenv state."""
+        """Native schema commands strip ambient Poetry state and select their modes."""
         fake_venv = "/home/victor/code/quickscale/.venv"
         monkeypatch.setenv("VIRTUAL_ENV", fake_venv)
         monkeypatch.setenv("POETRY_ACTIVE", "1")
@@ -965,11 +965,16 @@ class TestPostGenerationHelpers:
 
         assert _run_migrations(Path("/tmp/proj")) is True
 
-        passed_env = mock_run.call_args.kwargs["env"]
-        assert "VIRTUAL_ENV" not in passed_env
-        assert "POETRY_ACTIVE" not in passed_env
-        assert f"{fake_venv}/bin" not in passed_env["PATH"].split(":")
-        assert passed_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
+        migrate_env = mock_run.call_args_list[0].kwargs["env"]
+        cache_env = mock_run.call_args_list[-1].kwargs["env"]
+        for passed_env in (migrate_env, cache_env):
+            assert "VIRTUAL_ENV" not in passed_env
+            assert "POETRY_ACTIVE" not in passed_env
+            assert f"{fake_venv}/bin" not in passed_env["PATH"].split(":")
+            assert passed_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
+            assert passed_env["QS_RUNTIME_DB_URL"] == ""
+        assert migrate_env["QS_PRIVILEGED_COMMAND"] == "migrate"
+        assert cache_env["QS_PRIVILEGED_COMMAND"] == "createcachetable"
 
     @patch("quickscale_cli.commands._git_ops._run_command")
     def test_migrations_in_docker(self, mock_run):
@@ -3429,6 +3434,8 @@ class TestDisplayNextSteps:
         output = capsys.readouterr().out
 
         assert "quickscale manage migrate" in output
+        assert "QS_PRIVILEGED_COMMAND=migrate" in output
+        assert 'QS_RUNTIME_DB_URL=""' in output
         assert "poetry run python manage.py migrate" in output
 
     def test_with_docker_start_failure(self, monkeypatch, tmp_path, capsys):

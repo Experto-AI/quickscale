@@ -195,3 +195,14 @@ Ensure you are running migrations with `DATABASE_URL` (superuser), not `QS_RUNTI
 # (one-shot inline prefix — never persistent configuration)
 QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput
 ```
+
+### The database cache table is missing
+
+With the database-backed cache selected, create its table under the production
+settings and the one-shot privileged mode. Django's command creates a table
+only for a database-backed cache and is a no-op for Redis or another
+non-database backend:
+
+```bash
+DJANGO_SETTINGS_MODULE={{ package_name }}.settings.production QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable
+```

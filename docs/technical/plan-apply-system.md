@@ -249,16 +249,17 @@ quickscale apply
 
 ## Execution Order
 
-When `quickscale apply` runs on a new project:
+When `quickscale apply` runs:
 
-1. Generate project
-2. Initialize git + initial commit
+1. Generate the project (first time)
+2. Initialize git + initial commit (first time)
 3. For each module:
    - Embed module with config
    - `git add -A && git commit`
-4. `poetry install`
-5. `python manage.py migrate`
-6. `quickscale up --build` (if docker.start: true)
+4. Refresh the lockfile and install dependencies
+5. If an existing project will not be served by Docker (`docker.start: false` or `--no-docker`), run migrations and the cache-table bootstrap under the one-shot privileged command mode (`DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
+6. If `docker.start: true` and `--no-docker` is not set, start Docker services and run migrations in the backend container
+7. Otherwise — a fresh project without Docker auto-start, or a fresh `--no-docker` apply — leave startup and migrations as operator-managed steps; use the one-shot privileged prefix shown in the user manual
 
 **This order is fixed** — there's only one correct sequence.
 

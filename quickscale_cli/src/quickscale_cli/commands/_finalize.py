@@ -96,8 +96,10 @@ def _display_docker_next_steps(
         return
     click.echo("  quickscale up        # Start Docker services")
     click.echo("  quickscale manage migrate  # Run migrations after services start")
-    click.echo("  # Or run without Docker:")
-    click.echo("  poetry run python manage.py migrate")
+    click.echo("  # Or run without Docker (one-shot privileged mode for schema work):")
+    click.echo(
+        '  QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate'
+    )
     click.echo("  poetry run python manage.py runserver")
 
 

@@ -45,6 +45,7 @@ class ApplyContext:
     acknowledge_contract_vintage: bool = False
     discard_recovery: bool = False
     original_config_text: str | None = None
+    original_config_identity: tuple[int, int] | None = None
     # Captured before the operator confirmation: an absent or publishable-empty
     # destination keeps that publication mode under the later project lock.
     expected_publishable_empty: bool = False

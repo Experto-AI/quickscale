@@ -44,8 +44,11 @@ from quickscale_cli.commands._generation_discard import (
 
 from quickscale_cli.commands._generation_snapshot import (
     _BackupChangedError as _BackupChangedError,
+    _admit_replaced_config_entry as _admit_replaced_config_entry,
+    _preserved_config_paths as _preserved_config_paths,
     _target_entry_snapshot as _target_entry_snapshot,
     _tree_identities as _tree_identities,
+    _verify_preserved_entry_identity as _verify_preserved_entry_identity,
     _tree_paths as _tree_paths,
     _verify_backup_paths as _verify_backup_paths,
     _verify_target_entry_snapshot as _verify_target_entry_snapshot,

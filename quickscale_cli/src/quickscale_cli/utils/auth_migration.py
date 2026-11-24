@@ -152,18 +152,23 @@ def format_auth_migration_remediation(project_path: Path) -> str:
     fresh_db_name = f"{package_hint}_fresh"
 
     return (
+        # ruff: ignore[S608] - operator guidance text, not a SQL expression
         "Remediation options (all may involve data loss):\n\n"
         "1) Fresh disposable local database\n"
         f"   cd {project_abs}\n"
         f"   PGPASSWORD=postgres createdb -h localhost -U postgres {fresh_db_name}\n"
-        f"   export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/{fresh_db_name}\n"
-        "   poetry run python manage.py migrate\n"
-        "   quickscale apply\n\n"
+        f"   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/{fresh_db_name} \\\n"
+        '       QS_RUNTIME_DB_URL="" QS_ALLOW_BYPASSRLS=1 \\\n'
+        "       quickscale apply --no-docker   # one-shot recovery; never for serving\n"
+        "   # Update .env to the recovered database; provision the restricted runtime\n"
+        "   # role before serving an orgs project.\n\n"
         "2) Docker volume reset (destructive)\n"
         f"   cd {project_abs}\n"
         "   docker compose down -v\n"
-        "   quickscale up --build\n"
-        "   poetry run python manage.py migrate\n"
-        "   quickscale apply\n\n"
+        "   # If docker.start is false, set it to true for this reset so apply starts\n"
+        "   # the fresh stack and migrates it after embedding Auth; restore it after.\n"
+        "   quickscale apply        # embeds Auth before the first schema work\n"
+        "   quickscale up --build   # only if apply left Docker startup as a manual step\n"
+        "   # Do not run a host migration against the unpublished Compose database.\n\n"
         "WARNING: These commands can permanently delete data."
     )

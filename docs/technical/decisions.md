@@ -427,7 +427,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | module-extension.md | module extension contract, module-authoring checklist | **A** |
 | generated_file_ownership.md | website-migration generated-file ownership rules and `INTENTIONALLY_UNMANAGED` inventory | **A** |
 | migration_upgrade_path.md | website-migration two-stage upgrade path, boundary rule, revocation triggers, step count | **A** |
-| publish_procedure.md | pre-publish gate, ordered release phases, release-note format | **A** |
+| publish_procedure.md | pre-publish gate, ordered release phases, release-note format, closeout attestation | **A** |
 | ai_hydration_topology.md | `adaptive.rules.md` include graph and its change rules | **A** |
 | GLOSSARY.md | terminology | **A** |
 | docs/contrib/rules.md | contributor engineering rules | **A** |

@@ -157,7 +157,7 @@ _IDENTITY_LINE_RULES: dict[
                 r"\|\s*`[A-Za-z_][A-Za-z0-9_]*_app`\s*\|"
                 r"|creates the `|CREATE ROLE\s|GRANT .+ TO\s"
                 r"|QS_RUNTIME_DB_URL=postgresql://|^\\c\s"
-                r"|rolname\s*=|Expected:\s"
+                r"|rolname\s*=|Expected:\s|DJANGO_SETTINGS_MODULE="
             ),
             ("package",),
         ),
@@ -272,6 +272,35 @@ _IDENTITY_LINE_RULES: dict[
     ),
 }
 
+#: Generated prose lines whose only identity text is a slug slot.  The line
+#: rules replace every identity token on a matching line, so a fixed prose word
+#: that equals a project slug (a project named ``starter``) would be rewritten;
+#: these patterns name the slot instead and leave the surrounding prose alone.
+_GENERATED_SLUG_SLOT_PATTERNS: dict[str, tuple[str, ...]] = {
+    "views.py": (
+        r'(?P<prefix>"Welcome to ){slug}(?=")',
+        r"(?P<prefix>The starter dashboard for ){slug}(?=\.)",
+    ),
+    "tests/test_example.py": (r"(?P<prefix><title>Welcome to ){slug}(?=</title>)",),
+}
+
+
+def _replace_generated_slug_slots(
+    text: str,
+    *,
+    relative_path: str,
+    source: ProjectIdentity,
+    target: ProjectIdentity,
+) -> str:
+    """Replace only the generated slug slots on prose-bearing lines."""
+    for template in _GENERATED_SLUG_SLOT_PATTERNS.get(relative_path, ()):
+        text = re.sub(
+            template.replace("{slug}", re.escape(source.slug)),
+            lambda match: f"{match.group('prefix')}{target.slug}",
+            text,
+        )
+    return text
+
 
 def _replace_identity_fields_for_path(
     text: str,
@@ -311,6 +340,12 @@ def _replace_identity_text_for_path(
     target: ProjectIdentity,
 ) -> str:
     """Apply path-specific slug/package semantics to one generated-project file."""
+    text = _replace_generated_slug_slots(
+        text,
+        relative_path=relative_path,
+        source=source,
+        target=target,
+    )
     if relative_path in {"start.sh", "Dockerfile"}:
         suffix = (
             r"\.wsgi\b" if relative_path == "start.sh" else r"\.settings\.production\b"

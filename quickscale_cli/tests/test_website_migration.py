@@ -3213,6 +3213,40 @@ def test_home_e2e_heading_identity_rewrites_both_wordings() -> None:
         assert "test80" in rewritten
 
 
+def test_generated_seo_slug_slots_keep_fixed_prose() -> None:
+    """A fixed SEO word equal to the slug is not rewritten as identity."""
+    from quickscale_core.utils.project_identity import ProjectIdentity
+    from quickscale_devtools.website_migration.identity import (
+        _replace_identity_text_for_path,
+    )
+
+    source = ProjectIdentity(slug="starter", package="starter")
+    target = ProjectIdentity(slug="donor", package="donor")
+    views = (
+        '        context["seo"] = build_seo(\n'
+        '            "Welcome to starter",\n'
+        '            description="The starter dashboard for starter.",\n'
+        "        )\n"
+    )
+    rewritten = _replace_identity_text_for_path(
+        views, relative_path="views.py", source=source, target=target
+    )
+    assert '"Welcome to donor"' in rewritten
+    assert "The starter dashboard for donor." in rewritten
+    assert "The donor dashboard" not in rewritten
+
+    test_example = (
+        '        assert b"<title>Welcome to starter</title>" in response.content\n'
+    )
+    rewritten = _replace_identity_text_for_path(
+        test_example,
+        relative_path="tests/test_example.py",
+        source=source,
+        target=target,
+    )
+    assert "<title>Welcome to donor</title>" in rewritten
+
+
 def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

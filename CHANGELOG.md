@@ -259,6 +259,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
     `>=0.88.0,<0.91.0`: the 0.90.0 donor migrates, while 0.88.0 and 0.89.0 donors are refused
     before mutation with the Tailwind 4 adoption step because their design source predates it.
+  - **Website-migration classification follows the landing-page identity text.** A generated donor's
+    landing-page SEO title and description in `views.py` and the starter test's rendered-title
+    assertion normalize as generated identity, so a fresh-first plan reports them as
+    generated-untouched instead of customized.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make
@@ -405,6 +409,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
+    selected configuration file beside its destination and publish it with one replacement, so a
+    failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens
+    through the same parser. A force apply preserves the selected file, a supported configuration
+    link at the project root with its target-root link chain and alias, and an external or
+    project-root referent, and refuses a link inside a project directory or a chain the swap would
+    move.
   - **Apply publication runs under the project lock.** `quickscale apply` stages a fresh project
     beside its destination, admits the target under `.quickscale/state.lock`, and holds that one
     lock through Git initialization and the step runner; before recording adoption or mutating,
@@ -734,8 +745,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     recipient's managed copy instead of reporting it as project-owned, while a project's own
     islands under `frontend/src/islands/` stay project-owned.
   - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
-    set and the process-mode classification, and the settings facade, organizations boot guard,
-    CLI, DR adapter and migration tooling read that one source instead of keeping command
+    set, the process-mode classification and the one-shot environment selected by the generated
+    launchers, `quickscale manage` and native `quickscale apply` migrations and cache-table
+    bootstrap, which run schema work under the superuser connection with the restricted runtime URL
+    cleared while ordinary serving keeps the runtime role; the settings facade, organizations boot
+    guard, CLI, DR adapter and migration tooling read that one source instead of keeping command
     allowlist copies.
   - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
     serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
@@ -808,6 +822,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     job confirms every candidate filename and SHA-256 there; a failed staging upload, a changed
     file or missing index evidence stops the promotion, while manual production-only publication
     keeps its exact-file check and operator approval.
+  - **Release closeout verifies the published bytes.** Phase 7 runs
+    `scripts/check_release_closeout.py`, which re-verifies the candidate and its checksum companion,
+    re-runs the installed-artifact smoke on the exact wheels, and requires each release
+    distribution's TestPyPI and PyPI entries to carry exactly the candidate's filenames, versions
+    and SHA-256; it records the source revision, manifest, install result and each index's
+    filenames, versions and digests in one document.
   - **Release-candidate package and generated-install coverage is recorded against the shared
     manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
     the core wheel's bundled module manifests are checked, and audit coverage records the lockstep

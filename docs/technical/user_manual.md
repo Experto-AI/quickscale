@@ -49,7 +49,9 @@ quickscale plan myapp
 cd myapp             # Enter the created directory
 quickscale apply     # Apply from within the project directory
 poetry install
-poetry run python manage.py migrate
+# Schema work selects the one-shot privileged mode and clears the runtime URL;
+# the restricted runtime role cannot run DDL.
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run python manage.py runserver
 ```
 
@@ -620,9 +622,9 @@ optional choice that lets the command continue is not a cancellation.
 5. Auto-commit pending `quickscale.yml` / `.quickscale/` changes in existing projects so git subtree embed runs from a clean tree
 6. Embed selected modules (via git subtree)
 7. Refresh the Poetry lockfile and install dependencies
-8. If this is an existing project and `docker.start: false`, run local migrations after the dependency refresh
+8. If this is an existing project and Docker will not serve it (`docker.start: false` or `--no-docker`), run local migrations and the cache-table bootstrap under the one-shot privileged command mode after the dependency refresh (these commands use `DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
 9. If Docker auto-start is enabled (`docker.start: true` and not `--no-docker`), start Docker services and run migrations in the backend container
-10. Otherwise leave startup as a manual next step; fresh projects without Docker auto-start and `--no-docker` applies also keep migrations as operator-managed steps
+10. Otherwise leave startup as a manual next step; a fresh project without Docker auto-start, and `--no-docker` on a fresh project, also keep migrations as operator-managed steps (use the privileged prefix shown above)
 
 For existing projects, that pre-embed auto-commit is limited to QuickScale-managed config/state files. User-owned code changes are not swept into the commit.
 
@@ -651,12 +653,15 @@ quickscale apply
 quickscale ps                    # If Docker auto-start was enabled
 quickscale manage createsuperuser
 
-# If Docker auto-start was disabled on a fresh project, or you used --no-docker:
+# If Docker auto-start was disabled on a fresh project, or you used --no-docker
+# on a fresh project:
 quickscale up
 quickscale manage migrate
-# or: poetry run python manage.py migrate
+# or: QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 
-# Existing-project apply with docker.start: false already ran local migrations;
+# Existing-project apply with docker.start: false or --no-docker already ran
+# the privileged local schema bootstrap (migrations and cache table) against
+# DATABASE_URL; the server keeps QS_RUNTIME_DB_URL.
 # use quickscale up only if you want Docker services running afterward.
 ```
 
@@ -688,7 +693,7 @@ quickscale apply
 - **Recommended** even after remove-only operations to ensure no config drift remains.
 
 **Do you need `quickscale down` / `quickscale up`?**
-- **Usually no manual restart step is required.** Existing-project `quickscale apply` still honors `docker.start`: it reruns Docker startup when `docker.start: true`, or runs local migrations when `docker.start: false`.
+- **Usually no manual restart step is required.** Existing-project `quickscale apply` still honors `docker.start`: it reruns Docker startup when `docker.start: true`, or runs the privileged local schema bootstrap (migrations and cache table) when `docker.start: false` or `--no-docker` is passed.
 - Use `quickscale down` + `quickscale up` only if:
   - you already stopped services,
   - you changed Docker/runtime settings and want a clean restart,
@@ -715,7 +720,7 @@ cd myapp
 # The generator wrote .env with your host UID/GID. A fresh clone has none,
 # so create it from .env.example and set DOCKER_UID/DOCKER_GID to your host IDs.
 docker compose up --build
-docker compose exec backend python manage.py migrate
+docker compose exec -e QS_PRIVILEGED_COMMAND=migrate -e QS_RUNTIME_DB_URL= backend python manage.py migrate
 
 # Production Docker build
 docker build -t myapp:latest .

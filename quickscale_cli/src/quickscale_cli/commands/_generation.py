@@ -25,12 +25,18 @@ from quickscale_core.schema.config_schema import (
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._config as _config
+import quickscale_cli.commands._config_write as _config_write
+import quickscale_cli.commands._generation_empty as _generation_empty
 import quickscale_cli.commands._generation_files as _files
 from quickscale_cli.commands._generation_files import (
     _verify_publication_lock as _verify_publication_lock,
 )
 from quickscale_cli.commands._generation_target import (
     _check_output_directory as _check_output_directory,
+    _determine_output_path as _determine_output_path,
+    _display_config_summary as _display_config_summary,
+    _refuse_changed_fresh_target as _refuse_changed_fresh_target,
+    _require_created_target_identity as _require_created_target_identity,
     _target_is_publishable_empty as _target_is_publishable_empty,
 )
 import quickscale_cli.commands._git_ops as _git_ops
@@ -121,29 +127,6 @@ def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
         return False
 
 
-def _determine_output_path(config_path: Path, project_slug: str) -> Path:
-    """Determine output directory for project."""
-    config_path = config_path.resolve()
-    if config_path.parent.name == project_slug:
-        return config_path.parent
-    return Path.cwd() / project_slug
-
-
-def _display_config_summary(qs_config: QuickScaleConfig) -> None:
-    """Display configuration summary."""
-    click.echo("\n🚀 Applying configuration:")
-    click.echo(f"   Project slug: {qs_config.project.slug}")
-    click.echo(f"   Python package: {qs_config.project.package}")
-    click.echo(f"   Theme: {qs_config.project.theme}")
-    if qs_config.modules:
-        click.echo(f"   Modules: {', '.join(qs_config.modules.keys())}")
-    else:
-        click.echo("   Modules: (none)")
-    click.echo(
-        f"   Docker: start={qs_config.docker.start}, build={qs_config.docker.build}"
-    )
-
-
 def _generate_new_project(
     qs_config: QuickScaleConfig,
     output_path: Path,
@@ -151,16 +134,19 @@ def _generate_new_project(
     *,
     apply_lock: Any | None = None,
     require_empty: bool = False,
+    preserve_config: Path | None = None,
     admit: Callable[[], None] | None = None,
-    post_generation_check: Callable[[], None] | None = None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None = None,
     pre_publish_check: Callable[[], None] | None = None,
     on_lock: Callable[[Any], None] | None = None,
 ) -> Any | None:
     """Generate a new project and return any lock acquired for publication.
 
-    *apply_lock* is the caller's held lock for an existing target; *admit*
-    runs under the destination's shared project lock before the target is
-    published; *post_generation_check* runs under that lock after generation
+    *apply_lock* is the caller's held lock for an existing target;
+    *preserve_config* is the desired configuration the operator selected;
+    *admit* runs under the destination's shared project lock before the target
+    is published; *post_generation_check* runs under that lock after generation
     proves its prerequisites and before any backup or staged move;
     *pre_publish_check* validates the desired snapshot immediately before a
     staged move.  *on_lock* receives a newly acquired lock as soon as it is
@@ -177,42 +163,12 @@ def _generate_new_project(
         force,
         apply_lock=apply_lock,
         require_empty=require_empty,
+        preserve_config=preserve_config,
         admit=admit,
         post_generation_check=post_generation_check,
         pre_publish_check=pre_publish_check,
         on_lock=on_lock,
     )
-
-
-def _require_created_target_identity(
-    output_path: Path,
-    created_identity: tuple[int, int] | None,
-) -> None:
-    """Refuse when the fresh target is no longer the directory apply created."""
-    if created_identity is None:
-        return
-    try:
-        same_directory = _files._directory_identity(output_path) == created_identity
-    except OSError:
-        same_directory = False
-    if not same_directory:
-        raise click.ClickException(
-            "The apply target changed while apply prepared its publication: "
-            f"{output_path}. Re-run 'quickscale apply'."
-        )
-
-
-def _refuse_changed_fresh_target(
-    output_path: Path,
-    created_identity: tuple[int, int] | None,
-) -> None:
-    """Refuse publishing into a fresh target another owner has written to."""
-    _require_created_target_identity(output_path, created_identity)
-    if not _target_is_publishable_empty(output_path):
-        raise click.ClickException(
-            "The apply target changed while apply prepared its publication: "
-            f"{output_path}. Re-run 'quickscale apply'."
-        )
 
 
 def _publish_staged_project(
@@ -222,8 +178,10 @@ def _publish_staged_project(
     *,
     apply_lock: Any | None,
     require_empty: bool = False,
+    preserve_config: Path | None = None,
     admit: Callable[[], None] | None,
-    post_generation_check: Callable[[], None] | None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None,
     pre_publish_check: Callable[[], None] | None,
     on_lock: Callable[[Any], None] | None = None,
 ) -> Any | None:
@@ -256,6 +214,7 @@ def _publish_staged_project(
                 force,
                 apply_lock=apply_lock,
                 require_empty=require_empty,
+                preserve_config=preserve_config,
                 post_generation_check=post_generation_check,
                 pre_publish_check=pre_publish_check,
             )
@@ -289,6 +248,7 @@ def _publish_staged_project(
                 force,
                 apply_lock=lock,
                 require_empty=require_empty,
+                preserve_config=preserve_config,
                 post_generation_check=post_generation_check,
                 pre_publish_check=pre_publish_check,
             )
@@ -306,50 +266,6 @@ def _publish_staged_project(
     )
 
 
-def _publish_generated_into_empty_target(
-    qs_config: QuickScaleConfig,
-    output_path: Path,
-    *,
-    apply_lock: Any,
-    post_generation_check: Callable[[], None] | None = None,
-    pre_publish_check: Callable[[], None] | None = None,
-) -> None:
-    """Render beside an admitted empty target, then move the project in."""
-    import tempfile
-
-    temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
-    temp_project = temp_dir / qs_config.project.slug
-
-    def _verify() -> None:
-        _verify_publication_lock(apply_lock, output_path)
-
-    try:
-        staged = _generate_project(qs_config, temp_project)
-        if not staged:
-            raise click.Abort()
-        _verify()
-        if post_generation_check is not None:
-            post_generation_check()
-        if pre_publish_check is not None:
-            pre_publish_check()
-        _verify()
-        if not _target_is_publishable_empty(output_path):
-            raise click.ClickException(
-                "The apply target changed while apply prepared its "
-                f"publication: {output_path}. Re-run 'quickscale apply'."
-            )
-        _files._move_staged_project_items(
-            temp_project,
-            output_path,
-            None,
-            verify=_verify,
-        )
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-
-    click.secho(f"✅ Project generated: {output_path}", fg="green")
-
-
 def _publish_existing_project(
     qs_config: QuickScaleConfig,
     output_path: Path,
@@ -357,30 +273,48 @@ def _publish_existing_project(
     *,
     apply_lock: Any | None,
     require_empty: bool = False,
-    post_generation_check: Callable[[], None] | None = None,
+    preserve_config: Path | None = None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None = None,
     pre_publish_check: Callable[[], None] | None = None,
 ) -> None:
-    """Publish into an existing target while its lock is held."""
-    if require_empty and not _target_is_publishable_empty(output_path):
+    """Publish into an existing target while its lock is held.
+
+    *preserve_config* is the desired configuration the operator selected, so a
+    force swap keeps that source (and its chain), not only a file named
+    ``quickscale.yml``.
+    """
+    target_is_empty = _target_is_publishable_empty(output_path)
+    if require_empty and not target_is_empty:
         raise click.ClickException(
             "The apply target changed while apply waited for the project "
             f"lock: {output_path}. Re-run 'quickscale apply'."
         )
-    quickscale_yml_path = output_path / "quickscale.yml"
-    if quickscale_yml_path.exists():
-        _generate_with_existing_config(
+    selected_config = (
+        preserve_config
+        if preserve_config is not None
+        else output_path / "quickscale.yml"
+    )
+    if target_is_empty and apply_lock is not None:
+        _generation_empty._publish_generated_into_empty_target(
             qs_config,
             output_path,
-            quickscale_yml_path,
-            force,
             apply_lock=apply_lock,
+            generate=_generate_project,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
         )
-    elif _target_is_publishable_empty(output_path) and apply_lock is not None:
-        _publish_generated_into_empty_target(
+    elif require_empty:
+        raise click.ClickException(
+            "The apply target changed while apply waited for the project "
+            f"lock: {output_path}. Re-run 'quickscale apply'."
+        )
+    elif selected_config.exists():
+        _generate_with_existing_config(
             qs_config,
             output_path,
+            selected_config,
+            force,
             apply_lock=apply_lock,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
@@ -389,7 +323,7 @@ def _publish_existing_project(
         _swap_generated_project(
             qs_config,
             output_path,
-            preserve_config=None,
+            preserve_config=selected_config if selected_config.exists() else None,
             apply_lock=apply_lock,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
@@ -406,7 +340,8 @@ def _publish_new_target(
     output_path: Path,
     *,
     admit: Callable[[], None] | None,
-    post_generation_check: Callable[[], None] | None = None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None = None,
     pre_publish_check: Callable[[], None] | None = None,
     on_lock: Callable[[Any], None] | None = None,
 ) -> Any:
@@ -481,7 +416,7 @@ def _publish_new_target(
             _files._move_staged_project_items(
                 temp_project,
                 output_path,
-                None,
+                frozenset(),
                 verify=_verify,
             )
         except BaseException:
@@ -541,13 +476,13 @@ def _prepare_apply_project(
                 "the lock. Re-run 'quickscale apply'."
             )
 
-    def _normalize() -> None:
+    def _normalize() -> _config_write._WrittenDesiredConfig | None:
         # Generation proved its prerequisites, so the confirmed fresh target
         # normalizes under the destination lock and before any staged move.
         # A pre-generation refusal and a declined prompt leave the source bytes
         # untouched, and no amend is needed to keep the pre-embed Git guard's
         # tree clean.
-        _config._normalize_confirmed_fresh_context(ctx)
+        return _config._normalize_confirmed_fresh_context(ctx)
 
     def _pre_publish() -> None:
         _config._verify_desired_config_unchanged(ctx)
@@ -563,6 +498,7 @@ def _prepare_apply_project(
         force,
         apply_lock=apply_lock,
         require_empty=require_empty,
+        preserve_config=getattr(ctx, "config_path", None),
         admit=_admit,
         post_generation_check=_normalize,
         pre_publish_check=_pre_publish,
@@ -590,10 +526,15 @@ def _generate_with_existing_config(
     force: bool,
     *,
     apply_lock: Any | None = None,
-    post_generation_check: Callable[[], None] | None = None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None = None,
     pre_publish_check: Callable[[], None] | None = None,
 ) -> None:
-    """Generate project when quickscale.yml already exists in output path."""
+    """Generate a project when the selected configuration already exists.
+
+    The selected source is the one the operator passed, so a custom filename
+    is preserved exactly like ``quickscale.yml``.
+    """
     import tempfile
 
     if force:
@@ -607,6 +548,7 @@ def _generate_with_existing_config(
         )
         return
 
+    preserved_names = _files._preserved_config_paths(output_path, quickscale_yml_path)
     temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
     temp_project = temp_dir / qs_config.project.slug
 
@@ -632,7 +574,7 @@ def _generate_with_existing_config(
         _files._move_staged_project_items(
             temp_project,
             output_path,
-            quickscale_yml_path.name,
+            preserved_names,
             verify=_verify,
         )
     finally:
@@ -647,19 +589,28 @@ def _swap_generated_project(
     *,
     preserve_config: Path | None,
     apply_lock: Any | None = None,
-    post_generation_check: Callable[[], None] | None = None,
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None = None,
     pre_publish_check: Callable[[], None] | None = None,
 ) -> None:
     """Stage a fresh generation, then swap it in with a recovery-checked rollback.
 
     Every publication is an exclusive rename or link; the held lock keeps its path.
+    The config owner's own atomic replacement of the preserved YAML is admitted
+    into the entry snapshot; any other change still refuses.
     """
     import tempfile
 
     _files._require_atomic_publication(output_path)
+    preserved_names = _files._preserved_config_paths(output_path, preserve_config)
+    config_name = (
+        preserve_config.name
+        if preserve_config is not None
+        and preserve_config.name == "quickscale.yml"
+        and preserve_config.name in preserved_names
+        else None
+    )
     admitted_entries = _files._target_entry_snapshot(output_path)
-
-    preserved_name = preserve_config.name if preserve_config is not None else None
 
     temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
     temp_project = temp_dir / qs_config.project.slug
@@ -673,14 +624,29 @@ def _swap_generated_project(
         shutil.rmtree(temp_dir)
         raise click.Abort()
 
+    _files._refuse_scaffold_collision(
+        temp_project,
+        temp_dir,
+        preserved_names,
+        config_name,
+    )
+
     def _verify() -> None:
         if apply_lock is not None:
             _verify_publication_lock(apply_lock, output_path)
 
+    written_config: _config_write._WrittenDesiredConfig | None = None
     try:
         _verify()
         if post_generation_check is not None:
-            post_generation_check()
+            written_config = post_generation_check()
+        admitted_entries = _files._admit_replaced_config_entry(
+            output_path,
+            admitted_entries,
+            preserve_config,
+            written_config.text if written_config is not None else None,
+            written_config.identity if written_config is not None else None,
+        )
         _files._verify_target_entry_snapshot(output_path, admitted_entries)
     except BaseException:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -691,7 +657,7 @@ def _swap_generated_project(
         _files._backup_project_items(
             output_path,
             backup_dir,
-            preserved_name,
+            preserved_names,
             verify=_verify,
         )
     except _files._ModeRestorationError as error:
@@ -729,7 +695,7 @@ def _swap_generated_project(
             # were moving must refuse and restore them.
             pre_publish_check()
         _files._verify_backup_paths(
-            backup_dir, output_path, admitted_entries, preserved_name
+            backup_dir, output_path, admitted_entries, preserved_names
         )
         _verify()
     except _files._BackupChangedError as error:
@@ -763,11 +729,19 @@ def _swap_generated_project(
         raise
 
     try:
-        _files._move_staged_project_items(
+        _files._verify_preserved_entry_identity(
+            output_path, admitted_entries, preserved_names
+        )
+        if pre_publish_check is not None:
+            # Re-check the desired text immediately before the move: an
+            # in-place edit keeps the inode the identity check above sees.
+            pre_publish_check()
+        _files._move_staged_project_items_with_post_check(
             temp_project,
             output_path,
-            preserved_name,
-            verify=_verify,
+            preserved_names,
+            _verify,
+            pre_publish_check,
         )
     except Exception as error:
         # Staging swap failed — remove partially-moved files and restore
@@ -777,7 +751,7 @@ def _swap_generated_project(
             _files._rollback_interrupted_swap(
                 backup_dir,
                 output_path,
-                preserved_name,
+                preserved_names,
                 verify=_verify,
             )
         finally:
@@ -791,7 +765,7 @@ def _swap_generated_project(
             _files._rollback_interrupted_swap(
                 backup_dir,
                 output_path,
-                preserved_name,
+                preserved_names,
                 verify=_verify,
             )
         finally:
