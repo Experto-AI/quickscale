@@ -288,15 +288,15 @@ Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: SA516 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` | yes: resume note 7d418e599 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
@@ -605,6 +605,15 @@ deletion is operator-gated.
   revision, candidate manifest, install result and each index’s observed filename, version and
   digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
   the actual tag and published files. Keep existing approval gates.
+  **Progress** Checkpoint `7d418e599` on `wt-track2`, not merged, green: 44 closeout tests; the
+  scripts suite has 2 pre-existing module-convention failures. The closeout check, tests, Phase 7
+  step and audit reconciliation are in the checkpoint.
+  **Closure criteria** (1) The next clean review of `deff81112..HEAD`, checkpoint included,
+  confirms the 0–86400 `--retry-delay` bound (tests for nan, inf and 1e20) and the whole delta.
+  (2) The task-tier gate is green apart from the recorded pre-existing reds. (3) The delta merges
+  back to `v90`.
+  **Resume** Read `git log -1 7d418e599` first. The next delivery reviews `deff81112..HEAD` as
+  one delta, checkpoint included.
   **Audit** `independently-rebuilt-release-candidates`. **Dependencies** —.
 
 #### Post-release audit work
