@@ -184,8 +184,7 @@ operation or failed release proof that requires early delivery.
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | — | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512 | Required |
-| QST10 | Inventory both sites' migration shapes | 1 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | QST10, SA500, SA513 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -278,14 +277,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: QST10 → SA579 … SA396 ► SA397 ► SA549 → SA550 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA499 → SA500 ► — ► SA556 → SA561 … SA576
@@ -294,13 +293,12 @@ Next ready work: QST5 (Track 2), SA511 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST10 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (QST10) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers the
-QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
+The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA548 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
@@ -432,15 +430,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 1.**
 
-- [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
-  Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
-  acceptance** Read-only on product code; split from SA579 so it runs while Track 3 finishes
-  SA513. Produce one preflight record for each site from its current revision: generated and
-  managed files, project-owned overrides, distribution pins, selected modules and the apply,
-  remove, update and restore flows M5 will use. For each deferred site-facing slice, name the
-  package or managed seam that delivers it and any override that would mask it. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** —. **Gate** Task tier (docs and
-  inventory checks).
+- [x] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -450,7 +440,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
   workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
   inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** QST10, SA500, SA513.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA513.
   **Handoff** For each fixture record donor revision and supported migration route, initial
   distribution pins, module set, launcher/override ownership, candidate SHA, and the command and
   result for Compose isolation, publication recovery, deploy admission and interrupted apply.
