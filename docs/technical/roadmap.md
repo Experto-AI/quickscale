@@ -292,7 +292,7 @@ Next ready work: QST10 (Track 1), QST4 (Track 2), SA511 (Track 3)
 | 1 | QST10 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 2 | QST4 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note aacd466b1 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers the
 QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
@@ -959,7 +959,7 @@ SA476 starts or wait for SA397.
   project. Prove cleanup only affects resources created by the same run and preserves a same-basename
   checkout. Refuse ambiguous cleanup.
   **Audit** `website-migration-compose-project-collision`. **Dependencies** —.
-  **Progress** Checkpoint `aacd466b1` on `wt-track4`, not merged, green: lint, typecheck and 226
+  **Progress** Checkpoint `389f1c9e5` on `wt-track4`, not merged, green: lint, typecheck and 226
   focused website-migration tests; the smoke lifecycle assertions pass before the pre-existing
   `.dockerignore` identity failure. Delivered: a unique run-owned Compose project, a frozen replayable
   model for startup and teardown, project-scoped storage refusal for db and its startable
@@ -969,8 +969,9 @@ SA476 starts or wait for SA397.
   the skipped stop step and pending cleanup action name the physical volume and the expected versus
   observed logical label instead of the generic ownership message, with a report-level regression.
   (2) Complete an independent review of `f346c81a0..HEAD` with no open blocking finding, then run the
-  task-tier CLI suite, the quality gate and the roadmap checks.
-  **Resume** Read `git log -1 aacd466b1` first. The next delivery reviews `f346c81a0..HEAD` as one
+  task-tier CLI suite, the quality gate and the roadmap checks. (3) Reconcile the audit finding
+  `website-migration-compose-project-collision` and add one CHANGELOG line.
+  **Resume** Read `git log -1 389f1c9e5` first. The next delivery reviews `f346c81a0..HEAD` as one
   delta, checkpoint included.
 
 - [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
