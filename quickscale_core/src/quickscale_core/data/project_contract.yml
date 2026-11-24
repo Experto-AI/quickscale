@@ -1,4 +1,4 @@
-# Generated-project contract vintage declaration (SA207).
+# Generated-project contract vintage declaration.
 #
 # Every change to a generated-project runtime contract is declared here once,
 # with the manual adoption steps an existing project follows to catch up.
@@ -29,12 +29,12 @@
 # unused by every other declaration: adopted ids share one namespace in
 # applied state, so a colliding id would make an adopted project pass a
 # different step.
-# The runtime watch (SA316) is not retroactive: it applies from the commit
+# The runtime watch is not retroactive: it applies from the commit
 # that introduces this boundary onward, and commits before it predate the
 # rule and stay exempt.  The gate keys on the boundary's presence; the value
 # documents the release that ships the rule.
 #
-# SA336a adds each step's `class`: `managed` (a managed generated file that
+# Each step has a `class`: `managed` (a managed generated file that
 # `quickscale apply`/`update` writes), `region` (a marker-paired region the
 # sync refreshes), `manual` (a user-owned file the operator edits and verifies
 # with a content/hash check), `package` (the change reaches the project only
@@ -48,30 +48,30 @@
 # rule applies from `step_classes_since` onward, and it refuses a new manual
 # step that declares no content/hash check.
 #
-# SA336b makes the deterministic write the adoption for the `managed` and
+# The deterministic write is the adoption for the `managed` and
 # `region` classes: `quickscale apply`/`update` rewrite that managed file or
 # marker-paired region and record the step without the confirmation flag.  A
 # file that exists without its marker pair is left untouched and reported by
 # the region sync; `quickscale status` reports it as region drift, along with
 # a modified region body, and a plain `apply`/`update` refreshes a modified
-# body with no flag (SA336c4).
+# body with no flag.
 #
-# SA336c2 splits the former informational steps by proof.  A `package` step
+# Informational and package steps differ by proof.  A `package` step
 # changes no project file, so its `package_minimum` names the release the
 # installed `quickscale-core` lockstep pin must carry; `apply`/`update` record
 # it with no flag once the pin's floor satisfies that release, and an older or
 # unreadable pin leaves it outstanding.  A step that changes a project file
 # (CI, tests, docs, lockfiles) stays `informational`: the pin cannot prove it,
 # but it changes no project runtime behavior to verify, so `apply`/`update`
-# record it automatically (SA336c4).  The vintage gate accepts `package` only
+# record it automatically.  The vintage gate accepts `package` only
 # for a runtime-only change and refuses one without `package_minimum`, so a
 # project-file change cannot be minted as package-only.
 #
-# SA336c verifies a manual step's `content_check` before adoption is recorded:
+# A manual step's `content_check` is verified before adoption is recorded:
 # `apply`/`update` record a manual step only while its target carries the
 # declared text, digest, or handler-filter coverage.  `--confirm-contract-adoption` may proceed for one
 # invocation while a target still fails, but it records only the passing steps
-# and names each failing target (SA336c4).  A check names either one
+# and names each failing target.  A check names either one
 # target or a non-empty `targets` list, and the step passes only while every
 # applicable target verifies, so the orgs tenant-isolation lane covers its
 # tests, Makefile target, CI job, and production settings together.
@@ -83,13 +83,13 @@
 # longer verifies.  Every manual step declares a check; the loader refuses one
 # that does not.
 #
-# SA336c4 makes verified adoption the automatic path.  A step records only when
+# Verified adoption is the automatic path.  A step records only when
 # its proof passes: a manual target verifies now, a package pin carries the
 # release, an informational step needs no check, or the deterministic write
 # just ran.  A no-delta `apply` also refreshes a present managed region whose
 # body drifted or has no recorded hash, so region repair never needs the
 # confirmation flag.
-# SA412 binds each step id to the evidence it certified.  A commit that
+# Each step id is bound to the evidence it certified.  A commit that
 # changes an existing step's semantic body — its `class`, its
 # `content_check` (including every target and its `optional` flag), or a
 # package step's `package_minimum` — must give that step a new id, so a
@@ -99,7 +99,7 @@
 # reviewed marker.  The rule applies from `step_identity_since` onward;
 # history reviewed under the earlier id-only and class rules stays exempt.
 #
-# SA463 makes runtime adoption evidence explicit.  A new step for a changed
+# Runtime adoption evidence is explicit.  A new step for a changed
 # public `quickscale_core.runtime` module cannot be `informational`: the
 # installed pin carries the behavior, so only `package` (with its
 # `package_minimum`) or `manual` can adopt it.  A change under a shipped
@@ -1911,7 +1911,7 @@ steps:
       contains: "has not finished"
     title: "Adopt the terminal-only restore attempt supersede"
     adoption_steps:
-      - "Update the embedded orgs module with `quickscale update` from a clean tree: a fully successful restore retry supersedes only an earlier attempt that finished as `committed` or `unknown`; an unfinished attempt keeps E005 until the runner is fenced (SA491), and an unresolved copy keeps the marker and deployment blocked. The check reads the shipped lease finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: a fully successful restore retry supersedes only an earlier attempt that finished as `committed` or `unknown`; an unfinished attempt keeps E005 until the runner is fenced, and an unresolved copy keeps the marker and deployment blocked. The check reads the shipped lease finalizer, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
 
   - id: sa473-orgs-restore-chain-preflight
     class: manual
