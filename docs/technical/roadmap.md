@@ -294,7 +294,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` | yes: resume note 7d418e599 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: resume note 7d418e599 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
 | 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
