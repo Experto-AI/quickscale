@@ -549,7 +549,8 @@ worth its cost.
   **fails hard**: generation, `quickscale check`, or the build stops with an error; nothing
   degrades silently. Third-party modules without a supported `ui_contract` fail generation
   (section 8).
-- The two downstream sites are migrated right after the release (step 15), each in one pass.
+- The two downstream sites migrate against the unpublished release candidate (step 15), each in
+  one pass. Their accepted evidence gates publication.
 - The release is tracked as milestones, each green on its own (round 9): **M0** spike (step 1,
   gates everything), **M1** naming (step 0), **M2** kit, base and module templates
   (steps 2–8 and 10), **M3** module logic into services (step 9), **M4** SPA retirement, islands, dark mode, drift guard (steps 11–14),
