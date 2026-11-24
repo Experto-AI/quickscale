@@ -93,10 +93,10 @@ quickscale apply executes in this order:
 4. Create initial commit (first time only)
 5. Embed modules via git subtree
 6. Refresh the Poetry lockfile and run poetry install
-7. If this is an existing project and docker.start: false, run local migrations
+7. If this is an existing project and Docker will not serve it (docker.start: false or --no-docker), run local migrations and the cache-table bootstrap under the one-shot privileged command mode (the commands use DATABASE_URL; ordinary serving keeps QS_RUNTIME_DB_URL)
 8. If docker.start: true and --no-docker is not set, start Docker services  ← Auto-start here
 9. When Docker auto-start runs, QuickScale then runs migrations in the backend container
-10. Fresh projects without Docker auto-start, and any --no-docker run, leave startup as a manual next step
+10. Fresh projects without Docker auto-start, and --no-docker on a fresh project, leave startup as a manual next step
 ```
 
 ---
@@ -199,7 +199,7 @@ quickscale apply
 quickscale up
 
 # Or stay outside Docker:
-poetry run python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run python manage.py runserver
 ```
 
@@ -215,7 +215,7 @@ quickscale apply --no-docker
 
 # Use native Python:
 poetry install
-poetry run python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run python manage.py runserver
 # Visit http://localhost:8000
 ```

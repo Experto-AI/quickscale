@@ -17,6 +17,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import click
 
 
+from quickscale_core.runtime.privilege import (
+    NON_DB_COMMAND_ENV_VAR,
+    privileged_command_environment,
+)
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
@@ -63,13 +67,29 @@ def _run_poetry_lock(project_path: Path) -> bool:
 
 
 def _run_migrations(project_path: Path) -> bool:
-    """Run Django migrations"""
-    return _git_ops._run_command(
-        ["poetry", "run", "python", "manage.py", "migrate"],
-        project_path,
-        "Running migrations",
-        env=_poetry_env.build_isolated_poetry_env(),
-    )[0]
+    """Run the native schema bootstrap under the sanctioned privileged role.
+
+    Migrations and the cache-table bootstrap each select the shared one-shot
+    privileged mode, so schema work uses the superuser role while the caller
+    keeps its restricted serving credential.  Django's ``createcachetable``
+    creates a table only for a database-backed cache.
+    """
+    base_environment = _poetry_env.build_isolated_poetry_env()
+    base_environment.pop(NON_DB_COMMAND_ENV_VAR, None)
+    for command, label in (
+        ("migrate", "Running migrations"),
+        ("createcachetable", "Creating the database cache table"),
+    ):
+        child_environment = dict(base_environment)
+        child_environment.update(privileged_command_environment(command))
+        if not _git_ops._run_command(
+            ["poetry", "run", "python", "manage.py", command],
+            project_path,
+            label,
+            env=child_environment,
+        )[0]:
+            return False
+    return True
 
 
 def _carry_census_environment(

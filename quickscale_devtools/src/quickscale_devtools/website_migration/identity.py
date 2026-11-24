@@ -157,7 +157,7 @@ _IDENTITY_LINE_RULES: dict[
                 r"\|\s*`[A-Za-z_][A-Za-z0-9_]*_app`\s*\|"
                 r"|creates the `|CREATE ROLE\s|GRANT .+ TO\s"
                 r"|QS_RUNTIME_DB_URL=postgresql://|^\\c\s"
-                r"|rolname\s*=|Expected:\s"
+                r"|rolname\s*=|Expected:\s|DJANGO_SETTINGS_MODULE="
             ),
             ("package",),
         ),

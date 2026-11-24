@@ -617,6 +617,55 @@ def test_a_present_optional_target_is_still_checked(tmp_path: Path) -> None:
     ]
 
 
+def test_sa516_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
+    """A stale operator guide cannot certify the native cache example."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa516-native-migration-privileged-mode"
+    )
+    (tmp_path / "example" / "settings").mkdir(parents=True)
+    (tmp_path / "example" / "settings" / "production.py").write_text(
+        "follow the privileged one-shot cache command in OPERATIONS.md\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env.example").write_text(
+        "The non-serving development and test allowance\n", encoding="utf-8"
+    )
+    (tmp_path / "README.md").write_text(
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""\n', encoding="utf-8"
+    )
+    # The production comment points at OPERATIONS.md, so a stale guide cannot pass.
+    failures = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in failures} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.local "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    wrong_settings = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in wrong_settings} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=""\n'
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    detached_command = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in detached_command} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    assert failed_content_checks((step,), tmp_path, package="example") == ()
+
+
 def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
     """Adopting base.html alone cannot certify the current social pages."""
     step = next(

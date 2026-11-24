@@ -30,14 +30,18 @@ make setup
 # from .env.example and set DOCKER_UID/DOCKER_GID to your host IDs.
 # The shipped SECRET_KEY placeholder is for local development only.
 # Generate a real SECRET_KEY before deploying to production.
-# If running without Docker, delete QS_RUNTIME_DB_URL from .env so that
-# local.py uses DATABASE_URL directly (Docker Compose provisions the runtime
-# role automatically, but a plain local setup does not).
+# If running without Docker, keep QS_RUNTIME_DB_URL in .env and provision the
+# restricted runtime role described in OPERATIONS.md before serving; an orgs
+# project must serve through that role. Clear the URL only for the schema child
+# below. A plain local setup without the orgs module may remove it and use
+# DATABASE_URL. Docker Compose provisions the runtime role automatically.
 
 # 3. Run migrations
-# Unset QS_RUNTIME_DB_URL so migrations use the superuser DATABASE_URL
-# (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-QS_RUNTIME_DB_URL= poetry run python manage.py migrate
+# Select the one-shot privileged command mode and clear QS_RUNTIME_DB_URL
+# so migrations use the superuser DATABASE_URL (the runtime role has
+# NOSUPERUSER/NOBYPASSRLS and cannot run DDL, and the organizations boot
+# guard accepts that sanctioned mode).
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 
 # 4. Create a superuser (optional)
 poetry run python manage.py createsuperuser
@@ -50,6 +54,10 @@ In a second terminal, from the project root:
 
 ```bash
 # 6. Run the Django development server
+# Serve through the restricted runtime role (Docker Compose or a provisioned
+# QS_RUNTIME_DB_URL). An orgs project must not serve from the superuser
+# fallback; the non-serving development and test allowance is for commands such
+# as pytest, never for serving HTTP.
 poetry run python manage.py runserver
 ```
 
@@ -93,9 +101,10 @@ If you plan to use the QuickScale `auth` module (custom `AUTH_USER_MODEL`), embe
 docker compose up --build
 
 # 3. Run migrations (in another terminal)
-# Unset QS_RUNTIME_DB_URL so migrations use the superuser DATABASE_URL
+# Select the one-shot privileged command mode and clear QS_RUNTIME_DB_URL
+# inside the backend so migrations use the superuser DATABASE_URL
 # (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-docker compose exec -e QS_RUNTIME_DB_URL= backend python manage.py migrate
+docker compose exec -e QS_PRIVILEGED_COMMAND=migrate -e QS_RUNTIME_DB_URL= backend python manage.py migrate
 
 # 4. Create a superuser (optional)
 docker compose exec backend python manage.py createsuperuser
@@ -227,9 +236,11 @@ pnpm test:coverage
 poetry run python manage.py makemigrations
 
 # Apply migrations
-# Unset QS_RUNTIME_DB_URL so migrations use the superuser DATABASE_URL
-# (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-QS_RUNTIME_DB_URL= poetry run python manage.py migrate
+# Select the one-shot privileged command mode and clear QS_RUNTIME_DB_URL
+# so migrations use the superuser DATABASE_URL (the runtime role has
+# NOSUPERUSER/NOBYPASSRLS and cannot run DDL, and the organizations boot
+# guard accepts that sanctioned mode).
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 
 # Open Django shell
 poetry run python manage.py shell

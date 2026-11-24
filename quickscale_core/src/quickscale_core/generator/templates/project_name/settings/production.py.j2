@@ -191,8 +191,8 @@ database_url = None if process_serves_requests() else config("DATABASE_URL", def
 # allowlists, the privileged/runtime selection, and the serving classification
 # — lives in the versioned QuickScale runtime settings facade, so every
 # generated project and launcher enforces the same fail-closed rules.  The
-# pre-deploy bootstrap is the only supported process that selects the
-# superuser URL here; the serving launcher strips it before Gunicorn starts.
+# pre-deploy bootstrap and the documented one-shot schema commands select
+# the superuser URL here; the serving launcher strips it before Gunicorn starts.
 _db_url = resolve_runtime_database_url(
     runtime_database_url=_runtime_db_url,
     database_url=database_url,
@@ -285,9 +285,9 @@ STORAGES["staticfiles"] = {  # noqa: F405
 # back to Django's database-backed cache which, while slower, still
 # provides cross-process coherence.
 #
-# To create the database cache table, run::
-#
-#     python manage.py createcachetable
+# To create the database cache table manually, select the production settings
+# and follow the privileged one-shot cache command in OPERATIONS.md. Django's
+# command creates a table only for the database-backed cache.
 #
 _redis_url = config("REDIS_URL", default=None)
 if _redis_url:
