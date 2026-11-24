@@ -11,16 +11,22 @@ from __future__ import annotations
 from pathlib import Path as Path
 
 import click as click
+import yaml
 
 from quickscale_cli.cli_help import QuickScaleGroup
 from quickscale_cli.commands.contract_vintage import (
     enforce_shipped_contract_vintage as enforce_shipped_contract_vintage,
     record_confirmed_adoption as record_confirmed_adoption,
 )
+from quickscale_core.utils.regular_file import (
+    ProjectInputError as ProjectInputError,
+    read_regular_bytes as read_regular_bytes,
+)
 from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_ROLE as QS_RUNTIME_DB_ROLE,
 )
 from quickscale_core.project_state import ProjectStateManager as ProjectStateManager
+from quickscale_core.project_state_legacy import state_data_has_consolidated_sections
 from quickscale_core.schema.state_schema import StateError as StateError
 
 from quickscale_cli.utils.railway_utils import (
@@ -53,11 +59,172 @@ from quickscale_cli.commands._deploy_service_config import (
 )
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._operation_admission as _operation_admission
+import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.commands._deploy_steps as _deploy_steps
 import quickscale_cli.commands._deploy_service_config as _deploy_service_config
+
+
+_SNAPSHOT_FILES = (
+    "railway.json",
+    "Dockerfile",
+    ".dockerignore",
+    "predeploy.sh",
+    "start.sh",
+    "gunicorn.conf.py",
+    "pyproject.toml",
+    "poetry.lock",
+    "quickscale.yml",
+    ".quickscale/state.yml",
+)
+
+# Read-through compatibility inputs.  They are admitted only while the
+# authoritative state still lacks consolidated sections; otherwise the state
+# manager ignores them, so a leftover or unreadable copy must not refuse a
+# deployment.
+_LEGACY_STATE_INPUTS = (
+    ".quickscale/config.yml",
+    ".quickscale/file_hashes.yml",
+)
+
+
+def _state_document_uses_legacy_inputs(state_bytes: bytes | None) -> bool:
+    """Return True when read-through import can consume the legacy inputs."""
+    if state_bytes is None:
+        return False
+    try:
+        data = yaml.safe_load(state_bytes.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    return not state_data_has_consolidated_sections(data)
+
+
+def _read_snapshot_file(project_path: Path, relative: str) -> bytes | None:
+    """Read one admitted regular input, distinguishing absence from a refusal."""
+    try:
+        return read_regular_bytes(project_path / relative)
+    except ProjectInputError as error:
+        raise click.ClickException(
+            f"The project input {relative} cannot be read: {error}"
+        ) from error
+
+
+def _admitted_project_snapshot(project_path: Path) -> dict[str, bytes | None]:
+    """Capture the deployment inputs the preflight validates and the state it reads."""
+    return {
+        relative: _read_snapshot_file(project_path, relative)
+        for relative in _SNAPSHOT_FILES
+    }
+
+
+def _verify_admitted_snapshot(
+    project_path: Path,
+    snapshot: dict[str, bytes | None],
+    lock: _advisory_lock.AdvisoryLock,
+) -> None:
+    """Refuse dispatch when the admitted inputs or the lock acquisition changed."""
+    state_input = ".quickscale/state.yml"
+    changed = [
+        relative
+        for relative, expected in snapshot.items()
+        if relative != state_input
+        and _read_snapshot_file(project_path, relative) != expected
+    ]
+    # The destination state is checked after the broader witness scan so an
+    # edit during that scan cannot be masked by an earlier match.
+    if (
+        state_input in snapshot
+        and _read_snapshot_file(project_path, state_input) != snapshot[state_input]
+    ):
+        changed.append(state_input)
+    if changed:
+        raise click.ClickException(
+            "The project snapshot changed while deployment preflight ran: "
+            f"{', '.join(changed)}. Re-run 'quickscale deploy railway' so it "
+            "deploys the admitted project snapshot."
+        )
+    # Ownership is the last check: a loss while the inputs were scanning must
+    # still refuse the dispatch that follows this call.
+    if not lock.verify_ownership():
+        raise click.ClickException(
+            "The project operation lock is no longer held by this deployment. "
+            "Re-run 'quickscale deploy railway' after checking for a competing "
+            "project operation."
+        )
+
+
+def _admit_project_snapshot(
+    project_path: Path,
+) -> tuple[_state_schema.QuickScaleState | None, dict[str, bytes | None]]:
+    """Capture the admitted inputs and parse state from those exact bytes.
+
+    The legacy compatibility inputs join the snapshot only while read-through
+    import can consume them: consolidated state ignores them, so an inert
+    leftover cannot refuse the deployment.  A live state or legacy input that
+    changed while it was parsed refuses before any contract or remote work.
+    """
+    snapshot = _admitted_project_snapshot(project_path)
+    legacy_inputs: tuple[str, ...] = ()
+    if _state_document_uses_legacy_inputs(snapshot[".quickscale/state.yml"]):
+        legacy_inputs = _LEGACY_STATE_INPUTS
+        for relative in legacy_inputs:
+            snapshot[relative] = _read_snapshot_file(project_path, relative)
+    try:
+        state = _project_state_manager.ProjectStateManager(project_path).load_state(
+            admitted=True,
+            state_bytes=snapshot[".quickscale/state.yml"],
+            legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+            legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
+        )
+    except (_state_schema.StateError, OSError) as error:
+        raise click.ClickException(
+            f"Unable to read project state for the contract-vintage check: {error}"
+        ) from error
+    if (
+        _read_snapshot_file(project_path, ".quickscale/state.yml")
+        != snapshot[".quickscale/state.yml"]
+    ):
+        raise click.ClickException(
+            "The project state changed while deployment admission read it. "
+            "Re-run 'quickscale deploy railway'."
+        )
+    for relative in legacy_inputs:
+        if _read_snapshot_file(project_path, relative) != snapshot[relative]:
+            raise click.ClickException(
+                "The project state changed while deployment admission read it. "
+                f"Re-run 'quickscale deploy railway'. Changed: {relative}"
+            )
+    admitted_inputs = list(snapshot)
+    package = state.project.package if state is not None else None
+    admitted_inputs.extend(_contract_vintage.declared_check_target_paths(package))
+    if package:
+        admitted_inputs.append(f"{package}/settings/production.py")
+    admitted_inputs.extend(
+        (
+            "frontend/package.json",
+            "frontend/pnpm-lock.yaml",
+            "frontend/pnpm-workspace.yaml",
+            "frontend/tsconfig.json",
+            "frontend/vite.config.ts",
+            "frontend/.env",
+            "frontend/.env.local",
+            "frontend/.env.production",
+            "frontend/.env.production.local",
+        )
+    )
+    if snapshot["pyproject.toml"] is not None:
+        admitted_inputs.extend(
+            _railway_project._poetry_metadata_paths(snapshot["pyproject.toml"])
+        )
+    for relative in dict.fromkeys(admitted_inputs):
+        if relative not in snapshot:
+            snapshot[relative] = _read_snapshot_file(project_path, relative)
+    return state, snapshot
 
 
 @click.group(cls=QuickScaleGroup)
@@ -111,104 +278,184 @@ def railway(
             "An interrupted module update is pending. Run 'quickscale update' "
             "to restore the recorded module set before deploying."
         )
+    # One admission acquisition covers the local adoption write and the remote
+    # phase: a journal or recovery ledger another command left after the
+    # pre-lock check above refuses under the lock, and a competing operation
+    # cannot start while this deployment runs.
+    lock = _advisory_lock.AdvisoryLock(project_path, operation="deploy")
     try:
-        state = _project_state_manager.ProjectStateManager(project_path).load_state()
-    except (_state_schema.StateError, OSError) as error:
-        raise click.ClickException(
-            f"Unable to read project state for the contract-vintage check: {error}"
-        ) from error
-    _contract_vintage.enforce_shipped_contract_vintage(
-        state,
-        state.modules if state else (),
-        operation="'quickscale deploy railway'",
-        acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
-        confirming=confirm_contract_adoption,
-        project_path=project_path,
-    )
+        try:
+            lock.acquire()
+        except _advisory_lock.AdvisoryLockContentionError as error:
+            click.secho(f"❌ {error}", fg="red", err=True)
+            raise click.Abort() from error
+        _operation_admission.enforce_project_admission(project_path, operation="deploy")
+        state, snapshot = _admit_project_snapshot(project_path)
 
-    click.echo("🚀 Deploying to Railway...")
+        def _verify_admission() -> None:
+            _verify_admitted_snapshot(project_path, snapshot, lock)
 
-    if project_name is None:
-        project_name = Path.cwd().name
-    app_service = _railway_project.get_app_service_name(project_name)
+        _contract_vintage.enforce_shipped_contract_vintage(
+            state,
+            state.modules if state else (),
+            operation="'quickscale deploy railway'",
+            acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+            confirming=confirm_contract_adoption,
+            project_path=project_path,
+        )
 
-    # Step 0: Pre-flight checks
-    click.echo("\n🔍 Running pre-flight checks...")
-    _deploy_steps._check_uncommitted_changes_step()
-    # Record the confirmed adoption after the uncommitted-changes check, so the
-    # operator is not warned about a change this command just made, and under
-    # the project lock so the write cannot overwrite a concurrent change (SA207).
-    if confirm_contract_adoption:
-        _contract_vintage.record_confirmed_adoption(project_path, operation="deploy")
-    _deploy_steps._verify_railway_files_step()
-    _deploy_steps._verify_dependencies_step()
-    _deploy_steps._check_poetry_lock_step()
+        click.echo("🚀 Deploying to Railway...")
 
-    # Step 1: Check Railway CLI installation
-    click.echo("\n🔧 Checking Railway CLI...")
-    _deploy_steps._ensure_railway_cli_step()
+        if project_name is None:
+            project_name = project_path.name
+        app_service = _railway_project.get_app_service_name(project_name)
 
-    # Step 2: Check Railway authentication
-    click.echo("\n🔐 Checking Railway authentication...")
-    _deploy_steps._ensure_railway_auth_step()
+        # Step 0: Pre-flight checks
+        click.echo("\n🔍 Running pre-flight checks...")
+        _deploy_steps._check_uncommitted_changes_step()
+        # Record the confirmed adoption after the uncommitted-changes check, so
+        # the operator is not warned about a change this command just made, and
+        # under the admission lock so the write cannot overwrite a concurrent
+        # change.
+        if confirm_contract_adoption:
+            _verify_admitted_snapshot(project_path, snapshot, lock)
+            adoption = _contract_vintage.record_confirmed_adoption(
+                project_path,
+                operation="deploy",
+                lock=lock,
+                expected_state_bytes=snapshot[".quickscale/state.yml"],
+                verify_state_bytes=True,
+                verify_project=_verify_admission,
+                admitted=True,
+                admitted_state_bytes=snapshot[".quickscale/state.yml"],
+                legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+                legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
+            )
+            if adoption.state is not None:
+                state = adoption.state
+            # Advance the expected bytes only from the write this invocation
+            # proved, never from a fresh disk read after return.
+            if adoption.written_state_bytes is not None:
+                snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
+        _deploy_steps._verify_railway_files_step()
+        _deploy_steps._verify_dependencies_step()
+        poetry_metadata = (
+            {
+                relative: snapshot.get(relative)
+                for relative in _railway_project._poetry_metadata_paths(
+                    snapshot["pyproject.toml"]
+                )
+            }
+            if snapshot["pyproject.toml"] is not None
+            else {}
+        )
+        repaired_poetry_lock = _deploy_steps._check_poetry_lock_step(
+            verify=_verify_admission,
+            pyproject_bytes=snapshot["pyproject.toml"],
+            lock_bytes=snapshot["poetry.lock"],
+            admitted=True,
+            metadata_bytes=poetry_metadata,
+        )
+        if isinstance(repaired_poetry_lock, bytes):
+            # The operator approved the one local repair; exactly the bytes the
+            # step read back are the admitted output. Other edits stay refused.
+            snapshot["poetry.lock"] = repaired_poetry_lock
 
-    # Step 3: Initialize Railway project if needed
-    _deploy_steps._init_railway_project_step()
+        # A stale preflight must not reach the first Railway call: a changed
+        # input or a lost lock acquisition refuses here.
+        _verify_admitted_snapshot(project_path, snapshot, lock)
 
-    # Step 4: Read app state before any re-deploy mutation
-    app_service_exists = _deploy_steps._app_service_exists_step(app_service)
-    existing_vars = (
-        _deploy_service_config._existing_service_variables(app_service)
-        if app_service_exists
-        else None
-    )
-    # Refuse a service that still carries any retired name before creating
-    # or linking any remote resource, so the live runtime-role password is
-    # never rotated and the push cannot fail at predeploy.
-    _deploy_service_config._refuse_retired_service_variables(existing_vars)
+        # Step 1: Check Railway CLI installation
+        click.echo("\n🔧 Checking Railway CLI...")
+        _deploy_steps._ensure_railway_cli_step()
 
-    # Step 5: Check for PostgreSQL service
-    click.echo("\n🗄️  Setting up PostgreSQL database...")
-    postgres_service = _deploy_steps._setup_postgres_step()
+        # Step 2: Check Railway authentication
+        click.echo("\n🔐 Checking Railway authentication...")
+        _deploy_steps._ensure_railway_auth_step(verify=_verify_admission)
 
-    # Step 6: Create a first-deploy app service, then read its empty live state
-    if not app_service_exists:
-        click.echo(f"\n📦 Creating application service: {app_service}...")
-        _deploy_steps._create_app_service_step(app_service)
-        existing_vars = _deploy_service_config._existing_service_variables(app_service)
+        # Long setup prompts can outlive the admission; re-prove the lock and
+        # inputs before the first mutating setup dispatch.
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+
+        # Step 3: Initialize Railway project if needed
+        _deploy_steps._init_railway_project_step(verify=_verify_admission)
+
+        # Step 4: Read app state before any re-deploy mutation
+        app_service_exists = _deploy_steps._app_service_exists_step(app_service)
+        existing_vars = (
+            _deploy_service_config._existing_service_variables(app_service)
+            if app_service_exists
+            else None
+        )
+        # Refuse a service that still carries any retired name before creating
+        # or linking any remote resource, so the live runtime-role password is
+        # never rotated and the push cannot fail at predeploy.
         _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
-    # Step 7: Link DATABASE_URL from PostgreSQL to app service
-    click.echo("\n🔗 Linking DATABASE_URL to app service...")
-    database_linked = _deploy_steps._link_database_step(app_service, postgres_service)
+        _verify_admitted_snapshot(project_path, snapshot, lock)
 
-    # Step 8: Generate public domain first
-    click.echo("\n🌐 Generating public domain...")
-    domain_name = _deploy_steps._generate_domain_step(app_service)
-    domain_url = f"https://{domain_name}" if domain_name else None
+        # Step 5: Check for PostgreSQL service
+        click.echo("\n🗄️  Setting up PostgreSQL database...")
+        postgres_service = _deploy_steps._setup_postgres_step(verify=_verify_admission)
 
-    # Step 9: Configure environment variables in batch
-    click.echo("\n⚙️  Configuring environment variables...")
-    _deploy_service_config._configure_env_vars_step(
-        app_service,
-        domain_name,
-        postgres_service,
-        existing_vars,
-        settings_package=state.project.package if state is not None else None,
-    )
+        # Step 6: Create a first-deploy app service, then read its empty live state
+        if not app_service_exists:
+            _verify_admitted_snapshot(project_path, snapshot, lock)
+            click.echo(f"\n📦 Creating application service: {app_service}...")
+            _deploy_steps._create_app_service_step(
+                app_service, verify=_verify_admission
+            )
+            existing_vars = _deploy_service_config._existing_service_variables(
+                app_service
+            )
+            _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
-    # Step 10: Deploy to app service
-    click.echo("\n🚢 Deploying application...")
-    _deploy_service_config._deploy_app_step(app_service)
+        # Step 7: Link DATABASE_URL from PostgreSQL to app service
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+        click.echo("\n🔗 Linking DATABASE_URL to app service...")
+        database_linked = _deploy_steps._link_database_step(
+            app_service, postgres_service, verify=_verify_admission
+        )
 
-    # Step 11: Verify environment variables
-    click.echo("\n🔍 Verifying environment configuration...")
-    _deploy_service_config._verify_deployment_step(app_service)
+        # Step 8: Generate public domain first
+        click.echo("\n🌐 Generating public domain...")
+        domain_name = _deploy_steps._generate_domain_step(
+            app_service, verify=_verify_admission
+        )
+        domain_url = f"https://{domain_name}" if domain_name else None
 
-    # Step 12: Display deployment summary
-    _deploy_service_config._display_summary(
-        app_service,
-        domain_url,
-        database_linked,
-        postgres_service,
-    )
+        # Setup prompts (CLI install, login, project init) can be long; the
+        # inputs the remote phase relies on must still be the admitted ones
+        # before the first variable write and before source submission.
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+
+        # Step 9: Configure environment variables in batch
+        click.echo("\n⚙️  Configuring environment variables...")
+        _deploy_service_config._configure_env_vars_step(
+            app_service,
+            domain_name,
+            postgres_service,
+            existing_vars,
+            settings_package=state.project.package if state is not None else None,
+            verify=_verify_admission,
+        )
+
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+
+        # Step 10: Deploy to app service
+        click.echo("\n🚢 Deploying application...")
+        _deploy_service_config._deploy_app_step(app_service, verify=_verify_admission)
+
+        # Step 11: Verify environment variables
+        click.echo("\n🔍 Verifying environment configuration...")
+        _deploy_service_config._verify_deployment_step(app_service)
+
+        # Step 12: Display deployment summary
+        _deploy_service_config._display_summary(
+            app_service,
+            domain_url,
+            database_linked,
+            postgres_service,
+        )
+    finally:
+        lock.release()

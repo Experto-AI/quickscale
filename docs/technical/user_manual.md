@@ -201,8 +201,10 @@ that lands between a tracking-file write and its recorded digest makes the next 
 path rather than guess; reconcile or revert it manually. Clear a stale `.quickscale/state.lock`
 first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
 `quickscale deploy railway` and `quickscale remove` refuse and ask you to update first. `quickscale
-apply` repeats that check under the project lock before it writes. A pending apply recovery ledger
-similarly makes `quickscale update` refuse until `quickscale apply` resumes or clears it.
+apply` and `quickscale deploy railway` repeat that check under the project lock before any write or
+remote dispatch, and deploy also refuses a pending apply recovery ledger there. A pending apply
+recovery ledger similarly makes `quickscale update` refuse until `quickscale apply` resumes or clears
+it.
 
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |

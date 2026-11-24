@@ -37,6 +37,10 @@ from quickscale_core.schema.state_schema import (
     ManagedRegionRecord,
     StateError,
 )
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, MutableMapping
@@ -417,12 +421,20 @@ def compute_file_hashes(
 def _read_managed_file_hashes(project_path: Path) -> dict[str, ManagedFileHash]:
     """Load the managed-file hash ledger from disk, if present."""
     hashes_path = Path(project_path) / ".quickscale" / FILE_HASHES_FILENAME
-    if not hashes_path.exists():
+    try:
+        payload = read_regular_bytes(hashes_path)
+    except ProjectInputError as error:
+        raise StateError(f"Unable to read {FILE_HASHES_FILENAME}: {error}") from error
+    if payload is None:
         return {}
 
+    return parse_managed_file_hashes(payload)
+
+
+def parse_managed_file_hashes(payload: bytes) -> dict[str, ManagedFileHash]:
+    """Parse the managed-file hash ledger from already-read bytes."""
     try:
-        with open(hashes_path) as handle:
-            data = yaml.safe_load(handle) or {}
+        data = yaml.safe_load(payload.decode("utf-8")) or {}
     except yaml.YAMLError as error:
         raise StateError(f"Failed to parse {FILE_HASHES_FILENAME}: {error}") from error
 

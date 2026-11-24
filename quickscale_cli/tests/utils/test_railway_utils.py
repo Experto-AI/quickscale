@@ -1375,12 +1375,17 @@ class TestVerifyRailwayJson:
 
     def test_railway_json_read_error(self, tmp_path, monkeypatch):
         """Test error reading railway.json file."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
         monkeypatch.chdir(tmp_path)
         railway_json = tmp_path / "railway.json"
         railway_json.write_text('{"valid": "json"}')
 
-        # Mock open to raise a generic exception (e.g., permission denied)
-        with patch("builtins.open", side_effect=OSError("Permission denied")):
+        # Mock the regular-file reader to raise (e.g., permission denied)
+        with patch(
+            "quickscale_cli.utils._railway_project.read_regular_bytes",
+            side_effect=ProjectInputError("Permission denied"),
+        ):
             is_valid, error_msg = verify_railway_json()
             assert is_valid is False
             assert "Error reading railway.json" in error_msg
@@ -1460,12 +1465,17 @@ gunicorn = "^21.0"
 
     def test_pyproject_read_error(self, tmp_path, monkeypatch):
         """Test error reading pyproject.toml file."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
         monkeypatch.chdir(tmp_path)
         pyproject = tmp_path / "pyproject.toml"
         pyproject.write_text('[tool.poetry.dependencies]\npython = "^3.14"')
 
-        # Mock open to raise a generic exception (e.g., permission denied)
-        with patch("builtins.open", side_effect=OSError("Permission denied")):
+        # Mock the regular-file reader to raise (e.g., permission denied)
+        with patch(
+            "quickscale_cli.utils._railway_project.read_regular_bytes",
+            side_effect=ProjectInputError("Permission denied"),
+        ):
             all_present, missing = verify_railway_dependencies()
             assert all_present is False
             assert len(missing) == 1
@@ -1500,11 +1510,58 @@ class TestCheckPoetryLockConsistency:
         poetry_lock.write_text("")
 
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=1)
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr=(
+                    "pyproject.toml changed significantly since poetry.lock "
+                    "was last generated. Run `poetry lock` to fix the lock file."
+                ),
+            )
             is_consistent, message = check_poetry_lock_consistency()
 
             assert is_consistent is False
             assert "inconsistent" in message.lower()
+
+    def test_poetry_parse_error_is_unverified(self, tmp_path, monkeypatch):
+        """A failed lock parse is unverified, not a completed drift verdict."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"'
+        )
+        (tmp_path / "poetry.lock").write_text("")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr="Expected '=' after a key in a key/value pair",
+            )
+            is_consistent, message = check_poetry_lock_consistency()
+
+            assert is_consistent is False
+            assert "did not complete" in message.lower()
+
+    def test_a_readme_name_with_the_stale_phrase_is_not_drift(
+        self, tmp_path, monkeypatch
+    ):
+        """Only the complete stale-lock diagnostic counts as drift."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"'
+        )
+        (tmp_path / "poetry.lock").write_text("")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr="Declared README file does not exist: not up to date.md",
+            )
+            is_consistent, message = check_poetry_lock_consistency()
+
+            assert is_consistent is False
+            assert "did not complete" in message.lower()
 
     def test_consistency_check_uses_isolated_poetry_environment(
         self, tmp_path, monkeypatch
@@ -1562,8 +1619,8 @@ class TestCheckPoetryLockConsistency:
             mock_run.side_effect = FileNotFoundError()
             is_consistent, message = check_poetry_lock_consistency()
 
-            # Should return True with a message indicating poetry not found
-            assert is_consistent is True
+            # An unavailable tool leaves the check unverified, not consistent
+            assert is_consistent is False
             assert "unable to verify" in message.lower()
 
     def test_poetry_timeout(self, tmp_path, monkeypatch):
@@ -1578,9 +1635,9 @@ class TestCheckPoetryLockConsistency:
             mock_run.side_effect = subprocess.TimeoutExpired("poetry", 10)
             is_consistent, message = check_poetry_lock_consistency()
 
-            # Should return True with a message indicating unable to verify
-            assert is_consistent is True
-            assert "unable to verify" in message.lower()
+            # A timeout fails closed as unverified, not consistent
+            assert is_consistent is False
+            assert "timed out" in message.lower()
 
 
 class TestFixPoetryLock:

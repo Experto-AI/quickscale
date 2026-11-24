@@ -22,6 +22,8 @@ import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.apply_support as _apply_support
 
 import json
+import os
+import stat
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -1281,6 +1283,154 @@ def test_deploy_confirm_contract_adoption_records(
     assert reloaded.project.project_contract == "0.87.0"
 
 
+def test_record_confirmed_adoption_reuses_a_caller_held_lock(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A caller's single admission acquisition records adoption without re-acquiring."""
+    state = _state("0.87.0", modules=())
+    _write_declared_content_checks(tmp_path, package="example", modules=())
+    StateManager(tmp_path).save(state)
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+    try:
+        result = _contract_vintage.record_confirmed_adoption(
+            tmp_path, operation="deploy", lock=lock
+        )
+        assert result.state is not None
+        assert result.written_state_bytes is not None
+    finally:
+        lock.release()
+
+
+def test_record_confirmed_adoption_refuses_an_unheld_lock(tmp_path: Path) -> None:
+    """A lock object that was never acquired cannot authorize the adoption write."""
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+
+    with pytest.raises(click.ClickException, match="not held"):
+        _contract_vintage.record_confirmed_adoption(
+            tmp_path, operation="deploy", lock=lock
+        )
+
+
+def test_record_confirmed_adoption_refuses_a_lock_for_another_project(
+    tmp_path: Path,
+) -> None:
+    """A lock acquired for another project cannot authorize this adoption write."""
+    other = tmp_path / "other"
+    other.mkdir()
+    lock = _advisory_lock.AdvisoryLock(other, operation="deploy")
+    lock.acquire()
+    try:
+        with pytest.raises(click.ClickException, match="different project"):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path, operation="deploy", lock=lock
+            )
+    finally:
+        lock.release()
+
+
+def test_record_confirmed_adoption_refuses_another_lock_name(
+    tmp_path: Path,
+) -> None:
+    """Only this project's shared state lock can authorize the adoption write."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy", name="other")
+    lock.acquire()
+    try:
+        with pytest.raises(click.ClickException, match="shared state lock"):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path, operation="deploy", lock=lock
+            )
+    finally:
+        lock.release()
+
+
+def test_record_confirmed_adoption_refuses_a_replaced_acquisition(
+    tmp_path: Path,
+) -> None:
+    """A cleared or replaced lock path refuses the adoption before any write."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+    try:
+        (tmp_path / ".quickscale" / "state.lock").unlink()
+        with pytest.raises(click.ClickException, match="no longer owns"):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path, operation="deploy", lock=lock
+            )
+    finally:
+        lock.release()
+
+    reloaded = ProjectStateManager(tmp_path).load_state()
+    assert reloaded is not None
+    assert not reloaded.project.adopted_contract_steps
+
+
+def test_record_confirmed_adoption_refuses_changed_expected_state(
+    tmp_path: Path,
+) -> None:
+    """The adoption write refuses state bytes other than the admitted ones."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    admitted = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+    (tmp_path / ".quickscale" / "state.yml").write_text(
+        "changed: true\n", encoding="utf-8"
+    )
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+    try:
+        with pytest.raises(click.ClickException, match="project state changed"):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path,
+                operation="deploy",
+                lock=lock,
+                expected_state_bytes=admitted,
+                verify_state_bytes=True,
+            )
+    finally:
+        lock.release()
+
+
+def test_record_confirmed_adoption_refuses_state_changed_during_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A state edit between the pre-check and the save refuses at the save boundary."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    admitted = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+    _write_declared_content_checks(tmp_path, package="example", modules=())
+    real_load = ProjectStateManager.load_state
+
+    def _load_then_edit(manager: ProjectStateManager):
+        state = real_load(manager)
+        (tmp_path / ".quickscale" / "state.yml").write_text(
+            "changed: true\n", encoding="utf-8"
+        )
+        return state
+
+    monkeypatch.setattr(ProjectStateManager, "load_state", _load_then_edit)
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+    try:
+        with pytest.raises(
+            click.ClickException, match="before the contract adoption was saved"
+        ):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path,
+                operation="deploy",
+                lock=lock,
+                expected_state_bytes=admitted,
+                verify_state_bytes=True,
+            )
+    finally:
+        lock.release()
+    captured = capsys.readouterr()
+    assert "Recorded generated-project contract steps" not in (
+        captured.out + captured.err
+    )
+
+
 def test_confirmation_flag_help_states_each_command_scope() -> None:
     """The flag help names the per-step record and the failing-target behavior."""
     for command in (apply_command.apply, _module_update.update):
@@ -1894,6 +2044,7 @@ def test_apply_enforces_vintage_before_execution(
 )
 def test_deploy_enforces_vintage_before_preflight(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     project_contract: str | None,
     adopted_steps: tuple[str, ...],
     has_state: bool,
@@ -1909,6 +2060,7 @@ def test_deploy_enforces_vintage_before_preflight(
     manager.load_state.return_value = state
     first_step = Mock()
 
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         _project_state_manager, "ProjectStateManager", Mock(return_value=manager)
     )
@@ -3502,3 +3654,103 @@ def test_error_parser_check_rejects_the_historical_parser(tmp_path: Path) -> Non
     assert check_contract_content(step, tmp_path, package="example")[0].outcome == (
         CHECK_PASSED
     )
+
+
+def test_record_confirmed_adoption_returns_its_payload_not_a_disk_read(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The returned bytes are this write's payload, not a post-save disk read."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    _write_declared_content_checks(tmp_path, package="example", modules=())
+    admitted = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+    real_save = ProjectStateManager.save_state
+    replacement = b"replaced: true\n"
+
+    def _save_then_replace(manager: ProjectStateManager, state, **kwargs) -> bytes:
+        written = real_save(manager, state, **kwargs)
+        (tmp_path / ".quickscale" / "state.yml").write_bytes(replacement)
+        return written
+
+    monkeypatch.setattr(ProjectStateManager, "save_state", _save_then_replace)
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+    try:
+        result = _contract_vintage.record_confirmed_adoption(
+            tmp_path,
+            operation="deploy",
+            lock=lock,
+            expected_state_bytes=admitted,
+            verify_state_bytes=True,
+        )
+    finally:
+        lock.release()
+
+    assert result.written_state_bytes is not None
+    assert result.written_state_bytes != replacement
+    assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == replacement
+
+
+def test_record_confirmed_adoption_refuses_a_failed_publication_verification(
+    tmp_path: Path,
+) -> None:
+    """A publication-boundary refusal leaves the prior state unchanged."""
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    _write_declared_content_checks(tmp_path, package="example", modules=())
+    lock = _advisory_lock.AdvisoryLock(tmp_path, operation="deploy")
+    lock.acquire()
+
+    def _refuse() -> None:
+        raise click.ClickException("project snapshot changed")
+
+    try:
+        with pytest.raises(click.ClickException, match="project snapshot changed"):
+            _contract_vintage.record_confirmed_adoption(
+                tmp_path, operation="deploy", lock=lock, verify_project=_refuse
+            )
+    finally:
+        lock.release()
+
+    reloaded = ProjectStateManager(tmp_path).load_state()
+    assert reloaded is not None
+    assert not reloaded.project.adopted_contract_steps
+
+
+def test_state_save_stages_in_an_invocation_owned_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusing save removes only its own stage, never a shared state.tmp."""
+    from quickscale_core.schema import _state_writer, state_schema as _state_schema
+
+    StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    stages: list[Path] = []
+    real_open = _state_writer.os.open
+
+    def _record_open(path, flags, mode=0o777):
+        if flags & os.O_CREAT and flags & os.O_EXCL:
+            stages.append(Path(path))
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(_state_writer.os, "open", _record_open)
+
+    def _refuse() -> None:
+        raise click.ClickException("refused")
+
+    with pytest.raises(_state_schema.StateVerificationError):
+        StateManager(tmp_path).save(_state("0.87.0", modules=()), verify=_refuse)
+
+    assert stages
+    assert stages[0].name != "state.tmp"
+    assert not stages[0].exists()
+
+
+def test_state_save_respects_a_restrictive_umask(tmp_path: Path) -> None:
+    """The published state keeps the operator's umask, not a widened mode."""
+    previous = os.umask(0o077)
+    try:
+        StateManager(tmp_path).save(_state("0.87.0", modules=()))
+    finally:
+        os.umask(previous)
+
+    mode = stat.S_IMODE((tmp_path / ".quickscale" / "state.yml").stat().st_mode)
+    assert mode == 0o600

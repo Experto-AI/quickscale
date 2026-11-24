@@ -833,6 +833,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
     pins and complete mapped output set of a generation from the installed candidate; the resolved
     lockfile remains the normal generation path and is excluded from the offline probe.
+  - **Deploy holds the project operation lock through its remote phase.** `quickscale deploy
+    railway` refuses a competing project operation or a deployment input that changed after
+    preflight, and `.quickscale/state.yml` keeps the operator's umask and default ACL when it is
+    written.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
