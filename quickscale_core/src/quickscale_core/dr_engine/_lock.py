@@ -209,7 +209,7 @@ def lifecycle_lease(
             busy_message=_LIFECYCLE_LOCK_BUSY_MESSAGE,
         )
         try:
-            yield
+            yield None
         except BaseException as body_error:
             try:
                 _release_backup_lock(lock_path)
