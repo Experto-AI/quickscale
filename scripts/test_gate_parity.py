@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import check_gate_parity as check_gate_parity_module
 import pytest
@@ -3196,11 +3196,39 @@ class TestPublishWorkflowGeneration:
         assert env["_QS_CANDIDATE_DIST_DIR"].endswith("/candidate/dist")
         assert env["_QS_CANDIDATE_MANIFEST"].endswith("/candidate/release-candidate.json")
         assert env["PYTHON"] == "python"
-        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
-        assert text.count("artifact-ids: ${{ needs.build.outputs.artifact_id }}") == 5
-        assert text.count("sha256sum -c ../release-candidate.sha256") == 3
-        assert text.count("diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)") == 3
-        assert text.count("<(ls -A1 | sort)") == 3
+        download_steps: dict[str, dict[str, Any]] = {}
+        for job_id, job in workflow["jobs"].items():
+            if not isinstance(job, dict):
+                continue
+            for step in job.get("steps", []):
+                if isinstance(step, dict) and cast(str, step.get("uses", "")).startswith(
+                    "actions/download-artifact@"
+                ):
+                    download_steps[job_id] = cast(dict[str, Any], step)
+        assert set(download_steps) == {
+            "candidate-smoke",
+            "publish-testpypi",
+            "verify-testpypi",
+            "publish-pypi",
+            "verify-published",
+            "create-release",
+        }
+        for job_id, download_step in download_steps.items():
+            binding = cast(dict[str, Any], download_step["with"])
+            assert binding["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}", job_id
+        candidate_checks = (
+            "sha256sum -c ../release-candidate.sha256",
+            "diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)",
+            "<(ls -A1 | sort)",
+        )
+        for job_id in ("publish-testpypi", "verify-testpypi", "publish-pypi", "verify-published"):
+            runs = "\n".join(
+                cast(str, step["run"])
+                for step in workflow["jobs"][job_id]["steps"]
+                if isinstance(step, dict) and isinstance(step.get("run"), str)
+            )
+            for command in candidate_checks:
+                assert command in runs, f"{job_id} must verify the candidate artifact"
 
     def test_publish_path_runs_app_declaration_and_gate_suites(self) -> None:
         """The exact publication path executes both newly covered commands."""

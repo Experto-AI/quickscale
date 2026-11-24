@@ -799,6 +799,65 @@ class TestCandidateIndexReconciliation:
         assert "names no release distribution" in capsys.readouterr().out
 
 
+class TestTestPyPIPromotionEvidence:
+    """The promotion gate reads the same candidate evidence from TestPyPI."""
+
+    TESTPYPI_INDEX = "https://test.pypi.org/pypi"
+
+    def test_complete_testpypi_evidence_passes(self, tmp_path, monkeypatch, capsys):
+        repo = _make_repo(tmp_path, "0.87.0")
+        manifest = _write_manifest(repo, "0.87.0", _candidate_files("0.87.0"))
+        payload = _published_candidate("0.87.0")
+        seen: list[str] = []
+
+        def _fetch(distribution: str, index_url: str) -> dict[str, object]:
+            seen.append(index_url)
+            return payload.get(distribution, {"releases": {}})
+
+        monkeypatch.setattr(check_release_published, "fetch_index_payload", _fetch)
+
+        status = check_release_published.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--index-url",
+                self.TESTPYPI_INDEX,
+                "--manifest",
+                str(manifest),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert status == 0
+        assert seen == [self.TESTPYPI_INDEX] * len(DISTRIBUTIONS)
+        assert self.TESTPYPI_INDEX in output
+        assert "candidate files match the index" in output
+
+    def test_partial_testpypi_upload_blocks_promotion(self, tmp_path, monkeypatch, capsys):
+        """A staging upload that missed one candidate file is not promotion evidence."""
+        repo = _make_repo(tmp_path, "0.87.0")
+        manifest = _write_manifest(repo, "0.87.0", _candidate_files("0.87.0"))
+        payload = _published_candidate("0.87.0", omit=frozenset({("quickscale-core", "sdist")}))
+
+        def _fetch(distribution: str, index_url: str) -> dict[str, object]:
+            return payload.get(distribution, {"releases": {}})
+
+        monkeypatch.setattr(check_release_published, "fetch_index_payload", _fetch)
+        monkeypatch.setattr(check_release_published.time, "sleep", lambda _: None)
+
+        status = check_release_published.run_check_with_retries(
+            repo,
+            self.TESTPYPI_INDEX,
+            retries=1,
+            retry_delay=0.0,
+            manifest_path=manifest,
+        )
+
+        output = capsys.readouterr().out
+        assert status == 1
+        assert "quickscale_core-0.87.0.tar.gz is not indexed" in output
+
+
 class TestRetries:
     """Retry loop used while PyPI catches up after a publish."""
 

@@ -1,9 +1,12 @@
 """Extended tests for development_commands.py - covering error paths and missing lines."""
 
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
+import uuid
 
 import pytest
 from click.testing import CliRunner
@@ -16,6 +19,7 @@ from quickscale_cli.commands.development_commands import (
     _port_owned_by_running_project,
     _run_docker_compose_up,
     _run_docker_exec_command,
+    _run_up_services,
     _show_port_conflict_error,
     _superuser_exists_in_backend,
     _update_last_build_timestamp,
@@ -34,6 +38,9 @@ from quickscale_cli.utils.docker_utils import (
     ComposeServiceIdentity,
     ComposeVolumeIdentity,
     DockerComposePluginRequiredError,
+    compose_down,
+    resolve_compose_identity,
+    teardown_compose_environment,
 )
 from quickscale_cli.utils.project_manager import (
     ProjectConfigLoadError,
@@ -44,6 +51,52 @@ from quickscale_cli.utils.project_manager import (
 # ============================================================================
 # _validate_project_and_docker
 # ============================================================================
+
+
+def _clean_compose_environment() -> dict[str, str]:
+    """Return a minimal Compose environment without inherited selectors."""
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", "/tmp"),
+    }
+
+
+def _docker_compose_available() -> bool:
+    """Return whether the Docker Compose plugin can answer a version probe."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return (
+            subprocess.run(
+                ["docker", "compose", "version"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                env=_clean_compose_environment(),
+            ).returncode
+            == 0
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+
+
+def _docker_daemon_available() -> bool:
+    """Return whether the Docker daemon can serve a network probe."""
+    if not _docker_compose_available():
+        return False
+    try:
+        return (
+            subprocess.run(
+                ["docker", "info", "--format", "{{.ServerVersion}}"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                env=_clean_compose_environment(),
+            ).returncode
+            == 0
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
 
 
 class TestValidateProjectAndDocker:
@@ -227,7 +280,7 @@ class TestRunDockerExecCommand:
     """Tests for _run_docker_exec_command"""
 
     @patch(
-        "quickscale_cli.commands.development_commands.is_interactive",
+        "quickscale_cli.commands._development_up.is_interactive",
         return_value=False,
     )
     @patch("subprocess.run")
@@ -237,7 +290,7 @@ class TestRunDockerExecCommand:
         _run_docker_exec_command("container", ["echo", "hi"], capture=True)
 
     @patch(
-        "quickscale_cli.commands.development_commands.is_interactive",
+        "quickscale_cli.commands._development_up.is_interactive",
         return_value=False,
     )
     @patch("subprocess.run")
@@ -246,9 +299,7 @@ class TestRunDockerExecCommand:
         mock_run.return_value = Mock(returncode=0)
         _run_docker_exec_command("container", ["echo", "hi"], capture=False)
 
-    @patch(
-        "quickscale_cli.commands.development_commands.is_interactive", return_value=True
-    )
+    @patch("quickscale_cli.commands._development_up.is_interactive", return_value=True)
     @patch("subprocess.run")
     def test_interactive_mode(self, mock_run, mock_interactive):
         """Run command in interactive mode"""
@@ -256,7 +307,7 @@ class TestRunDockerExecCommand:
         _run_docker_exec_command("container", ["bash"])
 
     @patch(
-        "quickscale_cli.commands.development_commands.is_interactive",
+        "quickscale_cli.commands._development_up.is_interactive",
         return_value=False,
     )
     @patch("subprocess.run")
@@ -271,7 +322,7 @@ class TestRunDockerExecCommand:
         assert not any("QS_PRIVILEGED_COMMAND" in arg for arg in docker_cmd)
 
     @patch(
-        "quickscale_cli.commands.development_commands.is_interactive",
+        "quickscale_cli.commands._development_up.is_interactive",
         return_value=False,
     )
     @patch("subprocess.run")
@@ -533,10 +584,10 @@ class TestHandleSuperuserAfterUp:
 
     # --- True path: superuser exists, skip creation ---
 
-    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
-    @patch("quickscale_cli.commands.development_commands.is_interactive")
-    @patch("quickscale_cli.commands.development_commands._superuser_exists_in_backend")
-    @patch("quickscale_cli.commands.development_commands.get_backend_container_name")
+    @patch("quickscale_cli.commands._development_up._run_docker_exec_command")
+    @patch("quickscale_cli.commands._development_up.is_interactive")
+    @patch("quickscale_cli.commands._development_up._superuser_exists_in_backend")
+    @patch("quickscale_cli.commands._development_up.get_backend_container_name")
     def test_true_skips_creation_with_message(
         self, mock_container, mock_probe, mock_interactive, mock_exec, capsys
     ):
@@ -558,10 +609,10 @@ class TestHandleSuperuserAfterUp:
 
     # --- False path: no superuser, non-interactive ---
 
-    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
-    @patch("quickscale_cli.commands.development_commands.is_interactive")
-    @patch("quickscale_cli.commands.development_commands._superuser_exists_in_backend")
-    @patch("quickscale_cli.commands.development_commands.get_backend_container_name")
+    @patch("quickscale_cli.commands._development_up._run_docker_exec_command")
+    @patch("quickscale_cli.commands._development_up.is_interactive")
+    @patch("quickscale_cli.commands._development_up._superuser_exists_in_backend")
+    @patch("quickscale_cli.commands._development_up.get_backend_container_name")
     def test_false_noninteractive_prints_warning_and_manual_hint(
         self, mock_container, mock_probe, mock_interactive, mock_exec, capsys
     ):
@@ -583,10 +634,10 @@ class TestHandleSuperuserAfterUp:
 
     # --- False path: no superuser, interactive ---
 
-    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
-    @patch("quickscale_cli.commands.development_commands.is_interactive")
-    @patch("quickscale_cli.commands.development_commands._superuser_exists_in_backend")
-    @patch("quickscale_cli.commands.development_commands.get_backend_container_name")
+    @patch("quickscale_cli.commands._development_up._run_docker_exec_command")
+    @patch("quickscale_cli.commands._development_up.is_interactive")
+    @patch("quickscale_cli.commands._development_up._superuser_exists_in_backend")
+    @patch("quickscale_cli.commands._development_up.get_backend_container_name")
     def test_false_interactive_runs_createsuperuser(
         self, mock_container, mock_probe, mock_interactive, mock_exec, capsys
     ):
@@ -609,10 +660,10 @@ class TestHandleSuperuserAfterUp:
 
     # --- None path: probe returns None, non-interactive ---
 
-    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
-    @patch("quickscale_cli.commands.development_commands.is_interactive")
-    @patch("quickscale_cli.commands.development_commands._superuser_exists_in_backend")
-    @patch("quickscale_cli.commands.development_commands.get_backend_container_name")
+    @patch("quickscale_cli.commands._development_up._run_docker_exec_command")
+    @patch("quickscale_cli.commands._development_up.is_interactive")
+    @patch("quickscale_cli.commands._development_up._superuser_exists_in_backend")
+    @patch("quickscale_cli.commands._development_up.get_backend_container_name")
     def test_none_noninteractive_prints_could_not_verify(
         self, mock_container, mock_probe, mock_interactive, mock_exec, capsys
     ):
@@ -634,10 +685,10 @@ class TestHandleSuperuserAfterUp:
 
     # --- None path: probe returns None, interactive ---
 
-    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
-    @patch("quickscale_cli.commands.development_commands.is_interactive")
-    @patch("quickscale_cli.commands.development_commands._superuser_exists_in_backend")
-    @patch("quickscale_cli.commands.development_commands.get_backend_container_name")
+    @patch("quickscale_cli.commands._development_up._run_docker_exec_command")
+    @patch("quickscale_cli.commands._development_up.is_interactive")
+    @patch("quickscale_cli.commands._development_up._superuser_exists_in_backend")
+    @patch("quickscale_cli.commands._development_up.get_backend_container_name")
     def test_none_interactive_continues_to_createsuperuser(
         self, mock_container, mock_probe, mock_interactive, mock_exec, capsys
     ):
@@ -1023,9 +1074,7 @@ class TestUpCommandExtended:
         targets["resolve_compose_identity"].assert_called_once_with(
             Path.cwd(), environment={}
         )
-        targets["effective_backend_port"].assert_called_once_with(
-            identity, environment={}
-        )
+        targets["is_port_available"].assert_called_once_with(8123)
         targets["_port_owned_by_running_project"].assert_called_once_with(
             8123, identity
         )
@@ -1033,9 +1082,195 @@ class TestUpCommandExtended:
             None,
             False,
             False,
-            {"COMPOSE_PROJECT_NAME": "resolved-project"},
+            {},
             identity,
         )
+
+    def test_up_skips_the_port_probe_without_a_fixed_backend_publication(self):
+        """A resolved stack with an ephemeral backend port has no port to probe."""
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {"backend": ComposeServiceIdentity("backend", "resolved_backend")},
+        )
+        result, targets = self._invoke_up_with_patched_steps(
+            compose_project_present=Mock(return_value=True),
+            resolve_compose_identity=Mock(return_value=identity),
+            is_port_available=Mock(return_value=False),
+        )
+
+        assert result.exit_code == 0, result.output
+        targets["is_port_available"].assert_not_called()
+        targets["effective_backend_port"].assert_not_called()
+        targets["_port_owned_by_running_project"].assert_not_called()
+        targets["_run_up_services"].assert_called_once()
+
+    def test_up_refuses_a_different_apply_compose_digest(self):
+        """A child up keeps the model the apply volume census inspected."""
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {"backend": ComposeServiceIdentity("backend", "resolved_backend", (8123,))},
+            {},
+            "current-digest",
+        )
+        result, targets = self._invoke_up_with_patched_steps(
+            _backend_compose_environment=Mock(
+                return_value={"_QS_COMPOSE_CONFIG_DIGEST": "census-digest"}
+            ),
+            compose_project_present=Mock(return_value=True),
+            resolve_compose_identity=Mock(return_value=identity),
+        )
+
+        assert result.exit_code == 1
+        assert "Compose inputs changed after the volume check" in result.output
+        targets["is_port_available"].assert_not_called()
+        targets["_run_up_services"].assert_not_called()
+
+    def test_up_accepts_the_matching_apply_compose_digest(self):
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {"backend": ComposeServiceIdentity("backend", "resolved_backend", (8123,))},
+            {},
+            "same-digest",
+        )
+        result, targets = self._invoke_up_with_patched_steps(
+            _backend_compose_environment=Mock(
+                return_value={"_QS_COMPOSE_CONFIG_DIGEST": "same-digest"}
+            ),
+            compose_project_present=Mock(return_value=True),
+            resolve_compose_identity=Mock(return_value=identity),
+            is_port_available=Mock(return_value=True),
+        )
+
+        assert result.exit_code == 0, result.output
+        targets["_run_up_services"].assert_called_once()
+
+    def test_up_refuses_the_census_digest_when_compose_disappears(self):
+        """An inherited census digest requires a resolved matching model."""
+        result, targets = self._invoke_up_with_patched_steps(
+            _backend_compose_environment=Mock(
+                return_value={"_QS_COMPOSE_CONFIG_DIGEST": "census-digest"}
+            ),
+            compose_project_present=Mock(return_value=False),
+            resolve_compose_identity=Mock(return_value=None),
+        )
+
+        assert result.exit_code == 1
+        assert "Compose inputs changed after the volume check" in result.output
+        targets["_run_up_services"].assert_not_called()
+
+    @patch("quickscale_cli.commands.development_commands.subprocess.run")
+    def test_frozen_config_is_piped_to_compose(self, mock_run, monkeypatch):
+        """The startup consumes the model the last resolution checked."""
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
+        mock_run.return_value = Mock(returncode=0)
+
+        _run_docker_compose_up(
+            ["docker", "compose"],
+            False,
+            False,
+            environment={},
+            config_json='{"name": "app"}',
+        )
+
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "-f",
+            "-",
+            "up",
+            "-d",
+        ]
+        assert mock_run.call_args.kwargs["input"] == '{"name": "app"}'
+        assert mock_run.call_args.kwargs["env"]["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    @patch("quickscale_cli.commands.development_commands.subprocess.run")
+    def test_frozen_launch_strips_dotenv_selectors(self, mock_run):
+        """A frozen model cannot tell a disabled service from a removed one."""
+        mock_run.return_value = Mock(returncode=0)
+
+        _run_docker_compose_up(
+            ["docker", "compose"],
+            False,
+            False,
+            environment={
+                "COMPOSE_REMOVE_ORPHANS": "1",
+                "COMPOSE_ENV_FILES": ".env",
+            },
+            config_json='{"name": "app"}',
+        )
+
+        environment = mock_run.call_args.kwargs["env"]
+        assert "COMPOSE_REMOVE_ORPHANS" not in environment
+        assert "COMPOSE_ENV_FILES" not in environment
+        assert environment["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    def test_up_launches_from_the_checked_compose_model(self):
+        identity = ComposeIdentity(
+            "app",
+            Path("."),
+            {"backend": ComposeServiceIdentity("backend", "app_backend")},
+            {},
+            "census-digest",
+            '{"name": "app"}',
+        )
+        calls: dict[str, object] = {}
+
+        def _compose(*args, **kwargs):
+            calls.update(kwargs)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands._require_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._run_docker_compose_up",
+                _compose,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._run_migrations_after_up"
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._handle_superuser_after_up"
+            ),
+        ):
+            _run_up_services(None, False, False, {}, identity)
+
+        assert calls["config_json"] == '{"name": "app"}'
+        assert calls["project_name"] == "app"
+
+    @patch("quickscale_cli.commands.development_commands.subprocess.run")
+    def test_checked_project_name_is_flagged_for_the_frozen_launch(self, mock_run):
+        """The CLI flag binds the launch without changing interpolation."""
+        mock_run.return_value = Mock(returncode=0)
+
+        _run_docker_compose_up(
+            ["docker", "compose"],
+            False,
+            False,
+            environment={},
+            config_json='{"name": "checked"}',
+            project_name="checked",
+        )
+
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "checked",
+            "-f",
+            "-",
+            "up",
+            "-d",
+        ]
+        assert mock_run.call_args.kwargs["input"] == '{"name": "checked"}'
 
     def test_up_with_dependency_warning(self):
         """Test up with stale dependencies warning"""
@@ -1062,7 +1297,7 @@ class TestUpCommandExtended:
                             return_value=["docker", "compose"],
                         ):
                             with patch(
-                                "quickscale_cli.commands.development_commands.get_backend_container_name",
+                                "quickscale_cli.commands._development_up.get_backend_container_name",
                                 return_value="myproject-backend-1",
                             ):
                                 with patch(
@@ -1351,6 +1586,616 @@ class TestLogsAndPsIdentity:
         ]
 
 
+class TestInspectionWithoutImageInputs:
+    """Down, logs and ps address the Compose project without building an image."""
+
+    @staticmethod
+    def _unreadable_image_inputs(monkeypatch):
+        def _raise(*args, **kwargs):
+            raise BackendImageIdentityError("unreadable Dockerfile")
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.build_backend_image_identity",
+            _raise,
+        )
+
+    def test_down_works_without_readable_image_inputs(self, tmp_path, monkeypatch):
+        """Teardown needs the Compose project, not the image build inputs."""
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.delenv("QS_BACKEND_IMAGE", raising=False)
+        monkeypatch.delenv("QS_BACKEND_IMAGE_DIGEST", raising=False)
+        monkeypatch.setenv("COMPOSE_REMOVE_ORPHANS", "1")
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "app",
+            "-f",
+            "-",
+            "down",
+        ]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
+        environment = mock_run.call_args.kwargs["env"]
+        assert environment["QS_RESOURCE_PREFIX"] == tmp_path.name
+        assert "QS_BACKEND_IMAGE" not in environment
+        assert "COMPOSE_REMOVE_ORPHANS" not in environment
+        assert environment["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    def test_down_preserves_an_inherited_image_override(self, tmp_path, monkeypatch):
+        """An operator-supplied image value survives the inspection fallback."""
+        monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
+        monkeypatch.setenv("QS_BACKEND_IMAGE", "operator-image")
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 0, result.output
+        environment = mock_run.call_args.kwargs["env"]
+        assert environment["QS_BACKEND_IMAGE"] == "operator-image"
+
+    def test_logs_works_without_readable_image_inputs(self, tmp_path, monkeypatch):
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(logs)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "app",
+            "logs",
+        ]
+
+    def test_ps_works_without_readable_image_inputs(self, tmp_path, monkeypatch):
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app", tmp_path, {}, {}, "", '{"name": "app", "services": {}}'
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(ps)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "app",
+            "ps",
+        ]
+
+    def test_inspection_keeps_image_values_when_inputs_are_readable(
+        self, tmp_path, monkeypatch
+    ):
+        """Readable build inputs keep the image values custom models expect."""
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        (tmp_path / "Dockerfile").write_text("FROM python:3.14-slim\n")
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "demo"\nversion = "1.0.0"\n'
+            'requires-python = ">=3.14,<3.15"\n'
+        )
+        (tmp_path / "poetry.lock").write_text("lock")
+        modules = tmp_path / "modules" / "auth"
+        modules.mkdir(parents=True)
+        (modules / "pyproject.toml").write_text(
+            '[tool.poetry]\nname = "quickscale-module-auth"\nversion = "0.1.0"\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        identity = ComposeIdentity("demo", tmp_path, {})
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(ps)
+
+        assert result.exit_code == 0, result.output
+        environment = mock_run.call_args.kwargs["env"]
+        assert environment["QS_BACKEND_IMAGE"]
+        assert environment["QS_BACKEND_IMAGE_DIGEST"]
+
+    def test_down_refuses_a_namespace_the_unreadable_inputs_cannot_prove(
+        self, tmp_path, monkeypatch
+    ):
+        """A fallback that changes the namespace must not own a teardown."""
+        (tmp_path / "docker-compose.yml").write_text(
+            'name: "${QS_BACKEND_IMAGE_DIGEST:-fallback-namespace}"\nservices: {}\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity("fallback-namespace", tmp_path, {})
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            digest = env.get("QS_BACKEND_IMAGE_DIGEST")
+            if digest:
+                return ComposeIdentity(f"digest-{digest[0]}", tmp_path, {})
+            return identity
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "Could not prove this project's Compose namespace" in result.output
+        mock_run.assert_not_called()
+
+    def test_down_refuses_a_service_set_the_unreadable_inputs_cannot_prove(
+        self, tmp_path, monkeypatch
+    ):
+        """A profile switched by the image digest is outside the proven teardown."""
+        (tmp_path / "docker-compose.yml").write_text(
+            "name: app\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: app\n"
+            "  debug:\n"
+            "    image: app\n"
+            '    profiles: ["${QS_BACKEND_IMAGE_DIGEST:-debug}"]\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            digest = env.get("QS_BACKEND_IMAGE_DIGEST")
+            services = {"backend": ComposeServiceIdentity("backend", "app_backend")}
+            if not digest:
+                services["debug"] = ComposeServiceIdentity("debug", "app_debug")
+            model = json.dumps(
+                {
+                    "name": "app",
+                    "services": {name: {} for name in services},
+                    "networks": {"default": {"name": "app_default"}},
+                }
+            )
+            return ComposeIdentity("app", tmp_path, services, {}, "", model)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "service or network targets" in result.output
+        mock_run.assert_not_called()
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_down_refuses_a_network_status_the_unreadable_inputs_cannot_prove(
+        self, tmp_path, monkeypatch
+    ):
+        """An external network that may have become removable is not proven."""
+        managed = tmp_path / "managed"
+        external = tmp_path / "external"
+        for project, external_line in (
+            (managed, ""),
+            (external, "    external: true\n"),
+        ):
+            project.mkdir()
+            (project / "docker-compose.yml").write_text(
+                "name: app\n"
+                "services:\n"
+                "  backend:\n"
+                "    image: app\n"
+                "    networks:\n"
+                "      - shared\n"
+                "networks:\n"
+                "  shared:\n"
+                "    name: shared-net\n" + external_line
+            )
+        environment = _clean_compose_environment()
+        managed_identity = resolve_compose_identity(managed, environment=environment)
+        external_identity = resolve_compose_identity(external, environment=environment)
+        assert managed_identity is not None
+        assert external_identity is not None
+        monkeypatch.chdir(managed)
+        self._unreadable_image_inputs(monkeypatch)
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            if env.get("QS_BACKEND_IMAGE_DIGEST"):
+                return external_identity
+            return managed_identity
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "service or network targets" in result.output
+        mock_run.assert_not_called()
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_down_refuses_a_dotenv_project_name_override(self, tmp_path, monkeypatch):
+        """A dotenv project name that interpolates the image digest is unproven."""
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        (tmp_path / ".env").write_text(
+            "COMPOSE_PROJECT_NAME=${QS_BACKEND_IMAGE_DIGEST:-app}\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        real_run = subprocess.run
+        calls: list[list[str]] = []
+
+        def _run(cmd, *args, **kwargs):
+            calls.append(cmd)
+            if "down" in cmd:
+                raise AssertionError("down must not run for an unproven namespace")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.subprocess.run",
+                side_effect=_run,
+            ),
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert "Could not prove this project's Compose namespace" in result.output
+        assert not any("down" in cmd for cmd in calls)
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_down_accepts_a_literal_dotenv_project_name(self, tmp_path, monkeypatch):
+        """A literal dotenv name is independent of the unreadable image inputs."""
+        monkeypatch.setattr(os, "environ", _clean_compose_environment())
+        (tmp_path / "docker-compose.yml").write_text("name: app\nservices: {}\n")
+        (tmp_path / ".env").write_text("COMPOSE_PROJECT_NAME=app\n")
+        monkeypatch.chdir(tmp_path)
+        real_run = subprocess.run
+        down_commands: list[list[str]] = []
+
+        def _run(cmd, *args, **kwargs):
+            if "down" in cmd:
+                down_commands.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.subprocess.run",
+                side_effect=_run,
+            ),
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 0, result.output
+        assert down_commands
+        assert "down" in down_commands[0]
+
+    def test_down_volumes_refuses_an_unproven_volume_model(self, tmp_path, monkeypatch):
+        """A digest-derived physical volume name is not safe to remove."""
+        (tmp_path / "docker-compose.yml").write_text(
+            "name: app\n"
+            "services: {}\n"
+            "volumes:\n"
+            "  db:\n"
+            '    name: "${QS_BACKEND_IMAGE_DIGEST:-old}_db"\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            "app",
+            tmp_path,
+            {},
+            {"db": ComposeVolumeIdentity("old_db")},
+        )
+
+        def _resolve(project, *, environment=None):
+            env = environment or {}
+            digest = env.get("QS_BACKEND_IMAGE_DIGEST")
+            if digest:
+                return ComposeIdentity(
+                    "app",
+                    tmp_path,
+                    {},
+                    {"db": ComposeVolumeIdentity(f"{digest[0]}_db")},
+                )
+            return identity
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                side_effect=_resolve,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.find_stale_project_volumes"
+            ) as census,
+            patch(
+                "quickscale_cli.commands.development_commands.remove_volumes"
+            ) as removal,
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(down, ["--volumes"])
+
+        assert result.exit_code == 1
+        assert "volume model" in result.output
+        census.assert_not_called()
+        removal.assert_not_called()
+        mock_run.assert_not_called()
+
+    def test_down_proves_a_directory_derived_namespace_without_image_inputs(
+        self, tmp_path, monkeypatch
+    ):
+        """The generated-project shape keeps its directory-derived namespace."""
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+        identity = ComposeIdentity(
+            tmp_path.name,
+            tmp_path,
+            {},
+            {},
+            "",
+            f'{{"name": "{tmp_path.name}", "services": {{}}}}',
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            tmp_path.name,
+            "-f",
+            "-",
+            "down",
+        ]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
+
+    def test_up_still_requires_readable_image_inputs(self, tmp_path, monkeypatch):
+        """Starting or rebuilding a stack still needs its image inputs."""
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        monkeypatch.chdir(tmp_path)
+        self._unreadable_image_inputs(monkeypatch)
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands._validate_theme_preflight_for_up"
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.get_project_config",
+                return_value=None,
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = CliRunner().invoke(up)
+
+        assert result.exit_code == 1
+        assert "Backend image identity is invalid" in result.output
+        mock_run.assert_not_called()
+
+
 class TestManageOwnershipRefusal:
     """Manage refuses to execute in an unowned container."""
 
@@ -1380,6 +2225,115 @@ class TestManageOwnershipRefusal:
         assert "foreign container" in result.output
         mock_exec.assert_not_called()
 
+    def test_manage_refuses_a_different_apply_compose_digest(self, monkeypatch):
+        """A migration child keeps the model the volume census inspected."""
+        runner = CliRunner()
+        identity = ComposeIdentity("resolved", Path("."), {}, {}, "current-digest")
+        monkeypatch.setenv("_QS_COMPOSE_CONFIG_DIGEST", "census-digest")
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.get_backend_container_name"
+            ) as lookup,
+            patch(
+                "quickscale_cli.commands.development_commands._run_docker_exec_command"
+            ) as mock_exec,
+        ):
+            result = runner.invoke(manage, ["migrate"])
+
+        assert result.exit_code == 1
+        assert "Compose inputs changed after the volume check" in result.output
+        lookup.assert_not_called()
+        mock_exec.assert_not_called()
+
+    def test_manage_refuses_an_undeclared_checked_backend(self, monkeypatch):
+        """A matching census does not authorize a backend outside its model."""
+        runner = CliRunner()
+        identity = ComposeIdentity(
+            "resolved",
+            Path("."),
+            {"db": ComposeServiceIdentity("db", "resolved_db")},
+            {},
+            "same-digest",
+            '{"name": "resolved", "services": {"db": {}}}',
+        )
+        monkeypatch.setenv("_QS_COMPOSE_CONFIG_DIGEST", "same-digest")
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.utils.project_manager.get_resource_prefix",
+                return_value="resolved",
+            ),
+            patch(
+                "quickscale_cli.utils.project_manager.get_running_containers",
+                return_value={"resolved_backend": {}},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._run_docker_exec_command"
+            ) as mock_exec,
+        ):
+            result = runner.invoke(manage, ["migrate"])
+
+        assert result.exit_code == 1
+        assert "does not declare" in result.output
+        mock_exec.assert_not_called()
+
+    def test_manage_accepts_the_matching_apply_compose_digest(self, monkeypatch):
+        runner = CliRunner()
+        identity = ComposeIdentity("resolved", Path("."), {}, {}, "same-digest")
+        monkeypatch.setenv("_QS_COMPOSE_CONFIG_DIGEST", "same-digest")
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.get_backend_container_name",
+                return_value="resolved_backend",
+            ) as lookup,
+            patch(
+                "quickscale_cli.commands.development_commands._run_docker_exec_command"
+            ) as mock_exec,
+        ):
+            result = runner.invoke(manage, ["migrate"])
+
+        assert result.exit_code == 0, result.output
+        lookup.assert_called_once_with(identity=identity)
+        mock_exec.assert_called_once()
+
 
 class TestDownCommandExtended:
     """Extended tests for down command"""
@@ -1387,27 +2341,46 @@ class TestDownCommandExtended:
     def test_down_port_not_released(self):
         """Test down when port doesn't release in time"""
         runner = CliRunner()
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {"backend": ComposeServiceIdentity("backend", "resolved_backend", (8123,))},
+            {},
+            "",
+            '{"name": "resolved-project", "services": {"backend": {}}}',
+        )
 
-        with patch(
-            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
-            return_value=True,
-        ):
-            with patch(
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
                 "quickscale_cli.commands.development_commands.is_docker_running",
                 return_value=True,
-            ):
-                with patch(
-                    "quickscale_cli.commands._development_identity.get_docker_compose_command",
-                    return_value=["docker", "compose"],
-                ):
-                    with patch("subprocess.run", return_value=Mock(returncode=0)):
-                        with patch(
-                            "quickscale_cli.commands.development_commands.wait_for_port_release",
-                            return_value=False,
-                        ):
-                            result = runner.invoke(down)
-                            assert result.exit_code == 0
-                            assert "still in use" in result.output
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)),
+            patch(
+                "quickscale_cli.commands.development_commands.wait_for_port_release",
+                return_value=False,
+            ),
+        ):
+            result = runner.invoke(down)
+
+        assert result.exit_code == 0
+        assert "still in use" in result.output
 
     def test_down_volumes_refuses_an_unresolved_project(self):
         """Destructive teardown requires a resolved Compose target."""
@@ -1485,7 +2458,14 @@ class TestDownCommandExtended:
     def test_down_volumes_reports_a_failed_removal(self):
         """A volume that fails its final ownership proof keeps the failure visible."""
         runner = CliRunner()
-        identity = ComposeIdentity("resolved-project", Path("."), {})
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {},
+            {},
+            "",
+            '{"name": "resolved-project", "services": {}}',
+        )
         pairs = [("postgres_data", "resolved-project_postgres_data")]
 
         with (
@@ -1532,6 +2512,9 @@ class TestDownCommandExtended:
             Path("."),
             {},
             {"postgres_data": ComposeVolumeIdentity("resolved-project_postgres_data")},
+            "",
+            '{"name": "resolved-project", "services": {}, "networks": '
+            '{"default": {"name": "resolved-project_default"}}}',
         )
         calls: list[list[str]] = []
 
@@ -1599,8 +2582,9 @@ class TestDownCommandExtended:
             "compose",
             "--project-name",
             "resolved-project",
+            "-f",
+            "-",
             "down",
-            "--remove-orphans",
         ] in calls
         assert [
             "docker",
@@ -1610,8 +2594,10 @@ class TestDownCommandExtended:
         ] in calls
         assert not any("foreign_volume" in call for call in calls)
 
-    def test_down_uses_the_verifier_project_without_an_identity(self, monkeypatch):
-        """A transient config failure keeps the verifier-owned namespace."""
+    def test_down_refuses_name_only_teardown_for_the_verifier_project(
+        self, monkeypatch
+    ):
+        """A model-load failure never falls back to a name-only teardown."""
         marker = "qs-sa117b-" + "e" * 32
         monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         with (
@@ -1643,15 +2629,11 @@ class TestDownCommandExtended:
         ):
             result = CliRunner().invoke(down)
 
-        assert result.exit_code == 0, result.output
-        assert mock_run.call_args.args[0] == [
-            "docker",
-            "compose",
-            "--project-name",
-            marker,
-            "down",
-            "--remove-orphans",
-        ]
+        assert result.exit_code == 1
+        assert (
+            "Could not resolve this project's effective Compose model" in result.output
+        )
+        mock_run.assert_not_called()
 
     def test_logs_uses_the_verifier_project_without_an_identity(self, monkeypatch):
         marker = "qs-sa117b-" + "f" * 32
@@ -1730,7 +2712,19 @@ class TestDownCommandExtended:
     def test_down_pins_the_resolved_compose_project(self):
         """Teardown addresses the same project startup resolves."""
         runner = CliRunner()
-        identity = ComposeIdentity("renamed-checkout", Path("."), {})
+        identity = ComposeIdentity(
+            "renamed-checkout",
+            Path("."),
+            {
+                "backend": ComposeServiceIdentity(
+                    "backend", "renamed-checkout_backend", (8123,)
+                )
+            },
+            {},
+            "",
+            '{"name": "renamed-checkout", "services": {"backend": {}}, '
+            '"networks": {"default": {"name": "renamed-checkout_default"}}}',
+        )
 
         with (
             patch(
@@ -1769,10 +2763,326 @@ class TestDownCommandExtended:
             "compose",
             "--project-name",
             "renamed-checkout",
+            "-f",
+            "-",
             "down",
-            "--remove-orphans",
         ]
-        wait.assert_called_once_with(8000, timeout=5.0)
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
+        wait.assert_called_once_with(8123, timeout=5.0)
+
+    def test_down_skips_the_wait_without_a_fixed_backend_publication(self):
+        """A stack that publishes no fixed port has nothing to wait for."""
+        runner = CliRunner()
+        identity = ComposeIdentity(
+            "renamed-checkout",
+            Path("."),
+            {},
+            {},
+            "",
+            '{"name": "renamed-checkout", "services": {}}',
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.wait_for_port_release",
+            ) as wait,
+            patch(
+                "quickscale_cli.commands.development_commands.effective_backend_port",
+            ) as fallback,
+            patch("subprocess.run", return_value=Mock(returncode=0)),
+        ):
+            result = runner.invoke(down)
+
+        assert result.exit_code == 0, result.output
+        wait.assert_not_called()
+        fallback.assert_not_called()
+        assert "No fixed backend host port is published" in result.output
+
+
+class TestDownTeardownModel:
+    """Teardown consumes the inspected model and never invents one."""
+
+    @staticmethod
+    def _invoke_down(identity: ComposeIdentity | None, *args, environment=None):
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value=environment if environment is not None else {},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
+        ):
+            result = CliRunner().invoke(down, list(args))
+        return result, mock_run
+
+    def test_declared_model_reaches_down_without_orphan_removal(self):
+        """The model's declared services are the only stop target."""
+        model = (
+            '{"name": "app", "services": {"backend": {}}, '
+            '"networks": {"default": {"name": "app_default"}}}'
+        )
+        identity = ComposeIdentity("app", Path("."), {}, {}, "", model)
+
+        result, mock_run = self._invoke_down(identity)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.args[0] == [
+            "docker",
+            "compose",
+            "--project-name",
+            "app",
+            "-f",
+            "-",
+            "down",
+        ]
+        assert mock_run.call_args.kwargs["input"] == model
+        assert json.loads(mock_run.call_args.kwargs["input"])["networks"] == {
+            "default": {"name": "app_default"}
+        }
+        assert "--remove-orphans" not in mock_run.call_args.args[0]
+        environment = mock_run.call_args.kwargs["env"]
+        assert environment["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    def test_empty_model_stops_nothing(self):
+        """An empty model cannot fall back to the ambient service files."""
+        model = '{"name": "app", "services": {}}'
+        identity = ComposeIdentity("app", Path("."), {}, {}, "", model)
+
+        result, mock_run = self._invoke_down(identity)
+
+        assert result.exit_code == 0, result.output
+        assert mock_run.call_args.kwargs["input"] == model
+        assert json.loads(model)["services"] == {}
+        assert "--remove-orphans" not in mock_run.call_args.args[0]
+
+    def test_model_load_failure_refuses_before_compose(self):
+        """A missing model fails closed instead of a name-only teardown."""
+        result, mock_run = self._invoke_down(None)
+
+        assert result.exit_code == 1
+        assert (
+            "Could not resolve this project's effective Compose model" in result.output
+        )
+        mock_run.assert_not_called()
+
+    def test_model_less_identity_refuses_before_compose(self):
+        """A resolved name without a model is still not a teardown target."""
+        identity = ComposeIdentity("app", Path("."), {})
+
+        result, mock_run = self._invoke_down(identity)
+
+        assert result.exit_code == 1
+        assert (
+            "Could not resolve this project's effective Compose model" in result.output
+        )
+        mock_run.assert_not_called()
+
+    def test_teardown_strips_ambient_compose_selectors(self):
+        """A failed replay cannot fall back to an inherited project name."""
+        model = '{"name": "app", "services": {}}'
+        identity = ComposeIdentity("app", Path("."), {}, {}, "", model)
+        environment = {
+            "COMPOSE_PROJECT_NAME": "other",
+            "COMPOSE_FILE": "other.yml",
+            "COMPOSE_PROFILES": "debug",
+            "COMPOSE_REMOVE_ORPHANS": "1",
+            "COMPOSE_ENV_FILES": ".env",
+        }
+
+        result, mock_run = self._invoke_down(identity, environment=environment)
+
+        assert result.exit_code == 0, result.output
+        child = mock_run.call_args.kwargs["env"]
+        for name in (
+            "COMPOSE_PROJECT_NAME",
+            "COMPOSE_FILE",
+            "COMPOSE_PROFILES",
+            "COMPOSE_REMOVE_ORPHANS",
+            "COMPOSE_ENV_FILES",
+        ):
+            assert name not in child
+        assert child["COMPOSE_DISABLE_ENV_FILE"] == "1"
+
+    @pytest.mark.skipif(
+        not _docker_daemon_available(),
+        reason="docker daemon or compose is unavailable",
+    )
+    def test_readable_teardown_removes_the_model_network(self, tmp_path):
+        """A resolved model keeps Compose's network cleanup."""
+        project = f"qs-down-probe-{uuid.uuid4().hex[:12]}"
+        network = f"{project}_default"
+        (tmp_path / "docker-compose.yml").write_text(
+            f"name: {project}\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: alpine:3.20\n"
+            "    networks:\n"
+            "      - default\n"
+            "networks:\n"
+            "  default:\n"
+            f"    name: {network}\n"
+        )
+        environment = _clean_compose_environment()
+        identity = resolve_compose_identity(tmp_path, environment=environment)
+        assert identity is not None
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [
+                "docker",
+                "network",
+                "create",
+                "--label",
+                f"com.docker.compose.project={project}",
+                "--label",
+                "com.docker.compose.network=default",
+                network,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        try:
+            assert (
+                compose_down(
+                    tmp_path,
+                    identity=identity,
+                    environment=environment,
+                )
+                is True
+            )
+            inspect = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                ["docker", "network", "inspect", network],
+                capture_output=True,
+                text=True,
+                env=environment,
+                check=False,
+            )
+            assert inspect.returncode != 0, inspect.stdout
+        finally:
+            subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                ["docker", "network", "rm", network],
+                capture_output=True,
+                text=True,
+                env=environment,
+                check=False,
+            )
+
+    @pytest.mark.skipif(
+        not _docker_daemon_available(),
+        reason="docker daemon or compose is unavailable",
+    )
+    def test_failed_replay_never_uses_the_inherited_project_name(self, tmp_path):
+        """The inherited selectors cannot turn a load failure into a fallback."""
+        fallback_file = tmp_path / "fallback-compose.yml"
+        fallback_file.write_text(
+            "name: fallback\nservices:\n  backend:\n    image: alpine:3.20\n"
+        )
+        environment = teardown_compose_environment(
+            {
+                **_clean_compose_environment(),
+                "COMPOSE_PROJECT_NAME": "fallback",
+                "COMPOSE_FILE": str(fallback_file),
+                "COMPOSE_PROFILES": "debug",
+            }
+        )
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                "checked",
+                "--dry-run",
+                "-f",
+                "-",
+                "down",
+            ],
+            input="not a compose model",
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+            cwd=tmp_path,
+        )
+        assert result.returncode != 0, result.stderr
+        assert "No resource found" not in result.stderr
+
+    def test_failed_replay_never_retries_without_the_model(self):
+        """A failed model replay does not fall back to the ambient files."""
+        identity = ComposeIdentity(
+            "app",
+            Path("."),
+            {},
+            {},
+            "",
+            '{"name": "app", "services": {}}',
+        )
+        with (
+            patch(
+                "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.get_docker_compose_command",
+                return_value=["docker", "compose"],
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._backend_compose_environment",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=identity,
+            ),
+            patch(
+                "subprocess.run",
+                side_effect=subprocess.CalledProcessError(1, ["docker", "compose"]),
+            ) as mock_run,
+        ):
+            result = CliRunner().invoke(down)
+
+        assert result.exit_code == 1
+        assert mock_run.call_count == 1
+        assert mock_run.call_args.args[0][-3:] == ["-f", "-", "down"]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
 
 
 # ============================================================================

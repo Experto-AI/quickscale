@@ -486,12 +486,16 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
     port already published by this project's own Compose backend and let Compose restart or
     recreate it; a port held by an unrelated process still fails with the conflict guidance.
-  - **Compose teardown and container lookup prove their target.** `quickscale down --volumes`
+  - **Compose teardown and container lookup prove their target.** `quickscale down` resolves the
+    effective Compose model once, stops only that model's declared services, removes its managed networks and
+    fails closed instead of running a name-only teardown when the model cannot
+    be resolved; the apply
+    stale-volume preflight releases containers from the same model; `quickscale down --volumes`
     removes only volumes whose Compose project, logical key and physical name still match the
-    inspected model and refuses when that census cannot be proven; `quickscale shell`, `manage`
-    and the post-start Django commands refuse to guess a backend container when Compose identity
-    or its service labels cannot be verified, and one-off `compose run` containers are never
-    treated as a persistent service.
+    inspected model and refuses when that census cannot be proven; `quickscale shell`,
+    `manage` and the post-start Django commands refuse to guess a backend container when Compose
+    identity or its service labels cannot be verified, and one-off `compose run` containers are
+    never treated as a persistent service.
   - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
     `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
     "uncommitted changes" error before the first subtree embed.
@@ -799,6 +803,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     every verified candidate filename and SHA-256 with the index before the GitHub Release is
     created, including a file an earlier attempt already uploaded; a differing digest fails, and a
     transient index error uses the same bounded retry budget as a slow index.
+  - **Production promotion follows a verified TestPyPI stage.** The tag publish path uploads the
+    one verified release candidate to TestPyPI, then promotes it to PyPI only after an unprivileged
+    job confirms every candidate filename and SHA-256 there; a failed staging upload, a changed
+    file or missing index evidence stops the promotion, while manual production-only publication
+    keeps its exact-file check and operator approval.
   - **Release-candidate package and generated-install coverage is recorded against the shared
     manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
     the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
