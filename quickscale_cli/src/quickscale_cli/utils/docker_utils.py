@@ -16,6 +16,7 @@ from typing import Literal
 
 from . import _compose_volumes
 from ._compose_identity import (
+    COMPOSE_CONFIG_DIGEST_ENV_VAR as COMPOSE_CONFIG_DIGEST_ENV_VAR,
     COMPOSE_IDENTITY_REFUSAL as COMPOSE_IDENTITY_REFUSAL,
     COMPOSE_PROJECT_ENV_VAR as COMPOSE_PROJECT_ENV_VAR,
     VERIFY_COMPOSE_PROJECT_ENV_VAR as VERIFY_COMPOSE_PROJECT_ENV_VAR,
@@ -24,13 +25,17 @@ from ._compose_identity import (
     ComposeServiceIdentity as ComposeServiceIdentity,
     ComposeVolumeIdentity as ComposeVolumeIdentity,
     DockerComposePluginRequiredError as DockerComposePluginRequiredError,
+    backend_host_port as backend_host_port,
     effective_backend_port as effective_backend_port,
+    expected_compose_config_digest as expected_compose_config_digest,
     compose_project_name as compose_project_name,
     compose_project_present as compose_project_present,
     get_compose_project_name as get_compose_project_name,
     get_docker_compose_command as get_docker_compose_command,
     get_port_from_env as get_port_from_env,
+    require_expected_compose_config_digest as require_expected_compose_config_digest,
     resolve_compose_identity as resolve_compose_identity,
+    teardown_compose_environment as teardown_compose_environment,
     verifier_compose_project_name as verifier_compose_project_name,
 )
 from ._compose_volumes import (
@@ -338,18 +343,30 @@ def build_backend_compose_environment(
     project_path: Path | None = None,
     *,
     base_environment: Mapping[str, str] | None = None,
+    require_image_identity: bool = True,
 ) -> dict[str, str]:
-    """Return the Compose environment the CLI will start this project with.
+    """Return the Compose environment the CLI will use for this project.
 
     The apply preflight, the child ``up`` invocation, teardown and the
     post-start commands all consume this one environment so they resolve the
     same project, containers, ports and volumes.  Raises
     ``BackendImageIdentityError`` or ``ValueError`` when an identity input is
     invalid; callers report those before any Docker mutation.
+
+    ``require_image_identity=False`` supplies only the values that address the
+    effective Compose project.  Teardown and inspection commands (``down``,
+    ``logs`` and ``ps``) use it so an unreadable Dockerfile, lockfile or
+    embedded module manifest cannot block them; they never build an image.
     """
     root = project_path or Path.cwd()
     environment = dict(os.environ if base_environment is None else base_environment)
     if not ((root / "Dockerfile").exists() or (root / "docker-compose.yml").exists()):
+        return environment
+    if not require_image_identity:
+        environment[RESOURCE_PREFIX_ENV_VAR] = get_resource_prefix(
+            root,
+            environment=environment,
+        )
         return environment
     identity = build_backend_image_identity(root, build_args=None)
     return build_backend_child_environment(

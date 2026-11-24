@@ -262,7 +262,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True
@@ -346,7 +346,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True
@@ -387,7 +387,7 @@ class TestUpCommand:
                         "quickscale_cli.commands._development_identity.get_docker_compose_command"
                     ) as mock_cmd:
                         with patch(
-                            "quickscale_cli.commands.development_commands.get_backend_container_name"
+                            "quickscale_cli.commands._development_up.get_backend_container_name"
                         ) as mock_backend:
                             with patch("subprocess.run") as mock_run:
                                 mock_in_project.return_value = True
@@ -444,6 +444,17 @@ class TestDownCommand:
                 "quickscale_cli.commands.development_commands._backend_compose_environment",
                 return_value={},
             ),
+            patch(
+                "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                return_value=ComposeIdentity(
+                    "resolved-project",
+                    Path("."),
+                    {},
+                    {},
+                    "",
+                    '{"name": "resolved-project", "services": {}}',
+                ),
+            ),
             patch("subprocess.run", return_value=Mock(returncode=0)) as mock_run,
             patch(
                 "quickscale_cli.commands.development_commands.wait_for_port_release",
@@ -462,7 +473,14 @@ class TestDownCommand:
 
     def test_down_with_volumes_removes_only_the_proven_pairs(self):
         """Compose stops the stack; only the pre-proven pairs are removed."""
-        identity = ComposeIdentity("resolved-project", Path("."), {})
+        identity = ComposeIdentity(
+            "resolved-project",
+            Path("."),
+            {},
+            {},
+            "",
+            '{"name": "resolved-project", "services": {}}',
+        )
         pairs = [("postgres_data", "resolved-project_postgres_data")]
         with (
             patch(
@@ -507,9 +525,11 @@ class TestDownCommand:
             "compose",
             "--project-name",
             "resolved-project",
+            "-f",
+            "-",
             "down",
-            "--remove-orphans",
         ]
+        assert mock_run.call_args.kwargs["input"] == identity.config_json
         remove.assert_called_once_with("resolved-project", pairs)
 
 
@@ -825,18 +845,29 @@ class TestErrorHandling:
                 with patch(
                     "quickscale_cli.commands._development_identity.get_docker_compose_command"
                 ) as mock_cmd:
-                    with patch("subprocess.run") as mock_run:
-                        mock_in_project.return_value = True
-                        mock_docker.return_value = True
-                        mock_cmd.return_value = ["docker", "compose"]
-                        mock_run.side_effect = subprocess.CalledProcessError(
-                            1, ["docker", "compose"]
-                        )
+                    with patch(
+                        "quickscale_cli.commands.development_commands.resolve_compose_identity",
+                        return_value=ComposeIdentity(
+                            "resolved-project",
+                            Path("."),
+                            {},
+                            {},
+                            "",
+                            '{"name": "resolved-project", "services": {}}',
+                        ),
+                    ):
+                        with patch("subprocess.run") as mock_run:
+                            mock_in_project.return_value = True
+                            mock_docker.return_value = True
+                            mock_cmd.return_value = ["docker", "compose"]
+                            mock_run.side_effect = subprocess.CalledProcessError(
+                                1, ["docker", "compose"]
+                            )
 
-                        result = runner.invoke(down)
+                            result = runner.invoke(down)
 
-                        assert result.exit_code == 1
-                        assert "Failed to stop services" in result.output
+                            assert result.exit_code == 1
+                            assert "Failed to stop services" in result.output
 
     def test_shell_container_not_running(self):
         """Test shell command when container is not running."""

@@ -19,6 +19,10 @@ from quickscale_core.apply import (
 
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
+from quickscale_cli.commands._steps_docker import (
+    _run_docker_startup_step as _run_docker_startup_step,
+    _run_migration_step as _run_migration_step,
+)
 
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._apply_lock as _apply_lock
@@ -463,96 +467,6 @@ def _run_dependency_setup_step(
         checkpoint_step(_apply.APPLY_STEPS[9])  # step 10
 
 
-def _run_docker_startup_step(
-    ctx: ApplyContext,
-    *,
-    post_embed_state: Any,
-    checkpoint_tree_id: Any,
-    should_auto_start_docker: bool,
-    verbose_docker: bool,
-    should_run: Callable[[int], bool],
-    checkpoint_step: Callable[..., None],
-    non_interactive: bool = False,
-) -> bool | None:
-    """Run step 12: optional Docker startup; return whether Docker started."""
-    docker_started: bool | None = None
-    if should_run(12):
-        if should_auto_start_docker:
-            preflight = _runtime.StaleVolumePreflight(True)
-            if _runtime._should_check_stale_volumes(ctx):
-                preflight = _runtime._preflight_stale_docker_volumes(
-                    ctx.output_path,
-                    non_interactive=non_interactive,
-                )
-                if not preflight.safe:
-                    _finalize._abort_after_post_embed_failure(
-                        ctx,
-                        checkpoint_tree_id=checkpoint_tree_id,
-                        failed_step=_FAILED_STEP["docker startup"],
-                        reason=(
-                            "Leftover Docker volumes from an earlier project of "
-                            "the same name would corrupt this project's migration "
-                            "history."
-                        ),
-                    )
-            if preflight.identity is not None:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
-                    compose_identity=preflight.identity,
-                    compose_fingerprint=preflight.fingerprint,
-                    compose_environment=preflight.environment,
-                )
-            else:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
-                )
-            if not docker_started:
-                _finalize._abort_after_post_embed_failure(
-                    ctx,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    failed_step=_FAILED_STEP["docker startup"],
-                    reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
-                )
-        checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
-    return docker_started
-
-
-def _run_migration_step(
-    ctx: ApplyContext,
-    *,
-    post_embed_state: Any,
-    checkpoint_tree_id: Any,
-    should_auto_start_docker: bool,
-    docker_started: bool | None,
-    should_run_local_migrations: bool,
-    should_run: Callable[[int], bool],
-    checkpoint_step: Callable[..., None],
-) -> None:
-    """Run step 13: database migrations in Docker or locally."""
-    if should_run(13):
-        if should_auto_start_docker and docker_started:
-            if not _runtime._run_migrations_in_docker(ctx.output_path):
-                _finalize._abort_after_post_embed_failure(
-                    ctx,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    failed_step=_FAILED_STEP["database migrations"],
-                    reason="Migrations failed inside Docker backend container. Run 'quickscale logs backend' for details.",
-                )
-        elif should_run_local_migrations:
-            if not _runtime._run_local_migrations(ctx.output_path):
-                _finalize._abort_after_post_embed_failure(
-                    ctx,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    failed_step=_FAILED_STEP["database migrations"],
-                    reason="Local database migrations failed. Run 'poetry run python manage.py migrate' manually for details.",
-                )
-        checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
-
-
 def _run_final_apply_steps(
     ctx: ApplyContext,
     *,
@@ -764,7 +678,7 @@ def _execute_apply_steps_locked(
     _run_mutable_config_step(
         ctx, should_run=_should_run, checkpoint_step=_checkpoint_step
     )
-    docker_started = _run_docker_startup_step(
+    docker_started, docker_preflight = _run_docker_startup_step(
         ctx,
         post_embed_state=post_embed_state,
         checkpoint_tree_id=checkpoint_tree_id,
@@ -783,6 +697,7 @@ def _execute_apply_steps_locked(
         should_run_local_migrations=should_run_local_migrations,
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
+        compose_preflight=docker_preflight,
     )
     _run_final_apply_steps(
         ctx,
