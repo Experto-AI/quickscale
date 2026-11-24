@@ -163,7 +163,7 @@ def parse_index_releases(
             elif not filename.endswith(".whl"):
                 problems.append(f"{filename}: not a wheel or sdist")
                 continue
-            if _candidate_version(filename, distribution) != version:
+            if candidate_version(filename, distribution) != version:
                 problems.append(f"{filename}: version does not match {distribution}=={version}")
                 continue
             if filename in conflicts:
@@ -289,7 +289,7 @@ def load_candidate_manifest(
         ) from error
 
 
-def _candidate_distribution(filename: str, distributions: tuple[str, ...]) -> str | None:
+def candidate_distribution(filename: str, distributions: tuple[str, ...]) -> str | None:
     """Return the release distribution a candidate filename belongs to."""
     lowered = filename.lower()
     for distribution in distributions:
@@ -299,7 +299,7 @@ def _candidate_distribution(filename: str, distributions: tuple[str, ...]) -> st
     return None
 
 
-def _candidate_version(filename: str, distribution: str) -> str:
+def candidate_version(filename: str, distribution: str) -> str:
     """Return the version encoded in a candidate wheel or sdist filename."""
     prefix = distribution.lower().replace("-", "_") + "-"
     remainder = filename.lower()[len(prefix) :]
@@ -346,13 +346,13 @@ def _candidate_failures(
     present = {distribution: {"wheel": 0, "sdist": 0} for distribution in distributions}
 
     for entry in entries:
-        owner = _candidate_distribution(entry.name, distributions)
+        owner = candidate_distribution(entry.name, distributions)
         if owner is None:
             print(f"  MISMATCH {entry.name}: names no release distribution")
             failures.append(f"{entry.name}: names no release distribution")
             terminal = True
             continue
-        file_version = _candidate_version(entry.name, owner)
+        file_version = candidate_version(entry.name, owner)
         if file_version != version:
             print(f"  MISMATCH {entry.name}: file version {file_version} != released {version}")
             failures.append(f"{entry.name}: file version {file_version} != released {version}")

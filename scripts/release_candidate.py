@@ -243,7 +243,7 @@ def _sums_text(entries: list[CandidateFile]) -> str:
     return "".join(f"{entry.sha256}  {entry.name}\n" for entry in entries)
 
 
-def _write_json(path: Path, payload: dict[str, Any]) -> None:
+def write_json(path: Path, payload: dict[str, Any]) -> None:
     """Write *payload* as stable JSON, replacing *path* atomically."""
     _write_text(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
@@ -519,7 +519,7 @@ def write_manifest(
     if violations:
         return violations
     files = _ordered_candidate_files(repo_root, inventory)
-    _write_json(manifest_path, _manifest_payload(expected_version, files))
+    write_json(manifest_path, _manifest_payload(expected_version, files))
     violations = verify_manifest(repo_root, dist_dir, manifest_path, expected_version)
     if violations:
         manifest_path.unlink(missing_ok=True)

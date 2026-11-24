@@ -22,7 +22,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [module-extension.md](technical/module-extension.md) **A**: module extension contract and authoring checklist
 - [generated_file_ownership.md](technical/generated_file_ownership.md) **A**: website-migration generated-file ownership rules and inventory
 - [migration_upgrade_path.md](technical/migration_upgrade_path.md) **A**: website-migration two-stage upgrade path, boundary rule, revocation triggers
-- [publish_procedure.md](technical/publish_procedure.md) **A**: pre-publish gate, release phases, release-note format
+- [publish_procedure.md](technical/publish_procedure.md) **A**: pre-publish gate, release phases, release-note format, closeout attestation
 - [plan-apply-system.md](technical/plan-apply-system.md): plan/apply schemas and execution order
 - [frontend.md](technical/frontend.md): Django/React seam, URL ownership, static pipeline
 - [organizations.md](technical/organizations.md): multi-tenant orgs model
