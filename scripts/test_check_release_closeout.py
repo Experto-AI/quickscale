@@ -19,6 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _release_closeout_evidence as evidence
 import check_release_closeout as closeout
 import pytest
 from test_check_release_published import (
@@ -211,6 +212,95 @@ def test_passing_closeout_records_the_full_evidence(tmp_path: Path) -> None:
     assert document["failures"] == []
 
 
+@pytest.mark.parametrize("target", ["manifest", "companion", "install_evidence", "index_fixture"])
+def test_output_cannot_overlap_closeout_inputs(tmp_path: Path, target: str) -> None:
+    repo, manifest, evidence, fixture, _output = _passing_setup(tmp_path)
+    destinations = {
+        "manifest": manifest,
+        "companion": manifest.with_name("release-candidate.sha256"),
+        "install_evidence": evidence,
+        "index_fixture": fixture,
+    }
+    destination = destinations[target]
+    before = {path: path.read_bytes() for path in destinations.values()}
+
+    status = closeout.main(_arguments(repo, manifest, evidence, fixture, destination))
+
+    assert status == 2
+    for path, content in before.items():
+        assert path.read_bytes() == content
+
+
+def test_output_beside_the_manifest_is_allowed(tmp_path: Path) -> None:
+    repo, manifest, evidence, fixture, _output = _passing_setup(tmp_path)
+    output = manifest.parent / "release-closeout.json"
+
+    status = closeout.main(_arguments(repo, manifest, evidence, fixture, output))
+
+    assert status == 0
+    assert _read(output)["result"] == "passed"
+
+
+def test_output_inside_the_candidate_dist_dir_is_an_input_error(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = _candidate_fixture(tmp_path)
+    manifest = _write_candidate(repo)
+    fixture = _write_index(repo, _manifest_indexes(repo, manifest))
+    output = repo / "dist" / "closeout.json"
+
+    def _unexpected() -> None:
+        raise AssertionError("the output guard must run before the smoke preflight")
+
+    monkeypatch.setattr(closeout, "_ensure_smoke_interpreter", _unexpected)
+
+    status = closeout.main(
+        [
+            "--repo-root",
+            str(repo),
+            "--manifest",
+            str(manifest),
+            "--dist-dir",
+            str(repo / "dist"),
+            "--index-fixture",
+            str(fixture),
+            "--output",
+            str(output),
+            "--source-revision",
+            "b" * 40,
+        ]
+    )
+
+    assert status == 2
+    assert not output.exists()
+    assert "verified candidate directory" in capsys.readouterr().err
+
+
+def test_manifest_without_a_filename_is_an_input_error(tmp_path: Path, capsys) -> None:
+    repo, _manifest, evidence, fixture, output = _passing_setup(tmp_path)
+
+    status = closeout.main(
+        [
+            "--repo-root",
+            str(repo),
+            "--manifest",
+            "/",
+            "--install-evidence",
+            str(evidence),
+            "--index-fixture",
+            str(fixture),
+            "--output",
+            str(output),
+            "--source-revision",
+            "a" * 40,
+        ]
+    )
+
+    assert status == 2
+    assert not output.exists()
+    assert "no filename" in capsys.readouterr().err
+
+
 def test_missing_file_on_testpypi_blocks_closeout(tmp_path: Path) -> None:
     repo, manifest, evidence, _, output = _passing_setup(tmp_path)
     indexes = _matching_indexes()
@@ -296,7 +386,7 @@ def test_unavailable_index_returns_incomplete(tmp_path: Path, monkeypatch) -> No
         )
 
     monkeypatch.setattr(closeout.published, "fetch_index_payload", _unavailable)
-    monkeypatch.setattr(closeout.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(evidence.time, "sleep", lambda _seconds: None)
 
     status = closeout.main(
         _live_dist_arguments(repo, manifest, output, "--retries", "1", "--retry-delay", "0")
@@ -620,6 +710,66 @@ def test_live_closeout_rejects_a_dirty_checkout(tmp_path: Path, monkeypatch, cap
     assert "uncommitted changes" in capsys.readouterr().err
 
 
+def test_live_output_inside_the_tagged_checkout_is_an_input_error(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo, manifest, _output = _live_setup(tmp_path, monkeypatch)
+    _commit_and_tag(repo, CANDIDATE_VERSION)
+    version_file = repo / "VERSION"
+    before = version_file.read_bytes()
+
+    def _unexpected() -> None:
+        raise AssertionError("the output guard must run before the smoke preflight")
+
+    monkeypatch.setattr(closeout, "_ensure_smoke_interpreter", _unexpected)
+
+    status = closeout.main(_live_dist_arguments(repo, manifest, version_file))
+
+    assert status == 2
+    assert version_file.read_bytes() == before
+    assert "outside the tagged checkout" in capsys.readouterr().err
+
+
+def test_transient_index_failure_recovers_on_retry(tmp_path: Path, monkeypatch) -> None:
+    repo, manifest, install_evidence, fixture, output = _passing_setup(tmp_path)
+    real_fetch = evidence._fetch
+    attempts = 0
+    delays: list[float] = []
+
+    def _flaky(distribution: str, index_url: str, fixture_data: dict | None) -> dict:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= len(DISTRIBUTIONS) * 2:
+            raise closeout.published.IndexUnavailableError("HTTP 503")
+        return real_fetch(distribution, index_url, fixture_data)
+
+    monkeypatch.setattr(evidence, "_fetch", _flaky)
+    monkeypatch.setattr(evidence.time, "sleep", delays.append)
+
+    status = closeout.main(
+        _arguments(
+            repo,
+            manifest,
+            install_evidence,
+            fixture,
+            output,
+            "--retries",
+            "1",
+            "--retry-delay",
+            "0",
+        )
+    )
+
+    assert status == 0
+    assert attempts == len(DISTRIBUTIONS) * 4
+    assert delays == [0.0]
+    document = _read(output)
+    assert document["result"] == "passed"
+    for index in document["indexes"]:
+        for distribution in DISTRIBUTIONS:
+            assert index["distributions"][distribution]["result"] == "matched"
+
+
 def test_malformed_index_payload_returns_incomplete(tmp_path: Path) -> None:
     repo, manifest, evidence, _, output = _passing_setup(tmp_path)
     indexes = _matching_indexes()
@@ -865,6 +1015,13 @@ def test_smoke_interpreter_preflight_rejects_missing_backends(monkeypatch) -> No
     monkeypatch.setattr(closeout.subprocess, "run", _failed)
 
     with pytest.raises(closeout.CloseoutError, match="packaging and poetry-core"):
+        closeout._ensure_smoke_interpreter()
+
+
+def test_smoke_interpreter_rejects_a_whitespace_path(monkeypatch) -> None:
+    monkeypatch.setattr(closeout.sys, "executable", "/tmp/release checkout/python")
+
+    with pytest.raises(closeout.CloseoutError, match="without whitespace"):
         closeout._ensure_smoke_interpreter()
 
 

@@ -21,8 +21,10 @@ run requires the checked-out revision to be tagged with the release version on
 a clean tree and refuses ``--source-revision`` when it differs from ``HEAD``.
 Fixtures map index URLs to distribution payloads; recorded evidence is
 accepted only with ``--index-fixture``.  The smoke interpreter must import
-``packaging`` and ``poetry-core``.  The candidate directory must stay immutable
-while the check runs.
+``packaging`` and ``poetry-core`` and its absolute path must contain no
+whitespace.  The candidate directory must stay immutable while the check runs,
+and the attestation cannot replace a checked input, enter the verified
+distribution directory or, on a live run, land inside the tagged checkout.
 
 Exit codes:
     0 — every checked index carries exactly the candidate's files
@@ -34,22 +36,25 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
-import time
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import check_release_published as published
-
-if TYPE_CHECKING:
-    import release_candidate
+from _release_closeout_evidence import (
+    Candidate,
+    CandidateMismatchError,
+    CloseoutError,
+    IndexResult,
+    _check_indexes_with_retries,
+    _load_candidate,
+    _outcome,
+    _release_candidate,
+)
 
 TESTPYPI_INDEX = "https://test.pypi.org/pypi"
 PYPI_INDEX = "https://pypi.org/pypi"
@@ -60,154 +65,15 @@ INSTALL_EVIDENCE_SCHEMA_VERSION = 1
 SMOKE_TIMEOUT_SECONDS = 1800
 MAX_RETRY_DELAY = 86400
 OUTPUT_TAIL_LINES = 20
-_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
-
-
-class CloseoutError(Exception):
-    """The closeout check cannot be completed from the supplied inputs."""
-
-
-class CandidateMismatchError(CloseoutError):
-    """A readable candidate companion disagrees with the verified manifest."""
-
-
-@dataclass(frozen=True)
-class Candidate:
-    """The verified candidate manifest a closeout attests."""
-
-    version: str
-    entries: list[release_candidate.CandidateFile]
-    distributions: tuple[str, ...]
-    expected: dict[str, dict[str, str]]
-    manifest_name: str
-    manifest_sha256: str
-
-    def document(self) -> dict[str, Any]:
-        """Return the candidate section of the attestation."""
-        files = [
-            {
-                "name": entry.name,
-                "sha256": entry.sha256,
-                "size": entry.size,
-                "distribution": published.candidate_distribution(entry.name, self.distributions),
-                "kind": "wheel" if entry.name.endswith(".whl") else "sdist",
-            }
-            for entry in self.entries
-        ]
-        return {
-            "manifest": self.manifest_name,
-            "version": self.version,
-            "manifest_sha256": self.manifest_sha256,
-            "files": files,
-        }
-
-
-@dataclass
-class IndexResult:
-    """One index's observations and the failures they imply."""
-
-    name: str
-    url: str
-    checked: bool
-    evidence: str
-    distributions: dict[str, dict[str, Any]] = field(default_factory=dict)
-    failures: list[str] = field(default_factory=list)
-    retryable: bool = False
-    incomplete: bool = False
-    terminal: bool = False
-    hard_error: bool = False
-    confirmed: bool = False
-
-    def document(self) -> dict[str, Any]:
-        """Return the index section of the attestation."""
-        payload: dict[str, Any] = {
-            "name": self.name,
-            "url": self.url,
-            "checked": self.checked,
-            "evidence": self.evidence,
-            "distributions": self.distributions,
-        }
-        if not self.checked:
-            payload["reason"] = "production-only publication"
-        return payload
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _write_document(path: Path, document: dict[str, Any]) -> None:
     """Write the attestation as stable JSON, replacing *path* atomically."""
     _release_candidate().write_json(path, document)
-
-
-def _release_candidate() -> Any:
-    try:
-        import release_candidate
-    except ImportError as error:
-        raise CloseoutError(
-            "Reading a release-candidate manifest requires the 'packaging' and "
-            "'poetry-core' dependencies; install them or run through the project "
-            "environment"
-        ) from error
-    return release_candidate
-
-
-def _load_candidate(manifest_path: Path, repo_root: Path) -> Candidate:
-    """Validate the manifest and map every entry to its release distribution."""
-    version, entries = published.load_candidate_manifest(manifest_path)
-    try:
-        released = published.read_version(repo_root)
-    except UnicodeDecodeError as error:
-        raise CloseoutError(f"checkout VERSION is not readable: {error}") from error
-    if not _VERSION_RE.fullmatch(version) or not _VERSION_RE.fullmatch(released):
-        raise CloseoutError(f"version is not valid: {version!r}, {released!r}")
-    if version != released:
-        raise CandidateMismatchError(f"manifest version {version} != VERSION {released}")
-    module = _release_candidate()
-    try:
-        companion_violations = module.verify_sums_file(manifest_path)
-    except module.InspectionError as error:
-        raise CloseoutError(f"candidate checksum companion cannot be read: {error}") from error
-    if companion_violations:
-        joined = "; ".join(companion_violations)
-        if all(" digest " in item and "!= manifest" in item for item in companion_violations):
-            raise CandidateMismatchError(f"checksum companion disagrees: {joined}")
-        raise CloseoutError(f"checksum companion is invalid: {joined}")
-    distributions = published.release_distributions(repo_root)
-    expected: dict[str, dict[str, str]] = {distribution: {} for distribution in distributions}
-    for entry in entries:
-        owner = published.candidate_distribution(entry.name, distributions)
-        if owner is None:
-            raise CloseoutError(f"{entry.name} names no release distribution")
-        file_version = published.candidate_version(entry.name, owner)
-        if file_version != version:
-            raise CloseoutError(f"{entry.name}: file version {file_version} != released {version}")
-        expected[owner][entry.name] = entry.sha256
-    for distribution in distributions:
-        for suffix, label in ((".whl", "wheel"), (".tar.gz", "sdist")):
-            matches = [name for name in expected[distribution] if name.endswith(suffix)]
-            if len(matches) != 1:
-                raise CloseoutError(
-                    f"candidate manifest has {len(matches)} {label} entries for "
-                    f"{distribution}; exactly one is required"
-                )
-    return Candidate(
-        version=version,
-        entries=entries,
-        distributions=distributions,
-        expected=expected,
-        manifest_name=manifest_path.name,
-        manifest_sha256=_sha256(manifest_path),
-    )
 
 
 def _install_document(
@@ -256,6 +122,11 @@ def _failed_install(
 
 
 def _ensure_smoke_interpreter() -> None:
+    if any(character.isspace() for character in sys.executable):
+        raise CloseoutError(
+            "the installed-artifact smoke requires a Python path without whitespace: "
+            f"{sys.executable}"
+        )
     try:
         completed = subprocess.run(
             [sys.executable, "-c", "import packaging, poetry.core"],
@@ -486,117 +357,6 @@ def load_index_fixture(path: Path) -> dict[str, dict[str, Any]]:
     return document
 
 
-def _fetch(
-    distribution: str,
-    index_url: str,
-    fixture: dict[str, dict[str, Any]] | None,
-) -> dict[str, Any]:
-    if fixture is None:
-        return published.fetch_index_payload(distribution, index_url)
-    missing = object()
-    payload = fixture.get(index_url, {}).get(distribution, missing)
-    if payload is missing:
-        raise CloseoutError(f"index fixture has no payload for {distribution} at {index_url}")
-    if not isinstance(payload, dict):
-        raise published.CheckError(f"Unexpected index payload for {distribution}")
-    return payload
-
-
-def check_index(
-    name: str,
-    url: str,
-    candidate: Candidate,
-    fixture: dict[str, dict[str, Any]] | None,
-) -> IndexResult:
-    """Compare one index's released version with the verified candidate."""
-    result = IndexResult(
-        name=name,
-        url=url,
-        checked=True,
-        evidence="fixture" if fixture is not None else "live",
-    )
-    for distribution in candidate.distributions:
-        expected_files = candidate.expected[distribution]
-        try:
-            payload = _fetch(distribution, url, fixture)
-        except published.IndexUnavailableError as error:
-            result.failures.append(str(error))
-            result.retryable = True
-            result.incomplete = True
-            result.distributions[distribution] = {
-                "version": candidate.version,
-                "expected": expected_files,
-                "observed": {},
-                "result": "unavailable",
-                "error": str(error),
-            }
-            continue
-        except published.CheckError as error:
-            result.failures.append(str(error))
-            result.hard_error = True
-            result.incomplete = True
-            result.distributions[distribution] = {
-                "version": candidate.version,
-                "expected": expected_files,
-                "observed": {},
-                "result": "unreadable",
-                "error": str(error),
-            }
-            continue
-
-        parsed, problems = published.parse_index_releases(distribution, payload)
-        if problems:
-            result.failures.extend(problems)
-            result.hard_error = True
-            result.incomplete = True
-        observed = parsed.get(candidate.version, {})
-        status = "unreadable" if problems else "matched"
-        if not problems and not observed:
-            status = "missing"
-            result.failures.append(f"{distribution}=={candidate.version} is not indexed on {name}")
-            result.retryable = True
-            result.confirmed = True
-        else:
-            for filename, digest in sorted(expected_files.items()):
-                if filename not in observed:
-                    if problems:
-                        continue
-                    if status != "mismatched":
-                        status = "missing"
-                    result.failures.append(
-                        f"{filename} is not indexed for {distribution}=={candidate.version} "
-                        f"on {name}"
-                    )
-                    result.retryable = True
-                    result.confirmed = True
-                elif observed[filename] != digest:
-                    status = "mismatched"
-                    result.failures.append(
-                        f"{filename}: {name} SHA-256 {observed[filename]} != candidate {digest}"
-                    )
-                    result.terminal = True
-                    result.confirmed = True
-            for filename in sorted(set(observed) - set(expected_files)):
-                status = "mismatched"
-                result.failures.append(
-                    f"{filename} is indexed for {distribution}=={candidate.version} on "
-                    f"{name} but is not in the candidate"
-                )
-                result.terminal = True
-                result.confirmed = True
-        result.distributions[distribution] = {
-            "version": candidate.version,
-            "expected": dict(sorted(expected_files.items())),
-            "observed": dict(sorted(observed.items())),
-            "result": status,
-        }
-        if problems:
-            result.distributions[distribution]["error"] = "; ".join(problems)
-    if result.terminal or result.hard_error:
-        result.retryable = False
-    return result
-
-
 def _report(failures: list[str]) -> None:
     print("\nRelease closeout check FAILED:")
     for failure in failures:
@@ -642,32 +402,6 @@ def _base_document(
     }
 
 
-def _check_indexes_with_retries(
-    index_specs: tuple[tuple[str, str], ...],
-    candidate: Candidate,
-    fixture: dict[str, dict[str, Any]] | None,
-    retries: int,
-    retry_delay: float,
-) -> list[IndexResult]:
-    """Check the requested indexes, retrying expected index lag."""
-    results: list[IndexResult] = []
-    for attempt in range(retries + 1):
-        results = [check_index(name, url, candidate, fixture) for name, url in index_specs]
-        failures = [failure for result in results for failure in result.failures]
-        if not failures:
-            break
-        retryable = any(result.retryable for result in results)
-        terminal = any(result.terminal or result.hard_error for result in results)
-        if terminal or not retryable or attempt == retries:
-            break
-        print(
-            f"\nIndex may not have caught up yet; retrying in "
-            f"{retry_delay:.0f}s ({attempt + 1}/{retries})\n"
-        )
-        time.sleep(retry_delay)
-    return results
-
-
 def _complete_indexes(results: list[IndexResult]) -> None:
     """Record an index this run did not check, such as TestPyPI in production-only mode."""
     for name, url in NORMAL_INDEXES:
@@ -675,16 +409,44 @@ def _complete_indexes(results: list[IndexResult]) -> None:
             results.append(IndexResult(name=name, url=url, checked=False, evidence="none"))
 
 
-def _outcome(results: list[IndexResult]) -> tuple[str, list[str]]:
-    """Return the attestation result and its failures."""
-    failures = [failure for result in results for failure in result.failures]
-    if not failures:
-        return "passed", []
-    if any(result.confirmed for result in results if result.checked):
-        return "failed", failures
-    if any(result.incomplete or result.hard_error for result in results if result.checked):
-        return "incomplete", failures
-    return "failed", failures
+def _validate_output_path(
+    output: Path,
+    manifest_path: Path,
+    install_evidence: Path | None,
+    fixture_path: Path | None,
+    dist_dir: Path | None,
+    repo_root: Path,
+    *,
+    live: bool,
+) -> None:
+    """Refuse an attestation path that would replace or enter a checked input."""
+    module = _release_candidate()
+    try:
+        companion = manifest_path.with_name(module.SUMS_NAME)
+    except ValueError as error:
+        raise CloseoutError(f"candidate manifest path has no filename: {manifest_path}") from error
+    protected = [
+        ("candidate manifest", manifest_path),
+        ("candidate checksum companion", companion),
+    ]
+    if install_evidence is not None:
+        protected.append(("install evidence", install_evidence))
+    if fixture_path is not None:
+        protected.append(("index fixture", fixture_path))
+    destination = output.resolve()
+    for label, path in protected:
+        if destination == path.resolve():
+            raise CloseoutError(f"--output must not replace the {label}: {destination}")
+    if dist_dir is not None:
+        candidate_dir = dist_dir.resolve()
+        if destination == candidate_dir or candidate_dir in destination.parents:
+            raise CloseoutError(
+                f"--output must stay outside the verified candidate directory: {candidate_dir}"
+            )
+    if live:
+        checkout = repo_root.resolve()
+        if destination == checkout or checkout in destination.parents:
+            raise CloseoutError(f"--output must stay outside the tagged checkout: {checkout}")
 
 
 def run_closeout(
@@ -701,8 +463,17 @@ def run_closeout(
     retry_delay: float,
 ) -> int:
     """Run the closeout check and write its attestation document."""
-    candidate = _load_candidate(manifest_path, repo_root)
     dry_run = fixture_path is not None
+    _validate_output_path(
+        output,
+        manifest_path,
+        install_evidence,
+        fixture_path,
+        dist_dir,
+        repo_root,
+        live=not dry_run,
+    )
+    candidate = _load_candidate(manifest_path, repo_root)
     source = _source_document(
         repo_root, source_revision, version=candidate.version, dry_run=dry_run
     )

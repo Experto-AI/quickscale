@@ -808,6 +808,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     job confirms every candidate filename and SHA-256 there; a failed staging upload, a changed
     file or missing index evidence stops the promotion, while manual production-only publication
     keeps its exact-file check and operator approval.
+  - **Release closeout verifies the published bytes.** Phase 7 runs
+    `scripts/check_release_closeout.py`, which re-verifies the candidate and its checksum companion,
+    re-runs the installed-artifact smoke on the exact wheels, and requires each release
+    distribution's TestPyPI and PyPI entries to carry exactly the candidate's filenames, versions
+    and SHA-256; it records the source revision, manifest, install result and each index's
+    filenames, versions and digests in one document.
   - **Release-candidate package and generated-install coverage is recorded against the shared
     manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
     the core wheel's bundled module manifests are checked, and audit coverage records the lockstep

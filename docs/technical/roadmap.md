@@ -192,8 +192,7 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA577 | Attest exact release bytes at closeout | 2 | — | Required |
-| SA397 | Release v0.90 | 1 | SA396, SA577 | Required |
+| SA397 | Release v0.90 | 1 | SA396 | Required |
 | SA475 | Backups help witness for the historical contract | 3 | SA476, QST4 | Optional |
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
@@ -278,14 +277,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA506 → QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA516 → SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
-Track 2: — ► SA577 → QST4 … QST8 ► SA490 → SA548 … SA536
+Track 2: — ► QST4 → QST5 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
 Next ready work: none ready
@@ -294,7 +293,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: resume note 7d418e599 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 2 | QST4 | in progress in `quickscale-wt-track2` (SA577) | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
@@ -317,7 +316,7 @@ the integrated candidate. Site migrations stay serial.
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511 uses stable stage IDs and observes durable prerequisites before claiming progress. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA506 puts deployment behind the project lock and a settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
-| `independently-rebuilt-release-candidates` · Release artifacts | SA547 gates promotion on the exact bundle's install proof and TestPyPI verification, and SA577 carries that evidence to closeout. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA547 gates promotion on the exact bundle's install proof and TestPyPI verification, and the closeout check re-attests the released bytes on the tag. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -588,10 +587,11 @@ deletion is operator-gated.
   `main` into `v91`, run its task-tier checks and make it the integration branch for remaining
   post-release work. Tag push and PyPI upload are operator-gated.
   **Files:** CHANGELOG, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
-  passes installed and generated behavior, the normal promotion verifies TestPyPI, and SA577’s
-  closeout matches every expected release file against PyPI.
-  **Dependencies:** SA396, SA577. **Sizing:** release mechanics only. **Gate:** release tier.
-  why → finish-line goal 2
+  passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
+  live closeout matches every expected release file on both indexes (PyPI alone only on the
+  documented production-only route).
+  **Dependencies:** SA396. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Module service, model behavior and convention gates
 
@@ -599,22 +599,7 @@ deletion is operator-gated.
 
 - [x] **SA547 — Require TestPyPI verification before normal PyPI promotion. Tier 2-full, Track 2.**
 
-- [ ] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
-  Before publication. **Ownership** release checklist and synthetic closeout evidence. **Scope and
-  acceptance** Dry-run the closeout against fixture index responses. Record the release source
-  revision, candidate manifest, install result and each index’s observed filename, version and
-  digest. A missing or mismatched distribution prevents closeout. SA397 runs the same check on
-  the actual tag and published files. Keep existing approval gates.
-  **Progress** Checkpoint `7d418e599` on `wt-track2`, not merged, green: 44 closeout tests; the
-  scripts suite has 2 pre-existing module-convention failures. The closeout check, tests, Phase 7
-  step and audit reconciliation are in the checkpoint.
-  **Closure criteria** (1) The next clean review of `deff81112..HEAD`, checkpoint included,
-  confirms the 0–86400 `--retry-delay` bound (tests for nan, inf and 1e20) and the whole delta.
-  (2) The task-tier gate is green apart from the recorded pre-existing reds. (3) The delta merges
-  back to `v90`.
-  **Resume** Read `git log -1 7d418e599` first. The next delivery reviews `deff81112..HEAD` as
-  one delta, checkpoint included.
-  **Audit** `independently-rebuilt-release-candidates`. **Dependencies** —.
+- [x] **SA577 — Attest exact release bytes at closeout. Tier 2-full, Track 2.**
 
 #### Post-release audit work
 

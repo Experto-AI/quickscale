@@ -596,10 +596,15 @@ defect costs a new version.
       records the release source revision, the candidate manifest, the install result and each
       index's observed filename, version and SHA-256. A missing, changed or additional file blocks
       closeout. Attach `release-closeout.json` to the release PR. The check re-runs the
-      installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core`; the
-      hosted candidate-smoke job installs both. In a fresh project environment install them first:
-      `poetry run pip install packaging poetry-core`. Use the immutable candidate artifact from the
-      publish run; do not rebuild or edit it while the check runs.
+      installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core` and
+      whose path must contain no whitespace; the hosted candidate-smoke job installs both. In a
+      fresh project environment install them first:
+      `poetry run pip install packaging poetry-core`. Name `--output` outside the candidate's
+      `dist/` and, for a live run, outside the tagged checkout, distinct from its manifest,
+      checksum companion and evidence inputs. Use the immutable candidate artifact from the
+      publish run; do not rebuild or edit it while the check runs. A manual
+      `publish.sh prod|full` run reuses the manifest, checksum companion and distribution
+      directory that run produced or was supplied; retain that exact set and do not rebuild it.
       `--index-fixture <file>` replaces only the index reads with fixture payloads, and
       `--install-evidence <file>` consumes a recorded result for the same manifest; together they
       form an offline rehearsal whose `"mode": "dry-run"` record is not release evidence. A live
