@@ -286,7 +286,7 @@ Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► QST4 → QST5 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA499 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST4 (Track 2)
+Next ready work: QST4 (Track 2), SA499 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -294,7 +294,7 @@ Next ready work: QST4 (Track 2)
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
 | 2 | QST4 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` (SA510) | yes | task tier | after review, serialized queue | — |
+| 4 | SA499 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
