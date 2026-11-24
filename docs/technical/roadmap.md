@@ -721,6 +721,14 @@ SA476 starts or wait for SA397.
   `quickscale_core/src/quickscale_core/data/project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
   prose; no behavior change. **Dependencies** —. **Gate** Task tier plus the generated-project lane
   and the vintage gate.
+  **Progress** Delivered the non-emitted theme README cleanup. The emitted starter README, Vite
+  config and public-page browser check, the contract header comments and the `sa473` adoption
+  prose remain: the vintage gate requires a fresh adoption step for an emitted-template change,
+  and a new step makes a plain `quickscale deploy railway` refuse on an otherwise fully adopted
+  project, which the no-behavior-change acceptance forbids.
+  **Closure criteria** (1) Decide whether a comment-only emitted change may add that deployment
+  adoption prerequisite; with the decision, clean the remaining surfaces. (2) Recheck the manifest
+  fixture and the delivered Track 3 files at the next attempt.
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   **Scope** Comments and docstrings under `quickscale_*/src` (about 210 references), outside QST4's
