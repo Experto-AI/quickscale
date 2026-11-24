@@ -147,7 +147,7 @@ poetry run quickscale ps
 # OR use native Python (skip Docker):
 poetry run quickscale apply --no-docker
 poetry install
-poetry run python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run pytest
 
 # Expected: 5/5 tests passing

@@ -180,8 +180,7 @@ operation or failed release proof that requires early delivery.
 | SA499 | Make website-migration verification own its Compose project | 4 | — | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA510 | Make desired config writes atomic | 4 | — | Required |
-| SA516 | Use the shared schema authority in native development | 3 | — | Required |
-| SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | SA516 | Required |
+| SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | — | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512, SA510 | Required |
 | QST10 | Inventory both sites' migration shapes | 1 | — | Required |
@@ -212,7 +211,7 @@ operation or failed release proof that requires early delivery.
 | SA549 | Derive the generated core floor from the released version | 1 | — | Optional |
 | SA550 | Make documented extension registration idempotent | 1 | — | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | — | Optional |
-| SA558 | Normalize child failures and preserve their diagnostics | 4 | SA516 | Optional |
+| SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA560 | Describe the shipped starter and migration boundaries | 1 | — | Optional |
 | SA561 | Print the selected desired config in plan guidance | 4 | SA510 | Optional |
@@ -279,26 +278,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA506 → QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | SA577 → QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA516 → SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA510 → SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► SA577 → QST4 … QST8 ► SA490 → SA548 … SA536
-Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
+Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: SA516 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA506 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | SA577 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA516 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA510 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
+| 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
+| 2 | SA577 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (SA516) | yes | task tier | after review, serialized queue | — |
+| 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 delivers SA506
+The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers SA506
 and the QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the
@@ -770,12 +769,7 @@ SA476 starts or wait for SA397.
 
 - [x] **SA509 — Resolve effective Compose service and namespace once. Tier 2-full, Track 3.**
 
-- [ ] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
-  Before migration. **Ownership** `quickscale_cli/src/quickscale_cli/commands/development_commands.py` and native command examples. **Scope
-  and acceptance** Route native migrate and cache bootstrap through the existing privileged-command
-  contract with separate serving credentials. Cover failure and ordinary serving; align maintained
-  examples.
-  **Audit** T `cli-local-schema-migration-role`. **Dependencies** —.
+- [x] **SA516 — Use the shared schema authority in native development. Tier 2-full, Track 3.**
 
 - [ ] **SA511 — Make Docker checkpoints prove prerequisites and migration. Tier 2-full, Track 3.**
   Before migration. **Ownership** apply step registry, CLI Docker stages and resume checkpoints.
@@ -785,7 +779,7 @@ SA476 starts or wait for SA397.
   actual migration state and run pending work only after proving the same target. If target identity
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** SA516.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** —.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer. **Scope and
@@ -1010,7 +1004,7 @@ SA476 starts or wait for SA397.
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA516.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** —.
 
 - [ ] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
   After release. **Plan first.** **Ownership** the `_generation_*` publication, rollback and stale

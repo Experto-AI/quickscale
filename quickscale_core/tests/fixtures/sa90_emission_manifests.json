@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
+      "native-schema-authority": "Regenerated 2026-11-24 \u2014 the generated README's local setup, Docker-exec and database-management schema examples select the one-shot privileged command mode and clear the restricted runtime URL while its native-serving guidance keeps the runtime role, the .env.example runtime-role guidance requires the restricted role for orgs serving and reserves the non-serving development allowance, and the production settings point to the privileged manual cache-table command documented in OPERATIONS.md. 4 fixture hashes updated per variant: .env.example, OPERATIONS.md, README.md and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-landing-metadata-classification": "Regenerated 2026-11-23 \u2014 the generated shell classifies each page's metadata through the kit's {% qs_page_metadata %} policy: the starter landing page is public with a build_seo object, the profile and settings pages are explicitly noindex, and a page with neither a public classification nor a usable seo object renders noindex instead of an indexable title-only document while a non-empty seo object without a classification keeps its own public metadata; the generated example test asserts the landing metadata, the noindex app pages, and the actual landing route rejection when its SEO construction is suppressed. 3 fixture hashes updated per variant: templates/base.html, testproject/views.py, tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-account-links-by-route": "Regenerated 2026-11-23 \u2014 the starter Profile resolves its six account links by their named routes through the runtime resolver, so a project without the Auth module emits no account cards and the template carries no /accounts/ path literal; the generated context processor docstring names the auth links. 2 fixture hashes updated per variant: templates/profile.html and testproject/context_processors.py. All unrelated paths, hashes, and modes remain authoritative.",
       "media-csp-origin": "Regenerated 2026-11-23 \u2014 the generated base settings derive the enforcing image policy's cross-origin sources from the neutral PUBLIC_MEDIA_URL (storage's projected public media base) or an absolute MEDIA_URL through media_csp_img_sources(), and refuse an IPv6 literal the browser cannot express; 2 fixture hashes updated per variant: testproject/settings/base.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -173,7 +174,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
+      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -201,11 +202,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "53aedcf7cdfd6f07cbf8b918195977492f12a426b6faa69df31bb1f378285e39"
+      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
+      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
     },
     "db/init.sql": {
       "mode": "644",
@@ -477,7 +478,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
+      "sha256": "8dd471dd467c8ddbdb8e3c6ce276bfb30484a6b0b27e1d93d72c9925055515eb"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -535,7 +536,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
+      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -563,11 +564,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "53aedcf7cdfd6f07cbf8b918195977492f12a426b6faa69df31bb1f378285e39"
+      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
+      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
     },
     "db/init.sql": {
       "mode": "644",
@@ -839,7 +840,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
+      "sha256": "8dd471dd467c8ddbdb8e3c6ce276bfb30484a6b0b27e1d93d72c9925055515eb"
     },
     "testproject/urls.py": {
       "mode": "644",
@@ -897,7 +898,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "745aba3dccf13f2d46b865ebcb278974dabf5139614591ea2fb7cba025c09f57"
+      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -925,11 +926,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "53aedcf7cdfd6f07cbf8b918195977492f12a426b6faa69df31bb1f378285e39"
+      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "92748d4da9c7317c9a9f589829a2ec279674afc701c70136b083c11e486e3865"
+      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1205,7 +1206,7 @@
     },
     "testproject/settings/production.py": {
       "mode": "644",
-      "sha256": "a68d01fe692bf394172a8b847a73f78ed72f1dbe2aa97f88e265f9852984187d"
+      "sha256": "8dd471dd467c8ddbdb8e3c6ce276bfb30484a6b0b27e1d93d72c9925055515eb"
     },
     "testproject/urls.py": {
       "mode": "644",

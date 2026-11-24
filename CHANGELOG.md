@@ -734,8 +734,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     recipient's managed copy instead of reporting it as project-owned, while a project's own
     islands under `frontend/src/islands/` stay project-owned.
   - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
-    set and the process-mode classification, and the settings facade, organizations boot guard,
-    CLI, DR adapter and migration tooling read that one source instead of keeping command
+    set, the process-mode classification and the one-shot environment selected by the generated
+    launchers, `quickscale manage` and native `quickscale apply` migrations and cache-table
+    bootstrap, which run schema work under the superuser connection with the restricted runtime URL
+    cleared while ordinary serving keeps the runtime role; the settings facade, organizations boot
+    guard, CLI, DR adapter and migration tooling read that one source instead of keeping command
     allowlist copies.
   - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
     serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin

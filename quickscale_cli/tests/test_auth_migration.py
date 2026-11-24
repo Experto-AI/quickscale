@@ -82,3 +82,35 @@ def test_remediation_keeps_project_identity_and_commands(tmp_path: Path) -> None
     assert "docker compose down -v" in remediation
     assert "poetry run python manage.py flush --no-input" not in remediation
     assert remediation.count("quickscale apply") == 2
+
+
+def test_native_remediation_embeds_auth_before_its_first_schema_command(
+    tmp_path: Path,
+) -> None:
+    """The fresh native database embeds Auth before any migration runs."""
+    remediation = format_auth_migration_remediation(tmp_path)
+    native_section = remediation.split("1) Fresh disposable local database", 1)[1]
+    native_section = native_section.split("2) Docker volume reset", 1)[0]
+
+    assert "quickscale apply --no-docker" in native_section
+    assert "manage.py migrate" not in native_section
+    assert "export " not in native_section
+    assert 'QS_RUNTIME_DB_URL="" QS_ALLOW_BYPASSRLS=1' in native_section
+    assert "one-shot recovery; never for serving" in native_section
+    assert "Update .env to the recovered database" in native_section
+    assert "provision the restricted runtime" in native_section
+
+
+def test_docker_remediation_embeds_auth_before_starting_the_backend(
+    tmp_path: Path,
+) -> None:
+    """The Docker reset embeds Auth before its first Compose migration."""
+    remediation = format_auth_migration_remediation(tmp_path)
+    docker_section = remediation.split("2) Docker volume reset", 1)[1]
+
+    assert docker_section.index("quickscale apply") < docker_section.index(
+        "quickscale up"
+    ), "Auth embedding must run before the reset stack migrates the database"
+    assert "docker.start is false" in docker_section
+    assert "embeds Auth before the first schema work" in docker_section
+    assert "host migration" in docker_section
