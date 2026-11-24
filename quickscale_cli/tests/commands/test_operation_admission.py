@@ -838,10 +838,10 @@ def test_normalization_snapshot_is_the_written_text_not_a_reread(
     )
 
     assert written is not None
-    assert written == config_path.read_text()
-    config_path.write_text(written.replace("start: false", "start: true"))
+    assert written.text == config_path.read_text()
+    config_path.write_text(written.text.replace("start: false", "start: true"))
     with pytest.raises(click.ClickException, match="desired configuration changed"):
-        _config._read_desired_config_after_lock(config_path, written)
+        _config._read_desired_config_after_lock(config_path, written.text)
 
 
 def test_public_apply_keeps_comments_when_no_module_normalization_is_needed(
@@ -4057,7 +4057,7 @@ def test_no_overwrite_install_refuses_an_existing_destination(
     (target / "manage.py").write_text("competing\n")
 
     with pytest.raises(click.ClickException, match="changed while apply prepared"):
-        _generation_files._move_staged_project_items(staging, target, None)
+        _generation_files._move_staged_project_items(staging, target, frozenset())
 
     assert (target / "manage.py").read_text() == "competing\n"
     assert (staging / "manage.py").exists()
@@ -4230,7 +4230,7 @@ def test_install_interruption_after_link_is_cleaned_up(
     monkeypatch.setattr(_generation_files.os, "link", link_then_interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        _generation_files._move_staged_project_items(staging, target, None)
+        _generation_files._move_staged_project_items(staging, target, frozenset())
 
     assert not (target / "manage.py").exists()
 

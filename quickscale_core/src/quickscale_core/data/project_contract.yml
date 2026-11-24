@@ -2196,14 +2196,16 @@ steps:
       - "Compare and manually adopt the current `predeploy.sh`: the cache step runs `python manage.py createcachetable` unconditionally with `QS_PRIVILEGED_COMMAND=createcachetable` and the cleared runtime URL. Django's command creates the table only for the database-backed cache and is a no-op for Redis, so the effective `CACHES` selection is the one prerequisite; remove the old `REDIS_URL` guard and its skip message. The content check proves the marker text is present and cannot prove the old branch is absent, so confirm by reading the step."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing."
 
-  - id: sa495-readiness-wording-v2
+  - id: sa495-readiness-wording-v3
     class: manual
     content_check:
       targets:
+        # Each target carries the phrase on one emitted line; the check is a
+        # verbatim marker, so it cannot span the docstring's line wrapping.
         - path: "{package}/urls.py"
-          contains: "an unimportable cache backend or a database-cache entry without a usable"
+          contains: "unimportable cache backend or a database-cache entry without a usable"
         - path: "OPERATIONS.md"
-          contains: "an unimportable cache backend or a database-cache entry without a usable"
+          contains: "an unimportable cache backend or a database-cache entry without a"
     minimum: "0.90.0"
     prose_only: true
     title: "Adopt the qualified readiness cache-configuration wording"

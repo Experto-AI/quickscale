@@ -1444,7 +1444,7 @@ def _patch_apply_preflight(
     config_path.write_text("version: '1'\n")
 
     monkeypatch.setattr(
-        _context, "_resolve_apply_preflight", Mock(return_value=tmp_path)
+        _context, "_resolve_apply_preflight", Mock(return_value=context.output_path)
     )
     monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
@@ -1836,7 +1836,7 @@ def test_apply_enforces_vintage_before_execution(
     config_path.write_text("version: '1'\n")
 
     monkeypatch.setattr(
-        _context, "_resolve_apply_preflight", Mock(return_value=tmp_path)
+        _context, "_resolve_apply_preflight", Mock(return_value=context.output_path)
     )
     monkeypatch.setattr(_context, "_prepare_apply_context", Mock(return_value=context))
     monkeypatch.setattr(

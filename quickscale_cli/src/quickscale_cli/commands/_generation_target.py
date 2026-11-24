@@ -7,6 +7,7 @@ belongs to another writer.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import click
@@ -14,6 +15,7 @@ import click
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
 import quickscale_cli.commands._operation_admission as _operation_admission
+from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import (
     QuickScaleState,
 )
@@ -177,3 +179,119 @@ def _target_is_publishable_empty(
             continue
         return False
     return True
+
+
+def _require_created_target_identity(
+    output_path: Path,
+    created_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse when the fresh target is no longer the directory apply created."""
+    if created_identity is None:
+        return
+    try:
+        same_directory = _files._directory_identity(output_path) == created_identity
+    except OSError:
+        same_directory = False
+    if not same_directory:
+        raise click.ClickException(
+            "The apply target changed while apply prepared its publication: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
+
+
+def _refuse_changed_fresh_target(
+    output_path: Path,
+    created_identity: tuple[int, int] | None,
+) -> None:
+    """Refuse publishing into a fresh target another owner has written to."""
+    _require_created_target_identity(output_path, created_identity)
+    if not _target_is_publishable_empty(output_path):
+        raise click.ClickException(
+            "The apply target changed while apply prepared its publication: "
+            f"{output_path}. Re-run 'quickscale apply'."
+        )
+
+
+def _determine_output_path(config_path: Path, project_slug: str) -> Path:
+    """Determine the output directory for a project.
+
+    A symlink-free path selects the immediate parent when it is named the
+    project slug, and ``cwd / slug`` otherwise, so an unrelated ancestor named
+    like the project never captures the path.  A path with a symlink component
+    walks its directory links in the order they were written; the nearest real
+    directory named the project slug becomes the root, an ancestor alias above
+    the project is followed, and a link inside the project never moves the root
+    to an external same-slug directory.  ``..`` is applied to the components
+    already walked; a ``..`` immediately after a symlink is ambiguous and
+    refused before mutation.  The config link's own referent never selects the
+    root.
+    """
+    absolute = config_path.absolute()
+    parts = absolute.parts
+    stack: list[str] = [parts[0]]
+    for part in parts[1:-1]:
+        if part == os.curdir:
+            continue
+        if part == os.pardir:
+            if len(stack) <= 1:
+                continue
+            if Path(*stack).is_symlink():
+                raise click.ClickException(
+                    "The selected configuration path crosses a symlink before "
+                    "'..'; pass a direct path. No project files were changed."
+                )
+            stack.pop()
+            continue
+        stack.append(part)
+
+    normalized = Path(*stack)
+    if not _path_has_symlink(normalized):
+        if normalized.name == project_slug:
+            return normalized.resolve()
+        return Path.cwd() / project_slug
+
+    candidate: Path | None = None
+    current = Path(normalized.parts[0])
+    for part in normalized.parts[1:]:
+        component = current / part
+        if component.is_symlink():
+            if candidate is not None:
+                return candidate
+            try:
+                current = component.resolve()
+            except OSError, RuntimeError:
+                return Path.cwd() / project_slug
+            if current.name == project_slug and current.is_dir():
+                candidate = current
+            continue
+        current = component
+        if current.name == project_slug and current.is_dir():
+            candidate = current
+    if candidate is not None:
+        return candidate
+    return Path.cwd() / project_slug
+
+
+def _path_has_symlink(path: Path) -> bool:
+    """Return whether any component of *path* is a symlink."""
+    current = Path(path.parts[0])
+    for part in path.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _display_config_summary(qs_config: QuickScaleConfig) -> None:
+    """Display configuration summary."""
+    click.echo("\n🚀 Applying configuration:")
+    click.echo(f"   Project slug: {qs_config.project.slug}")
+    click.echo(f"   Python package: {qs_config.project.package}")
+    click.echo(f"   Theme: {qs_config.project.theme}")
+    if qs_config.modules:
+        click.echo(f"   Modules: {', '.join(qs_config.modules.keys())}")
+    else:
+        click.echo("   Modules: (none)")
+    click.echo(
+        f"   Docker: start={qs_config.docker.start}, build={qs_config.docker.build}"
+    )

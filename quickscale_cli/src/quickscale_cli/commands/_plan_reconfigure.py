@@ -15,6 +15,7 @@ import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
+import quickscale_cli.commands._config_write as _config_write
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_cli.commands._plan_validation as _plan_validation
@@ -64,6 +65,11 @@ def _handle_reconfigure(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+    expected_link: _config_write._LinkBinding | None = None,
+    inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
+    expect_absent: bool = False,
 ) -> None:
     """Handle --reconfigure flag: reconfigure existing project
 
@@ -72,9 +78,14 @@ def _handle_reconfigure(
         existing_config: Current configuration if available
 
     """
-    # Run read-only theme preflight before any mutation.
+    # Run read-only theme preflight before any mutation.  The existing-project
+    # command flow already inspected and validated the desired source from its
+    # snapshot, so it is not reopened here.
     try:
-        _theme_validation.validate_theme_preflight(project_path)
+        _theme_validation.validate_theme_preflight(
+            project_path,
+            inspected_desired=inspected_desired,
+        )
     except _theme_validation.ThemeValidationError as exc:
         click.secho(
             "\n❌ Theme validation failed before reconfigure:",
@@ -211,8 +222,14 @@ def _handle_reconfigure(
 
     # Save configuration
     config_path = project_path / "quickscale.yml"
-    with open(config_path, "w") as f:
-        f.write(yaml_content)
+    _config_write._write_desired_config(
+        config_path,
+        yaml_content,
+        expected_source=expected_source,
+        expected_identity=expected_identity,
+        expected_link=expected_link,
+        expect_absent=expect_absent,
+    )
 
     click.secho(f"\n✅ Configuration saved: {config_path}", fg="green", bold=True)
 
@@ -237,9 +254,13 @@ def _handle_existing_project_mode(
     if not add_modules and not reconfigure:
         return False
 
+    source_snapshot = _plan_shared._snapshot_config_source(
+        _pathlib.Path.cwd() / "quickscale.yml"
+    )
     try:
         project_path, existing_config = _plan_validation._detect_existing_project(
             strict_config_validation=True,
+            source_snapshot=source_snapshot,
         )
     except _config_schema.ConfigValidationError as error:
         _plan_validation._abort_for_invalid_existing_config(
@@ -269,6 +290,13 @@ def _handle_existing_project_mode(
             include_experimental=include_experimental,
             configure_modules=configure_modules,
             non_interactive=non_interactive,
+            expected_source=source_snapshot.source,
+            expected_identity=source_snapshot.identity,
+            expected_link=source_snapshot.link,
+            inspected_desired=_theme_validation.InspectedDesiredSource(
+                source_snapshot.source, source_snapshot.desired_absent
+            ),
+            expect_absent=source_snapshot.absent,
         )
     else:
         _handle_reconfigure(
@@ -277,6 +305,13 @@ def _handle_existing_project_mode(
             include_experimental=include_experimental,
             configure_modules=configure_modules,
             non_interactive=non_interactive,
+            expected_source=source_snapshot.source,
+            expected_identity=source_snapshot.identity,
+            expected_link=source_snapshot.link,
+            inspected_desired=_theme_validation.InspectedDesiredSource(
+                source_snapshot.source, source_snapshot.desired_absent
+            ),
+            expect_absent=source_snapshot.absent,
         )
 
     return True

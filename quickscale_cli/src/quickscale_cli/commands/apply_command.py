@@ -308,6 +308,12 @@ def apply(
 
     # Prepare context
     ctx = _context._prepare_apply_context(config_path)
+    context_root = getattr(ctx, "output_path", None)
+    if isinstance(context_root, Path) and context_root != output_path:
+        raise click.ClickException(
+            "The desired configuration's project root changed while apply "
+            f"prepared its preflight: {config_path}. Re-run 'quickscale apply'."
+        )
     ctx.confirm_contract_adoption = confirm_contract_adoption
     ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
     ctx.discard_recovery = discard_recovery

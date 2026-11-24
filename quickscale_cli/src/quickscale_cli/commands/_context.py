@@ -193,7 +193,9 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     # persist normalization only after admission; the pre-lock text is kept so
     # the locked write can detect a concurrent user edit.
     try:
-        desired_source = config_path.read_text()
+        with config_path.open(encoding="utf-8", newline="") as handle:
+            desired_source = handle.read()
+            desired_stat = os.fstat(handle.fileno())
     except OSError as error:
         click.secho(
             f"❌ Failed to read configuration: {error}",
@@ -291,6 +293,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
         original_config_text=desired_source,
+        original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
         expected_publishable_empty=publishable_empty,
     )
 

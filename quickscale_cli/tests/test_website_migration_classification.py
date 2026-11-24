@@ -395,6 +395,31 @@ def test_identity_normalization_keeps_generated_files_untouched(
     assert classification.unclassified == []
 
 
+def test_identity_normalization_keeps_fixed_seo_prose_named_like_the_slug(
+    tmp_path,
+):
+    """A slug equal to the fixed SEO prose does not hide or invent an edit."""
+    donor = _generate_project(tmp_path / "donor-root", "donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "starter")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert classification.generated_customized == []
+
+    donor_views = donor / "donor" / "views.py"
+    donor_views.write_text(
+        donor_views.read_text().replace(
+            "The starter dashboard for donor.",
+            "A tailored dashboard for donor.",
+        )
+    )
+    report = _plan(donor, recipient)
+    classification = _classification(report)
+    assert "donor/views.py" in classification.generated_customized
+
+
 def test_directory_symlink_in_donor_blocks_the_inventory(tmp_path, generated_pair):
     """A non-artifact directory link would let files escape the donor walk."""
     donor, recipient = _copy_pair(tmp_path, generated_pair)

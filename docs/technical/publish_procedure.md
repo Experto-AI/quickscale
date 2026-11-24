@@ -133,8 +133,8 @@ wheels the manifest lists, and runs the installed-artifact smoke probes; the pub
 checksum file and consume only that verified artifact. Before production promotion, another
 unprivileged job confirms the same candidate's filenames and SHA-256 on TestPyPI, so a failed
 staging upload, a missing file or a different digest stops the normal publisher. After PyPI accepts
-the upload, the release gate compares every candidate filename and SHA-256 with the index and fails
-before the GitHub Release is created when an already-present file carries different bytes.
+the upload, the release gate compares every candidate filename, version and SHA-256 with the index
+and fails before the GitHub Release is created when an already-present file carries different bytes.
 
 The manual path follows the same rule. `scripts/publish.sh build` writes a fresh candidate in `dist/`
 with `release-candidate.json` and `release-candidate.sha256`. `scripts/publish.sh test|prod|full`
@@ -205,7 +205,8 @@ blocking staging station, not an advisory one: its upload failure fails the work
 dedicated unprivileged job reconciles every candidate filename and SHA-256 against TestPyPI before
 the PyPI job may start. The PyPI job requires both that verification and the isolated install
 smoke. The release job verifies the same artifact before attaching it, and the post-publish job
-reconciles every candidate filename and SHA-256 with the index before that attachment. The SA202 supply-chain gates join that set: `check-workflow-security` fails
+reconciles every candidate filename, version and SHA-256 with the index before that attachment.
+The SA202 supply-chain gates join that set: `check-workflow-security` fails
 on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` block, and
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural
@@ -576,7 +577,40 @@ defect costs a new version.
 ### Phase 7 — Close out
 
 - [ ] Open the release PR from the integration branch into `main`.
-- [ ] Confirm PyPI has all four distributions and the GitHub Release links the public note.
+- [ ] Run the closeout check from the tagged, clean checkout, using the publish run's
+      `release-candidate` artifact unpacked outside the tree:
+
+      ```bash
+      CANDIDATE=/path/to/unpacked/release-candidate  # replace with the unpacked artifact path
+      poetry run python scripts/check_release_closeout.py \
+          --repo-root . \
+          --manifest "$CANDIDATE/release-candidate.json" \
+          --dist-dir "$CANDIDATE/dist" \
+          --output "$CANDIDATE/release-closeout.json" \
+          --retries 5 --retry-delay 30
+      ```
+
+      It must exit 0 and the attached record must say `"mode": "live"`. It verifies the candidate
+      and its checksum companion again, re-runs the installed-artifact smoke on the exact wheels,
+      requires the checked-out revision to be tagged with the release version on a clean tree, and
+      records the release source revision, the candidate manifest, the install result and each
+      index's observed filename, version and SHA-256. A missing, changed or additional file blocks
+      closeout. Attach `release-closeout.json` to the release PR. The check re-runs the
+      installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core` and
+      whose path must contain no whitespace; the hosted candidate-smoke job installs both. In a
+      fresh project environment install them first:
+      `poetry run pip install packaging poetry-core`. Name `--output` outside the candidate's
+      `dist/` and, for a live run, outside the tagged checkout, distinct from its manifest,
+      checksum companion and evidence inputs. Use the immutable candidate artifact from the
+      publish run; do not rebuild or edit it while the check runs. A manual
+      `publish.sh prod|full` run reuses the manifest, checksum companion and distribution
+      directory that run produced or was supplied; retain that exact set and do not rebuild it.
+      `--index-fixture <file>` replaces only the index reads with fixture payloads, and
+      `--install-evidence <file>` consumes a recorded result for the same manifest; together they
+      form an offline rehearsal whose `"mode": "dry-run"` record is not release evidence. A live
+      closeout uses `--dist-dir`. `--production-only` attests PyPI alone for the documented manual
+      production-only path.
+- [ ] Confirm the GitHub Release links the public note.
 - [ ] Update the `CHANGELOG.md` entry to published wording if anything still reads as prepared.
 - [ ] The sealed split tags and the published release now correspond exactly. **Leave them alone** —
       they are the released identity and are never re-pointed.
