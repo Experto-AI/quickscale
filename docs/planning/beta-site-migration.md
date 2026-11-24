@@ -130,10 +130,12 @@ Playwright and screenshot parity run in the final iteration only.
 | a module under `quickscale_modules/` | `make install`, commit, `git tag -f X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"`, `make publish-modules` |
 | playbook only | nothing |
 
-### After the release
+### After sealing and after publication
 
-Sealed tags exist and the published CLI resolves them: drop `--split-refs-from-branches` and the
-local tag steps, and repin the recipient to the release before cutover.
+For the M5 cutover the split tags are sealed before PyPI publication: drop
+`--split-refs-from-branches` and the local tag steps, and pin the recipient to the sealed refs and
+local wheels named in the [M5 handoff](#m5-candidate-and-operator-handoff). After publication the
+published CLI resolves the same sealed tags; repin the recipient to the released packages.
 
 ## Gap ledger
 
@@ -367,6 +369,32 @@ No env vars. Configure links and embeds via Django admin after migration.
 Proven on the `bap-web` cutover (an in-place replacement on Railway). The recipient's
 `CUTOVER.md` holds the full procedure and its run record. Rehearse on a non-production
 environment first, then repeat on production as a separate step.
+
+---
+
+## M5 candidate and operator handoff
+
+Use the version-stamped `v90` revision, local core/UI/CLI wheels from that revision, and its
+approved sealed module refs. Follow the unpublished wheelhouse procedure in
+[versioning](../technical/versioning.md) and Phases 1–5 of the
+[publish procedure](../technical/publish_procedure.md). Record the commit and wheel hashes,
+module seal SHAs, donor revision, and the supported tool or prompt-driven migration route.
+Provide the wheels through the maintainer's site build inputs and verify the installed
+versions, resolved wheel provenance, and module refs before starting traffic. Public PyPI
+publication follows both sites' accepted evidence.
+
+The local port records the exact validation commands, results, ownership changes, required
+environment variable names, release candidate identity, and rollback drill. Keep live evidence
+in the site maintainer's `CUTOVER.md`. The maintainer executes the gated deployment, confirms
+the running revision, verifies the agreed anonymous and authenticated journeys, and records
+the revert rehearsal and data recovery point. Record that owner-only administration and
+public-assets policy hold. Give the release operator the resulting revision and pass/fail
+record for each site. If the candidate code, runtime artifacts, or seals change, repeat the
+affected checks on both shapes before authorizing publication.
+
+For the `bap-web` demo cleanup, record the exact approved listing IDs and expected cascades,
+the recovery artifact and disposable recovery drill, and confirmation that the same unrelated
+listing IDs remain after the deletion. Record the served sitemap check with the live acceptance.
 
 ---
 
