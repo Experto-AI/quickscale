@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -276,12 +277,35 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         '"${QS_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "runtime_url=%s\\n" "${QS_RUNTIME_DB_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'if [ "${0##*/}" = "docker" ]; then\n'
-        "  # The recipient service lifecycle polls the database state and reads the\n"
-        "  # container's credentials and published port; report them so the\n"
-        "  # hermetic gate never touches a real daemon.\n"
+        "  # The recipient service lifecycle resolves the run-owned Compose model,\n"
+        "  # starts the database, polls its state, reads its credentials and\n"
+        "  # published port, verifies its labels and stops the frozen model; report\n"
+        "  # each answer so the hermetic gate never touches a real daemon.\n"
+        '  if [ "${1:-}" = "compose" ]; then\n'
+        '    project=""\n'
+        '    previous=""\n'
+        '    for argument in "$@"; do\n'
+        '      if [ "$previous" = "--project-name" ]; then project="$argument"; fi\n'
+        '      previous="$argument"\n'
+        "    done\n"
+        '    case " $* " in\n'
+        '      *" config --format json "*) printf '
+        '\'{"name":"%s","services":{"db":{"container_name":"%s_db"}},'
+        '"volumes":{}}\\n\' "$project" "$project" ;;\n'
+        "    esac\n"
+        "    exit 0\n"
+        "  fi\n"
+        '  if [ "${1:-}" = "volume" ]; then\n'
+        "    exit 0\n"
+        "  fi\n"
         '  if [ "${1:-}" = "inspect" ]; then\n'
         '    case "$*" in\n'
         '      *Health.Status*) printf "healthy\\n" ;;\n'
+        "      *Config.Labels*)\n"
+        '        container=""\n'
+        '        for argument in "$@"; do container="$argument"; done\n'
+        '        printf \'{"com.docker.compose.project":"%s",'
+        '"com.docker.compose.service":"db"}\\n\' "${container%_db}" ;;\n'
         "      *Config.Env*) printf '%s\\n' "
         '\'["POSTGRES_DB=bap_web","POSTGRES_USER=postgres","POSTGRES_PASSWORD=postgres"]\' ;;\n'
         "      *NetworkSettings.Ports*) printf '%s\\n' "
@@ -541,15 +565,33 @@ def _assert_successful_execution(
 def _assert_recipient_services_lifecycle(
     report: dict[str, Any], spy_log: Path, *, label: str
 ) -> None:
-    """Assert the tool started and stopped the recipient Docker stack."""
+    """Assert the tool started and stopped one run-owned Docker Compose project."""
     spy = spy_log.read_text()
+    project_names = re.findall(r"--project-name (\S+)", spy)
+    _require(project_names, f"{label} did not use a run-owned Compose project:\n{spy}")
+    _require(
+        len(set(project_names)) == 1,
+        f"{label} used more than one Compose project: {sorted(set(project_names))}\n{spy}",
+    )
+    _require(
+        re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", project_names[0]) is not None,
+        f"{label} used a non-tool-owned Compose project {project_names[0]!r}:\n{spy}",
+    )
+    _require(
+        "config --format json" in spy,
+        f"{label} did not resolve the effective Compose identity:\n{spy}",
+    )
     _require(
         "up -d db" in spy,
         f"{label} did not start the recipient database service:\n{spy}",
     )
     _require(
-        "down --remove-orphans --volumes" in spy,
-        f"{label} did not stop the recipient Docker Compose stack:\n{spy}",
+        "-f - down" in spy,
+        f"{label} did not stop the run-owned Compose project from its frozen model:\n{spy}",
+    )
+    _require(
+        "--volumes" not in spy,
+        f"{label} used a destructive Compose volume teardown:\n{spy}",
     )
     _require(
         "poetry run python manage.py migrate" in spy,

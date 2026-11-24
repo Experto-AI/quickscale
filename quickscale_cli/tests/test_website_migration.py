@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -30,14 +31,20 @@ from quickscale_devtools.website_migration import (
 from quickscale_devtools.website_migration.constants import VERIFICATION_COMMAND_SPECS
 from quickscale_devtools.website_migration.services import (
     _database_override_path,
-    _recipient_services_prefix,
+    _write_database_override,
 )
 from quickscale_devtools.website_migration.symbol_merge import (
     append_missing_generated_symbols,
 )
 from quickscale_devtools.website_migration.verification_environment import (
+    VerificationComposeIdentity,
+    VerificationComposeVolume,
+    owned_verification_volumes,
     project_ci_test_environment,
     project_declared_runtime_database_url,
+    remove_owned_verification_volumes,
+    resolve_verification_compose_identity,
+    verification_compose_project_name,
 )
 
 EXPECTED_VERIFICATION_SEQUENCE = [
@@ -60,14 +67,36 @@ EXPECTED_VERIFICATION_SEQUENCE = [
 
 
 def _compose_argv(
-    recipient: Path, *tail: str, override: bool = False
+    recipient: Path, project_name: str, *tail: str, override: bool = False
 ) -> tuple[str, ...]:
-    """Build the expected Compose argv for the recipient lifecycle."""
-    argv = ["docker", "compose", "-f", str(recipient / "docker-compose.yml")]
+    """Build an expected file-backed Compose argv (the identity resolution)."""
+    argv = [
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        str(recipient / "docker-compose.yml"),
+    ]
     if override:
-        argv.extend(["-f", str(_database_override_path(recipient))])
+        argv.extend(["-f", str(_database_override_path(recipient, project_name))])
     argv.extend(tail)
     return tuple(argv)
+
+
+def _compose_model_argv(project_name: str, *tail: str) -> tuple[str, ...]:
+    """Build an expected frozen-model Compose argv (start or teardown)."""
+    return ("docker", "compose", "--project-name", project_name, "-f", "-", *tail)
+
+
+def _compose_project_name_from_calls(
+    calls: list[tuple[tuple[str, ...], Path]],
+) -> str:
+    """Return the run-owned project name the lifecycle actually used."""
+    for command, _cwd in calls:
+        if command[:3] == ("docker", "compose", "--project-name"):
+            return command[3]
+    raise AssertionError(f"No run-owned Compose call was recorded: {calls}")
 
 
 def _docker_inspect_result(
@@ -78,6 +107,20 @@ def _docker_inspect_result(
     if inspect_format == "{{.State.Health.Status}}":
         return subprocess.CompletedProcess(
             command_tuple, 0, stdout="healthy", stderr=""
+        )
+    if "Config.Labels" in inspect_format:
+        container = command_tuple[4]
+        project = container.removesuffix("_db")
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps(
+                {
+                    "com.docker.compose.project": project,
+                    "com.docker.compose.service": "db",
+                }
+            ),
+            stderr="",
         )
     if "Config.Env" in inspect_format:
         return subprocess.CompletedProcess(
@@ -102,6 +145,92 @@ def _docker_inspect_result(
             stderr="",
         )
     return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
+
+
+_VERIFICATION_VOLUME_KEYS = ("postgres_data", "static_volume", "media_volume")
+
+
+def _verification_compose_config(
+    command_tuple: tuple[str, ...],
+    *,
+    volume_keys: tuple[str, ...] = _VERIFICATION_VOLUME_KEYS,
+) -> subprocess.CompletedProcess[str]:
+    """Return a Compose ``config`` payload for the run-owned project."""
+    project_name = command_tuple[3]
+    return subprocess.CompletedProcess(
+        command_tuple,
+        0,
+        stdout=json.dumps(
+            {
+                "name": project_name,
+                "services": {"db": {"container_name": f"{project_name}_db"}},
+                "volumes": {
+                    key: {"name": f"{project_name}_{key}"} for key in volume_keys
+                },
+            }
+        ),
+        stderr="",
+    )
+
+
+def _docker_verification_result(
+    command_tuple: tuple[str, ...],
+    *,
+    volume_keys: tuple[str, ...] = _VERIFICATION_VOLUME_KEYS,
+    foreign_volume: str | None = None,
+    volume_list_returncode: int = 0,
+) -> subprocess.CompletedProcess[str]:
+    """Return the stub result for one verification Docker call."""
+    if command_tuple[:2] == ("docker", "inspect"):
+        return _docker_inspect_result(command_tuple)
+    if command_tuple[:3] == ("docker", "compose", "--project-name"):
+        if "config" in command_tuple:
+            return _verification_compose_config(command_tuple, volume_keys=volume_keys)
+        return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+    if command_tuple[:3] == ("docker", "volume", "ls"):
+        if volume_list_returncode != 0:
+            return subprocess.CompletedProcess(
+                command_tuple, volume_list_returncode, stdout="", stderr="list failed"
+            )
+        project_name = next(
+            token.removeprefix("label=com.docker.compose.project=")
+            for token in command_tuple
+            if token.startswith("label=com.docker.compose.project=")
+        )
+        names = [f"{project_name}_{key}" for key in volume_keys]
+        if foreign_volume is not None:
+            names.append(foreign_volume)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout="\n".join(names), stderr=""
+        )
+    if command_tuple[:3] == ("docker", "volume", "inspect"):
+        volume_name = command_tuple[-1]
+        labels: dict[str, str] | None = None
+        for key in volume_keys:
+            suffix = f"_{key}"
+            if volume_name.endswith(suffix):
+                labels = {
+                    "com.docker.compose.project": volume_name[: -len(suffix)],
+                    "com.docker.compose.volume": key,
+                }
+                break
+        if foreign_volume is not None and volume_name == foreign_volume:
+            labels = {
+                "com.docker.compose.project": "another-checkout",
+                "com.docker.compose.volume": "postgres_data",
+            }
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps({"Name": volume_name, "Labels": labels}),
+            stderr="",
+        )
+    if command_tuple[:3] == ("docker", "volume", "rm"):
+        return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+    joined = " ".join(command_tuple)
+    return subprocess.CompletedProcess(
+        command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+    )
 
 
 def _write_project(
@@ -400,17 +529,24 @@ def _write_project(
 def _install_verification_success_stub(
     monkeypatch: pytest.MonkeyPatch,
     env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] | None = None,
+    *,
+    model_inputs: list[tuple[tuple[str, ...], str | None]] | None = None,
+    foreign_volume: str | None = None,
 ) -> list[tuple[tuple[str, ...], Path]]:
     calls: list[tuple[tuple[str, ...], Path]] = []
 
-    def fake_run(command, cwd=None, **kwargs):
+    def fake_run(command, cwd=None, input=None, **kwargs):
         command_tuple = tuple(command)
         call_cwd = Path(cwd) if cwd is not None else Path.cwd()
         if env_calls is not None:
             env_calls.append((command_tuple, kwargs.get("env")))
+        if model_inputs is not None:
+            model_inputs.append((command_tuple, input))
         calls.append((command_tuple, call_cwd))
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(
+                command_tuple, foreign_volume=foreign_volume
+            )
         joined = " ".join(command_tuple)
         return subprocess.CompletedProcess(
             command_tuple,
@@ -428,7 +564,8 @@ def _assert_verification_report(
     recipient: Path,
     calls: list[tuple[tuple[str, ...], Path]],
 ) -> None:
-    recipient_prefix = _recipient_services_prefix(recipient)
+    project_name = _compose_project_name_from_calls(calls)
+    container = f"{project_name}_db"
     expected_calls: list[tuple[tuple[str, ...], Path]] = []
     for argv, _display, cwd_suffix in EXPECTED_VERIFICATION_SEQUENCE:
         cwd = recipient if cwd_suffix == "." else recipient / cwd_suffix
@@ -437,12 +574,24 @@ def _assert_verification_report(
                 [
                     (
                         _compose_argv(
-                            recipient, "down", "--remove-orphans", "--volumes"
+                            recipient,
+                            project_name,
+                            "config",
+                            "--format",
+                            "json",
+                            override=True,
                         ),
                         recipient,
                     ),
+                    (_compose_model_argv(project_name, "up", "-d", "db"), recipient),
                     (
-                        _compose_argv(recipient, "up", "-d", "db", override=True),
+                        (
+                            "docker",
+                            "inspect",
+                            "--format",
+                            "{{json .Config.Labels}}",
+                            container,
+                        ),
                         recipient,
                     ),
                     (
@@ -451,7 +600,7 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{.State.Health.Status}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
@@ -461,7 +610,7 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{json .Config.Env}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
@@ -471,21 +620,58 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{json .NetworkSettings.Ports}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
                 ]
             )
         expected_calls.append((argv, cwd))
+    expected_calls.append((_compose_model_argv(project_name, "down"), recipient))
     expected_calls.append(
         (
-            _compose_argv(
-                recipient, "down", "--remove-orphans", "--volumes", override=True
+            (
+                "docker",
+                "volume",
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={project_name}",
+                "--format",
+                "{{.Name}}",
             ),
             recipient,
         )
     )
+    for volume_key in _VERIFICATION_VOLUME_KEYS:
+        expected_calls.append(
+            (
+                (
+                    "docker",
+                    "volume",
+                    "inspect",
+                    "--format",
+                    "{{json .}}",
+                    f"{project_name}_{volume_key}",
+                ),
+                recipient,
+            )
+        )
+    for volume_key in _VERIFICATION_VOLUME_KEYS:
+        volume_name = f"{project_name}_{volume_key}"
+        expected_calls.append(
+            (
+                (
+                    "docker",
+                    "volume",
+                    "inspect",
+                    "--format",
+                    "{{json .}}",
+                    volume_name,
+                ),
+                recipient,
+            )
+        )
+        expected_calls.append((("docker", "volume", "rm", volume_name), recipient))
     assert calls == expected_calls
     assert [result.command for result in report.verification_results] == [
         display for _argv, display, _cwd_suffix in EXPECTED_VERIFICATION_SEQUENCE
@@ -3733,6 +3919,7 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
             ("poetry", "install"),
             ("poetry", "run", "pytest"),
         }
+        and command[:1] != ("docker",)
         and env is None
     }
     assert ambient_commands == {
@@ -4579,8 +4766,8 @@ def test_pre_port_verification_failure_is_recorded_and_the_prompt_is_written(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="coverage stdout", stderr="coverage gate"
             )
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="stdout", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4597,9 +4784,18 @@ def test_pre_port_verification_failure_is_recorded_and_the_prompt_is_written(
     assert report.status == "ready", report.blockers
     assert report.phase == "fresh-first-executed"
     assert report.blockers == []
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
 
     results = {result.command: result for result in report.verification_results}
     assert list(results) == [
@@ -4719,6 +4915,8 @@ def test_recipient_services_database_unhealthy_blocks_and_cleans_up(
             return subprocess.CompletedProcess(
                 command_tuple, 0, stdout="starting", stderr=""
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4741,10 +4939,19 @@ def test_recipient_services_database_unhealthy_blocks_and_cleans_up(
     assert any("did not become healthy" in blocker for blocker in report.blockers), (
         report.blockers
     )
-    assert any(command[-3:] == ("up", "-d", "db") for command in calls), calls
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert _compose_model_argv(project_name, "up", "-d", "db") in calls
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     assert not any(
         result.command == "poetry run python manage.py migrate"
         for result in report.verification_results
@@ -4898,7 +5105,12 @@ def test_verification_environment_inherits_the_projects_declarations(
     assert pytest_env["QS_RUNTIME_DB_URL"] == runtime_url
     # An operator-provided value always wins over the CI placeholder.
     assert pytest_env["POSTHOG_API_KEY"] == "operator-real-key"
-    compose_env = by_command[_compose_argv(recipient, "up", "-d", "db", override=True)]
+    project_name = next(
+        command[3]
+        for command, _env in env_calls
+        if command[:3] == ("docker", "compose", "--project-name")
+    )
+    compose_env = by_command[_compose_model_argv(project_name, "up", "-d", "db")]
     assert compose_env is not None
     assert compose_env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
     assert compose_env["QS_RUNTIME_DB_URL"] == runtime_url
@@ -5064,6 +5276,8 @@ def test_recipient_services_database_unhealthy_fails_fast(
             return subprocess.CompletedProcess(
                 command_tuple, 0, stdout="unhealthy", stderr=""
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -5082,9 +5296,18 @@ def test_recipient_services_database_unhealthy_fails_fast(
     assert any(
         "reported an unhealthy state" in blocker for blocker in report.blockers
     ), report.blockers
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
 
 
 def test_recipient_services_start_failure_blocks_and_cleans_up(
@@ -5113,6 +5336,8 @@ def test_recipient_services_start_failure_blocks_and_cleans_up(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="compose start failed"
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -5132,10 +5357,18 @@ def test_recipient_services_start_failure_blocks_and_cleans_up(
         "docker compose up -d db" in blocker and "compose start failed" in blocker
         for blocker in report.blockers
     ), report.blockers
-    docker_commands = [command for command in calls if command[:1] == ("docker",)]
-    assert docker_commands[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     assert not any(
         result.command == "poetry run python manage.py migrate"
         for result in report.verification_results
@@ -5168,8 +5401,8 @@ def test_recipient_services_stop_runs_when_a_verification_command_fails(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="migration failed"
             )
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -5187,9 +5420,18 @@ def test_recipient_services_stop_runs_when_a_verification_command_fails(
     assert any(
         "poetry run python manage.py migrate" in blocker for blocker in report.blockers
     )
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     completed_steps = {step.step for step in report.completed_steps}
     assert {
         "start-recipient-services",
@@ -5222,19 +5464,14 @@ def test_recipient_services_cleanup_failure_is_recorded_not_raised(
     def fake_run(command, **kwargs):
         nonlocal stack_started
         command_tuple = tuple(command)
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
-        if stack_started and command_tuple[-3:] == (
-            "down",
-            "--remove-orphans",
-            "--volumes",
-        ):
+        if stack_started and command_tuple[-1:] == ("down",):
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="down failed"
             )
-        if "up" in command_tuple and "db" in command_tuple:
-            stack_started = True
-            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        if command_tuple[:1] == ("docker",):
+            if "up" in command_tuple and "db" in command_tuple:
+                stack_started = True
+            return _docker_verification_result(command_tuple)
         if command_tuple == ("poetry", "run", "python", "manage.py", "migrate"):
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="migration failed"
@@ -5263,15 +5500,1207 @@ def test_recipient_services_cleanup_failure_is_recorded_not_raised(
     }
     assert "stop-recipient-services" in stop_steps
     assert "down failed" in stop_steps["stop-recipient-services"]
+    actions = {action.action for action in report.pending_manual_actions}
+    assert {
+        "clear-blockers-and-rerun",
+        "complete-recipient-services-cleanup",
+    } <= actions
 
 
-def test_recipient_services_prefix_is_a_safe_compose_resource_name() -> None:
-    """The Compose resource prefix is a valid, trimmed resource name."""
-    assert (
-        _recipient_services_prefix(Path("/tmp/qs Beta.Recipient"))
-        == "qs_beta_recipient"
+def test_verification_compose_project_name_is_tool_owned_and_unique() -> None:
+    """Every verification run gets its own Compose-safe, tool-owned project name."""
+    first = verification_compose_project_name()
+    second = verification_compose_project_name()
+    assert first != second
+    assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", first)
+    assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", second)
+
+
+def test_verification_compose_identity_uses_compose_config_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The resolver keeps Compose's own container and volume identities."""
+    project_name = "qs-website-verify-" + "a" * 32
+    calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append((command_tuple, env))
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps(
+                {
+                    "name": project_name,
+                    "services": {
+                        "db": {"container_name": "custom-db", "volumes": []},
+                        "backend": {},
+                    },
+                    "volumes": {
+                        "postgres_data": {"name": f"{project_name}_custom_pg"},
+                        "media_volume": {},
+                    },
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={"COMPOSE_PROJECT_NAME": "inherited"},
     )
-    assert _recipient_services_prefix(Path("/")) == "quickscale_beta_recipient"
+
+    assert identity.project_name == project_name
+    assert identity.container_name("db") == "custom-db"
+    assert identity.container_name("backend") is None
+    assert identity.environment == {"COMPOSE_PROJECT_NAME": "inherited"}
+    assert identity.volumes["postgres_data"].physical_name == (
+        f"{project_name}_custom_pg"
+    )
+    assert identity.volumes["media_volume"].external is False
+    assert (
+        identity.volumes["media_volume"].physical_name == f"{project_name}_media_volume"
+    )
+    command, environment = calls[0]
+    assert command[:4] == ("docker", "compose", "--project-name", project_name)
+    assert command[-3:] == ("config", "--format", "json")
+    assert environment == {"COMPOSE_PROJECT_NAME": "inherited"}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_fragment"),
+    [
+        ("not-json", "did not return JSON"),
+        (
+            json.dumps(
+                {
+                    "name": "qs-website-verify-" + "b" * 32,
+                    "services": {"db": {}},
+                }
+            ),
+            "not the run-owned name",
+        ),
+        (
+            json.dumps(
+                {
+                    "name": "qs-website-verify-" + "d" * 32,
+                    "services": [],
+                }
+            ),
+            "no services mapping",
+        ),
+    ],
+)
+def test_verification_compose_identity_refuses_unusable_models(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: str,
+    expected_fragment: str,
+) -> None:
+    """A mismatched or malformed Compose model is refused, never guessed."""
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(tuple(command), 0, stdout=payload, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match=expected_fragment):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name="qs-website-verify-" + "d" * 32,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_model_freezes_optional_profile_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An omitted optional dependency and profile markers are removed for replay."""
+    project_name = "qs-website-verify-" + "e" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "profiles": ["verification"],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": False}
+                },
+                "volumes": [],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+    )
+    frozen = json.loads(identity.config_json)
+    assert "profiles" not in frozen["services"]["db"]
+    assert frozen["services"]["db"]["depends_on"] == {}
+    assert "setup" not in identity.config_json
+
+
+def test_verification_compose_model_refuses_a_required_omitted_dependency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A required dependency on an omitted service would not replay; refuse it."""
+    project_name = "qs-website-verify-" + "f" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+                "volumes": [],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="non-replayable model"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+@pytest.mark.parametrize(
+    ("volumes", "mounts", "expected_fragment"),
+    [
+        (
+            {"postgres_data": {"external": True}},
+            [],
+            "refusing shared storage",
+        ),
+        (
+            {"postgres_data": {"name": "site_postgres_data"}},
+            [],
+            "fixed name",
+        ),
+        (
+            {
+                "postgres_data": {
+                    "driver_opts": {
+                        "type": "none",
+                        "o": "bind",
+                        "device": "/var/lib/postgresql",
+                    }
+                }
+            },
+            [],
+            "driver options",
+        ),
+        (
+            {"postgres_data": {}},
+            [{"type": "bind", "source": "/var/lib/postgresql", "target": "/var/lib"}],
+            "outside the recipient",
+        ),
+        (
+            {"postgres_data": {}},
+            [{"type": "volume", "source": "foreign_volume", "target": "/var/lib"}],
+            "not a project-scoped volume",
+        ),
+    ],
+)
+def test_verification_compose_identity_refuses_shared_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    volumes: dict[str, dict[str, object]],
+    mounts: list[dict[str, object]],
+    expected_fragment: str,
+) -> None:
+    """Storage this run cannot own is refused before the database starts."""
+    project_name = "qs-website-verify-" + "a" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": mounts,
+            }
+        },
+        "volumes": volumes,
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match=expected_fragment):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_volumes_use_the_run_docker_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Volume ownership calls address the same Docker endpoint as Compose."""
+    project_name = "qs-website-verify-" + "b" * 32
+    environment = {"DOCKER_HOST": "unix:///tmp/isolated-engine.sock"}
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment=environment,
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+    environments: list[dict[str, str] | None] = []
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        environments.append(env)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=f"{project_name}_postgres_data\n",
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "Name": f"{project_name}_postgres_data",
+                        "Labels": {
+                            "com.docker.compose.project": project_name,
+                            "com.docker.compose.volume": "postgres_data",
+                        },
+                    }
+                ),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    pairs = owned_verification_volumes(identity)
+    assert pairs == [("postgres_data", f"{project_name}_postgres_data")]
+    removed, failed = remove_owned_verification_volumes(identity, pairs)
+    assert removed == [f"{project_name}_postgres_data"]
+    assert failed == []
+    assert environments and all(env == environment for env in environments)
+
+
+def test_owned_verification_volumes_requires_exact_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only project-and-key-labelled volumes are selected and removed."""
+    project_name = "qs-website-verify-" + "e" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            ),
+            "media_volume": VerificationComposeVolume(
+                "media_volume", f"{project_name}_media_volume"
+            ),
+        },
+        config_json="{}",
+    )
+    foreign_volume = "foreign_postgres_data"
+    removals: list[str] = []
+
+    def fake_run(command, cwd=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout="\n".join(
+                    [
+                        f"{project_name}_postgres_data",
+                        f"{project_name}_media_volume",
+                        foreign_volume,
+                    ]
+                ),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            volume_name = command_tuple[-1]
+            if volume_name == foreign_volume:
+                labels = {
+                    "com.docker.compose.project": "another-checkout",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            else:
+                labels = {
+                    "com.docker.compose.project": project_name,
+                    "com.docker.compose.volume": volume_name.removeprefix(
+                        f"{project_name}_"
+                    ),
+                }
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps({"Name": volume_name, "Labels": labels}),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            removals.append(command_tuple[-1])
+            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    pairs = owned_verification_volumes(identity)
+    assert pairs == [
+        ("postgres_data", f"{project_name}_postgres_data"),
+        ("media_volume", f"{project_name}_media_volume"),
+    ]
+    removed, failed = remove_owned_verification_volumes(identity, pairs)
+    assert removed == [
+        f"{project_name}_postgres_data",
+        f"{project_name}_media_volume",
+    ]
+    assert failed == []
+    assert foreign_volume not in removals
+
+
+def test_owned_verification_volumes_refuses_conflicting_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A same-project volume with the wrong logical key is an ownership conflict."""
+    project_name = "qs-website-verify-" + "c" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple, 0, stdout=f"{project_name}_postgres_data\n", stderr=""
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "Name": f"{project_name}_postgres_data",
+                        "Labels": {
+                            "com.docker.compose.project": project_name,
+                            "com.docker.compose.volume": "unexpected_volume",
+                        },
+                    }
+                ),
+                stderr="",
+            )
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert owned_verification_volumes(identity) is None
+
+
+def test_owned_verification_volumes_refuses_unreadable_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable volume label refuses the whole removal set."""
+    project_name = "qs-website-verify-" + "f" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+
+    def fake_run(command, cwd=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=f"{project_name}_postgres_data\n",
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple, 1, stdout="", stderr="no such volume"
+            )
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert owned_verification_volumes(identity) is None
+
+
+def test_two_same_basename_checkouts_get_distinct_verification_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inherited Compose project cannot make two same-basename runs share a stack."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="bap-web",
+        package="bap_web",
+        marker="donor",
+    )
+    left = _write_project(
+        tmp_path / "left" / "site",
+        slug="bap-web",
+        package="bap_web",
+        marker="left",
+    )
+    right = _write_project(
+        tmp_path / "right" / "site",
+        slug="bap-web",
+        package="bap_web",
+        marker="right",
+    )
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "shared-checkout")
+    project_names: list[str] = []
+
+    for recipient in (left, right):
+        env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+        model_inputs: list[tuple[tuple[str, ...], str | None]] = []
+        calls = _install_verification_success_stub(
+            monkeypatch,
+            env_calls,
+            model_inputs=model_inputs,
+            foreign_volume="site_postgres_data",
+        )
+        report = run_website_migration(
+            WebsiteMigrationInput(
+                mode="fresh-first",
+                donor=donor,
+                recipient=recipient,
+                dry_run=False,
+            )
+        )
+        assert report.status == "ready", report.blockers
+        project_name = _compose_project_name_from_calls(calls)
+        assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", project_name)
+        project_names.append(project_name)
+
+        config_environment = next(
+            env
+            for command, env in env_calls
+            if command[:3] == ("docker", "compose", "--project-name")
+            and "config" in command
+        )
+        assert config_environment is not None
+        assert config_environment["COMPOSE_PROJECT_NAME"] == project_name
+        assert config_environment["QS_RESOURCE_PREFIX"] == project_name
+
+        up_command = _compose_model_argv(project_name, "up", "-d", "db")
+        up_environment = next(
+            env for command, env in env_calls if command == up_command
+        )
+        assert up_environment is not None
+        assert up_environment["QS_RESOURCE_PREFIX"] == project_name
+        assert "COMPOSE_PROJECT_NAME" not in up_environment
+        down_command = _compose_model_argv(project_name, "down")
+        down_input = next(
+            model_input
+            for command, model_input in model_inputs
+            if command == down_command
+        )
+        assert down_input is not None
+        assert f'"name": "{project_name}"' in down_input
+        assert f"{project_name}_postgres_data" in down_input
+        up_input = next(
+            model_input
+            for command, model_input in model_inputs
+            if command == up_command
+        )
+        assert up_input is not None
+        assert not any("--volumes" in command for command, _environment in env_calls)
+        assert (
+            "docker",
+            "volume",
+            "rm",
+            "site_postgres_data",
+        ) not in [command for command, _cwd in calls]
+
+    assert project_names[0] != project_names[1]
+
+
+def test_verification_compose_identity_validates_dependency_service_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Services Compose can start with db are subject to the same storage checks."""
+    project_name = "qs-website-verify-" + "a" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+            },
+            "setup": {
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": "/var/lib/postgresql",
+                        "target": "/var/lib",
+                    }
+                ]
+            },
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="outside the recipient"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_identity_accepts_a_project_local_dependency_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dependency service may bind a path inside the recipient."""
+    project_name = "qs-website-verify-" + "b" * 32
+    local_script = tmp_path / "db" / "init.sql"
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+            },
+            "setup": {
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": str(local_script),
+                        "target": "/docker-entrypoint-initdb.d/init.sql",
+                    }
+                ]
+            },
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+    )
+    assert identity.container_name("db") == f"{project_name}_db"
+
+
+@pytest.mark.parametrize("inherited_service", ["db", "setup"])
+def test_verification_compose_identity_refuses_inherited_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited_service: str
+) -> None:
+    """A volumes_from reference can inherit another checkout's storage."""
+    project_name = "qs-website-verify-" + "a" * 32
+    services: dict[str, dict[str, object]] = {
+        "db": {"container_name": f"{project_name}_db", "volumes": []},
+    }
+    if inherited_service == "db":
+        services["db"]["volumes_from"] = ["other-checkout-db"]
+    else:
+        services["db"]["depends_on"] = {
+            "setup": {"condition": "service_started", "required": True}
+        }
+        services["setup"] = {"volumes": [], "volumes_from": ["other-checkout-db"]}
+    payload = {"name": project_name, "services": services, "volumes": {}}
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="volumes_from"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_start_launch_failure_reports_nothing_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Compose launch failure before the child starts needs no teardown."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise FileNotFoundError("docker executable missing")
+            if command_tuple[-1:] == ("down",):
+                raise AssertionError("down must not run when nothing started")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose is required" in blocker for blocker in report.blockers
+    ), report.blockers
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "No run-owned Compose resources were started"
+        in stop_steps["stop-recipient-services"]
+    )
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+    assert not any(command[-1:] == ("down",) for command in calls)
+
+
+@pytest.mark.parametrize("failure", ["list", "inspect", "remove"])
+def test_verification_cleanup_volume_launch_error_preserves_the_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """A volume subprocess launch error is incomplete cleanup, not a new blocker."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple == ("poetry", "run", "python", "manage.py", "migrate"):
+            return subprocess.CompletedProcess(
+                command_tuple, 7, stdout="", stderr="migration failed"
+            )
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            if failure == "list":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            if failure == "inspect":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            if failure == "remove":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "poetry run python manage.py migrate" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert not any("permission" in blocker.lower() for blocker in report.blockers)
+    stop_steps = {
+        step.step: step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    }
+    assert "left" in stop_steps["stop-recipient-services"]
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    override_path = _database_override_path(recipient, project_name)
+    assert override_path.is_file()
+    override_path.unlink()
+
+
+def test_verification_start_post_launch_error_keeps_conservative_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ambiguous post-launch error still tears down and reports it."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise OSError("communication failed after launch")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose failed while starting" in blocker for blocker in report.blockers
+    ), report.blockers
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "Stopped the run-owned recipient Compose project"
+        in stop_steps["stop-recipient-services"]
+    )
+
+
+def test_verification_marker_unlink_failure_reports_marker_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A launch refusal with a failed marker unlink asks only for marker removal."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise FileNotFoundError("docker executable missing")
+            if command_tuple[-1:] == ("down",):
+                raise AssertionError("down must not run when nothing started")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    original_unlink = Path.unlink
+
+    def fail_marker_unlink(path: Path, *args: object, **kwargs: object) -> None:
+        if path.name.endswith(".verification.yml"):
+            raise PermissionError("marker denied")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_marker_unlink)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose is required" in blocker for blocker in report.blockers
+    ), report.blockers
+    actions = {action.action: action for action in report.pending_manual_actions}
+    assert "remove-recipient-services-marker" in actions
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_action = actions["remove-recipient-services-marker"]
+    assert str(marker_path) in marker_action.detail
+    assert "no Docker resource was started" in marker_action.detail
+    assert not any(command[-1:] == ("down",) for command in calls)
+
+
+def test_verification_marker_unlink_failure_after_successful_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marker-only failure after a successful teardown reports that outcome."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls = _install_verification_success_stub(monkeypatch)
+    original_unlink = Path.unlink
+
+    def fail_marker_unlink(path: Path, *args: object, **kwargs: object) -> None:
+        if path.name.endswith(".verification.yml"):
+            raise PermissionError("marker denied")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_marker_unlink)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    actions = {action.action: action for action in report.pending_manual_actions}
+    marker_action = actions["remove-recipient-services-marker"]
+    assert "Docker cleanup completed" in marker_action.detail
+    project_name = _compose_project_name_from_calls(calls)
+    assert _database_override_path(recipient, project_name).is_file()
+
+
+def test_verification_resolution_failure_reports_nothing_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-start Compose refusal removes the marker and claims no cleanup work."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:1] == ("docker",) and "config" in command_tuple:
+            return subprocess.CompletedProcess(
+                command_tuple, 1, stdout="", stderr="config failed"
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Could not resolve the verification Compose project" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "No run-owned Compose resources were started"
+        in stop_steps["stop-recipient-services"]
+    )
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+
+
+def test_verification_override_marker_name_is_bounded(tmp_path: Path) -> None:
+    """A long recipient basename cannot push the recovery marker past NAME_MAX."""
+    recipient = tmp_path / ("r" * 200)
+    recipient.mkdir()
+    project_name = "qs-website-verify-" + "a" * 32
+    override_path = _database_override_path(recipient, project_name)
+    assert len(override_path.name.encode()) <= 255
+    written_path, _port = _write_database_override(recipient, project_name)
+    assert written_path == override_path
+    assert written_path.is_file()
+    assert project_name in written_path.name
+    written_path.unlink()
+
+
+def test_verification_cleanup_refuses_ambiguous_volume_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable volume list leaves the stack's volumes in place."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(
+                command_tuple,
+                volume_list_returncode=1
+                if command_tuple[:3] == ("docker", "volume", "ls")
+                else 0,
+            )
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    stop_steps = {
+        step.step: step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    }
+    assert "could not prove" in stop_steps["stop-recipient-services"]
+    actions = {action.action: action for action in report.pending_manual_actions}
+    cleanup = actions["complete-recipient-services-cleanup"]
+    assert stop_steps["stop-recipient-services"] in cleanup.detail
+    assert cleanup.rule
+    assert not any(command[:3] == ("docker", "volume", "rm") for command in calls)
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    override_path = _database_override_path(recipient, project_name)
+    assert override_path.is_file()
+    assert project_name in override_path.name
+    assert str(override_path) in stop_steps["stop-recipient-services"]
+    override_path.unlink()
+
+
+def test_verification_refuses_a_database_container_owned_by_another_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container not labelled with the run-owned project blocks before migrate."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        if (
+            command_tuple[:2] == ("docker", "inspect")
+            and command_tuple[3] == "{{json .Config.Labels}}"
+        ):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "com.docker.compose.project": "another-checkout",
+                        "com.docker.compose.service": "db",
+                    }
+                ),
+                stderr="",
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "is not owned by verification project" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert not any(
+        result.command == "poetry run python manage.py migrate"
+        for result in report.verification_results
+    )
 
 
 # ---------------------------------------------------------------------------

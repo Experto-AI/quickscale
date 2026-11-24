@@ -1,56 +1,67 @@
-"""Recipient Docker Compose database lifecycle for website-migration verification."""
+"""Recipient Docker Compose lifecycle for website-migration verification."""
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import time
+from urllib.parse import quote
 
 from .constants import (
     RECIPIENT_SERVICES_COMPOSE_DB_UP_ARGV,
     RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV,
     RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT,
+    RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE,
     RECIPIENT_SERVICES_PREFIX_ENV,
+    RECIPIENT_SERVICES_PROJECT_ENV,
     RECIPIENT_SERVICES_READY_TIMEOUT_SECONDS,
     RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
     RECIPIENT_SERVICES_TIMEOUT_SECONDS,
 )
 from .model import WebsiteMigrationReport, VerificationCommandSpec
-from .verification_environment import merge_project_verification_environment
-import json
-import os
-import re
-import socket
-import subprocess
-import time
-from pathlib import Path
-from urllib.parse import quote
+from .verification_environment import (
+    VerificationComposeIdentity,
+    merge_project_verification_environment,
+    owned_verification_volumes,
+    remove_owned_verification_volumes,
+    resolve_verification_compose_identity,
+    verification_compose_environment,
+    verification_compose_project_name,
+    verification_teardown_environment,
+)
 
 
-def _recipient_services_prefix(recipient_path: Path) -> str:
-    """Return the Compose resource prefix for the recipient's throwaway stack.
+@dataclass
+class RecipientServicesRun:
+    """One verification run's owned Compose project and resolved identity."""
 
-    The value is lower-cased, every run of non-alphanumeric characters becomes
-    ``_``, and the result is trimmed to the resource-prefix grammar
-    (``[a-z0-9][a-z0-9_-]{0,62}``). The tool always exports the prefix, so the
-    Compose child environment and the later container lookups agree on the
-    same names.
+    project_name: str
+    environment: dict[str, str]
+    override_path: Path | None = None
+    identity: VerificationComposeIdentity | None = None
+    resources_may_exist: bool = False
+
+
+def _recipient_services_environment(
+    recipient_path: Path, project_name: str
+) -> dict[str, str]:
+    """Return the ambient environment plus the run-owned Compose identity.
+
+    Inherited Compose selectors are removed before the run-owned project name
+    and resource prefix are exported, so a caller's ``COMPOSE_PROJECT_NAME`` or
+    ``COMPOSE_FILE`` cannot select another namespace. The project's declared
+    verification entries are merged in so both the Compose interpolation at
+    service start and the verification commands that run the project's startup
+    checks can satisfy an enabled module's vendor secret requirement and use
+    the declared runtime role URL.
     """
-    candidate = re.sub(r"[^a-z0-9]+", "_", recipient_path.name.lower())
-    candidate = candidate.strip("_-")[:63].strip("_-")
-    if not candidate:
-        return "quickscale_beta_recipient"
-    return candidate
-
-
-def _recipient_services_environment(recipient_path: Path) -> dict[str, str]:
-    """Return the ambient environment plus the recipient stack's resource prefix.
-
-    The project's declared verification entries are merged in so both the
-    Compose interpolation at service start and the verification commands that
-    run the project's startup checks can satisfy an enabled module's vendor
-    secret requirement and use the declared runtime role URL.
-    """
-    environment = dict(os.environ)
-    environment[RECIPIENT_SERVICES_PREFIX_ENV] = _recipient_services_prefix(
-        recipient_path
-    )
+    environment = verification_compose_environment(dict(os.environ))
+    environment[RECIPIENT_SERVICES_PROJECT_ENV] = project_name
+    environment[RECIPIENT_SERVICES_PREFIX_ENV] = project_name
     return merge_project_verification_environment(environment, recipient_path)
 
 
@@ -75,26 +86,32 @@ def _reserve_free_host_ports(count: int) -> tuple[str, ...]:
             probe.close()
 
 
-def _compose_environment(recipient_path: Path) -> dict[str, str]:
-    """Environment for the recipient's Compose commands."""
-    return _recipient_services_environment(recipient_path)
+def _database_override_path(recipient_path: Path, project_name: str) -> Path:
+    """Return this run's database publication override beside the recipient.
+
+    The project name keeps an interrupted run's recovery marker distinct from a
+    later run against the same recipient. The basename is bounded by the
+    run-owned project name rather than the recipient basename, so a long
+    recipient directory cannot exceed the filesystem's name limit.
+    """
+    return recipient_path.parent / f".{project_name}.verification.yml"
 
 
-def _database_override_path(recipient_path: Path) -> Path:
-    """Return the tool-managed database publication override beside the recipient."""
-    return recipient_path.parent / f".{recipient_path.name}.database-port.yml"
-
-
-def _write_database_override(recipient_path: Path) -> tuple[Path, str]:
+def _write_database_override(
+    recipient_path: Path, project_name: str
+) -> tuple[Path, str]:
     """Publish the recipient database on a reserved loopback port.
 
     The override lives outside the recipient so the project's own Compose file
     stays untouched, and it exists only for the duration of one verification
-    run.
+    run. Its comment names the run-owned project so an interrupted run's
+    leftover resources remain identifiable.
     """
     port = _reserve_free_host_ports(1)[0]
-    override_path = _database_override_path(recipient_path)
+    override_path = _database_override_path(recipient_path, project_name)
     override_path.write_text(
+        f"# QuickScale verification project: {project_name}\n"
+        f"# Recipient: {recipient_path}\n"
         "services:\n"
         "  db:\n"
         "    ports:\n"
@@ -103,33 +120,80 @@ def _write_database_override(recipient_path: Path) -> tuple[Path, str]:
     return override_path, port
 
 
-def _compose_command(
-    tail: tuple[str, ...],
-    recipient_path: Path,
-    override_path: Path | None = None,
+def _compose_file_arguments(
+    recipient_path: Path, override_path: Path | None = None
 ) -> tuple[str, ...]:
-    """Build one fixed-argv Docker Compose command for the recipient."""
-    arguments = ["docker", "compose", "-f", str(recipient_path / "docker-compose.yml")]
+    """Return the resolved Compose file arguments for one lifecycle call."""
+    arguments: tuple[str, ...] = (
+        "-f",
+        str(recipient_path / "docker-compose.yml"),
+    )
     if override_path is not None:
-        arguments.extend(["-f", str(override_path)])
-    return (*arguments, *tail)
+        arguments = (*arguments, "-f", str(override_path))
+    return arguments
 
 
 def _run_compose_command(
     argv: tuple[str, ...],
-    recipient_path: Path,
+    working_dir: Path,
     environment: dict[str, str],
     timeout: int,
 ) -> subprocess.CompletedProcess[str]:
     """Run one fixed-argv Docker Compose command in the recipient."""
     return subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         list(argv),
-        cwd=recipient_path,
+        cwd=working_dir,
         env=environment,
         capture_output=True,
         text=True,
         check=False,
         timeout=timeout,
+    )
+
+
+def _run_compose_model_command(
+    identity: VerificationComposeIdentity,
+    tail: tuple[str, ...],
+    environment: dict[str, str],
+    timeout: int,
+) -> subprocess.CompletedProcess[str]:
+    """Run one Compose command from the frozen model on stdin.
+
+    The model is replayed with ``-f -`` and the checked project name, so a
+    later edit to the recipient's files or dotenv cannot change the resource
+    set between resolution, startup and teardown.
+    """
+    argv = (
+        "docker",
+        "compose",
+        "--project-name",
+        identity.project_name,
+        "-f",
+        "-",
+        *tail,
+    )
+    return subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        list(argv),
+        cwd=identity.project_dir,
+        env=verification_teardown_environment(environment),
+        input=identity.config_json,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+
+
+def _run_compose_teardown(
+    identity: VerificationComposeIdentity,
+    environment: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    """Stop the run-owned project from its frozen Compose model."""
+    return _run_compose_model_command(
+        identity,
+        RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV,
+        environment,
+        RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
     )
 
 
@@ -139,9 +203,10 @@ def _tail(text: str, limit: int = 400) -> str:
     return cleaned[-limit:] if len(cleaned) > limit else cleaned
 
 
-def _wait_for_database_container(recipient_path: Path, prefix: str) -> None:
-    """Wait until the Compose database container reports a healthy state."""
-    container = f"{prefix}_db"
+def _wait_for_database_container(container: str, run: RecipientServicesRun) -> None:
+    """Wait until the run-owned Compose database container reports healthy."""
+    if run.identity is None:
+        raise ValueError("The recipient Compose identity is unavailable.")
     inspect_argv = (
         "docker",
         "inspect",
@@ -149,12 +214,13 @@ def _wait_for_database_container(recipient_path: Path, prefix: str) -> None:
         "{{.State.Health.Status}}",
         container,
     )
-    environment = _recipient_services_environment(recipient_path)
     deadline = time.monotonic() + RECIPIENT_SERVICES_READY_TIMEOUT_SECONDS
     last_detail = ""
     while True:
         try:
-            probe = _run_compose_command(inspect_argv, recipient_path, environment, 30)
+            probe = _run_compose_command(
+                inspect_argv, run.identity.project_dir, run.environment, 30
+            )
         except (subprocess.TimeoutExpired, OSError) as exc:
             last_detail = str(exc)
         else:
@@ -177,14 +243,16 @@ def _wait_for_database_container(recipient_path: Path, prefix: str) -> None:
 
 
 def _inspect_container(
-    recipient_path: Path, container: str, inspect_format: str
+    run: RecipientServicesRun, container: str, inspect_format: str
 ) -> object:
     """Return one container inspect value as parsed JSON."""
+    if run.identity is None:
+        raise ValueError("The recipient Compose identity is unavailable.")
     inspect_argv = ["docker", "inspect", "--format", inspect_format, container]
     probe = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         inspect_argv,
-        cwd=recipient_path,
-        env=_recipient_services_environment(recipient_path),
+        cwd=run.identity.project_dir,
+        env=run.environment,
         capture_output=True,
         text=True,
         check=False,
@@ -204,19 +272,44 @@ def _inspect_container(
         ) from exc
 
 
-def _recipient_database_url(recipient_path: Path) -> str:
-    """Return the host URL of the running recipient database service.
+def _assert_owned_container(run: RecipientServicesRun, container: str) -> None:
+    """Refuse a database container Compose did not label with this run's project."""
+    if run.identity is None:
+        raise ValueError("The recipient Compose identity is unavailable.")
+    labels = _inspect_container(run, container, "{{json .Config.Labels}}")
+    if not isinstance(labels, dict):
+        raise ValueError(
+            f"The recipient database container {container} did not report its "
+            "Compose labels."
+        )
+    project = labels.get("com.docker.compose.project")
+    service = labels.get("com.docker.compose.service")
+    if project != run.project_name or service != "db":
+        raise ValueError(
+            f"The recipient database container {container} is not owned by "
+            f"verification project {run.project_name} "
+            f"(labels: project={project!r}, service={service!r})."
+        )
+
+
+def _recipient_database_url(run: RecipientServicesRun) -> str:
+    """Return the host URL of the run-owned recipient database service.
 
     The database name, user, and password come from the container's own
     environment and the host port from its loopback publication, so the
     database-backed verification command connects to exactly the database the
-    project's Compose service defines.
+    project's Compose service defines in the run-owned project.
     """
-    container = f"{_recipient_services_prefix(recipient_path)}_db"
+    if run.identity is None:
+        raise ValueError("The recipient Compose identity is unavailable.")
+    container = run.identity.container_name("db")
+    if container is None:
+        raise ValueError(
+            "The recipient's db service declares no resolved container name; "
+            "verification cannot prove which container it owns."
+        )
     entries: dict[str, str] = {}
-    container_environment = _inspect_container(
-        recipient_path, container, "{{json .Config.Env}}"
-    )
+    container_environment = _inspect_container(run, container, "{{json .Config.Env}}")
     if isinstance(container_environment, list):
         for entry in container_environment:
             if not isinstance(entry, str):
@@ -224,9 +317,7 @@ def _recipient_database_url(recipient_path: Path) -> str:
             name, separator, value = entry.partition("=")
             if separator:
                 entries[name] = value
-    ports = _inspect_container(
-        recipient_path, container, "{{json .NetworkSettings.Ports}}"
-    )
+    ports = _inspect_container(run, container, "{{json .NetworkSettings.Ports}}")
     publications: list[dict[str, object]] = []
     if isinstance(ports, dict):
         candidate = ports.get(f"{RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT}/tcp")
@@ -248,49 +339,61 @@ def _recipient_database_url(recipient_path: Path) -> str:
     return f"postgresql://{credentials}@{host}:{host_port}/{database}"
 
 
-def _start_recipient_services(report: WebsiteMigrationReport) -> str:
-    """Start the recipient's database service with a host-published port.
+def _new_recipient_services_run(report: WebsiteMigrationReport) -> RecipientServicesRun:
+    """Create the run-owned Compose project the verification stack will start."""
+    if report.recipient is None:
+        raise ValueError("Recipient snapshot is unavailable.")
+    project_name = verification_compose_project_name()
+    return RecipientServicesRun(
+        project_name=project_name,
+        environment=_recipient_services_environment(
+            report.recipient.path, project_name
+        ),
+    )
+
+
+def _start_recipient_services(
+    report: WebsiteMigrationReport, run: RecipientServicesRun
+) -> str:
+    """Start the run-owned Compose database service with a host-published port.
 
     The project's generated production image compiles the frontend sources in
     its build, and those sources are pre-port manual work, so the migration
     verification runs in the recipient's own Poetry environment against the
     Compose database service instead of a backend container. The database
-    starts from a clean state and must report healthy; failures raise
+    starts from a clean state under a unique tool-owned project and must report
+    healthy and carry that project's Compose labels; failures raise
     ``ValueError`` so the workflow fails closed instead of running the
-    database-backed verification against nothing.
+    database-backed verification against nothing or another checkout's stack.
     """
     if report.recipient is None:
         raise ValueError("Recipient snapshot is unavailable.")
     recipient_path = report.recipient.path
-    prefix = _recipient_services_prefix(recipient_path)
-    environment = _compose_environment(recipient_path)
-    existing_override = _database_override_path(recipient_path)
+    override_path, port = _write_database_override(recipient_path, run.project_name)
+    run.override_path = override_path
 
-    # A throwaway recipient is regenerated on every iteration; clearing any
-    # leftover stack first keeps a previous run's database and volumes from
-    # masking or falsifying this run's verification result.
-    try:
-        _run_compose_command(
-            _compose_command(
-                RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV,
-                recipient_path,
-                existing_override if existing_override.is_file() else None,
-            ),
-            recipient_path,
-            environment,
-            RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
+    # Resolve the effective model once, before any container starts. The same
+    # model supplies the container names, volume identities and frozen teardown
+    # config for the rest of this run.
+    run.identity = resolve_verification_compose_identity(
+        recipient_path,
+        project_name=run.project_name,
+        compose_arguments=_compose_file_arguments(recipient_path, override_path),
+        environment=run.environment,
+    )
+    db_container = run.identity.container_name("db")
+    if db_container is None:
+        raise ValueError(
+            "The recipient's db service declares no resolved container name; "
+            "verification cannot prove container ownership."
         )
-    except subprocess.TimeoutExpired, OSError:
-        pass
 
-    override_path, port = _write_database_override(recipient_path)
+    run.resources_may_exist = True
     try:
-        db_result = _run_compose_command(
-            _compose_command(
-                RECIPIENT_SERVICES_COMPOSE_DB_UP_ARGV, recipient_path, override_path
-            ),
-            recipient_path,
-            environment,
+        db_result = _run_compose_model_command(
+            run.identity,
+            RECIPIENT_SERVICES_COMPOSE_DB_UP_ARGV,
+            run.environment,
             RECIPIENT_SERVICES_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
@@ -298,9 +401,18 @@ def _start_recipient_services(report: WebsiteMigrationReport) -> str:
             f"`docker compose up -d db` timed out after "
             f"{RECIPIENT_SERVICES_TIMEOUT_SECONDS}s in {recipient_path}."
         ) from exc
-    except OSError as exc:
+    except FileNotFoundError as exc:
+        # A missing executable is a confirmed process-creation failure.
+        run.resources_may_exist = False
         raise ValueError(
             f"Docker Compose is required to verify the recipient's database-backed "
+            f"commands: {exc}"
+        ) from exc
+    except OSError as exc:
+        # Any other I/O error may follow process creation; keep conservative
+        # teardown because the child may already have created resources.
+        raise ValueError(
+            f"Docker Compose failed while starting the recipient's database-backed "
             f"commands: {exc}"
         ) from exc
     if db_result.returncode != 0:
@@ -309,45 +421,76 @@ def _start_recipient_services(report: WebsiteMigrationReport) -> str:
             f"`docker compose up -d db` failed with exit code "
             f"{db_result.returncode} in {recipient_path}: {detail}"
         )
-    _wait_for_database_container(recipient_path, prefix)
+    _assert_owned_container(run, db_container)
+    _wait_for_database_container(db_container, run)
     return (
-        f"Started the recipient Docker Compose database service (resource prefix "
-        f"{prefix}, container {prefix}_db, host port {port}) for the database-backed "
-        f"verification commands."
+        f"Started the recipient Docker Compose database service under "
+        f"verification project {run.project_name} (container {db_container}, "
+        f"host port {port}) for the database-backed verification commands."
     )
 
 
-def _stop_recipient_services(report: WebsiteMigrationReport) -> str | None:
-    """Stop the recipient's database service; return a failure detail on error."""
-    if report.recipient is None:
-        return "the recipient snapshot is unavailable"
-    recipient_path = report.recipient.path
-    override_path = _database_override_path(recipient_path)
-    try:
-        result = _run_compose_command(
-            _compose_command(
-                RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV,
-                recipient_path,
-                override_path if override_path.is_file() else None,
-            ),
-            recipient_path,
-            _recipient_services_environment(recipient_path),
-            RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        return (
-            f"`docker compose down` timed out after "
-            f"{RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS}s"
-        )
-    except OSError as exc:
-        return f"Docker Compose is unavailable: {exc}"
-    if result.returncode != 0:
-        return (
-            f"`docker compose down` failed with exit code {result.returncode}: "
-            f"{_tail(result.stderr) or _tail(result.stdout) or '(no output)'}"
-        )
-    try:
-        override_path.unlink(missing_ok=True)
-    except OSError as exc:
-        return f"the database port override file could not be removed: {exc}"
-    return None
+def _stop_recipient_services(run: RecipientServicesRun) -> str | None:
+    """Stop the run-owned services and remove only volumes it can prove it owns.
+
+    The frozen Compose model stops exactly the services this run inspected.
+    Volumes are removed one by one only while their project and logical-volume
+    labels still match the resolved model; an unreadable or changed label
+    leaves the volume in place. Returns a failure detail on an incomplete
+    cleanup and ``None`` when nothing was left behind.
+    """
+    detail: str | None = None
+    if run.identity is not None and run.resources_may_exist:
+        try:
+            result = _run_compose_teardown(run.identity, run.environment)
+        except subprocess.TimeoutExpired:
+            detail = (
+                f"`docker compose down` timed out after "
+                f"{RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS}s"
+            )
+        except OSError as exc:
+            detail = f"Docker Compose is unavailable: {exc}"
+        else:
+            if result.returncode != 0:
+                detail = (
+                    f"`docker compose down` failed with exit code "
+                    f"{result.returncode}: "
+                    f"{_tail(result.stderr) or _tail(result.stdout) or '(no output)'}"
+                )
+            else:
+                pairs = owned_verification_volumes(run.identity)
+                if pairs is None:
+                    detail = (
+                        "Docker could not prove the run-owned volume ownership; "
+                        "left the verification project's volumes in place"
+                    )
+                else:
+                    _removed, failed = remove_owned_verification_volumes(
+                        run.identity, pairs
+                    )
+                    if failed:
+                        detail = (
+                            f"{len(failed)} verification project volume(s) could "
+                            "not be proven run-owned and were left in place: "
+                            + ", ".join(failed)
+                        )
+    if run.override_path is not None and (
+        detail is None or not run.resources_may_exist
+    ):
+        try:
+            run.override_path.unlink(missing_ok=True)
+        except OSError as exc:
+            outcome = (
+                "Docker cleanup completed; "
+                if run.resources_may_exist
+                else "no Docker resource was started; "
+            )
+            message = (
+                f"{RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE} at "
+                f"{run.override_path}: {outcome}{exc}"
+            )
+            detail = f"{detail}; {message}" if detail else message
+        run.override_path = None
+    elif run.override_path is not None:
+        detail = f"{detail}; the database port override remains at {run.override_path}"
+    return detail
