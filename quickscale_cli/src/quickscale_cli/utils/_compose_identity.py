@@ -23,6 +23,7 @@ import subprocess
 COMPOSE_PROJECT_ENV_VAR = "COMPOSE_PROJECT_NAME"
 COMPOSE_FILE_ENV_VAR = "COMPOSE_FILE"
 VERIFY_COMPOSE_PROJECT_ENV_VAR = "QS_VERIFY_COMPOSE_PROJECT"
+COMPOSE_CONFIG_DIGEST_ENV_VAR = "_QS_COMPOSE_CONFIG_DIGEST"
 
 
 class DockerComposePluginRequiredError(RuntimeError):
@@ -68,6 +69,7 @@ class ComposeIdentity:
     services: Mapping[str, ComposeServiceIdentity]
     volumes: Mapping[str, ComposeVolumeIdentity] = field(default_factory=dict)
     config_digest: str = ""
+    config_json: str = ""
 
     def container_name(self, service: str) -> str | None:
         """Return the resolved container name for *service*, if declared."""
@@ -181,9 +183,16 @@ def _compose_service_identity(
             if isinstance(published, bool):
                 continue
             if isinstance(published, int):
-                host_ports.append(published)
+                published_port = published
             elif isinstance(published, str) and published.isdigit():
-                host_ports.append(int(published))
+                published_port = int(published)
+            else:
+                continue
+            # Compose reports a requested dynamic host port as 0.  That is not
+            # a fixed publication, so it takes no part in a probe or wait and
+            # must not mask a later fixed entry.
+            if published_port > 0:
+                host_ports.append(published_port)
     return ComposeServiceIdentity(service_name, container_name, tuple(host_ports))
 
 
@@ -213,8 +222,147 @@ def _compose_volume_identities(
     return volumes
 
 
+def _drop_inactive_dependencies(
+    services: Mapping,
+    active: set[str],
+) -> bool | None:
+    """Remove optional dependencies on services the frozen model omits.
+
+    A disabled profile omits its service from the active model while an active
+    service may still declare an optional ``depends_on`` entry for it.  Kept
+    as-is, Compose rejects that snapshot as an undefined dependency.  ``True``
+    means something was removed, ``False`` means nothing needed removal, and
+    ``None`` means a required dependency on an omitted service was found — not
+    a model the census could have resolved, so callers keep the raw text.
+    """
+    stripped = False
+    for service in services.values():
+        if not isinstance(service, dict):
+            continue
+        depends_on = service.get("depends_on")
+        if isinstance(depends_on, dict):
+            for dependency in list(depends_on):
+                if dependency in active:
+                    continue
+                detail = depends_on[dependency]
+                required = (
+                    detail.get("required", True)
+                    if isinstance(detail, Mapping)
+                    else True
+                )
+                if required:
+                    return None
+                del depends_on[dependency]
+                stripped = True
+        elif isinstance(depends_on, list):
+            for dependency in depends_on:
+                if dependency not in active:
+                    return None
+    return stripped
+
+
+def _frozen_config_text(payload: Mapping, raw: str) -> str:
+    """Return a launchable model that keeps the inspected composition fixed.
+
+    ``docker compose config`` records the active profile on each selected
+    service but omits the inactive ones.  Removing the profile markers
+    preserves the checked service set, and optional dependencies on omitted
+    services are dropped so the snapshot remains valid.  ``null`` environment
+    or build-argument entries stay as Compose's explicit-unset form; the
+    launch disables the project ``.env`` so a later edit cannot fill them.
+    """
+    services = payload.get("services")
+    if not isinstance(services, Mapping):
+        return raw
+    active = {name for name in services if isinstance(name, str)}
+    stripped = False
+    for service in services.values():
+        if not isinstance(service, dict):
+            continue
+        if "profiles" in service:
+            service.pop("profiles", None)
+            stripped = True
+    dependencies_stripped = _drop_inactive_dependencies(services, active)
+    if dependencies_stripped is None:
+        # An unexpected required dependency on an omitted service: keep the
+        # raw model rather than emitting a snapshot Compose would reject for a
+        # reason the census did not see.
+        return raw
+    return json.dumps(payload) if stripped or dependencies_stripped else raw
+
+
 class ComposeIdentityUnavailableError(RuntimeError):
     """Raised when a project's effective Compose configuration is unreadable."""
+
+
+COMPOSE_CONFIG_DIGEST_REFUSAL = (
+    "Compose inputs changed after the volume check. Re-run 'quickscale apply' "
+    "so the volume census and the started stack use the same Compose model."
+)
+
+
+def teardown_compose_environment(
+    environment: Mapping[str, str] | None,
+) -> dict[str, str]:
+    """Return the child environment for a frozen-model teardown.
+
+    The model is replayed on stdin and the checked project name is passed with
+    ``--project-name``.  Disabling the default dotenv and removing every
+    ambient selector keeps a failed model load from falling back to a
+    name-only project derived from the caller's environment.
+    """
+    child = dict(os.environ if environment is None else environment)
+    child["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    for name in (
+        "COMPOSE_PROJECT_NAME",
+        "COMPOSE_FILE",
+        "COMPOSE_PROFILES",
+        "COMPOSE_ENV_FILES",
+        "COMPOSE_REMOVE_ORPHANS",
+    ):
+        child.pop(name, None)
+    return child
+
+
+def expected_compose_config_digest(
+    environment: Mapping[str, str] | None = None,
+) -> str | None:
+    """Return the Compose digest an apply handoff requires this process to honor.
+
+    The apply parent exports the digest of the effective model its volume
+    census inspected.  A nested CLI process that inherits it must address the
+    same model instead of resolving whatever the inputs have become since.
+    """
+    source_environment = os.environ if environment is None else environment
+    configured = source_environment.get(COMPOSE_CONFIG_DIGEST_ENV_VAR)
+    return configured or None
+
+
+def require_expected_compose_config_digest(
+    identity: ComposeIdentity | None,
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> None:
+    """Refuse when the effective model is not the one the apply census inspected."""
+    expected = expected_compose_config_digest(environment)
+    if expected is None:
+        return
+    if identity is None or identity.config_digest != expected:
+        raise ComposeIdentityUnavailableError(COMPOSE_CONFIG_DIGEST_REFUSAL)
+
+
+def backend_host_port(identity: ComposeIdentity | None) -> int | None:
+    """Return the backend's fixed published host port, or ``None``.
+
+    ``None`` means either no identity was resolved or the effective model
+    publishes no fixed backend host port (for example a bare container port
+    that Docker assigns).  Callers use it to skip a port probe or wait that
+    would otherwise invent the documented fallback port.
+    """
+    if identity is None:
+        return None
+    resolved_ports = identity.host_ports("backend")
+    return resolved_ports[0] if resolved_ports else None
 
 
 def effective_backend_port(
@@ -224,16 +372,15 @@ def effective_backend_port(
 ) -> int:
     """Return Compose's resolved backend port or the documented fallback.
 
-    A resolved identity supplies the exact published port, including the
-    project ``.env``.  Only when Compose cannot be consulted does the fallback
-    use ``PORT`` from *environment* and then the Compose-aligned default
-    (8000).  A present but non-numeric fallback is a configuration error and
-    raises ``ValueError``.
+    A resolved identity supplies the exact fixed published port, including the
+    project ``.env``.  Only when Compose resolves no fixed backend publication
+    does the fallback use ``PORT`` from *environment* and then the
+    Compose-aligned default (8000).  A present but non-numeric fallback is a
+    configuration error and raises ``ValueError``.
     """
-    if identity is not None:
-        resolved_ports = identity.host_ports("backend")
-        if resolved_ports:
-            return resolved_ports[0]
+    resolved = backend_host_port(identity)
+    if resolved is not None:
+        return resolved
 
     source_environment = os.environ if environment is None else environment
     port_str = source_environment.get("PORT", "8000")
@@ -333,4 +480,5 @@ def resolve_compose_identity(
         services,
         _compose_volume_identities(resolved_name, payload),
         hashlib.sha256(result.stdout.encode("utf-8")).hexdigest(),
+        _frozen_config_text(payload, result.stdout),
     )

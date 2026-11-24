@@ -72,27 +72,129 @@ def _run_migrations(project_path: Path) -> bool:
     )[0]
 
 
-def _run_migrations_in_docker_impl(project_path: Path) -> bool:
-    """Original implementation used as callback for core step body."""
+def _carry_census_environment(
+    child_environment: dict[str, str],
+    compose_environment: Mapping[str, str],
+) -> None:
+    """Copy the census's Compose values into a nested CLI environment.
+
+    The nested CLI keeps its own import path and other prepared values; only
+    the values that resolve the effective Compose model come from the census.
+    """
+    for key in (
+        _docker_utils.IMAGE_REFERENCE_ENV_VAR,
+        _docker_utils.IMAGE_DIGEST_ENV_VAR,
+        _docker_utils.RESOURCE_PREFIX_ENV_VAR,
+    ):
+        value = compose_environment.get(key)
+        if value is not None:
+            child_environment[key] = value
+
+
+def _mark_generated_prefix(child_environment: dict[str, str]) -> None:
+    """Mark a checkout-derived resource prefix for the child's own lookup.
+
+    The prefix still reaches Compose interpolation, while a generated marker
+    tells the nested command not to treat it as an operator constraint.  Both
+    the census and the no-census startup paths set the same marker.
+    """
+    if (
+        os.environ.get(_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
+        or os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is None
+    ):
+        child_environment[_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR] = "1"
+    else:
+        child_environment.pop(
+            _docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR,
+            None,
+        )
+
+
+def _pin_census_digest(
+    child_environment: dict[str, str],
+    fingerprint: str | None,
+) -> None:
+    """Hand the census digest to a child CLI without changing its interpolation.
+
+    ``COMPOSE_PROJECT_NAME`` is deliberately not injected: Compose's own frozen
+    configuration names the project, and pinning the variable could change any
+    dotenv value that interpolates it.
+    """
+    child_environment.pop(_docker_utils.COMPOSE_CONFIG_DIGEST_ENV_VAR, None)
+    if fingerprint is not None:
+        child_environment[_docker_utils.COMPOSE_CONFIG_DIGEST_ENV_VAR] = fingerprint
+
+
+def _run_migrations_in_docker_impl(
+    project_path: Path,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+) -> bool:
+    """Original implementation used as callback for core step body.
+
+    When the volume census resolved a model, migrations may run only while
+    that exact model still resolves.  The child CLI receives the census
+    digest and the checked interpolation values, resolves the model again,
+    and validates the digest before it addresses a container.
+    """
+    if compose_fingerprint is not None:
+        current_identity = _docker_utils.resolve_compose_identity(
+            project_path,
+            environment=compose_environment,
+        )
+        if (
+            current_identity is None
+            or current_identity.config_digest != compose_fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed after the volume check.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Re-run 'quickscale apply' so the volume census and the "
+                "migration use the same Compose model.",
+                err=True,
+            )
+            return False
+    child_environment = _apply_support._build_quickscale_env()
+    if compose_environment is not None:
+        _carry_census_environment(child_environment, compose_environment)
+    _mark_generated_prefix(child_environment)
+    _pin_census_digest(child_environment, compose_fingerprint)
     return _git_ops._run_command(
         [sys.executable, "-m", "quickscale_cli.main", "manage", "migrate"],
         project_path,
         "Running migrations (Docker)",
-        env=_apply_support._build_quickscale_env(),
+        env=child_environment,
     )[0]
 
 
-def _run_migrations_in_docker(project_path: Path) -> bool:
+def _run_migrations_in_docker(
+    project_path: Path,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2).
 
     Used for Docker migration path exclusively.
     """
+
+    def _run_in_docker(path: Path) -> bool:
+        return _run_migrations_in_docker_impl(
+            path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=compose_environment,
+        )
+
     step_ctx = _types_2.StepContext(output_path=project_path)
     outcome = _steps.step_run_migrations(
         step_ctx,
         should_auto_start_docker=True,
         docker_started=True,
-        run_migrations_in_docker_fn=_run_migrations_in_docker_impl,
+        run_migrations_in_docker_fn=_run_in_docker,
         should_run_local_migrations=False,
     )
     return outcome.success
@@ -134,8 +236,9 @@ def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
 class StaleVolumePreflight:
     """Result of the pre-start volume census.
 
-    ``identity`` and ``fingerprint`` are carried into the child ``up`` launch
-    so the checked Compose model, not a fresh re-read, starts the stack.
+    The census and the child share one checked model: the fingerprint crosses
+    the child boundary, the child re-resolves and validates it, and the frozen
+    launch pins the resolved project name with its flag.
     """
 
     safe: bool
@@ -307,7 +410,6 @@ def _start_docker_impl(
     build: bool = True,
     verbose: bool = False,
     *,
-    compose_identity: _docker_utils.ComposeIdentity | None = None,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
 ) -> bool:
@@ -318,31 +420,13 @@ def _start_docker_impl(
     try:
         child_environment = _apply_support._build_quickscale_env()
         if compose_environment is not None:
-            # Keep the nested CLI's import path and other prepared values;
-            # carry the Compose identity the census inspected.
-            for key in (
-                _docker_utils.IMAGE_REFERENCE_ENV_VAR,
-                _docker_utils.IMAGE_DIGEST_ENV_VAR,
-                _docker_utils.RESOURCE_PREFIX_ENV_VAR,
-            ):
-                value = compose_environment.get(key)
-                if value is not None:
-                    child_environment[key] = value
+            _carry_census_environment(child_environment, compose_environment)
         else:
             child_environment = _docker_utils.build_backend_compose_environment(
                 project_path,
                 base_environment=child_environment,
             )
-        if (
-            os.environ.get(_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
-            or os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is None
-        ):
-            child_environment[_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR] = "1"
-        else:
-            child_environment.pop(
-                _docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR,
-                None,
-            )
+        _mark_generated_prefix(child_environment)
     except (_docker_utils.BackendImageIdentityError, ValueError) as error:
         click.secho(
             f"❌ Error: Could not build this project's Docker identity: {error}",
@@ -370,16 +454,7 @@ def _start_docker_impl(
                 err=True,
             )
             return False
-    identity = (
-        compose_identity
-        if compose_identity is not None
-        else _docker_utils.resolve_compose_identity(
-            project_path,
-            environment=child_environment,
-        )
-    )
-    if identity is not None:
-        child_environment.setdefault("COMPOSE_PROJECT_NAME", identity.project_name)
+    _pin_census_digest(child_environment, compose_fingerprint)
     if verbose:
         click.echo("⏳ Starting Docker services (showing build output)...")
         click.echo("=" * 50)
@@ -420,7 +495,6 @@ def _start_docker(
     build: bool = True,
     verbose: bool = False,
     *,
-    compose_identity: _docker_utils.ComposeIdentity | None = None,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
 ) -> bool:
@@ -433,7 +507,6 @@ def _start_docker(
             p,
             build=build,
             verbose=verbose,
-            compose_identity=compose_identity,
             compose_fingerprint=compose_fingerprint,
             compose_environment=compose_environment,
         ),

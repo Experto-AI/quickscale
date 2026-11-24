@@ -1,5 +1,6 @@
 """Tests for docker_utils module."""
 
+import hashlib
 import json
 import re
 import os
@@ -25,7 +26,9 @@ from quickscale_cli.utils.docker_utils import (
     RESOURCE_PREFIX_ENV_VAR,
     VERIFY_COMPOSE_PROJECT_ENV_VAR,
     build_backend_child_environment,
+    build_backend_compose_environment,
     build_backend_image_identity,
+    backend_host_port,
     container_compose_ownership,
     exec_in_container,
     find_docker_compose,
@@ -38,6 +41,7 @@ from quickscale_cli.utils.docker_utils import (
     is_interactive,
     is_port_available,
     port_published_by_compose_project,
+    require_expected_compose_config_digest,
     resolve_compose_identity,
     running_compose_service_containers,
     wait_for_port_release,
@@ -224,6 +228,352 @@ class TestBackendImageIdentity:
         )
 
         assert child[RESOURCE_PREFIX_ENV_VAR] == "base-scope"
+
+
+class TestComposeRuntimeEnvironment:
+    """Inspection and teardown environments never read image-build inputs."""
+
+    def test_skips_image_inputs_and_keeps_the_resource_prefix(self, tmp_path):
+        project = tmp_path / "demo"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+
+        environment = build_backend_compose_environment(
+            project,
+            require_image_identity=False,
+            base_environment={},
+        )
+
+        assert environment[RESOURCE_PREFIX_ENV_VAR] == "demo"
+        assert IMAGE_REFERENCE_ENV_VAR not in environment
+        assert IMAGE_DIGEST_ENV_VAR not in environment
+
+    def test_explicit_prefix_survives_the_runtime_environment(self, tmp_path):
+        project = tmp_path / "demo"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+
+        environment = build_backend_compose_environment(
+            project,
+            require_image_identity=False,
+            base_environment={RESOURCE_PREFIX_ENV_VAR: "operator-scope"},
+        )
+
+        assert environment[RESOURCE_PREFIX_ENV_VAR] == "operator-scope"
+
+    def test_strict_mode_still_reads_the_image_inputs(self, tmp_path):
+        project = tmp_path / "demo"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text("services: {}\n")
+
+        with pytest.raises(BackendImageIdentityError):
+            build_backend_compose_environment(project, base_environment={})
+
+
+def _clean_compose_environment() -> dict[str, str]:
+    """Return a minimal Compose environment without inherited selectors."""
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", "/tmp"),
+    }
+
+
+def _docker_compose_available() -> bool:
+    """Return whether a real Docker Compose plugin can run the gated probe."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+            env=_clean_compose_environment(),
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return result.returncode == 0
+
+
+class TestCensusDigestEquivalence:
+    """The apply census and its child resolve under equivalent interpolation."""
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_pinning_the_project_name_changes_dotenv_interpolation(self, tmp_path):
+        project = tmp_path / "pin-checkout"
+        project.mkdir()
+        _write_image_inputs(project)
+        (project / "docker-compose.yml").write_text(
+            "name: app\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: busybox\n"
+            "    environment:\n"
+            "      - APP_MODE=${APP_MODE:-default}\n"
+        )
+        (project / ".env").write_text("APP_MODE=${COMPOSE_PROJECT_NAME:-default}\n")
+        base_environment = _clean_compose_environment()
+        census_environment = build_backend_compose_environment(
+            project,
+            base_environment=base_environment,
+        )
+        census = resolve_compose_identity(project, environment=census_environment)
+        assert census is not None
+        pinned = resolve_compose_identity(
+            project,
+            environment={
+                **census_environment,
+                "COMPOSE_PROJECT_NAME": census.project_name,
+            },
+        )
+        assert pinned is not None
+        assert pinned.config_digest != census.config_digest
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_child_startup_rechecks_without_pinning(self, tmp_path, monkeypatch):
+        from quickscale_cli.commands._runtime import _start_docker_impl
+
+        project = tmp_path / "pin-checkout"
+        project.mkdir()
+        _write_image_inputs(project)
+        (project / "docker-compose.yml").write_text(
+            "name: app\n"
+            "services:\n"
+            "  backend:\n"
+            "    image: busybox\n"
+            "    environment:\n"
+            "      - APP_MODE=${APP_MODE:-default}\n"
+        )
+        (project / ".env").write_text("APP_MODE=${COMPOSE_PROJECT_NAME:-default}\n")
+        base_environment = _clean_compose_environment()
+        census_environment = build_backend_compose_environment(
+            project,
+            base_environment=base_environment,
+        )
+        census = resolve_compose_identity(project, environment=census_environment)
+        assert census is not None
+        captured: dict[str, str] = {}
+
+        def _run(cmd, cwd, label, capture=False, env=None):
+            captured.update(env)
+            return True, ""
+
+        monkeypatch.setattr(
+            "quickscale_cli.commands._runtime._git_ops._run_command", _run
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands.apply_support._build_quickscale_env",
+            lambda: dict(base_environment),
+        )
+
+        assert (
+            _start_docker_impl(
+                project,
+                build=False,
+                compose_fingerprint=census.config_digest,
+                compose_environment=census_environment,
+            )
+            is True
+        )
+        assert "COMPOSE_PROJECT_NAME" not in captured
+        assert captured["_QS_COMPOSE_CONFIG_DIGEST"] == census.config_digest
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_late_dotenv_project_name_is_outranked_by_the_launch_flag(self, tmp_path):
+        project = tmp_path / "late-checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text(
+            "name: checked\nservices:\n  backend:\n    image: busybox\n"
+        )
+        (project / ".env").write_text("")
+        clean_environment = _clean_compose_environment()
+        census = resolve_compose_identity(project, environment=clean_environment)
+        assert census is not None
+        assert census.project_name == "checked"
+
+        (project / ".env").write_text("COMPOSE_PROJECT_NAME=other\n")
+        unflagged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["docker", "compose", "-f", "-", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
+            input=census.config_json,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        assert json.loads(unflagged.stdout)["name"] == "other"
+        flagged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "compose",
+                "--project-name",
+                "checked",
+                "-f",
+                "-",
+                "config",
+                "--format",
+                "json",
+            ],
+            input=census.config_json,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        assert json.loads(flagged.stdout)["name"] == "checked"
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_frozen_optional_dependency_replays_on_a_disabled_profile(self, tmp_path):
+        """A disabled-profile dependency cannot block the frozen launch."""
+        project = tmp_path / "dep-checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text(
+            "services:\n"
+            "  backend:\n"
+            "    image: busybox\n"
+            "    depends_on:\n"
+            "      db:\n"
+            "        condition: service_started\n"
+            "        required: false\n"
+            "  db:\n"
+            "    image: busybox\n"
+            "    profiles: [local-db]\n"
+        )
+        clean_environment = _clean_compose_environment()
+        identity = resolve_compose_identity(project, environment=clean_environment)
+        assert identity is not None
+        assert set(identity.services) == {"backend"}
+        frozen = json.loads(identity.config_json)
+        assert "db" not in frozen["services"]["backend"].get("depends_on", {})
+
+        raw = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["docker", "compose", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        assert raw.stdout != identity.config_json
+        uncorrected = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "compose",
+                "--project-name",
+                identity.project_name,
+                "-f",
+                "-",
+                "config",
+                "--format",
+                "json",
+            ],
+            input=raw.stdout,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=False,
+        )
+        assert uncorrected.returncode != 0, uncorrected.stdout
+        assert "depends on undefined service" in uncorrected.stderr
+
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "compose",
+                "--project-name",
+                identity.project_name,
+                "-f",
+                "-",
+                "config",
+                "--format",
+                "json",
+            ],
+            input=identity.config_json,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+
+class TestBackendHostPort:
+    """A resolved model distinguishes no identity from no fixed publication."""
+
+    def test_no_identity_or_no_ports_is_none(self):
+        assert backend_host_port(None) is None
+        assert (
+            backend_host_port(
+                ComposeIdentity(
+                    "project",
+                    Path("."),
+                    {"backend": ComposeServiceIdentity("backend", "project_backend")},
+                )
+            )
+            is None
+        )
+
+    def test_returns_the_first_published_backend_port(self):
+        identity = ComposeIdentity(
+            "project",
+            Path("."),
+            {
+                "backend": ComposeServiceIdentity(
+                    "backend", "project_backend", (8123, 8124)
+                )
+            },
+        )
+
+        assert backend_host_port(identity) == 8123
+
+
+class TestExpectedComposeConfigDigest:
+    """An apply handoff pins the census digest for its nested CLI processes."""
+
+    def test_absent_expectation_is_not_a_refusal(self):
+        identity = ComposeIdentity("project", Path("."), {}, {}, "digest")
+
+        require_expected_compose_config_digest(identity, environment={})
+
+    def test_matching_digest_is_accepted(self):
+        identity = ComposeIdentity("project", Path("."), {}, {}, "digest")
+
+        require_expected_compose_config_digest(
+            identity,
+            environment={"_QS_COMPOSE_CONFIG_DIGEST": "digest"},
+        )
+
+    def test_unresolved_model_refuses(self):
+        with pytest.raises(ComposeIdentityUnavailableError):
+            require_expected_compose_config_digest(
+                None,
+                environment={"_QS_COMPOSE_CONFIG_DIGEST": "digest"},
+            )
+
+    def test_changed_digest_refuses(self):
+        identity = ComposeIdentity("project", Path("."), {}, {}, "changed")
+
+        with pytest.raises(ComposeIdentityUnavailableError):
+            require_expected_compose_config_digest(
+                identity,
+                environment={"_QS_COMPOSE_CONFIG_DIGEST": "digest"},
+            )
 
 
 class TestIsInteractive:
@@ -717,23 +1067,6 @@ def _compose_config_payload(
     }
 
 
-def _docker_compose_available() -> bool:
-    """Return whether a real Docker Compose plugin can run the gated probe."""
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "compose", "version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except OSError, subprocess.SubprocessError:
-        return False
-    return result.returncode == 0
-
-
 class TestTwoCheckoutComposeTargets:
     """Two checkouts of one generated slug resolve distinct startup targets."""
 
@@ -764,7 +1097,7 @@ services:
             (project / "docker-compose.yml").write_text(compose)
             environment = build_backend_child_environment(
                 identity,
-                base_environment={"PORT": port},
+                base_environment={**_clean_compose_environment(), "PORT": port},
                 project_path=project,
             )
             resolved = resolve_compose_identity(project, environment=environment)
@@ -816,6 +1149,142 @@ class TestResolveComposeIdentity:
         assert command == ["docker", "compose", "config", "--format", "json"]
         assert mock_run.call_args.kwargs["cwd"] == project.resolve()
         assert len(identity.config_digest) == 64
+
+    def test_dynamic_zero_publication_is_not_a_fixed_port(self, tmp_path):
+        """A requested ephemeral port is not a fixed host publication."""
+        project = self._project(tmp_path)
+        payload = _compose_config_payload()
+        payload["services"]["backend"]["ports"] = [
+            {"mode": "ingress", "target": 8000, "published": "0", "protocol": "tcp"},
+            {"mode": "ingress", "target": 8000, "published": "8123", "protocol": "tcp"},
+        ]
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=json.dumps(payload))
+            identity = resolve_compose_identity(project)
+
+        assert identity is not None
+        assert identity.host_ports("backend") == (8123,)
+        assert backend_host_port(identity) == 8123
+
+    def test_only_a_dynamic_zero_publication_reports_no_fixed_port(self, tmp_path):
+        project = self._project(tmp_path)
+        payload = _compose_config_payload(published="0")
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=json.dumps(payload))
+            identity = resolve_compose_identity(project)
+
+        assert identity is not None
+        assert identity.host_ports("backend") == ()
+        assert backend_host_port(identity) is None
+
+    def test_frozen_config_preserves_explicit_unset_environment(self, tmp_path):
+        """Compose's explicit-unset entry survives the frozen model."""
+        project = self._project(tmp_path)
+        payload = _compose_config_payload()
+        payload["services"]["backend"]["environment"] = {
+            "DATABASE_URL": None,
+            "KEPT": "value",
+        }
+        raw = json.dumps(payload)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=raw)
+            identity = resolve_compose_identity(project)
+
+        assert identity is not None
+        frozen = json.loads(identity.config_json)
+        assert frozen["services"]["backend"]["environment"] == {
+            "DATABASE_URL": None,
+            "KEPT": "value",
+        }
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_frozen_model_does_not_gain_late_dotenv_environment(self, tmp_path):
+        """A late dotenv value never enters the checked service environment."""
+        project = tmp_path / "env-checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text(
+            "services:\n"
+            "  backend:\n"
+            "    image: busybox\n"
+            "    environment:\n"
+            "      - DATABASE_URL\n"
+        )
+        (project / ".env").write_text("")
+        environment = _clean_compose_environment()
+        identity = resolve_compose_identity(project, environment=environment)
+        assert identity is not None
+
+        frozen = json.loads(identity.config_json)
+        assert frozen["services"]["backend"]["environment"] == {"DATABASE_URL": None}
+        (project / ".env").write_text("DATABASE_URL=postgres://late\n")
+        clean_environment = _clean_compose_environment()
+        clean_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["docker", "compose", "-f", "-", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
+            input=identity.config_json,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        payload = json.loads(result.stdout)
+        assert payload["services"]["backend"]["environment"] == {"DATABASE_URL": None}
+
+    def test_frozen_config_keeps_the_checked_services_active(self, tmp_path):
+        """The launchable model drops the active-profile markers, not services."""
+        project = self._project(tmp_path)
+        payload = _compose_config_payload()
+        payload["services"]["db"]["profiles"] = ["local-db"]
+        raw = json.dumps(payload)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=raw)
+            identity = resolve_compose_identity(project)
+
+        assert identity is not None
+        frozen = json.loads(identity.config_json)
+        assert set(frozen["services"]) == {"backend", "db"}
+        assert "profiles" not in frozen["services"]["db"]
+        assert identity.config_digest == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    @pytest.mark.skipif(
+        not _docker_compose_available(),
+        reason="docker compose is unavailable",
+    )
+    def test_frozen_profile_model_keeps_the_checked_services(self, tmp_path):
+        """Compose keeps the checked services when the frozen model is fed back."""
+        project = tmp_path / "profile-checkout"
+        project.mkdir()
+        (project / "docker-compose.yml").write_text(
+            "services:\n"
+            "  backend:\n"
+            "    image: busybox\n"
+            "  db:\n"
+            "    image: busybox\n"
+            "    profiles: [local-db]\n"
+            "volumes:\n"
+            "  data:\n"
+        )
+        environment = _clean_compose_environment()
+        environment["COMPOSE_PROFILES"] = "local-db"
+        identity = resolve_compose_identity(project, environment=environment)
+
+        assert identity is not None
+        assert set(identity.services) == {"backend", "db"}
+        clean_environment = _clean_compose_environment()
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["docker", "compose", "-f", "-", "config", "--format", "json"],  # noqa: S607 - PATH-resolved executable by design
+            input=identity.config_json,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=clean_environment,
+            check=True,
+        )
+        assert set(json.loads(result.stdout)["services"]) == {"backend", "db"}
 
     def test_verifier_project_name_is_passed_as_an_explicit_flag(self, tmp_path):
         """The verifier identity is a flag, not an environment guess."""
