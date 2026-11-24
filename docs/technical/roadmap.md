@@ -287,13 +287,13 @@ Track 1: SA506 → QST10 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► QST4 → QST5 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA516 → SA511 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA510 → SA499 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: none ready
+Next ready work: QST4 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA506 | in progress in `quickscale-wt-track1` | yes: resume note a55262c15 | task tier | after a clean review of deff81112..HEAD, serialized queue | — |
-| 2 | QST4 | in progress in `quickscale-wt-track2` (SA577) | yes | task tier | after review, serialized queue | — |
+| 2 | QST4 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA516 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
 | 4 | SA510 | in progress in `quickscale-wt-track4` | yes: resume note 4cad7e2e5 | task tier | after a clean review of 1ee6093dd..HEAD, serialized queue | — |
 
