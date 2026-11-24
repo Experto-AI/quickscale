@@ -39,7 +39,7 @@ _RESTORE_ADAPTER_FUNCTIONS = frozenset({"execute_database_restore", "restore_bac
 
 def _error_frame(message: str) -> str:
     """Return one bounded JSON frame the CLI transport can parse or reject."""
-    return SAFE_DR_ERROR_MARKER + json.dumps({"message": message}, ensure_ascii=False)
+    return SAFE_DR_ERROR_MARKER + json.dumps({"message": message}, ensure_ascii=False)  # type: ignore[no-any-return]
 
 
 class Command(BaseCommand):
