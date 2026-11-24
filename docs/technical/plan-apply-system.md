@@ -203,10 +203,10 @@ user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
 
 **Consolidated State (Phase 2 / M2)**:
 1. **State file** (`.quickscale/state.yml`): Sole authoritative applied-state store, with consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift/hash records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
-2. **Advisory lock** (`.quickscale/<name>.lock`): Exclusive-create file-based lock that serializes concurrent project operations (apply, update, remove and deploy's adoption write). Fail-fast contention; stale-lock inspection and manual-clear guidance only.
+2. **Advisory lock** (`.quickscale/<name>.lock`): Exclusive-create file-based lock that serializes concurrent project operations (apply, update, remove and deploy's admission through its remote phase). Fail-fast contention; stale-lock inspection and manual-clear guidance only.
 3. **Legacy compatibility**: `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only — read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
 4. **Drift diagnostics**: `quickscale status` text and `--json` output report state consolidation status, legacy files on disk, legacy-compat active mode, per-module tracking completeness, managed-files consolidation, filesystem drift, managed-file drift, managed-region drift (including a missing or malformed marker pair), and version drift.
-5. **Update journal** (`.quickscale/update-journal.yml`): recovery intent for one `quickscale update`; it records the pre-pull commit, module targets and the digests of the tracking files and module trees the transaction writes, never applied state. The update writes `state.yml` once for the set and clears the journal after its single commit; `apply`, `deploy railway` and `remove` refuse while it is pending, and apply rechecks it under the operation lock before any state write; `update` likewise refuses under that lock while a pending apply recovery ledger exists. The next update resumes the recorded set, refusing a commit or unrecorded change it would restore over.
+5. **Update journal** (`.quickscale/update-journal.yml`): recovery intent for one `quickscale update`; it records the pre-pull commit, module targets and the digests of the tracking files and module trees the transaction writes, never applied state. The update writes `state.yml` once for the set and clears the journal after its single commit; `apply`, `deploy railway` and `remove` refuse while it is pending; apply and deploy recheck it under the operation lock before any state write or remote dispatch, deploy also refuses a pending apply recovery ledger there, and `update` likewise refuses under that lock while a pending apply recovery ledger exists. The next update resumes the recorded set, refusing a commit or unrecorded change it would restore over.
 
 **Apply logic**:
 1. Acquire advisory lock on `state.yml` (fail-fast if held)
@@ -249,16 +249,17 @@ quickscale apply
 
 ## Execution Order
 
-When `quickscale apply` runs on a new project:
+When `quickscale apply` runs:
 
-1. Generate project
-2. Initialize git + initial commit
+1. Generate the project (first time)
+2. Initialize git + initial commit (first time)
 3. For each module:
    - Embed module with config
    - `git add -A && git commit`
-4. `poetry install`
-5. `python manage.py migrate`
-6. `quickscale up --build` (if docker.start: true)
+4. Refresh the lockfile and install dependencies
+5. If an existing project will not be served by Docker (`docker.start: false` or `--no-docker`), run migrations and the cache-table bootstrap under the one-shot privileged command mode (`DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
+6. If `docker.start: true` and `--no-docker` is not set, start Docker services and run migrations in the backend container
+7. Otherwise — a fresh project without Docker auto-start, or a fresh `--no-docker` apply — leave startup and migrations as operator-managed steps; use the one-shot privileged prefix shown in the user manual
 
 **This order is fixed** — there's only one correct sequence.
 

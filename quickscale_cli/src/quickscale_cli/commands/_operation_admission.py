@@ -12,8 +12,10 @@ of trusting a presence check taken before the lock.
 
 The owner of a record is allowed through: ``apply`` ignores the apply ledger
 (its own intent gate checks it), and ``update`` ignores the update journal
-(its own resume loads it).  A malformed sibling record refuses the run rather
-than being treated as absent, so a changed or unreadable intent never passes.
+(its own resume loads it).  ``deploy`` owns neither record, so it refuses
+either one before its adoption write or remote effects.  A malformed sibling
+record refuses the run rather than being treated as absent, so a changed or
+unreadable intent never passes.
 """
 
 from __future__ import annotations
@@ -118,17 +120,51 @@ def enforce_project_admission(project_path: Path, *, operation: str) -> None:
     """Refuse *operation* while a sibling command's record is unresolved.
 
     Call this while holding the shared ``.quickscale/state.lock``.  The owner
-    of a record is allowed through: ``apply`` ignores the apply ledger, and
-    ``update`` ignores the update journal.
+    of a record is allowed through: ``apply`` ignores the apply ledger,
+    ``update`` ignores the update journal, and ``deploy`` refuses either
+    record because it owns neither.
 
     Args:
         project_path: Root of the generated project.
-        operation: ``"apply"`` or ``"update"``.
+        operation: ``"apply"``, ``"update"`` or ``"deploy"``.
 
     Raises:
         click.ClickException: When a sibling record is pending or unreadable.
         ValueError: For an operation outside the admission contract.
     """
+    if operation == "deploy":
+        try:
+            journal = pending_update_journal(project_path)
+        except AdmissionError as error:
+            raise click.ClickException(
+                "An interrupted module update is pending, but its journal "
+                f"could not be read. {error} Run 'quickscale update' after "
+                "fixing the journal, or remove it before deploying."
+            ) from error
+        if journal is not None:
+            raise click.ClickException(
+                "An interrupted module update is pending. Run "
+                "'quickscale update' to restore or finish the recorded module "
+                "set before deploying."
+            )
+        try:
+            ledger = pending_apply_recovery(project_path)
+        except AdmissionError as error:
+            raise click.ClickException(
+                "An interrupted apply is pending, but its recovery ledger "
+                f"could not be read. {error} Run 'quickscale apply' after "
+                "fixing or clearing the ledger, or remove it before deploying."
+            ) from error
+        if ledger is not None:
+            raise click.ClickException(
+                "An interrupted apply is pending. Run 'quickscale apply' to "
+                "resume or finish it before deploying. If it cannot be "
+                "resumed, review the project and run "
+                "'quickscale apply --discard-recovery' to remove only the "
+                "recovery pointer."
+            )
+        return
+
     try:
         if operation == "apply":
             if pending_update_journal(project_path) is not None:

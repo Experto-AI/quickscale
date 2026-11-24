@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -150,6 +151,40 @@ def test_missing_target_fails_closed(tmp_path: Path) -> None:
 
     assert result.outcome == CHECK_FAILED
     assert result.reason == "target is missing"
+
+
+def test_manifest_enabled_setting_uses_the_read_content(tmp_path: Path) -> None:
+    """The manifest branch parses the already-read bytes, not a live reopen."""
+    from quickscale_core.contracts.adoption_checks import (
+        _manifest_enabled_setting_problem,
+    )
+
+    manifest_path = tmp_path / "modules" / "forms" / "module.yml"
+    manifest_path.mkdir(parents=True)
+    content = (
+        Path(__file__).parents[2] / "quickscale_modules" / "forms" / "module.yml"
+    ).read_bytes()
+
+    assert (
+        _manifest_enabled_setting_problem(
+            manifest_path, "QS_FORMS_ENABLED", content=content
+        )
+        is None
+    )
+
+
+def test_special_file_target_fails_closed_without_blocking(tmp_path: Path) -> None:
+    """A FIFO witness is refused instead of blocking the adoption check."""
+    os.mkfifo(tmp_path / "settings.py")
+
+    result = _result(
+        _step(check=_check("settings.py", contains="REST_FRAMEWORK")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a regular file" in result.reason
 
 
 def test_sha256_check_matches_the_target_bytes(tmp_path: Path) -> None:
@@ -615,6 +650,55 @@ def test_a_present_optional_target_is_still_checked(tmp_path: Path) -> None:
     assert [(failure.path, failure.reason) for failure in failures] == [
         ("social/link_tree.html", "target does not contain the declared text")
     ]
+
+
+def test_sa516_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
+    """A stale operator guide cannot certify the native cache example."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa516-native-migration-privileged-mode"
+    )
+    (tmp_path / "example" / "settings").mkdir(parents=True)
+    (tmp_path / "example" / "settings" / "production.py").write_text(
+        "follow the privileged one-shot cache command in OPERATIONS.md\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env.example").write_text(
+        "The non-serving development and test allowance\n", encoding="utf-8"
+    )
+    (tmp_path / "README.md").write_text(
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""\n', encoding="utf-8"
+    )
+    # The production comment points at OPERATIONS.md, so a stale guide cannot pass.
+    failures = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in failures} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.local "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    wrong_settings = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in wrong_settings} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=""\n'
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    detached_command = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in detached_command} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    assert failed_content_checks((step,), tmp_path, package="example") == ()
 
 
 def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:

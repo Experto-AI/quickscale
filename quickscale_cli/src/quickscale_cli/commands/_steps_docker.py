@@ -116,6 +116,13 @@ def _run_migration_step(
                     ctx,
                     checkpoint_tree_id=checkpoint_tree_id,
                     failed_step=_FAILED_STEP["database migrations"],
-                    reason="Local database migrations failed. Run 'poetry run python manage.py migrate' manually for details.",
+                    reason=(
+                        "Local database schema bootstrap (migrations or cache "
+                        "table) failed. Inspect the child command output above "
+                        "and re-run the failing command under the one-shot "
+                        "privileged mode ('QS_PRIVILEGED_COMMAND=migrate' or "
+                        "'QS_PRIVILEGED_COMMAND=createcachetable', with "
+                        'QS_RUNTIME_DB_URL="").'
+                    ),
                 )
         checkpoint_step(_apply.APPLY_STEPS[12])  # step 13

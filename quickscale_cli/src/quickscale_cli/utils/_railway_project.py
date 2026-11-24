@@ -9,12 +9,20 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 import time
+import tomllib
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import cast
 
 
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_core.utils.poetry_env as _poetry_env
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 
 
 def generate_django_secret_key() -> str:
@@ -205,17 +213,18 @@ def verify_railway_json() -> tuple[bool, str]:
     """
     railway_json_path = Path("railway.json")
 
-    if not railway_json_path.exists():
+    try:
+        payload = read_regular_bytes(railway_json_path)
+    except ProjectInputError as e:
+        return False, f"Error reading railway.json: {e}"
+    if payload is None:
         return False, "railway.json not found in project root"
 
     try:
-        with open(railway_json_path) as f:
-            json.load(f)
+        json.loads(payload.decode("utf-8"))
         return True, ""
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         return False, f"railway.json is not valid JSON: {e}"
-    except Exception as e:
-        return False, f"Error reading railway.json: {e}"
 
 
 def verify_dockerfile() -> tuple[bool, str]:
@@ -256,15 +265,18 @@ def verify_railway_dependencies() -> tuple[bool, list[str]]:
     """
     pyproject_path = Path("pyproject.toml")
 
-    if not pyproject_path.exists():
+    try:
+        payload = read_regular_bytes(pyproject_path)
+    except ProjectInputError as e:
+        return False, [f"Error reading pyproject.toml: {e}"]
+    if payload is None:
         return False, ["pyproject.toml not found"]
 
     required_deps = ["gunicorn", "psycopg2-binary", "dj-database-url", "whitenoise"]
     missing_deps = []
 
     try:
-        with open(pyproject_path) as f:
-            content = f.read()
+        content = payload.decode("utf-8")
 
         # Simple check - look for dependency names in the file
         # This is a basic check and may have false positives/negatives
@@ -273,13 +285,27 @@ def verify_railway_dependencies() -> tuple[bool, list[str]]:
                 missing_deps.append(dep)
 
         return len(missing_deps) == 0, missing_deps
-    except Exception as e:
+    except UnicodeDecodeError as e:
         return False, [f"Error reading pyproject.toml: {e}"]
 
 
-def check_poetry_lock_consistency() -> tuple[bool, str]:
+def check_poetry_lock_consistency(
+    pyproject_bytes: bytes | None = None,
+    lock_bytes: bytes | None = None,
+    *,
+    admitted: bool = False,
+    metadata_bytes: Mapping[str, bytes | None] | None = None,
+) -> tuple[bool, str]:
     """
     Check if poetry.lock is consistent with pyproject.toml.
+
+    With *admitted*, *pyproject_bytes* and *lock_bytes* are the caller's
+    admitted inputs (``None`` means admitted absent): Poetry checks a private
+    copy of exactly those inputs and the live project is not reopened.
+    *metadata_bytes* supplies the admitted bytes of the README/license files
+    the pyproject declares, so Poetry's metadata verdict matches the admitted
+    project instead of a fabricated file.  Without *admitted*, the live files
+    are probed as regular files before the check.
 
     Returns
     -------
@@ -288,14 +314,27 @@ def check_poetry_lock_consistency() -> tuple[bool, str]:
         - message: Status message
 
     """
+    if admitted:
+        if pyproject_bytes is None:
+            return False, "pyproject.toml not found"
+        if lock_bytes is None:
+            return False, "poetry.lock not found - run 'poetry lock' to create it"
+        return _check_poetry_lock_bytes(
+            pyproject_bytes, lock_bytes, metadata_bytes or {}
+        )
+
     pyproject_path = Path("pyproject.toml")
     poetry_lock_path = Path("poetry.lock")
 
-    if not pyproject_path.exists():
-        return False, "pyproject.toml not found"
-
-    if not poetry_lock_path.exists():
-        return False, "poetry.lock not found - run 'poetry lock' to create it"
+    for path in (pyproject_path, poetry_lock_path):
+        try:
+            present = read_regular_bytes(path) is not None
+        except ProjectInputError as error:
+            return False, f"Error reading {path.name}: {error}"
+        if not present:
+            if path == pyproject_path:
+                return False, "pyproject.toml not found"
+            return False, "poetry.lock not found - run 'poetry lock' to create it"
 
     try:
         # Run poetry check to verify lock file consistency
@@ -309,15 +348,123 @@ def check_poetry_lock_consistency() -> tuple[bool, str]:
 
         if result.returncode == 0:
             return True, "poetry.lock is consistent with pyproject.toml"
-        else:
+        if result.returncode == 1 and _is_stale_lock_verdict(result):
             return False, "poetry.lock is inconsistent with pyproject.toml"
-    except (
-        subprocess.SubprocessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-    ):
-        # If poetry is not available, we can't check
-        return True, "Unable to verify poetry.lock consistency (poetry not found)"
+        return False, (
+            "The poetry.lock consistency check did not complete "
+            f"(exit {result.returncode}); re-run once the project is idle"
+        )
+    except subprocess.TimeoutExpired:
+        # A check that cannot finish must fail closed, not report success.
+        return False, (
+            "The poetry.lock consistency check timed out; re-run once the "
+            "project is idle"
+        )
+    except subprocess.SubprocessError, FileNotFoundError:
+        # If poetry is not available, the check is unverified, not consistent
+        return False, "Unable to verify poetry.lock consistency (poetry not found)"
+
+
+def _check_poetry_lock_bytes(
+    pyproject_bytes: bytes,
+    lock_bytes: bytes,
+    metadata_bytes: Mapping[str, bytes | None],
+) -> tuple[bool, str]:
+    """Run Poetry's lock check on a private copy of the admitted inputs."""
+    with tempfile.TemporaryDirectory(prefix="quickscale-poetry-check-") as directory:
+        root = Path(directory)
+        (root / "pyproject.toml").write_bytes(pyproject_bytes)
+        (root / "poetry.lock").write_bytes(lock_bytes)
+        _write_poetry_context(root, pyproject_bytes, metadata_bytes)
+        try:
+            result = subprocess.run(
+                ["poetry", "check", "--lock"],  # noqa: S607 - PATH-resolved executable by design
+                capture_output=True,
+                text=True,
+                timeout=10,
+                cwd=root,
+                env=_poetry_env.build_isolated_poetry_env(),
+            )
+        except subprocess.TimeoutExpired:
+            return False, (
+                "The poetry.lock consistency check timed out; re-run once the "
+                "project is idle"
+            )
+        except subprocess.SubprocessError, FileNotFoundError:
+            return False, "Unable to verify poetry.lock consistency (poetry not found)"
+
+    if result.returncode == 0:
+        return True, "poetry.lock is consistent with pyproject.toml"
+    if result.returncode == 1 and _is_stale_lock_verdict(result):
+        return False, "poetry.lock is inconsistent with pyproject.toml"
+    return False, (
+        "The poetry.lock consistency check did not complete "
+        f"(exit {result.returncode}); re-run once the project is idle"
+    )
+
+
+_STALE_LOCK_DIAGNOSTICS = (
+    "pyproject.toml changed significantly since poetry.lock was last generated",
+    "lock file is not up to date",
+)
+
+
+def _is_stale_lock_verdict(result: subprocess.CompletedProcess[str]) -> bool:
+    """Return whether Poetry reported a completed stale-lock verdict."""
+    output = f"{result.stdout}\n{result.stderr}".lower()
+    return any(marker in output for marker in _STALE_LOCK_DIAGNOSTICS)
+
+
+def _declared_metadata_paths(value: object, *, allow_string: bool = True) -> list[str]:
+    """Return the declared metadata file paths, including Poetry's list form."""
+    if allow_string and isinstance(value, str):
+        return [value]
+    if isinstance(value, dict) and isinstance(value.get("file"), str):
+        return [cast(str, value["file"])]
+    if isinstance(value, list):
+        paths: list[str] = []
+        for item in value:
+            paths.extend(_declared_metadata_paths(item, allow_string=allow_string))
+        return paths
+    return []
+
+
+def _poetry_metadata_paths(pyproject_bytes: bytes) -> tuple[str, ...]:
+    """Return the metadata files the pyproject declares and Poetry validates."""
+    try:
+        data = tomllib.loads(pyproject_bytes.decode("utf-8"))
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return ()
+    candidates: list[str] = []
+    for table in (data.get("tool", {}).get("poetry", {}), data.get("project", {})):
+        if not isinstance(table, dict):
+            continue
+        for key, allow_string in (("readme", True), ("license", False)):
+            candidates.extend(
+                _declared_metadata_paths(table.get(key), allow_string=allow_string)
+            )
+    return tuple(
+        dict.fromkeys(
+            relative
+            for relative in candidates
+            if not Path(relative).is_absolute() and ".." not in Path(relative).parts
+        )
+    )
+
+
+def _write_poetry_context(
+    root: Path,
+    pyproject_bytes: bytes,
+    metadata_bytes: Mapping[str, bytes | None],
+) -> None:
+    """Write exactly the admitted metadata files Poetry validates."""
+    for relative in _poetry_metadata_paths(pyproject_bytes):
+        content = metadata_bytes.get(relative)
+        if content is None:
+            continue
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
 
 
 def fix_poetry_lock() -> tuple[bool, str]:
@@ -461,7 +608,11 @@ def _get_railway_variables_json(
         return None
 
 
-def link_database_to_service(service: str, database_service: str) -> tuple[bool, str]:
+def link_database_to_service(
+    service: str,
+    database_service: str,
+    verify: Callable[[], None] | None = None,
+) -> tuple[bool, str]:
     """
     Link PostgreSQL DATABASE_URL reference to app service.
 
@@ -492,6 +643,8 @@ def link_database_to_service(service: str, database_service: str) -> tuple[bool,
             break
 
         attempts_completed = attempt
+        if verify is not None:
+            verify()
         try:
             result = _railway_cli.run_railway_command(
                 [

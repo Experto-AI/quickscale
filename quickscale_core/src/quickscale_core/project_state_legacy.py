@@ -17,6 +17,7 @@ import yaml
 
 from quickscale_core.config.module_config import normalize_installed_version
 from quickscale_core.schema.state_schema import ManagedFileRecord, ModuleState
+from quickscale_core.utils.regular_file import read_regular_bytes
 
 if TYPE_CHECKING:
     from quickscale_core.config.module_config import ModuleConfig, ModuleInfo
@@ -29,11 +30,11 @@ def load_raw_state_data(state_file: Path) -> dict | None:
     ``None`` covers a missing file, an unreadable or malformed YAML
     document, and any document whose top level is not a mapping.
     """
-    if not state_file.exists():
-        return None
     try:
-        with open(state_file) as handle:
-            data = yaml.safe_load(handle) or {}
+        payload = read_regular_bytes(state_file)
+        if payload is None:
+            return None
+        data = yaml.safe_load(payload.decode("utf-8")) or {}
     except yaml.YAMLError, OSError:
         return None
 

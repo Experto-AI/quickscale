@@ -10,6 +10,7 @@ are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,12 +20,15 @@ import yaml
 
 from quickscale_core.config import normalize_installed_version
 from quickscale_core.contracts.module_options import sanitize_module_options
-
-
-class StateError(Exception):
-    """State file operation error"""
-
-    pass
+from quickscale_core.schema._state_writer import (
+    StateError,
+    StateVerificationError as StateVerificationError,
+    publish_payload,
+)
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 
 
 @dataclass
@@ -480,51 +484,60 @@ class StateManager:
             StateError: If state file exists but cannot be parsed
 
         """
-        if not self.state_file.exists():
-            return None
-
         try:
-            with open(self.state_file) as f:
-                data = yaml.safe_load(f)
-
+            payload = read_regular_bytes(self.state_file)
+            if payload is None:
+                return None
+            data = yaml.safe_load(payload.decode("utf-8"))
             return parse_state_document(data)
         except yaml.YAMLError as e:
             raise StateError(f"Failed to parse state file: {e}") from e
+        except ProjectInputError as e:
+            raise StateError(f"Failed to load state: {e}") from e
         except Exception as e:
             raise StateError(f"Failed to load state: {e}") from e
 
-    def save(self, state: QuickScaleState) -> None:
-        """Save state to .quickscale/state.yml atomically
+    def save(
+        self,
+        state: QuickScaleState,
+        *,
+        payload: dict[str, Any] | None = None,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Save state to .quickscale/state.yml atomically.
 
         Args:
-            state: QuickScaleState object to save
+            state: QuickScaleState object to save.
+            payload: The exact mapping to publish; defaults to the state's
+                canonical payload.
+            verify: Runs after the temporary file is staged and immediately
+                before its atomic replacement; a refusal leaves state.yml
+                untouched.
+
+        Returns:
+            The exact bytes published as state.yml.
 
         Raises:
-            StateError: If state cannot be saved
-
+            StateVerificationError: If *verify* refuses the publication.
+            StateError: If state cannot be saved or its stage was replaced or
+                modified before publication.
         """
-        try:
-            # Ensure .quickscale directory exists
-            self.state_dir.mkdir(parents=True, exist_ok=True)
+        data = payload if payload is not None else build_state_payload(state)
+        return self._publish_payload(data, verify=verify)
 
-            data = build_state_payload(state)
-
-            # Write atomically using temporary file
-            temp_file = self.state_file.with_suffix(".tmp")
-            try:
-                with open(temp_file, "w") as f:
-                    yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
-                # Atomic rename (POSIX guarantees atomicity)
-                temp_file.replace(self.state_file)
-            except Exception:
-                # Clean up temp file on error
-                if temp_file.exists():
-                    temp_file.unlink()
-                raise
-
-        except Exception as e:
-            raise StateError(f"Failed to save state: {e}") from e
+    def _publish_payload(
+        self,
+        data: dict[str, Any],
+        *,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Stage *data* in an invocation-owned file and publish it atomically."""
+        return publish_payload(
+            self.state_dir,
+            self.state_file,
+            data,
+            verify=verify,
+        )
 
     def flush_empty_consolidated_sections(self) -> None:
         """Rewrite state.yml with explicit empty consolidated sections.
@@ -539,14 +552,22 @@ class StateManager:
         from "pre-M2 state that never had consolidated sections."
 
         This is a no-op when the state file already contains explicit
-        consolidated keys.
+        consolidated keys.  Its read uses the shared regular-file reader and
+        its write uses the same invocation-owned staging and filesystem
+        creation policy as :meth:`save`.
         """
-        if not self.state_file.exists():
+        try:
+            payload = read_regular_bytes(self.state_file)
+        except ProjectInputError as error:
+            raise StateError(
+                "Failed to read state file while flushing consolidated sections: "
+                f"{error}"
+            ) from error
+        if payload is None:
             return
         try:
-            with open(self.state_file) as fh:
-                data = yaml.safe_load(fh)
-        except (yaml.YAMLError, OSError) as error:
+            data = yaml.safe_load(payload.decode("utf-8"))
+        except yaml.YAMLError as error:
             raise StateError(
                 "Failed to read state file while flushing consolidated sections: "
                 f"{error}"
@@ -568,15 +589,7 @@ class StateManager:
         if not needs_write:
             return
 
-        temp_file = self.state_file.with_suffix(".tmp")
-        try:
-            with open(temp_file, "w") as fh:
-                yaml.dump(data, fh, default_flow_style=False, sort_keys=False)
-            temp_file.replace(self.state_file)
-        except Exception:
-            if temp_file.exists():
-                temp_file.unlink()
-            raise
+        self._publish_payload(data)
 
     def update(self, state: QuickScaleState) -> None:
         """Update state file with new last_applied timestamp and save

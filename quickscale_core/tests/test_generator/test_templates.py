@@ -1224,11 +1224,12 @@ class TestRuntimeDatabaseUrlOperatorContract:
     def test_env_example_local_dev_guidance(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """.env.example should tell non-Docker local devs to remove QS_RUNTIME_DB_URL.
+        """.env.example should qualify non-Docker local-dev runtime-role guidance.
 
-        CR-SA22-002 regression: non-Docker users who copy .env.example to .env
-        must be told to remove QS_RUNTIME_DB_URL so that local.py falls back
-        to DATABASE_URL (the runtime role does not exist in a plain local setup).
+        CR-SA22-002 regression: a plain local setup without the orgs module may
+        remove QS_RUNTIME_DB_URL and use DATABASE_URL, but an orgs project keeps
+        the restricted role for serving; the bypass is a non-serving
+        development and test allowance only.
         """
         template = jinja_env.get_template(".env.example.j2")
         output = template.render(test_context)
@@ -1237,23 +1238,38 @@ class TestRuntimeDatabaseUrlOperatorContract:
         assert "non-docker local development" in output.lower(), (
             ".env.example should mention non-Docker local development"
         )
-        # Must tell users to remove the line
+        # Must tell plain single-tenant users when the line may be removed
         assert "remove this line from your .env" in output.lower(), (
-            ".env.example should tell non-Docker users to remove QS_RUNTIME_DB_URL"
+            ".env.example should qualify when QS_RUNTIME_DB_URL may be removed"
         )
         # Must explain why (runtime role needs Docker Compose)
         assert "docker compose" in output.lower(), (
             ".env.example should explain that Docker Compose provisions the runtime role"
         )
+        # Must require the restricted role for orgs serving
+        assert "must serve through that role" in output.lower(), (
+            ".env.example should require the restricted runtime role for orgs serving"
+        )
+        # Must reserve the allowance for non-serving use
+        assert "non-serving development and test allowance" in output.lower(), (
+            ".env.example should reserve the bypass for non-serving use"
+        )
+        assert "never for serving http" in output.lower(), (
+            ".env.example should not recommend the bypass for serving HTTP"
+        )
+        assert "QS_ALLOW_BYPASSRLS=1" in output, (
+            ".env.example should name the non-serving development allowance"
+        )
 
     def test_readme_local_quick_start_runtime_url_guidance(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README local quick-start should tell non-Docker users to clear QS_RUNTIME_DB_URL.
+        """README local quick-start should keep the runtime role for serving.
 
-        CR-SA22-002 regression: the local Setup section must guide non-Docker
-        users to remove QS_RUNTIME_DB_URL from the generated .env, since the
-        runtime role is only provisioned automatically by Docker Compose.
+        The local Setup section must guide non-Docker users to provision the
+        restricted runtime role, keep QS_RUNTIME_DB_URL for serving and clear
+        it only for the schema child; a plain local setup without the orgs
+        module may use the DATABASE_URL fallback.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
@@ -1273,9 +1289,19 @@ class TestRuntimeDatabaseUrlOperatorContract:
         assert "QS_RUNTIME_DB_URL" in setup_section, (
             "README local quick-start should mention QS_RUNTIME_DB_URL"
         )
-        # Must tell non-Docker users to delete it
-        assert "delete QS_RUNTIME_DB_URL" in setup_section, (
-            "README local quick-start should tell non-Docker users to delete QS_RUNTIME_DB_URL"
+        # Must point at provisioning and retain the value for serving
+        assert "restricted runtime role described in" in setup_section, (
+            "README local quick-start should point at runtime-role provisioning"
+        )
+        assert "keep QS_RUNTIME_DB_URL in" in setup_section, (
+            "README local quick-start should keep the runtime role for serving"
+        )
+        # Must require the role for orgs serving and allow the plain fallback
+        assert "must serve through that role" in setup_section, (
+            "README local quick-start should require the role for orgs serving"
+        )
+        assert "without the orgs module" in setup_section, (
+            "README local quick-start should scope the fallback to non-orgs setups"
         )
         # Must explain why (Docker Compose vs plain local)
         assert "without Docker" in setup_section, (
@@ -1639,7 +1665,12 @@ class TestProductionReadyFeatures:
         # Runtime-role pattern note must survive rendering
         assert "Runtime role pattern" in output
         assert "runtime_database_url(config)" in output
-        assert "QS_RUNTIME_DB_URL" not in output
+        executable = "\n".join(
+            line for line in output.splitlines() if not line.lstrip().startswith("#")
+        )
+        assert "QS_RUNTIME_DB_URL" not in executable, (
+            "executable settings must read the runtime URL through the shared helper"
+        )
         assert "NOSUPERUSER" in output or "NOBYPASSRLS" in output
 
 
@@ -3284,7 +3315,8 @@ class TestLocalSettingsRuntimeDatabaseUrl:
 
         Before SA63, local.py skipped QS_RUNTIME_DB_URL when
         ``"migrate" in sys.argv`` — users had to clear it manually for
-        the wrapper ``QS_RUNTIME_DB_URL= poetry run python manage.py migrate``.
+        the wrapper ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry
+        run python manage.py migrate``.
         After SA63, the selection is purely env-var based, so the launcher
         wrapper is the documented approach.  When QS_RUNTIME_DB_URL is
         set, local.py must use it unconditionally — ``migrate`` in argv
@@ -3754,19 +3786,23 @@ class TestDevOpsTemplateRendering:
     def test_readme_docker_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README Docker migration should unset QS_RUNTIME_DB_URL (CR-T14-004).
+        """README Docker migration selects the privileged mode and clears the runtime URL.
 
         The Docker Compose backend has QS_RUNTIME_DB_URL in its environment
         for the restricted runtime role. Running ``manage.py migrate`` under
         that role would fail because the runtime role cannot run DDL. The README
-        must clear QS_RUNTIME_DB_URL for the migration command so that
-        ``local.py`` falls back to the superuser DATABASE_URL.
+        must select the sanctioned one-shot privileged command mode and clear
+        QS_RUNTIME_DB_URL for the migration command so that ``local.py`` falls
+        back to the superuser DATABASE_URL.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "docker compose exec -e QS_RUNTIME_DB_URL= backend" in output, (
-            "README Docker migration should unset QS_RUNTIME_DB_URL"
+        assert (
+            "docker compose exec -e QS_PRIVILEGED_COMMAND=migrate "
+            "-e QS_RUNTIME_DB_URL= backend python manage.py migrate" in output
+        ), (
+            "README Docker migration should select the privileged mode and clear QS_RUNTIME_DB_URL"
         )
         assert "cannot run DDL" in output, (
             "README should explain why QS_RUNTIME_DB_URL must be cleared"
@@ -3775,23 +3811,76 @@ class TestDevOpsTemplateRendering:
     def test_readme_local_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """README local/manual migration commands should unset QS_RUNTIME_DB_URL (CR-T14-004).
+        """README local/manual migration commands select the privileged mode.
 
         When running migrations locally under settings.local, QS_RUNTIME_DB_URL
         from the environment (e.g. a leftover Docker shell) would select the
         restricted runtime role connection, which cannot run DDL.  The README
-        migration commands must unset QS_RUNTIME_DB_URL so that local.py
-        falls back to the superuser DATABASE_URL.
+        migration commands must select the sanctioned one-shot privileged
+        command mode and clear QS_RUNTIME_DB_URL so that local.py falls back to
+        the superuser DATABASE_URL.
         """
         template = jinja_env.get_template("README.md.j2")
         output = template.render(test_context)
 
-        assert "QS_RUNTIME_DB_URL= poetry run python manage.py migrate" in output, (
-            "README local migration should unset QS_RUNTIME_DB_URL"
+        assert (
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
+            "poetry run python manage.py migrate" in output
+        ), (
+            "README local migration should select the privileged mode and clear QS_RUNTIME_DB_URL"
         )
         assert "cannot run DDL" in output, (
             "README should explain why QS_RUNTIME_DB_URL must be cleared"
         )
+
+    def test_readme_native_serving_guidance_distinguishes_split_roles(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """README native serving guidance keeps a runtime role or names the allowance."""
+        template = jinja_env.get_template("README.md.j2")
+        output = template.render(test_context)
+
+        assert "restricted runtime role described in" in output, (
+            "README should point at the native runtime-role provisioning"
+        )
+        assert "OPERATIONS.md" in output, (
+            "README should link the runtime-role provisioning guide"
+        )
+        assert "keep QS_RUNTIME_DB_URL in" in output, (
+            "README should keep the runtime role for native serving"
+        )
+        assert "must serve through that role" in output, (
+            "README should require the restricted role for orgs serving"
+        )
+        assert "without the orgs module" in output, (
+            "README should scope the plain fallback to non-orgs setups"
+        )
+        assert "never for serving HTTP" in output, (
+            "README should not recommend the bypass for serving HTTP"
+        )
+
+    def test_production_settings_cache_table_example_uses_privileged_mode(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """The cache-table pointer and manual command keep the shared owner."""
+        production_output = _render_template(
+            jinja_env, "project_name/settings/production.py.j2", test_context
+        )
+        assert "QS_RUNTIME_DB_URL" not in production_output
+        assert "QS_PRIVILEGED_COMMAND" not in production_output
+        assert (
+            "follow the privileged one-shot cache command in OPERATIONS.md"
+            in production_output
+        ), "production settings should point at the operator cache command"
+
+        operations_output = _render_template(
+            jinja_env, "OPERATIONS.md.j2", test_context
+        )
+        assert (
+            f"DJANGO_SETTINGS_MODULE={test_context['package_name']}.settings.production "
+            'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+            "python manage.py createcachetable" in operations_output
+        ), "OPERATIONS.md should document the full privileged cache-table command"
 
     def test_readme_production_checklist_migration_clears_runtime_url(
         self, jinja_env: Environment, test_context: dict[str, str]

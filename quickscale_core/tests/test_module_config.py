@@ -179,8 +179,6 @@ class TestLoadConfigMalformed:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Permission / I/O errors must remain OSError so callers can distinguish."""
-        import builtins
-
         config_dir = tmp_path / ".quickscale"
         config_dir.mkdir()
         config_file = config_dir / "config.yml"
@@ -189,10 +187,14 @@ class TestLoadConfigMalformed:
         def _raise_permission_error(*_args: object, **_kwargs: object) -> None:
             raise PermissionError("simulated permission denied")
 
-        monkeypatch.setattr(builtins, "open", _raise_permission_error)
+        monkeypatch.setattr(
+            "quickscale_core.utils.regular_file.os.open", _raise_permission_error
+        )
 
-        with pytest.raises(PermissionError):
+        with pytest.raises(OSError) as excinfo:
             load_config(tmp_path)
+
+        assert not isinstance(excinfo.value, ConfigError)
 
     # ------------------------------------------------------------------
     # CR-F12.2-001: shape-invalid YAML must raise ConfigError

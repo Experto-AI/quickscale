@@ -76,9 +76,10 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   it writes; the next update resumes that set, refusing a commit or unrecorded
   change it would restore over, and applied state stays in `.quickscale/state.yml`.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
-  while the journal is pending; apply rechecks it under the operation lock
-  before any state write, and `quickscale update` refuses under that lock while
-  a pending apply recovery ledger exists.
+  while the journal is pending; apply and deploy recheck it under the operation
+  lock before any state write or remote dispatch, deploy also refuses a pending
+  apply recovery ledger there, and `quickscale update` refuses under that lock
+  while a pending apply recovery ledger exists.
 - ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
   desired/execution digest before step 1, refuses a changed, legacy, or
   newer-format recovery before any effect, and offers `--discard-recovery` as

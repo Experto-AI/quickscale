@@ -48,7 +48,8 @@ quickscale ps                    # then open http://localhost:8000
 ```
 
 Without Docker: `quickscale apply --no-docker`, then `poetry install`,
-`poetry run python manage.py migrate` and `poetry run python manage.py runserver`.
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate` and
+`poetry run python manage.py runserver`.
 When services auto-start and how to control them: [docker_workflows.md](./docs/technical/docker_workflows.md).
 
 `quickscale.yml` carries two identity fields: `project.slug` (directory and service name) and

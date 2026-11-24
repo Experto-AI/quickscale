@@ -2277,3 +2277,21 @@ steps:
       - "Compare and manually adopt the current templates/base.html: the shell calls `{% qs_page_metadata %}` once before the title/SEO branch. A page classified public must pass the `seo` object. A page with no usable `seo` object keeps its existing `{% block title %}` and renders `<meta name=\"robots\" content=\"noindex\">`; a noindex page that supplies its own `seo` object follows that object's head, whose title may be empty. A non-empty `seo` object without a classification keeps the existing public behavior, so the Blog and Listings views stay indexable until they adopt a classification; module pages adopt metadata in their own tasks. This step supersedes the shell-head behavior in `sa380e-base-html-seo-head`: that step stays the historical witness for the SEO head, while this policy decides which branch renders. The content check is textual: it proves the tag and the landing view class are present, not that the URLconf dispatches `/` to that view. After adopting, request `/` and confirm the title and description render without a `robots` noindex tag, and request `/profile/` or `/settings/` and confirm the noindex tag."
       - "Compare and manually adopt the current `{package}/views.py`: the home route is a `HomeView(PublicPageMixin, TemplateView)` that builds its `seo` object with `build_seo`, and the profile and settings routes use `NoIndexPageMixin`. Project-owned pages classify the same way or pass `page_classification` in their context; a public page must also pass `seo`."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step once both targets verify."
+
+  - id: sa516-native-migration-privileged-mode
+    class: manual
+    content_check:
+      targets:
+        - path: "{package}/settings/production.py"
+          contains: "follow the privileged one-shot cache command in OPERATIONS.md"
+        - path: ".env.example"
+          contains: "non-serving development and test allowance"
+        - path: "README.md"
+          contains: "QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=\"\""
+        - path: "OPERATIONS.md"
+          contains: "DJANGO_SETTINGS_MODULE={package}.settings.production QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=\"\" python manage.py createcachetable"
+    minimum: "0.90.0"
+    title: "Adopt the one-shot privileged mode for native schema work"
+    adoption_steps:
+      - "Update the QuickScale dependency and CLI to this release: native `quickscale apply` migrations and the cache-table bootstrap select their one-shot privileged command modes and clear the restricted runtime URL, so schema work uses the superuser `DATABASE_URL` while ordinary serving keeps the runtime role. Django's `createcachetable` creates a table only for a database-backed cache and is a no-op for every other backend."
+      - "Compare and manually adopt the generated `{package}/settings/production.py` cache-table pointer, the `.env.example` runtime-role guidance, the `OPERATIONS.md` manual cache-table command and the README's native migration and serving examples: the schema commands use the one-shot prefixes (`QS_PRIVILEGED_COMMAND=migrate` or `QS_PRIVILEGED_COMMAND=createcachetable`, with `QS_RUNTIME_DB_URL=\"\"`), and an orgs project keeps the runtime URL and serves through the provisioned restricted role. The non-serving development and test allowance (`QS_ALLOW_BYPASSRLS=1`) is for commands such as pytest, never for serving HTTP, tenant-isolation testing or production. Existing projects own these files; no other project-side edit is required."

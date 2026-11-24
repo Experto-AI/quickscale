@@ -1,5 +1,6 @@
 """Extended tests for deployment_commands.py - covering missing helper functions."""
 
+from pathlib import Path
 from unittest.mock import Mock, patch
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -150,12 +151,23 @@ class TestCheckPoetryLockStep:
     @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
-    def test_inconsistent_fix_success(self, mock_check, mock_confirm, mock_fix):
-        """Test inconsistent lock, fix succeeds"""
+    def test_inconsistent_fix_success(
+        self, mock_check, mock_confirm, mock_fix, tmp_path
+    ):
+        """Test inconsistent lock, fix succeeds in an isolated project."""
+        project = tmp_path / "myapp"
+        project.mkdir()
+
+        def _fix() -> tuple[bool, str]:
+            (project / "poetry.lock").write_text("fixed", encoding="utf-8")
+            return True, "Fixed"
+
         mock_check.return_value = (False, "outdated")
         mock_confirm.return_value = True
-        mock_fix.return_value = (True, "Fixed")
-        _check_poetry_lock_step()
+        mock_fix.side_effect = _fix
+        with patch.object(Path, "cwd", return_value=project):
+            repaired = _check_poetry_lock_step()
+        assert repaired == b"fixed"
 
     @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
     @patch("click.confirm")
@@ -644,14 +656,14 @@ class TestRemainingHelpers:
         """Test successful database link"""
         mock_link.return_value = (True, "Linked")
         _link_database_step("myapp", "Postgres")
-        mock_link.assert_called_once_with("myapp", "Postgres")
+        assert mock_link.call_args.args == ("myapp", "Postgres")
 
     @patch("quickscale_cli.utils._railway_project.link_database_to_service")
     def test_link_database_failure(self, mock_link):
         """Test failed database link"""
         mock_link.return_value = (False, "Failed")
         _link_database_step("myapp", "primary-db")
-        mock_link.assert_called_once_with("myapp", "primary-db")
+        assert mock_link.call_args.args == ("myapp", "primary-db")
 
     @patch("quickscale_cli.utils._railway_project.generate_railway_domain")
     def test_generate_domain_success(self, mock_gen):

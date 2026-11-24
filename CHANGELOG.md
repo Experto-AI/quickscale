@@ -745,8 +745,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     recipient's managed copy instead of reporting it as project-owned, while a project's own
     islands under `frontend/src/islands/` stay project-owned.
   - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
-    set and the process-mode classification, and the settings facade, organizations boot guard,
-    CLI, DR adapter and migration tooling read that one source instead of keeping command
+    set, the process-mode classification and the one-shot environment selected by the generated
+    launchers, `quickscale manage` and native `quickscale apply` migrations and cache-table
+    bootstrap, which run schema work under the superuser connection with the restricted runtime URL
+    cleared while ordinary serving keeps the runtime role; the settings facade, organizations boot
+    guard, CLI, DR adapter and migration tooling read that one source instead of keeping command
     allowlist copies.
   - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
     serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
@@ -830,6 +833,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
     pins and complete mapped output set of a generation from the installed candidate; the resolved
     lockfile remains the normal generation path and is excluded from the offline probe.
+  - **Deploy holds the project operation lock through its remote phase.** `quickscale deploy
+    railway` refuses a competing project operation or a deployment input that changed after
+    preflight, and `.quickscale/state.yml` keeps the operator's umask and default ACL when it is
+    written.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

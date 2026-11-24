@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import secrets
 import sys
+from collections.abc import Callable
 from urllib.parse import quote
 
 import click
@@ -133,6 +134,7 @@ def _configure_env_vars_step(
     postgres_service: str = "Postgres",
     existing_vars: dict[str, str] | None = None,
     settings_package: str | None = None,
+    verify: Callable[[], None] | None = None,
 ) -> None:
     """Configure environment variables in batch, including the runtime DB role.
 
@@ -170,7 +172,7 @@ def _configure_env_vars_step(
         env_vars["ALLOWED_HOSTS"] = domain_name
 
     success, failed_keys = _railway_cli.set_railway_variables_batch(
-        env_vars, service=app_service
+        env_vars, service=app_service, verify=verify
     )
 
     if success:
@@ -211,13 +213,17 @@ def _configure_env_vars_step(
         sys.exit(1)
 
 
-def _deploy_app_step(app_service: str) -> None:
+def _deploy_app_step(
+    app_service: str, verify: Callable[[], None] | None = None
+) -> None:
     """Deploy application to Railway."""
     click.echo("💡 Using railway.json for build and deployment configuration")
     click.echo(
         "💡 The pre-deploy command runs ./predeploy.sh (migrations + cache table)"
     )
     click.echo("This may take a few minutes...")
+    if verify is not None:
+        verify()
 
     try:
         result = _railway_cli.deploy_railway_service(
