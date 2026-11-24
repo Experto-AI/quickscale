@@ -11,7 +11,7 @@ application. This directory builds only the shared stylesheet, the Alpine widget
 the dormant analytics module those pages load.
 
 `showcase_react` is the sole QuickScale starter theme. The former `showcase_html`
-(server-rendered HTML + CSS) option was removed in SA94.
+(server-rendered HTML + CSS) option was removed.
 
 ## Tech stack
 
