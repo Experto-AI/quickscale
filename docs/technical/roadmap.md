@@ -190,7 +190,7 @@ operation or failed release proof that requires early delivery.
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
-| SA475 | Backups help witness for the historical contract | 3 | SA476, QST4 | Optional |
+| SA475 | Backups help witness for the historical contract | 3 | SA476 | Optional |
 | SA482 | Retire duplicate lifecycle write paths | 3 | SA475 | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
@@ -254,12 +254,11 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST4 | Remove ticket IDs from shipped surfaces | 2 | — | Optional |
 | QST5 | Remove ticket IDs from package source | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | — | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 2 | QST4, QST5, QST6, QST7, QST8, SA397 | Optional |
+| QST9 | Enforce ticket-ID placement across the tree | 2 | QST5, QST6, QST7, QST8, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN` and integrates into `v90` (early post-release tasks into `v91`). Select the earliest ready
@@ -274,25 +273,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | QST4 → QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | QST5 → QST6 → QST7 → QST8 | SA490 → SA548 → SA562 → SA563 → SA566 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA475 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: QST10 → SA579 … SA396 ► SA397 ► SA549 → SA550 … SA571
-Track 2: — ► QST4 → QST5 … QST8 ► SA490 → SA548 … SA536
+Track 2: — ► QST5 → QST6 … QST8 ► SA490 → SA548 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA499 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST10 (Track 1), QST4 (Track 2), SA511 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST10 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 2 | QST4 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 1 | QST10 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (QST4) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` | yes | task tier | after review, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers the
 QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
@@ -690,30 +689,10 @@ which waits on the site migrations. Only QST9 waits for SA397. Track 2 also owns
 use the `QST` prefix; `SA` tickets keep theirs until they close. QST4–QST8 change comments,
 docstrings, prose and file names only, never behavior. QST4–QST8 skip any file an open delivery on
 another track is changing (check each track's `v90...HEAD` diff and working tree first); QST9
-sweeps those files. QST4 and QST7 change generated output and shared CI, so they merge before
+sweeps those files. QST7 changes shared CI, so it merges before
 SA476 starts or wait for SA397.
 
-- [ ] **QST4 — Remove ticket IDs from shipped surfaces. Tier 2-full, Track 2.**
-  **Scope** Generator templates (for example `generator/templates/README.md.j2` and
-  `themes/showcase_react/{README.md,vite.config.ts,e2e/public-pages.spec.ts}`), comments and step
-  prose in `quickscale_core/src/quickscale_core/data/project_contract.yml` (prose edits carry the
-  reviewed marker under "Contract step identity"), and user-visible CLI strings.
-  **Files** found by `git grep` under `generator/templates/` plus
-  `quickscale_core/src/quickscale_core/data/project_contract.yml`. **Acceptance** No ticket ID under `generator/templates/` or in contract step
-  prose; no behavior change. **Dependencies** —. **Gate** Task tier plus the generated-project lane
-  and the vintage gate.
-  **Progress** Checkpoint `1bc9aab4c` on `wt-track2`, merged to `v90` in `fbea9566d` (reviewed
-  clean, task tier green): the non-emitted theme README cleanup. The emitted starter README, Vite
-  config and public-page browser check, the contract header comments and the `sa473` adoption
-  prose remain: the vintage gate requires a fresh adoption step for an emitted-template change,
-  and a new step makes a plain `quickscale deploy railway` refuse on an otherwise fully adopted
-  project, which the no-behavior-change acceptance forbids.
-  **Closure criteria** (1) Decide whether a comment-only emitted change may add that deployment
-  adoption prerequisite; with the decision, clean the remaining surfaces. (2) Recheck the manifest
-  fixture and the delivered Track 3 files at the next attempt.
-  **Resume** Read `git log -1 1bc9aab4c` first; the reviewed slice is merged and needs no
-  re-review. Resume the remaining surfaces from the repaired `v90` tip, gated by closure criterion
-  (1).
+- [x] **QST4 — Remove ticket IDs from contract prose and non-emitted shipped surfaces without behavior change or a new adoption step; emitted cleanup deferred to N11. Tier 2-full, Track 2.**
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   **Scope** Comments and docstrings under `quickscale_*/src` (about 210 references), outside QST4's
@@ -745,9 +724,9 @@ SA476 starts or wait for SA397.
 - [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
   **Scope** Sweep the files QST4–QST8 skipped. Add `roadmap_tool.py check-ids` and a test: tracked
   files outside this roadmap, `docs/others/*-audit.md`, `docs/planning/` and the tool and its test
-  contain no `\b(SA|QST)\d+[a-z]?\b`. **Files** `scripts/roadmap_tool.py`,
+  contain no `\b(SA|QST)\d+[a-z]?\b`, except until N11 lands under `quickscale_core/src/quickscale_core/generator/templates/`: `themes/showcase_react/vite.config.ts` (SA487), `themes/showcase_react/e2e/public-pages.spec.ts` (SA377), and `README.md.j2` (SA29). **Files** `scripts/roadmap_tool.py`,
   `scripts/test_roadmap_tool.py`, the skipped files. **Acceptance** The check is green and rejects an
-  added ID. **Dependencies** QST4–QST8, SA397. **Gate** Task tier.
+  added ID. **Dependencies** QST5–QST8, SA397. **Gate** Task tier.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
@@ -792,7 +771,7 @@ SA476 starts or wait for SA397.
   fix the gate (`scripts/_vintage_module_runtime.py` / `_vintage_adoption.py`) with a rejecting
   control. **Files** `quickscale_core/src/quickscale_core/data/project_contract.yml`, the vintage gate scripts and their tests if the gate
   is at fault. **Acceptance** `make check-project-contract-vintage` passes on a range including
-  `5253f791`, and fails on that range without the new step. **Dependencies** SA476, QST4 (they share `project_contract.yml`). SA476 first verifies release admission does not depend on adding a new site action for the historical help literal. **Sizing** One
+  `5253f791`, and fails on that range without the new step. **Dependencies** SA476. SA476 first verifies release admission does not depend on adding a new site action for the historical help literal. **Sizing** One
   step plus a bounded gate investigation.
   **Gate** Task tier with the vintage gate and its script tests.
   why → coherence `module-runtime-step-help-text`
@@ -1159,7 +1138,7 @@ in generated projects.
 | N6 | **Track 2.** `blog` + `listings`: package, label, constraints, 4 migrations, RLS targets, `django_migrations`, content types, permissions, templates/static, namespaces, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, `pg_policies` 22/44 parity, downstream parity. |
 | N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance, downstream parity. |
 | N8 | **Track 2.** `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, downstream parity. |
-| N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
+| N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, remove the SA487 comment ID in `vite.config.ts`, SA377 comment ID in `e2e/public-pages.spec.ts`, and SA29 in `generator/templates/README.md.j2`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
 | N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make ci-e2e`. |
 | N13 | **Track 3.** Backup archives: restore maps or refuses pre-rename table names. | N3–N8 | 2-full | Refusal keeps the old restore path; backups integration, restore drill, downstream archive probe. |
 | N15 | **Track 1.** Downstream bap-web/experto-ai-web: env rename, leftover-variable refusal, schema/table migration, backup and restore, republish/reseal, operator-gated. | N2–N13 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make release-gate`. |
