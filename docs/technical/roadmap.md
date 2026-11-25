@@ -288,14 +288,14 @@ Track 1: SA549 → SA579 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → QST13 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA549 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note a241b45b0 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 1 | SA549 | in progress in `quickscale-wt-track1` (13 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (13 commits ahead) | yes: resume note a241b45b0 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 temporarily queues SA549 first, for `v91` only, while SA579 waits.
@@ -842,13 +842,13 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
   **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** —.
-  **Progress** Checkpoint `a241b45b0` on `wt-track3`, not merged; focused recovery tests red: 2 failed, 46 passed. Evidence and resume handoff are partial, not reviewed clean. **Sizing** Tier 2-full: coupled CLI/core recovery and Docker proof; each slice fits about five production files or two large modules plus tests and docs; task tier.
+  **Progress** Checkpoint `6b5718456` on `wt-track3`, not merged; focused recovery tests red: 2 failed, 46 passed. Evidence and resume handoff are partial, not reviewed clean. **Sizing** Tier 2-full: coupled CLI/core recovery and Docker proof; each slice fits about five production files or two large modules plus tests and docs; task tier.
   **Slices** (a) Persist bounded Docker target evidence in the existing recovery ledger and re-resolve Compose identity on resume; idempotent Django `migrate` on the verified model is the migration-state check. Refuse missing or changed evidence before advancing. Files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_core/src/quickscale_core/apply/executor.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/implementation_contract.md`.
   (b) Prove first-start volume ownership on resume and split apply startup from migrations; standalone `quickscale up` keeps migrating. Files: `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`. SA512 depends on (b).
   **Closure criteria** (a) Prove live Docker endpoint and migration target continuity or refuse, with accepting and rejecting controls; never activate an unproved target. Make Docker-evidence write failures fatal; Docker-enabled historical ledgers past migration without proof refuse. Preserve no-Docker behavior and historical IDs.
   Verify a nonempty environment overlay with unchanged selectors and changed models using the real fingerprint check. Test persisted restarts before startup and after migration before checkpoint where enforceable; missing or mismatched evidence refuses without advancing. Repair both Docker failure-summary tests and cover unresolved-target refusal. Remove the new split-facade import, document evidence, idempotent Django migrate and reconciliation, and pass independent review and task gate.
   (b) A resumed first apply proves volume ownership from persisted evidence; a verified retry attaches and an unrelated or unproved volume refuses. A failed evidence write prevents migration; test restart before migration after splitting startup from migration.
-  **Resume** Read `git log -1 a241b45b0` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
+  **Resume** Read `git log -1 6b5718456` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST13 — Repair extended apply recovery fixtures. Tier 2-full, Track 3.**
   Before migration. **Files** `quickscale_cli/tests/test_apply_command_extended.py`. **Scope and acceptance** Repair the 21 pre-existing failing fixtures with valid recovery state, without weakening admission; all affected tests pass. **Dependencies** SA511 (both slices). **Gate** Task tier. **Sizing** One test module; bounded fixture and admission discovery. why → restore the baseline CLI test lane.
