@@ -1,7 +1,7 @@
 """Provenance-aware split publication and release-authoritative gates.
 
 Owns force-with-lease split pushes, the VERSION-file reads, the tags-at-HEAD
-probes, and the release-authoritative source gate (F2.8/F2.9a). Re-exported
+probes, and the release-authoritative source gate. Re-exported
 from ``quickscale_core.utils.git_utils``.
 """
 
@@ -85,8 +85,8 @@ def push_split_branch(
 
     When *expected_remote_sha* is ``None``, the push is performed without
     any ``--force`` flag (fast-forward-only).  Callers that require
-    force-capable pushes **must** provide ``expected_remote_sha`` (SA117
-    Phase 4).  The legacy bare ``--force`` fallback has been removed.
+    force-capable pushes **must** provide ``expected_remote_sha``.  The legacy
+    bare ``--force`` fallback has been removed.
 
     Raises:
         GitError: If validation fails or the push fails.
@@ -186,7 +186,7 @@ def is_release_authoritative(
     *,
     runner: GitRunner | None = None,
 ) -> tuple[bool, str, str | None, str | None]:
-    """Check if the source state is release-authoritative (F2.9a).
+    """Check if the source state is release-authoritative.
 
     Release-authoritative means the VERSION file content matches at least one
     git tag pointing at HEAD using one of the two workflow-authoritative tag
