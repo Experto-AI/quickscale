@@ -290,10 +290,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (21 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: see the isolated Docker/DB acceptance below | CLI and Core task tiers plus isolated Docker/DB verification | after review, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
