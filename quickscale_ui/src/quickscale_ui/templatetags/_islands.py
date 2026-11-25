@@ -1,4 +1,4 @@
-"""Island custom-element tag for ``qs_ui`` (SA391).
+"""Island custom-element tag for ``qs_ui``.
 
 Templates render an island through ``{% qs_island %}``: the tag writes the
 custom element with its JSON ``data-qs-props`` payload and the ``x-ignore``

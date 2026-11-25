@@ -1,4 +1,4 @@
-"""Kit-owned page-shell fragments for ``qs_ui`` (SA415).
+"""Kit-owned page-shell fragments for ``qs_ui``.
 
 The theme's user-owned ``base.html`` used to carry the kit's executable wiring
 as literal copies: the fixed pre-paint theme bootstrap, the failure detector
