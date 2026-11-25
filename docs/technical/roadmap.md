@@ -207,7 +207,6 @@ operation or failed release proof that requires early delivery.
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
 | SA548 | Use shared prep in developer wheel consumers | 2 | — | Optional |
-| SA549 | Derive the generated core floor from the released version | 1 | — | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | — | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
@@ -277,28 +276,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA549 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → QST13 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | QST12 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA549 → SA579 … SA396 ► SA397 ► SA560 → SA573 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → QST13 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA549 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note a241b45b0 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining four slots to SA513; Track 1 temporarily queues SA549 first, for `v91` only, while SA579 waits.
+The critical path to SA579 runs through Track 3's remaining four slots to SA513. SA549 is an early delivery for `v91` only.
 Return Track 1 to SA579 as soon as it can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA548 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
@@ -494,18 +493,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   ownership comparisons and observed behavior. Dependent tasks reuse both fixture shapes and
   rerun the affected assertions against their own candidate when claiming D1 delivery.
 
-- [ ] **SA549 — Derive the generated core floor from the released version. Tier 2-full, Track 1.**
-  After release. **Ownership** `quickscale_core/src/quickscale_core/generator/runtime_pins.py` and release floor verifier. **Scope and acceptance**
-  Use the declared full released version for the core lower bound and existing next-minor upper
-  bound. Exercise .0 and a nonzero patch with generated dependencies and leave an existing valid
-  lockfile intact.
-  **Audit** `generated-lockstep-floor-release-patch`. **Dependencies** —.
-  Identify the shared pin derivation used by generation and verification. Core and UI are
-  released in lockstep and share `_lockstep_pin`; record the intended effect on both pins.
-  **Progress** Checkpoint `282252aa74d3a108035e36ddeec3ce5f745ed79a` on `wt-track1`, not merged; focused tests green. **Sizing** Tier 2-full: bounded core/CLI pin verification and generated-project proof, within one slice; task tier and generated-project lane.
-  **Files** `quickscale_core/src/quickscale_core/generator/runtime_pins.py`, `quickscale_cli/src/quickscale_cli/utils/_dependency_write.py`, their tests, `docs/others/coherence-audit.md`, `CHANGELOG.md`.
-  **Closure criteria** Reuse the shared pin in CLI verification; test generated Core and UI pins for zero and nonzero patches, older-patch rejection and byte-identical valid lockfile; resolve the audit index and prose, add one changelog entry, review and validate, then merge to `v91` only.
-  **Resume** Read `git log -1 282252aa74d3a108035e36ddeec3ce5f745ed79a` first. The next delivery reviews `29f61927958ee99601b449fb1b8107990a8b08d7..HEAD` as one delta, checkpoint included.
+- [x] **SA549 — Derive the generated core floor from the released version. Tier 2-full, Track 1.**
 
 - [x] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
 
