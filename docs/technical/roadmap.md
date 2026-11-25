@@ -253,7 +253,7 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST5 | Remove ticket IDs from package source, next: core restore and generator | 2 | — | Optional |
+| QST5 | Remove ticket IDs from package source, next: CLI module and command helpers | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
@@ -286,13 +286,13 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → QST13 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 0af804fbc | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
@@ -738,10 +738,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   Before publication. **Scope and acceptance** Remove internal citations from comments and docstrings only; scan each slice's files case-insensitively and preserve behavior, immutable identities and emitted bytes. **Dependencies** —. QST9 waits for all slices below. **Gate** Task tier: owning core or CLI unit lane (CLI also covers devtools).
-  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; (f) core generator prose complete; (g) core state/apply prose complete; (h) core managed-output prose and helpers complete; (i) core recovery persistence complete; next (j). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
-  **Files** (j) core restore and generator docstrings: `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/generator/{island_entries,dev_proxy_routes}.py`; do not edit emitted string literals.
-  **Slices** The ordered queue starts with (j) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
-  (k) CLI module and command helpers: `commands/{_module_update,_module_update_io,_module_update_journal,_module_update_seal,_module_update_identity,_module_update_ownership,_module_shared,_module_embed,check_command,_status_diagnostics,_dr_adapter,remove_command}.py`, `utils/{module_wiring_manager,_railway_cli,_railway_project,_dependency_sync_ops}.py`.
+  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; (f) core generator prose complete; (g) core state/apply prose complete; (h) core managed-output prose and helpers complete; (i) core recovery persistence complete; (j) core restore and generator prose complete; next (k). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
+  **Files** (k) CLI module and command helpers: `commands/{_module_update,_module_update_io,_module_update_journal,_module_update_seal,_module_update_identity,_module_update_ownership,_module_shared,_module_embed,check_command,_status_diagnostics,_dr_adapter,remove_command}.py`, `utils/{module_wiring_manager,_railway_cli,_railway_project,_dependency_sync_ops}.py`.
+  **Slices** The ordered queue starts with (k) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
   (l) CLI contract/application context and devtools prose: CLI `commands/{contract_vintage,_contract_vintage_support,_steps_lock,apply_command,_context}.py`; devtools `handoff_prompt.py`, `website_migration/{source_versions,classification,design_layer,settings_facade,project_apps,compatibility}.py`.
   QST9 owns skipped lifecycle files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/{_state,_steps,_apply_intent}.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`. Emitted template and renderer text stays unchanged until N11.
 
