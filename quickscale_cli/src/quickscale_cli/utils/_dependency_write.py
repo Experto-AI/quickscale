@@ -361,9 +361,9 @@ def _has_unresolvable_path_dependency(
 def _lockstep_release_spec(version: str) -> str:
     """Return the bounded lockstep spec for a QuickScale release version.
 
-    The floor keeps the release's full ``major.minor.patch`` version, unlike
-    the generator's major.minor runtime pin: an embedded module's replacement
-    dependency must not admit an older patch than the release it ships with.
+    Like the generator's runtime pin, the floor keeps the release's full
+    ``major.minor.patch`` version so an embedded module's replacement dependency
+    cannot admit an older patch than the release it ships with.
     """
     major, minor, *_ = version.split(".")
     return f">={version},<{major}.{int(minor) + 1}.0"

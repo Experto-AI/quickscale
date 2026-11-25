@@ -46,7 +46,7 @@ POSTGRES_DOCKER_TAG: str = f"{POSTGRES_PATCH_VERSION}-alpine"
 def _lockstep_pin(version: str) -> str:
     """Return the bounded lockstep pin for a QuickScale distribution version."""
     major, minor, *_ = version.split(".")
-    return f">={major}.{minor}.0,<{major}.{int(minor) + 1}.0"
+    return f">={version},<{major}.{int(minor) + 1}.0"
 
 
 QS_CORE_PIN: str = _lockstep_pin(CORE_VERSION)
