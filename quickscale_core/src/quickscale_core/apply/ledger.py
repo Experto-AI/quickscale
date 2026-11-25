@@ -294,6 +294,9 @@ class RecoveryLedger:
             Absent in pre-SA347 ledgers; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
+        docker_evidence: Optional Compose digest and bounded interpolation
+            metadata recorded at startup. Diagnostic only; neither field
+            identifies a live Docker daemon, volume or database.
     """
 
     git_index_checkpoint: str

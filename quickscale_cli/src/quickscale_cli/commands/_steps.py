@@ -36,6 +36,10 @@ import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._steps_lock as _steps_lock
 import quickscale_cli.commands._embedding as _embedding
 import quickscale_cli.commands._runtime as _runtime
+from quickscale_cli.utils._compose_identity import (
+    DISCARD_DOCKER_RECOVERY,
+    DOCKER_RECOVERY_GUIDANCE,
+)
 from quickscale_cli.commands._steps_helpers import (
     _dependency_setup_flags as _dependency_setup_flags,
     _run_mutable_config_step as _run_mutable_config_step,
@@ -176,6 +180,7 @@ def _resume_first_unsatisfied_step(
     executor: _apply.ApplyExecutor,
     *,
     require_record: bool = True,
+    auto_docker: bool = False,
 ) -> ApplyStep:
     """Return the recovery checkpoint's first unsatisfied step.
 
@@ -194,6 +199,14 @@ def _resume_first_unsatisfied_step(
                     "'quickscale apply'."
                 )
             return _apply.resolve_resume_step(None)
+        if auto_docker and ledger.resume_checkpoint is not None:
+            # Older runners could continue after a failed checkpoint write,
+            # even before startup. No saved pointer proves what Docker did.
+            raise click.ClickException(
+                "The live Docker migration target cannot be proven from this "
+                "checkpoint. Reconcile the Compose project, volumes and migration "
+                f"state first. {DISCARD_DOCKER_RECOVERY}"
+            )
         return _apply.resolve_resume_step(ledger.resume_checkpoint)
     except _apply.LedgerError as error:
         raise click.ClickException(
@@ -527,24 +540,16 @@ def _execute_apply_steps_locked(
     checkpoint is written to the recovery ledger.
     """
     executor = _apply.ApplyExecutor(ctx.output_path)
-    mutable_config, docker_startup = _apply.APPLY_STEPS[10:12]
+    mutable_config = _apply.APPLY_STEPS[10]
+    auto_docker, local_migrations = _dependency_setup_flags(ctx, no_docker=no_docker)
     first_step: ApplyStep | None = None
     if has_pending_post_embed_recovery:
         first_step = _resume_first_unsatisfied_step(
             executor,
             require_record=getattr(ctx, "has_pending_post_embed_recovery", None)
             is True,
+            auto_docker=auto_docker,
         )
-        auto_docker, _ = _dependency_setup_flags(ctx, no_docker=no_docker)
-        if auto_docker and first_step.order >= docker_startup.order:
-            # At startup, the saved pointer cannot distinguish a crash before
-            # launch from a crash after attaching volumes. A later pointer and
-            # configuration digest cannot identify the live database either.
-            raise click.ClickException(
-                "The live Docker migration target cannot be proven from this "
-                "checkpoint. Inspect the Docker project, database volumes and "
-                "migration state before using --discard-recovery to start a new apply."
-            )
 
     def _should_run(step_order: int) -> bool:
         """Return ``True`` when the step at *step_order* should execute
@@ -577,12 +582,9 @@ def _execute_apply_steps_locked(
             if docker_evidence is not None:
                 raise click.ClickException(
                     "Could not save Docker startup evidence; apply stopped. "
-                    "Reconcile prior effects before retrying."
+                    f"{DOCKER_RECOVERY_GUIDANCE}"
                 ) from error
-            if (
-                step == mutable_config
-                and _dependency_setup_flags(ctx, no_docker=no_docker)[0]
-            ):
+            if step == mutable_config and auto_docker:
                 raise click.ClickException(
                     "Could not save the checkpoint before Docker startup; "
                     "Docker was not started."
@@ -692,12 +694,9 @@ def _execute_apply_steps_locked(
     #
     # When ``_AF5_DESTRUCTIVE_CONFIRM_BYPASS`` is ``True`` (test mode),
     # the gate is silently skipped without printing or prompting.
-    should_auto_start_docker, should_run_local_migrations = _dependency_setup_flags(
-        ctx, no_docker=no_docker
-    )
     _finalize._confirm_destructive_remote_phase(
-        should_auto_start_docker=should_auto_start_docker,
-        should_run_local_migrations=should_run_local_migrations,
+        should_auto_start_docker=auto_docker,
+        should_run_local_migrations=local_migrations,
         non_interactive=non_interactive,
     )
 
@@ -708,7 +707,7 @@ def _execute_apply_steps_locked(
         ctx,
         post_embed_state=post_embed_state,
         checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=should_auto_start_docker,
+        should_auto_start_docker=auto_docker,
         verbose_docker=verbose_docker,
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
@@ -718,9 +717,9 @@ def _execute_apply_steps_locked(
         ctx,
         post_embed_state=post_embed_state,
         checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=should_auto_start_docker,
+        should_auto_start_docker=auto_docker,
         docker_started=docker_started,
-        should_run_local_migrations=should_run_local_migrations,
+        should_run_local_migrations=local_migrations,
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
         compose_preflight=docker_preflight,

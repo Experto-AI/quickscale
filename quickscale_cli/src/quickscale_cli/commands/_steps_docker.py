@@ -11,12 +11,16 @@ from collections.abc import Callable
 from typing import Any
 
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
-from quickscale_cli.utils._compose_identity import resolve_compose_identity
+from quickscale_cli.utils._compose_identity import (
+    DOCKER_RECOVERY_GUIDANCE,
+    resolve_compose_identity,
+)
 from quickscale_cli.utils.docker_utils import build_backend_compose_environment
 
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._runtime as _runtime
+import quickscale_cli.commands.apply_support as _apply_support
 
 
 def _run_docker_startup_step(
@@ -57,23 +61,29 @@ def _run_docker_startup_step(
                         ),
                     )
             if preflight.fingerprint is None:
+                resolution_failure = (
+                    "Cannot resolve the Compose target. Fix Docker configuration first."
+                )
                 try:
-                    environment = build_backend_compose_environment(ctx.output_path)
+                    environment = build_backend_compose_environment(
+                        ctx.output_path,
+                        base_environment=_apply_support._build_quickscale_env(),
+                    )
+                    _runtime._mark_generated_prefix(environment)
                     identity = resolve_compose_identity(
                         ctx.output_path, environment=environment
                     )
-                except ValueError:
+                except ValueError as error:
+                    resolution_failure = (
+                        f"Could not build this project's Docker identity: {error}"
+                    )
                     identity = None
                 if identity is None:
                     _finalize._abort_after_post_embed_failure(
                         ctx,
                         checkpoint_tree_id=checkpoint_tree_id,
                         failed_step=_FAILED_STEP["docker startup"],
-                        reason=(
-                            "Cannot resolve the Compose target. Fix Docker configuration "
-                            "and reconcile any prior Docker effects before starting a new "
-                            "apply with --discard-recovery."
-                        ),
+                        reason=f"{resolution_failure} {DOCKER_RECOVERY_GUIDANCE}",
                     )
                     raise RuntimeError("Docker startup refusal returned unexpectedly")
                 preflight = _runtime.StaleVolumePreflight(
@@ -127,7 +137,7 @@ def _run_migration_step(
                 ctx,
                 checkpoint_tree_id=checkpoint_tree_id,
                 failed_step=_FAILED_STEP["database migrations"],
-                reason="The live Docker target is unproved. Reconcile prior effects, then rerun apply from Docker startup using --discard-recovery.",
+                reason=f"The live Docker target is unproved. {DOCKER_RECOVERY_GUIDANCE}",
             )
             raise RuntimeError("Migration refusal returned unexpectedly")
         if should_auto_start_docker and docker_started:
@@ -145,7 +155,7 @@ def _run_migration_step(
                     ctx,
                     checkpoint_tree_id=checkpoint_tree_id,
                     failed_step=_FAILED_STEP["database migrations"],
-                    reason="Migrations failed or Compose evidence changed. Reconcile prior effects, then rerun apply from Docker startup using --discard-recovery.",
+                    reason=f"Migrations failed or Compose evidence changed. {DOCKER_RECOVERY_GUIDANCE}",
                 )
         elif should_run_local_migrations:
             if not _runtime._run_local_migrations(ctx.output_path):

@@ -9372,11 +9372,11 @@ class TestApplyFailureSummaryParity:
         )
         assert captured.err == ""
 
-    def test_non_auth_docker_startup(self, capsys):
+    def test_non_auth_docker_startup(self, capsys, tmp_path):
         """Non-auth (L2872-L2877) abort Path A: docker startup failed."""
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9437,6 +9437,10 @@ class TestApplyFailureSummaryParity:
             patch(
                 "quickscale_cli.commands._runtime._run_post_generation_steps",
                 return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64),
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9474,11 +9478,11 @@ class TestApplyFailureSummaryParity:
         )
         assert captured.err == ""
 
-    def test_non_auth_database_migrations(self, capsys):
+    def test_non_auth_database_migrations(self, capsys, tmp_path):
         """Non-auth (L2884-L2889) abort Path A: database migrations inside Docker."""
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9541,6 +9545,10 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
+                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64),
+            ),
+            patch(
                 "quickscale_cli.commands._runtime._start_docker",
                 return_value=True,
             ),
@@ -9572,8 +9580,8 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "database migrations",
-            "Migrations failed inside Docker backend container. "
-            "Run 'quickscale logs backend' for details.",
+            "Migrations failed or Compose evidence changed. Reconcile prior effects "
+            "first. --discard-recovery starts a fresh apply; it undoes nothing.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: database migrations"

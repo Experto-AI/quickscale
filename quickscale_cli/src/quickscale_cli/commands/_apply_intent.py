@@ -357,11 +357,11 @@ def _refuse(match: _apply.IntentMatch) -> None:
         "options differ from the interrupted run.",
         "The recovery ledger records completed steps for a different desired "
         "configuration or execution choice; reusing that progress would skip "
-        "work the current configuration needs. Choose one: restore the "
-        "original quickscale.yml content and invocation options and re-run "
-        "'quickscale apply'; or review the project and run 'quickscale apply "
-        "--discard-recovery' to remove only the recovery pointer and start a "
-        "checked fresh plan. No local or remote effect is rolled back.",
+        "work the current configuration needs. If the interrupted run did not "
+        "use Docker auto-start, restore its original configuration and options "
+        "to resume. Docker-enabled runs cannot resume from a saved checkpoint. "
+        "Reconcile prior effects before running 'quickscale apply --discard-recovery' "
+        "to start a fresh plan. No local or remote effect is rolled back.",
     )
 
 
