@@ -36,12 +36,14 @@ from quickscale_devtools.website_migration.services import (
 from quickscale_devtools.website_migration.symbol_merge import (
     append_missing_generated_symbols,
 )
+from quickscale_devtools.website_migration.project_environment import (
+    project_ci_test_environment,
+    project_declared_runtime_database_url,
+)
 from quickscale_devtools.website_migration.verification_environment import (
     VerificationComposeIdentity,
     VerificationComposeVolume,
     owned_verification_volumes,
-    project_ci_test_environment,
-    project_declared_runtime_database_url,
     remove_owned_verification_volumes,
     resolve_verification_compose_identity,
     verification_compose_project_name,
@@ -628,6 +630,20 @@ def _assert_verification_report(
             )
         expected_calls.append((argv, cwd))
     expected_calls.append((_compose_model_argv(project_name, "down"), recipient))
+    expected_calls.append(
+        (
+            (
+                "docker",
+                "network",
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={project_name}",
+                "--format",
+                "{{.Name}}",
+            ),
+            recipient,
+        )
+    )
     expected_calls.append(
         (
             (

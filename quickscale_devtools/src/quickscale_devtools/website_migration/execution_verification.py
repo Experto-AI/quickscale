@@ -27,7 +27,7 @@ from .services import (
     _start_recipient_services,
     _stop_recipient_services,
 )
-from .verification_environment import merge_project_verification_environment
+from .project_environment import merge_project_verification_environment
 
 
 def _build_verification_subprocess_context(
@@ -220,13 +220,14 @@ def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
                 _execute_carry_project_app_migrations(report)
     finally:
         if services_started and services_run is not None:
-            stop_failure = _stop_recipient_services(services_run)
-            if stop_failure is None:
+            teardown = _stop_recipient_services(services_run)
+            report.recipient_services_teardown = teardown
+            if teardown.completed:
                 detail = (
                     "No run-owned Compose resources were started; nothing to clean up."
                     if not services_run.resources_may_exist
                     else "Stopped the run-owned recipient Compose project and removed "
-                    "its owned volumes."
+                    "its owned networks and volumes."
                 )
                 _append_completed_step(
                     report,
@@ -239,7 +240,7 @@ def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
                     step="stop-recipient-services",
                     detail=(
                         "Recipient Docker Compose cleanup did not complete: "
-                        f"{stop_failure}"
+                        f"{teardown.detail}"
                     ),
                 )
 

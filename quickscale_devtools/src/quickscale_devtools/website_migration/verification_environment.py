@@ -19,9 +19,7 @@ from pathlib import Path
 import re
 import subprocess
 import uuid
-import yaml
 
-from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 
 from .constants import (
     RECIPIENT_SERVICES_COMPOSE_CONFIG_TIMEOUT_SECONDS,
@@ -30,13 +28,11 @@ from .constants import (
 )
 
 
-CI_WORKFLOW_RELATIVE_PATH = ".github/workflows/ci.yml"
-
 _VERIFICATION_COMPOSE_PROJECT_PATTERN = re.compile(
     rf"{re.escape(RECIPIENT_SERVICES_COMPOSE_PROJECT_PREFIX)}[0-9a-f]{{32}}\Z"
 )
 
-_COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 _COMPOSE_VOLUME_LABEL = "com.docker.compose.volume"
 
 _AMBIENT_COMPOSE_SELECTORS = (
@@ -503,11 +499,14 @@ def resolve_verification_compose_identity(
 
 def _volume_ownership(
     identity: VerificationComposeIdentity, volume_name: str
-) -> tuple[str, str] | None:
-    """Return one volume's exact Compose project and logical labels.
+) -> tuple[str | None, str | None] | None:
+    """Return one volume's observed Compose project and logical labels.
 
-    ``None`` means the volume is absent, unlabelled, malformed or Docker could
-    not answer. JSON inspection keeps label values byte-exact.
+    ``None`` means the volume is absent, Docker could not answer or the payload
+    is malformed. A present volume returns ``None`` for a label Docker omits or
+    leaves empty, so the caller can report the observed value beside the
+    expected one instead of losing the physical volume. JSON inspection keeps
+    label values byte-exact.
     """
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
@@ -538,14 +537,13 @@ def _volume_ownership(
         return None
     labels = payload.get("Labels")
     if not isinstance(labels, dict):
-        return None
-    project = labels.get(_COMPOSE_PROJECT_LABEL)
+        labels = {}
+    project = labels.get(COMPOSE_PROJECT_LABEL)
     volume_key = labels.get(_COMPOSE_VOLUME_LABEL)
-    if not isinstance(project, str) or not project:
-        return None
-    if not isinstance(volume_key, str) or not volume_key:
-        return None
-    return project, volume_key
+    return (
+        project if isinstance(project, str) else None,
+        volume_key if isinstance(volume_key, str) else None,
+    )
 
 
 def _project_volume_names(identity: VerificationComposeIdentity) -> list[str] | None:
@@ -557,7 +555,7 @@ def _project_volume_names(identity: VerificationComposeIdentity) -> list[str] | 
                 "volume",
                 "ls",
                 "--filter",
-                f"label={_COMPOSE_PROJECT_LABEL}={identity.project_name}",
+                f"label={COMPOSE_PROJECT_LABEL}={identity.project_name}",
                 "--format",
                 "{{.Name}}",
             ],
@@ -575,6 +573,40 @@ def _project_volume_names(identity: VerificationComposeIdentity) -> list[str] | 
     return [name for name in result.stdout.splitlines() if name]
 
 
+def _volume_exists(
+    identity: VerificationComposeIdentity, volume_name: str
+) -> bool | None:
+    """Return whether Docker lists the exact physical volume name.
+
+    ``None`` means Docker could not answer, so the caller must refuse rather
+    than treat the volume as absent. A name the daemon does not list is an
+    absence; a listed name whose inspect then fails is unproven ownership.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "volume",
+                "ls",
+                "--filter",
+                f"name={volume_name}",
+                "--format",
+                "{{.Name}}",
+            ],
+            cwd=identity.project_dir,
+            env=dict(identity.environment),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=RECIPIENT_SERVICES_VOLUME_TIMEOUT_SECONDS,
+        )
+    except subprocess.SubprocessError, OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return volume_name in result.stdout.splitlines()
+
+
 def owned_verification_volumes(
     identity: VerificationComposeIdentity,
     *,
@@ -583,38 +615,60 @@ def owned_verification_volumes(
     """Return the (logical key, physical name) pairs this run's project owns.
 
     Only volumes whose project label and logical-volume label match the
-    resolved model are returned. ``None`` means Docker could not prove the
-    ownership of a listed volume, so the caller must refuse to remove
-    anything.
+    resolved model are returned. Expected physical names are checked directly
+    as well, so a volume that still exists with an absent or empty project
+    label cannot hide behind the label filter. ``None`` means Docker could not
+    prove the ownership of a listed volume, so the caller must refuse to
+    remove anything.
     """
     expected = {
         volume.key: volume.physical_name for volume in identity.volumes.values()
     }
     if not expected:
         return []
+    expected_names = set(expected.values())
     names = _project_volume_names(identity)
     if names is None:
         return None
+    candidates = list(names)
+    for physical_name in expected.values():
+        if physical_name in candidates:
+            continue
+        exists = _volume_exists(identity, physical_name)
+        if exists is None:
+            return None
+        if exists:
+            candidates.append(physical_name)
     pairs: list[tuple[str, str]] = []
-    for name in names:
+    for name in candidates:
         ownership = _volume_ownership(identity, name)
         if ownership is None:
             return None
         project, volume_key = ownership
-        if project != identity.project_name:
-            # An unrelated project's volume is not this run's to remove.
+        if (
+            project not in (None, "")
+            and project != identity.project_name
+            and name not in expected_names
+        ):
+            # An unrelated project's volume at an unrelated name is not this
+            # run's to remove; a mismatch at an expected name is a conflict.
             continue
-        if expected.get(volume_key) != name:
-            # A same-project volume whose name or logical key does not match
-            # the resolved model is an ownership conflict, not an absence.
+        if (
+            project != identity.project_name
+            or volume_key is None
+            or expected.get(volume_key) != name
+        ):
+            # A listed volume whose project or logical label is missing, empty
+            # or different from the resolved model is an ownership conflict.
             if explain_conflict:
                 expected_keys = [
                     key for key, physical in expected.items() if physical == name
                 ]
                 raise ValueError(
-                    f"Volume {name!r} has conflicting logical label: expected "
-                    f"{expected_keys or 'no volume with this physical name'!r}, "
-                    f"observed {volume_key!r}"
+                    f"Volume {name!r} has conflicting ownership labels: expected "
+                    f"project={identity.project_name!r}, logical key="
+                    f"{expected_keys or 'no volume with this physical name'!r}; "
+                    f"observed project={project!r}, logical key={volume_key!r}"
                 )
             return None
         pairs.append((volume_key, name))
@@ -671,120 +725,3 @@ def remove_owned_verification_volumes(
         else:
             failed.append(physical_name)
     return removed, failed
-
-
-_ENV_EXAMPLE_NAME = ".env.example"
-
-_QS_RUNTIME_DB_URL_NAME = "QS_RUNTIME_DB_URL"
-
-_CI_TEST_JOB_KEY = "test"
-
-
-def _managed_ci_environment(recipient_path: Path) -> dict[str, str]:
-    """Return the entries declared by the managed CI environment file (SA286).
-
-    The current generated workflow loads ``.github/quickscale-ci-env`` in one
-    step; the file carries ``NAME=value`` lines.  A missing or unreadable file
-    declares nothing and is not an error.
-    """
-    try:
-        text = (recipient_path / CI_ENVIRONMENT_RELATIVE_PATH).read_text()
-    except OSError:
-        return {}
-    entries: dict[str, str] = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        name, separator, value = stripped.partition("=")
-        name = name.strip()
-        if separator and name:
-            entries[name] = value
-    return entries
-
-
-def _ci_test_job_environment(recipient_path: Path) -> dict[str, str]:
-    """Return the string env entries declared by the CI test job, if any.
-
-    Pre-SA286 projects declare the non-live credential placeholders in the
-    workflow's ``jobs.test.env`` block; a missing, unreadable, malformed, or
-    differently shaped workflow declares nothing and is not an error.
-    """
-    workflow_path = recipient_path / CI_WORKFLOW_RELATIVE_PATH
-    try:
-        document = yaml.safe_load(workflow_path.read_text())
-    except OSError, yaml.YAMLError:
-        return {}
-    if not isinstance(document, dict):
-        return {}
-    jobs = document.get("jobs")
-    if not isinstance(jobs, dict):
-        return {}
-    test_job = jobs.get(_CI_TEST_JOB_KEY)
-    if not isinstance(test_job, dict):
-        return {}
-    declared = test_job.get("env")
-    if not isinstance(declared, dict):
-        return {}
-    return {
-        name: str(value)
-        for name, value in declared.items()
-        if isinstance(name, str) and isinstance(value, (str, int, float, bool))
-    }
-
-
-def project_ci_test_environment(recipient_path: Path) -> dict[str, str]:
-    """Return the string env entries the project declares for CI verification.
-
-    Two sources, the managed file first: the generated
-    ``.github/quickscale-ci-env`` file the current workflow loads (SA286) and
-    the workflow's ``jobs.test.env`` block an older project still declares
-    (the job block wins on a name both carry).  The migration's verification
-    commands run the same startup checks as CI, so they inherit these
-    entries; a project declaring neither falls back to the operator's
-    environment alone.
-    """
-    declared = _managed_ci_environment(recipient_path)
-    declared.update(_ci_test_job_environment(recipient_path))
-    return declared
-
-
-def project_declared_runtime_database_url(recipient_path: Path) -> str | None:
-    """Return the project's declared host ``QS_RUNTIME_DB_URL``, if any.
-
-    The generated ``.env.example`` documents the restricted NOSUPERUSER role
-    local development connects as. Host-run verification commands run the
-    project's startup checks, which refuse a BYPASSRLS/SUPERUSER connection,
-    so they inherit the declared runtime URL unless the operator provides one.
-    The last uncommented assignment wins, matching dotenv semantics.
-    """
-    try:
-        lines = (recipient_path / _ENV_EXAMPLE_NAME).read_text().splitlines()
-    except OSError:
-        return None
-    declared: str | None = None
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        name, separator, raw = stripped.partition("=")
-        if separator and name.strip() == _QS_RUNTIME_DB_URL_NAME:
-            declared = raw.strip().strip("'\"")
-    return declared or None
-
-
-def merge_project_verification_environment(
-    environment: dict[str, str], recipient_path: Path
-) -> dict[str, str]:
-    """Fill the project's declared verification entries into *environment*.
-
-    An entry the operator already provides keeps its value, so real
-    credentials exported in the shell always win over the declared
-    placeholders and the runtime role URL.
-    """
-    for name, value in project_ci_test_environment(recipient_path).items():
-        environment.setdefault(name, value)
-    runtime_database_url = project_declared_runtime_database_url(recipient_path)
-    if runtime_database_url is not None:
-        environment.setdefault(_QS_RUNTIME_DB_URL_NAME, runtime_database_url)
-    return environment

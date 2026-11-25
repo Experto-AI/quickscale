@@ -266,6 +266,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     landing-page SEO title and description in `views.py` and the starter test's rendered-title
     assertion normalize as generated identity, so a fresh-first plan reports them as
     generated-untouched instead of customized.
+  - **Website-migration verification owns its Compose project.** A database-backed verification run
+    starts the recipient's database under a unique tool-owned Compose project and removes only the
+    containers, volumes and networks whose Compose labels prove that run created them; incomplete
+    cleanup keeps the run marker and reports the resources it left in place instead of guessing.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make

@@ -64,6 +64,146 @@ def test_conflicting_volume_label_is_reported(
     assert list(tmp_path.glob(".qs-website-verify-*.verification.yml"))
 
 
+@pytest.mark.parametrize("observed", ["absent", "empty"])
+def test_missing_volume_label_keeps_physical_name_and_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, observed: str
+) -> None:
+    """A present volume with an absent or empty label is reported, not deleted."""
+    donor = _write_project(
+        tmp_path / "donor", slug="beta-site", package="beta_site", marker="donor"
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        argv = tuple(command)
+        calls.append(argv)
+        result = _docker_verification_result(argv)
+        if argv[:3] == ("docker", "volume", "inspect"):
+            payload = json.loads(result.stdout)
+            if observed == "absent":
+                del payload["Labels"]["com.docker.compose.volume"]
+            else:
+                payload["Labels"]["com.docker.compose.volume"] = ""
+            result.stdout = json.dumps(payload)
+        return result
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first", donor=donor, recipient=recipient, dry_run=False
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    project = next(
+        argv[3] for argv in calls if argv[:3] == ("docker", "compose", "--project-name")
+    )
+    observed_key = "None" if observed == "absent" else "''"
+    stop = next(
+        step for step in report.skipped_steps if step.step == "stop-recipient-services"
+    )
+    action = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    for detail in (stop.detail, action.detail):
+        assert f"{project}_postgres_data" in detail
+        assert f"expected project={project!r}, logical key=['postgres_data']" in detail
+        assert f"observed project={project!r}, logical key={observed_key}" in detail
+    assert not any(argv[:3] == ("docker", "volume", "rm") for argv in calls)
+    assert list(tmp_path.glob(".qs-website-verify-*.verification.yml"))
+
+
+@pytest.mark.parametrize("observed", ["absent", "empty", "foreign"])
+def test_unowned_project_label_on_expected_volume_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, observed: str
+) -> None:
+    """A leftover expected volume with a missing, empty or foreign label is reported."""
+    donor = _write_project(
+        tmp_path / "donor", slug="beta-site", package="beta_site", marker="donor"
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        argv = tuple(command)
+        calls.append(argv)
+        if argv[:3] == ("docker", "volume", "ls"):
+            name_filters = [
+                token.removeprefix("name=")
+                for token in argv
+                if token.startswith("name=")
+            ]
+            if not name_filters:
+                # The project-label filter cannot see a volume with no label.
+                return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+            requested = name_filters[0]
+            matches = requested if requested.endswith("_postgres_data") else ""
+            return subprocess.CompletedProcess(argv, 0, stdout=matches, stderr="")
+        result = _docker_verification_result(argv)
+        if argv[:3] == ("docker", "volume", "inspect"):
+            payload = json.loads(result.stdout)
+            if observed == "absent":
+                del payload["Labels"]["com.docker.compose.project"]
+            elif observed == "empty":
+                payload["Labels"]["com.docker.compose.project"] = ""
+            else:
+                payload["Labels"]["com.docker.compose.project"] = "another-checkout"
+            result.stdout = json.dumps(payload)
+        return result
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first", donor=donor, recipient=recipient, dry_run=False
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    project = next(
+        argv[3] for argv in calls if argv[:3] == ("docker", "compose", "--project-name")
+    )
+    observed_project = {
+        "absent": "None",
+        "empty": "''",
+        "foreign": "'another-checkout'",
+    }[observed]
+    stop = next(
+        step for step in report.skipped_steps if step.step == "stop-recipient-services"
+    )
+    action = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    for detail in (stop.detail, action.detail):
+        assert f"{project}_postgres_data" in detail
+        assert f"expected project={project!r}, logical key=['postgres_data']" in detail
+        assert (
+            f"observed project={observed_project}, logical key='postgres_data'"
+            in detail
+        )
+    assert any(
+        argv[:3] == ("docker", "volume", "ls")
+        and any(token.startswith("name=") for token in argv)
+        for argv in calls
+    )
+    assert not any(argv[:3] == ("docker", "volume", "rm") for argv in calls)
+    assert list(tmp_path.glob(".qs-website-verify-*.verification.yml"))
+
+
 @pytest.mark.parametrize("changed_label", ["project", "volume"])
 def test_late_volume_label_change_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed_label: str

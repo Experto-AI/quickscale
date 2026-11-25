@@ -1,6 +1,5 @@
 """Pending manual actions derived from a website-migration report."""
 
-from .constants import RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE
 from .model import (
     DonorFileClassification,
     PendingManualAction,
@@ -49,42 +48,53 @@ def _cleanup_actions(
 
     The refusal itself stays in the report's skipped steps; this action makes
     the pending cleanup part of the report's manual work whether or not a
-    verification blocker also ended the run.
+    verification blocker also ended the run. The structured teardown outcome
+    selects marker-only recovery, so a detail string that happens to contain
+    the marker message cannot change the action.
     """
-    actions: list[PendingManualAction] = []
-    for step in report.skipped_steps:
-        if step.step != "stop-recipient-services":
-            continue
-        if RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE in step.detail:
-            actions.append(
-                PendingManualAction(
-                    action="remove-recipient-services-marker",
-                    detail=(
-                        "Remove the run-owned verification marker named in the "
-                        f"report: {step.detail}"
-                    ),
-                    paths=["."],
-                    rule=(
-                        "Remove only the run-specific marker file named in the "
-                        "report; do not run a Compose or volume teardown for this "
-                        "run."
-                    ),
-                )
-            )
-            continue
-        actions.append(
+    teardown = report.recipient_services_teardown
+    if teardown is None or teardown.completed:
+        return []
+    detail = next(
+        (
+            step.detail
+            for step in report.skipped_steps
+            if step.step == "stop-recipient-services"
+        ),
+        teardown.detail,
+    )
+    if teardown.marker_removal_failed and not teardown.docker_resources_may_remain:
+        return [
             PendingManualAction(
-                action="complete-recipient-services-cleanup",
+                action="remove-recipient-services-marker",
                 detail=(
-                    "Complete the run-owned verification Compose cleanup; the "
-                    f"resources were left in place: {step.detail}"
+                    "Remove the run-owned verification marker named in the "
+                    f"report: {detail}"
                 ),
                 paths=["."],
                 rule=(
-                    "Inspect the named verification project and remove only "
-                    "resources whose Compose project and volume labels prove this "
-                    "run created them; never run a name-only volume teardown."
+                    "Remove only the run-specific marker file named in the "
+                    "report; do not run a Compose or volume teardown for this "
+                    "run."
                 ),
             )
+        ]
+    return [
+        PendingManualAction(
+            action="complete-recipient-services-cleanup",
+            detail=(
+                "Complete the run-owned verification Compose cleanup; the "
+                f"resources were left in place: {detail}"
+            ),
+            paths=["."],
+            rule=(
+                "Inspect the named verification project and remove only "
+                "resources whose Compose project label and model-declared "
+                "identity prove this run created them: the resolved network "
+                "name for a network and the logical-volume label for a volume; "
+                "never run a name-only volume teardown. If the run's original "
+                "frozen model or its resource identities are unavailable, "
+                "stop instead of guessing."
+            ),
         )
-    return actions
+    ]

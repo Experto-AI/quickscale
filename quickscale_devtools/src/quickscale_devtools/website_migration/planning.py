@@ -270,7 +270,8 @@ def _fresh_first_actions(
                     "Stop the run-owned Docker Compose project from its resolved model "
                     "and remove only volumes whose Compose labels prove that project "
                     "created them, after the verification stack, even when a "
-                    "verification command fails."
+                    "verification command fails. Keep the run marker and report the "
+                    "leftover resources when a run-owned network or volume remains."
                 ),
                 commands=[
                     "docker compose --project-name <run-owned verification project> -f - down",

@@ -21,11 +21,17 @@ from .constants import (
     RECIPIENT_SERVICES_READY_TIMEOUT_SECONDS,
     RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
     RECIPIENT_SERVICES_TIMEOUT_SECONDS,
+    RECIPIENT_SERVICES_VOLUME_TIMEOUT_SECONDS,
 )
-from .model import WebsiteMigrationReport, VerificationCommandSpec
+from .model import (
+    RecipientServicesTeardown,
+    VerificationCommandSpec,
+    WebsiteMigrationReport,
+)
+from .project_environment import merge_project_verification_environment
 from .verification_environment import (
+    COMPOSE_PROJECT_LABEL,
     VerificationComposeIdentity,
-    merge_project_verification_environment,
     owned_verification_volumes,
     remove_owned_verification_volumes,
     resolve_verification_compose_identity,
@@ -195,6 +201,69 @@ def _run_compose_teardown(
         environment,
         RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS,
     )
+
+
+def _expected_network_names(identity: VerificationComposeIdentity) -> tuple[str, ...]:
+    """Return the network names the frozen Compose model declares."""
+    names = {f"{identity.project_name}_default"}
+    try:
+        payload = json.loads(identity.config_json)
+    except json.JSONDecodeError:
+        return tuple(names)
+    networks = payload.get("networks") if isinstance(payload, dict) else None
+    if isinstance(networks, dict):
+        for key, declaration in networks.items():
+            if not isinstance(key, str) or not key:
+                continue
+            configured = (
+                declaration.get("name") if isinstance(declaration, dict) else None
+            )
+            names.add(
+                configured
+                if isinstance(configured, str) and configured
+                else f"{identity.project_name}_{key}"
+            )
+    return tuple(sorted(names))
+
+
+def _project_network_names(
+    identity: VerificationComposeIdentity,
+) -> list[str] | None:
+    """Return the physical network names Docker labels with this project."""
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "network",
+                "ls",
+                "--filter",
+                f"label={COMPOSE_PROJECT_LABEL}={identity.project_name}",
+                "--format",
+                "{{.Name}}",
+            ],
+            cwd=identity.project_dir,
+            env=dict(identity.environment),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=RECIPIENT_SERVICES_VOLUME_TIMEOUT_SECONDS,
+        )
+    except subprocess.SubprocessError, OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return [name for name in result.stdout.splitlines() if name]
+
+
+def _owned_verification_networks(
+    identity: VerificationComposeIdentity,
+) -> list[str] | None:
+    """Return the run-owned networks that remain under the frozen model."""
+    names = _project_network_names(identity)
+    if names is None:
+        return None
+    expected = set(_expected_network_names(identity))
+    return [name for name in names if name in expected]
 
 
 def _tail(text: str, limit: int = 400) -> str:
@@ -430,73 +499,150 @@ def _start_recipient_services(
     )
 
 
-def _stop_recipient_services(run: RecipientServicesRun) -> str | None:
-    """Stop the run-owned services and remove only volumes it can prove it owns.
+@dataclass(frozen=True)
+class _DockerTeardown:
+    """Result of stopping the model and censusing what it left behind."""
 
-    The frozen Compose model stops exactly the services this run inspected.
-    Volumes are removed one by one only while their project and logical-volume
-    labels still match the resolved model; an unreadable or changed label
-    leaves the volume in place. Returns a failure detail on an incomplete
-    cleanup and ``None`` when nothing was left behind.
-    """
-    detail: str | None = None
-    if run.identity is not None and run.resources_may_exist:
-        try:
-            result = _run_compose_teardown(run.identity, run.environment)
-        except subprocess.TimeoutExpired:
-            detail = (
-                f"`docker compose down` timed out after "
-                f"{RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS}s"
+    detail_parts: tuple[str, ...] = ()
+    networks_retained: tuple[str, ...] = ()
+    volumes_retained: tuple[str, ...] = ()
+    cleanup_failed: bool = False
+    ownership_unproven: bool = False
+
+    @property
+    def may_remain(self) -> bool:
+        """Return whether a Docker resource may remain after the teardown."""
+        return bool(
+            self.networks_retained
+            or self.volumes_retained
+            or self.cleanup_failed
+            or self.ownership_unproven
+        )
+
+
+def _teardown_docker_resources(
+    run: RecipientServicesRun, identity: VerificationComposeIdentity
+) -> _DockerTeardown:
+    """Stop the run-owned project and census the resources it left behind."""
+    detail_parts: list[str] = []
+    networks_retained: tuple[str, ...] = ()
+    retained_volumes: list[str] = []
+    cleanup_failed = False
+    ownership_unproven = False
+    try:
+        result = _run_compose_teardown(identity, run.environment)
+    except subprocess.TimeoutExpired:
+        cleanup_failed = True
+        detail_parts.append(
+            f"`docker compose down` timed out after "
+            f"{RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS}s"
+        )
+    except OSError as exc:
+        cleanup_failed = True
+        detail_parts.append(f"Docker Compose is unavailable: {exc}")
+    else:
+        if result.returncode != 0:
+            cleanup_failed = True
+            detail_parts.append(
+                f"`docker compose down` failed with exit code "
+                f"{result.returncode}: "
+                f"{_tail(result.stderr) or _tail(result.stdout) or '(no output)'}"
             )
-        except OSError as exc:
-            detail = f"Docker Compose is unavailable: {exc}"
         else:
-            if result.returncode != 0:
-                detail = (
-                    f"`docker compose down` failed with exit code "
-                    f"{result.returncode}: "
-                    f"{_tail(result.stderr) or _tail(result.stdout) or '(no output)'}"
+            network_names = _owned_verification_networks(identity)
+            if network_names is None:
+                ownership_unproven = True
+                detail_parts.append(
+                    "Docker could not prove the run-owned network cleanup; "
+                    "left the verification project's networks in place"
                 )
-            else:
-                try:
-                    pairs = owned_verification_volumes(
-                        run.identity, explain_conflict=True
-                    )
-                except ValueError as exc:
-                    pairs = None
-                    detail = f"{exc}; left the verification project's volumes in place"
-                if pairs is None:
-                    detail = detail or (
+            elif network_names:
+                networks_retained = tuple(network_names)
+                detail_parts.append(
+                    f"{len(networks_retained)} run-owned network(s) remained "
+                    "after `docker compose down` and were left in place: "
+                    + ", ".join(networks_retained)
+                )
+            try:
+                pairs = owned_verification_volumes(identity, explain_conflict=True)
+            except ValueError as exc:
+                pairs = None
+                retained_volumes.append(str(exc))
+                detail_parts.append(
+                    f"{exc}; left the verification project's volumes in place"
+                )
+            if pairs is None:
+                if not retained_volumes:
+                    ownership_unproven = True
+                    detail_parts.append(
                         "Docker could not prove the run-owned volume ownership; "
                         "left the verification project's volumes in place"
                     )
-                else:
-                    _removed, failed = remove_owned_verification_volumes(
-                        run.identity, pairs
+            else:
+                _removed, failed = remove_owned_verification_volumes(identity, pairs)
+                if failed:
+                    retained_volumes.extend(failed)
+                    detail_parts.append(
+                        f"{len(failed)} verification project volume(s) could "
+                        "not be proven run-owned and were left in place: "
+                        + ", ".join(failed)
                     )
-                    if failed:
-                        detail = (
-                            f"{len(failed)} verification project volume(s) could "
-                            "not be proven run-owned and were left in place: "
-                            + ", ".join(failed)
-                        )
-    if run.override_path is not None and (
-        detail is None or not run.resources_may_exist
-    ):
-        try:
-            run.override_path.unlink(missing_ok=True)
-        except OSError as exc:
-            outcome = (
-                "Docker cleanup completed; "
-                if run.resources_may_exist
-                else "no Docker resource was started; "
+    return _DockerTeardown(
+        detail_parts=tuple(detail_parts),
+        networks_retained=networks_retained,
+        volumes_retained=tuple(retained_volumes),
+        cleanup_failed=cleanup_failed,
+        ownership_unproven=ownership_unproven,
+    )
+
+
+def _stop_recipient_services(run: RecipientServicesRun) -> RecipientServicesTeardown:
+    """Stop the run-owned services and report exactly what cleanup left behind.
+
+    The frozen Compose model stops exactly the services this run inspected.
+    A run-owned network that remains keeps the marker so a later recovery can
+    identify the run. Volumes are removed one by one only while their project
+    and logical-volume labels still match the resolved model; an unreadable,
+    absent or changed label leaves the volume in place and is reported with its
+    expected and observed values. The structured outcome selects the report's
+    pending action without parsing detail text.
+    """
+    if run.identity is not None and run.resources_may_exist:
+        docker = _teardown_docker_resources(run, run.identity)
+    else:
+        docker = _DockerTeardown()
+    detail_parts = list(docker.detail_parts)
+    marker_path: str | None = None
+    marker_removal_failed = False
+    if run.override_path is not None:
+        if docker.may_remain:
+            marker_path = str(run.override_path)
+            detail_parts.append(
+                f"the database port override remains at {run.override_path}"
             )
-            message = (
-                f"{RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE} at "
-                f"{run.override_path}: {outcome}{exc}"
-            )
-            detail = f"{detail}; {message}" if detail else message
-        run.override_path = None
-    elif run.override_path is not None:
-        detail = f"{detail}; the database port override remains at {run.override_path}"
-    return detail
+        else:
+            try:
+                run.override_path.unlink(missing_ok=True)
+            except OSError as exc:
+                marker_removal_failed = True
+                marker_path = str(run.override_path)
+                outcome = (
+                    "Docker cleanup completed; "
+                    if run.resources_may_exist
+                    else "no Docker resource was started; "
+                )
+                detail_parts.append(
+                    f"{RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE} at "
+                    f"{run.override_path}: {outcome}{exc}"
+                )
+            run.override_path = None
+    return RecipientServicesTeardown(
+        resources_may_exist=run.resources_may_exist,
+        detail="; ".join(detail_parts),
+        networks_retained=docker.networks_retained,
+        volumes_retained=docker.volumes_retained,
+        docker_cleanup_failed=docker.cleanup_failed,
+        ownership_unproven=docker.ownership_unproven,
+        marker_path=marker_path,
+        marker_removal_failed=marker_removal_failed,
+    )
