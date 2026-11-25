@@ -20,16 +20,20 @@ from .model import (
 from .preflight import _verification_command_specs_for
 from .project_apps import _execute_carry_project_app_migrations
 from .services import (
+    RecipientServicesRun,
+    _new_recipient_services_run,
     _recipient_database_url,
     _spec_needs_recipient_services,
     _start_recipient_services,
     _stop_recipient_services,
 )
-from .verification_environment import merge_project_verification_environment
+from .project_environment import merge_project_verification_environment
 
 
 def _build_verification_subprocess_context(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
+    report: WebsiteMigrationReport,
+    spec: VerificationCommandSpec,
+    services_run: RecipientServicesRun | None,
 ) -> tuple[Path, dict[str, Any]]:
     """Build the working directory and subprocess kwargs for one command."""
     if report.recipient is None:
@@ -48,13 +52,17 @@ def _build_verification_subprocess_context(
         "timeout": VERIFICATION_COMMAND_TIMEOUT_SECONDS,
     }
     if spec.requires_recipient_database:
-        # The migration runs against the running Compose database service as
+        # The migration runs against the run-owned Compose database service as
         # the sanctioned privileged command, so DDL runs through the superuser
         # DATABASE_URL while the runtime-role URL is blanked.
+        if services_run is None:
+            raise ValueError(
+                "The recipient database-backed command has no verification run."
+            )
         environment = merge_project_verification_environment(
             build_isolated_poetry_env(), report.recipient.path
         )
-        environment["DATABASE_URL"] = _recipient_database_url(report.recipient.path)
+        environment["DATABASE_URL"] = _recipient_database_url(services_run)
         environment["QS_RUNTIME_DB_URL"] = ""
         environment["QS_PRIVILEGED_COMMAND"] = "migrate"
         subprocess_kwargs["env"] = environment
@@ -100,11 +108,13 @@ def _append_verification_result(
 
 
 def _run_verification_command(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
+    report: WebsiteMigrationReport,
+    spec: VerificationCommandSpec,
+    services_run: RecipientServicesRun | None,
 ) -> None:
     """Run one verification command and record its success or failure."""
     working_dir, subprocess_kwargs = _build_verification_subprocess_context(
-        report, spec
+        report, spec, services_run
     )
     try:
         result = subprocess.run(list(spec.argv), **subprocess_kwargs)  # noqa: S603 - fixed argv list, shell disabled
@@ -178,44 +188,51 @@ def _verification_command_specs(
 def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
     """Execute the shared verification stack and capture subprocess output.
 
-    The recipient's Compose database service is started lazily before the first
-    database-backed command and stopped after the stack (with the throwaway
-    volumes) even when a command fails, so a blocked run leaves no containers or
-    volumes behind. A command marked ``pre_port_surface`` records its non-zero
-    exit as a remaining manual action and the stack continues with the next
-    command; a non-zero exit from any other command still blocks.
+    The recipient's Compose database service is started lazily under a unique
+    run-owned Compose project before the first database-backed command and
+    stopped after the stack even when a command fails, so a blocked run leaves
+    no containers behind and removes only the volumes whose labels prove that
+    project created them. A command marked ``pre_port_surface`` records its
+    non-zero exit as a remaining manual action and the stack continues with the
+    next command; a non-zero exit from any other command still blocks.
     """
     if report.recipient is None:
         raise ValueError("Recipient snapshot is unavailable.")
 
+    services_run: RecipientServicesRun | None = None
     services_started = False
     try:
         for spec in _verification_command_specs(report):
             if not services_started and _spec_needs_recipient_services(spec):
                 # Flag before starting so a partially started stack is still
                 # cleaned up by the finally block.
+                services_run = _new_recipient_services_run(report)
                 services_started = True
                 _append_completed_step(
                     report,
                     step="start-recipient-services",
-                    detail=_start_recipient_services(report),
+                    detail=_start_recipient_services(report, services_run),
                 )
-            _run_verification_command(report, spec)
+            _run_verification_command(report, spec, services_run)
             if "makemigrations" in spec.argv:
                 # The regenerated initial migration exists now; append the carried
                 # donor operations before the stack's migrate command runs.
                 _execute_carry_project_app_migrations(report)
     finally:
-        if services_started:
-            stop_failure = _stop_recipient_services(report)
-            if stop_failure is None:
+        if services_started and services_run is not None:
+            teardown = _stop_recipient_services(services_run)
+            report.recipient_services_teardown = teardown
+            if teardown.completed:
+                detail = (
+                    "No run-owned Compose resources were started; nothing to clean up."
+                    if not services_run.resources_may_exist
+                    else "Stopped the run-owned recipient Compose project and removed "
+                    "its owned networks and volumes."
+                )
                 _append_completed_step(
                     report,
                     step="stop-recipient-services",
-                    detail=(
-                        "Stopped the recipient Docker Compose stack and removed its "
-                        "throwaway volumes."
-                    ),
+                    detail=detail,
                 )
             else:
                 _append_skipped_step(
@@ -223,7 +240,7 @@ def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
                     step="stop-recipient-services",
                     detail=(
                         "Recipient Docker Compose cleanup did not complete: "
-                        f"{stop_failure}"
+                        f"{teardown.detail}"
                     ),
                 )
 

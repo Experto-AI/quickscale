@@ -19,7 +19,6 @@ from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
     DiffSummary,
-    DonorFileClassification,
     FrontendDependencyMerge,
     PendingManualAction,
     PlannedAction,
@@ -34,6 +33,7 @@ from .package_json_editing import (
     _validate_fresh_first_frontend_dependency_targets,
 )
 from .project_apps import _project_app_carry_plan, _validate_project_app_targets
+from .report_actions import _cleanup_actions, _module_divergence_action
 from .settings_facade import _plan_pre_facade_settings_rewrite
 from .preflight import (
     _blocked_due_to_missing_snapshots,
@@ -243,14 +243,19 @@ def _fresh_first_actions(
             PlannedAction(
                 step="start-recipient-services",
                 description=(
-                    "Start the recipient's throwaway Docker Compose database service "
-                    "with a reserved loopback port before the database-backed "
-                    "verification command. The production backend image is not built "
+                    "Start the recipient's database service under a unique run-owned "
+                    "Docker Compose project with a reserved loopback port before the "
+                    "database-backed verification command. Startup replays the frozen "
+                    "model resolved from Compose, so later file or dotenv edits cannot "
+                    "change the resource set. The production backend image is not built "
                     "because its frontend stage compiles the pre-port frontend sources "
                     "the manual port owns, and the migration runs in the recipient's own "
                     "Poetry environment against the Compose database."
                 ),
-                commands=["docker compose up -d db"],
+                commands=[
+                    "docker compose --project-name <run-owned verification project> -f - up -d db",
+                    "<resolved Compose model from docker compose config on stdin>",
+                ],
                 targets=[str(recipient.path)],
             ),
             PlannedAction(
@@ -262,11 +267,16 @@ def _fresh_first_actions(
             PlannedAction(
                 step="stop-recipient-services",
                 description=(
-                    "Stop the recipient's Docker Compose stack and remove its throwaway "
-                    "volumes after the verification stack, even when a verification "
-                    "command fails."
+                    "Stop the run-owned Docker Compose project from its resolved model "
+                    "and remove only volumes whose Compose labels prove that project "
+                    "created them, after the verification stack, even when a "
+                    "verification command fails. Keep the run marker and report the "
+                    "leftover resources when a run-owned network or volume remains."
                 ),
-                commands=["docker compose down --remove-orphans --volumes"],
+                commands=[
+                    "docker compose --project-name <run-owned verification project> -f - down",
+                    "docker volume rm <volumes whose project and logical labels match the resolved model>",
+                ],
                 targets=[str(recipient.path)],
             ),
             PlannedAction(
@@ -312,40 +322,6 @@ def _pre_port_failure_excerpt(result: VerificationCommandResult) -> str:
     """Return a bounded one-line diagnostic excerpt for a recorded failure."""
     output = " ".join((result.stderr.strip() or result.stdout.strip()).split())
     return output[-300:] if len(output) > 300 else output
-
-
-def _module_divergence_action(
-    classification: DonorFileClassification | None,
-) -> PendingManualAction | None:
-    """Return the module-divergence triage action for a classified donor.
-
-    Classification compares donor module content against the recipient's
-    current module content, so the list holds both stale donor copies the
-    current content supersedes and real local edits. The port triages each
-    path instead of treating every recorded divergence as an edit to
-    re-express; the action emits those recorded paths instead of only
-    counting them.
-    """
-    if classification is None or not classification.module_edited:
-        return None
-    divergent_paths = list(classification.module_edited)
-    return PendingManualAction(
-        action="triage-module-divergences",
-        detail=(
-            "Triage the donor's module divergences; the migration never copies donor "
-            "module content verbatim, so each of the "
-            f"{len(divergent_paths)} differing path(s) is either module content the "
-            "current version supersedes (keep the current content) or a real local "
-            "edit to upstream or re-express as project-owned code."
-        ),
-        paths=divergent_paths,
-        rule=(
-            "In-place edits under vendored module source are outside the extension "
-            "contract: keep the current module content where the donor path is only "
-            "an older copy, and upstream or re-express a real local edit, so the "
-            "recipient is handed over with no edits under `modules/`."
-        ),
-    )
 
 
 def _deployment_contract_action(
@@ -426,6 +402,7 @@ def _build_pending_manual_actions(
 ) -> list[PendingManualAction]:
     """Build pending manual actions based on the current report state."""
     actions: list[PendingManualAction] = []
+    cleanup_actions = _cleanup_actions(report)
     module_paths = (
         [f"modules/{module}" for module in report.recipient.modules]
         if report.recipient is not None
@@ -459,6 +436,7 @@ def _build_pending_manual_actions(
                     ),
                 )
             )
+        actions.extend(cleanup_actions)
         return actions
 
     if report.phase in {
@@ -513,6 +491,8 @@ def _build_pending_manual_actions(
                 ),
             )
         )
+
+    actions.extend(cleanup_actions)
 
     module_divergence_action = _module_divergence_action(
         report.donor_file_classification

@@ -1,7 +1,7 @@
 """Module Manifest Loader
 
 Loads and validates module.yml manifest files.
-Supports optional ``derivation`` section for T2.3+ derivation/validation rules.
+Supports an optional ``derivation`` section for declarative module wiring.
 
 The parsing helpers live in the sibling ``loader_errors``, ``loader_options``,
 ``loader_derivation*``, and ``loader_sections`` modules; this module owns the
@@ -91,7 +91,7 @@ from quickscale_core.manifest.schema import (
     ProjectContractVintage,
 )
 
-#: Packaged generated-project contract declaration (SA207).
+#: Packaged generated-project contract declaration.
 PROJECT_CONTRACT_DECLARATION_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "project_contract.yml"
 )
@@ -246,7 +246,7 @@ def _validate_list_field(
 def _parse_ui_contract(data: dict[str, Any], module_name: str | None) -> str | None:
     """Parse the top-level ``ui_contract`` kit compatibility declaration.
 
-    Absent means a manifest authored before SA389 or an embedded historical
+    Absent means a manifest authored before the field or an embedded historical
     copy; :func:`require_ui_contract` is the shipped-manifest gate that refuses
     it at generation.  A present value must be one this release supports, so an
     unsupported contract fails at load rather than reaching a rendered page.
@@ -401,7 +401,7 @@ def load_manifest(
     name = _validate_required_string_field(data, "name", module_name)
     version = _validate_required_string_field(data, "version", module_name)
 
-    # Parse the kit compatibility contract (SA389; additive; None when absent)
+    # Parse the kit compatibility contract (additive; None when absent)
     ui_contract = _parse_ui_contract(data, module_name)
 
     # Parse config section
@@ -462,12 +462,12 @@ def load_manifest(
         data, name, {**mutable_options, **immutable_options}
     )
 
-    # Parse derivation section (T2.3+; additive; every field defaults to [])
+    # Parse optional derivation metadata.
     derivation = _parse_derivation_section(
         data, module_name, {**mutable_options, **immutable_options}
     )
 
-    # Parse contract-vintage section (SA10.2; additive; None when absent)
+    # Parse contract-vintage section (additive; None when absent)
     contract_vintage = _parse_contract_vintage(
         data, module_name, require_id=require_vintage_id
     )
@@ -543,7 +543,7 @@ def require_ui_contract(
 
     Generation and every shipped-manifest reader call this gate: a module's
     templates may use only the kit contract its embedding release supports, so
-    a missing declaration (SA389) or one outside
+    a missing declaration or one outside
     :data:`~quickscale_core.manifest.schema.SUPPORTED_UI_CONTRACTS` is a hard
     error there.  Embedded historical copies are read through
     :func:`get_manifest_for_module`, which does not apply this gate, so an

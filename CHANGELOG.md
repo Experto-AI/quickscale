@@ -28,6 +28,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
+  - **Core contract and manifest prose avoids internal ticket references.** Comments and docstrings in `quickscale_core.contracts` and the manifest schema and loaders explain adoption, module resolution, and validation without changing their behavior.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
     `showcase_react` project reports no known vulnerabilities from `pnpm audit`.
@@ -267,6 +268,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     landing-page SEO title and description in `views.py` and the starter test's rendered-title
     assertion normalize as generated identity, so a fresh-first plan reports them as
     generated-untouched instead of customized.
+  - **Website-migration verification owns its Compose project.** A database-backed verification run
+    starts the recipient's database under a unique tool-owned Compose project and removes only the
+    containers, volumes and networks whose Compose labels prove that run created them; incomplete
+    cleanup keeps the run marker and reports the resources it left in place instead of guessing.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make

@@ -34,6 +34,7 @@ from quickscale_devtools.website_migration import (
     _iterate_stage_dir,
     run_website_migration,
 )
+from test_website_migration import _docker_verification_result
 
 
 def _write_project_config(project: Path, slug: str) -> None:
@@ -123,6 +124,8 @@ def _install_subprocess_stub(
         command_tuple = tuple(command)
         working_dir = Path(str(cwd)) if cwd is not None else Path.cwd()
         calls.append((command_tuple, working_dir))
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         if command_tuple[:2] == ("docker", "inspect"):
             if command_tuple[3] == "{{.State.Health.Status}}":
                 return subprocess.CompletedProcess(

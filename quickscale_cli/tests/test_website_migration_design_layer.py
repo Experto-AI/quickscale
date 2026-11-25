@@ -25,6 +25,7 @@ from quickscale_devtools.website_migration import (
     plan_website_migration,
     run_website_migration,
 )
+from test_website_migration import _docker_verification_result
 
 SLUG = "design-site"
 CUSTOM_TOKEN = "--primary: oklch(0.5 0.1 30);"
@@ -64,6 +65,8 @@ def _install_subprocess_stub(
     def fake_run(argv: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)  # type: ignore[arg-type]
         calls.append(command)
+        if command[:1] == ("docker",):
+            return _docker_verification_result(command)
         if command[:2] == ("docker", "inspect"):
             if command[3] == "{{.State.Health.Status}}":
                 return subprocess.CompletedProcess(

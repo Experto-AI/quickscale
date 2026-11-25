@@ -32,6 +32,7 @@ from quickscale_devtools.website_migration import (
     run_website_migration,
     run_website_migration_cli,
 )
+from test_website_migration import _docker_verification_result
 
 
 def _generate_project(root: Path, slug: str, modules: list[str] | None = None) -> Path:
@@ -605,6 +606,8 @@ def test_iterate_execution_classifies_the_regenerated_recipient(
         command = tuple(argv)  # type: ignore[arg-type]
         if command[:2] == ("quickscale", "apply"):
             shutil.copytree(template, Path(str(kwargs["cwd"])), dirs_exist_ok=True)
+        if command[:1] == ("docker",):
+            return _docker_verification_result(command)
         if command[:2] == ("docker", "inspect"):
             if command[3] == "{{.State.Health.Status}}":
                 return subprocess.CompletedProcess(
