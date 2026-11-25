@@ -293,7 +293,7 @@ Next ready work: QST12 (Track 4)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA549 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (7 commits ahead) | yes: resume note b95da989c | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
