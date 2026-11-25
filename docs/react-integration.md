@@ -1,6 +1,6 @@
 # Billing React Integration Examples
 
-Example TypeScript wiring for the billing JSON APIs in a generated `showcase_react` frontend. Integration assumptions and the API contract: [billing README](../README.md#react-integration-guide).
+Historical examples for project-owned React clients predating the prepared v0.90.0 starter transition (2026-11-11). Fresh starters use Billing's Django pages, not a generated React billing frontend. These examples require their own client dependencies and should be reviewed against the deployed API. Integration assumptions and the API contract: [billing README](../README.md#legacy-react-integration-guide).
 
 Start with one typed fetch wrapper, one CSRF helper, and one runtime Stripe bootstrap.
 

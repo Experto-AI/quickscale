@@ -18,7 +18,7 @@ SDK; the Django ledger remains the source of truth for credit accounting. Billin
   subscription status, subscription cancel, billing portal, and publishable-key discovery.
 - Module-owned Django pages for flat dashboard and pricing routes in both Solo and SaaS modes,
   purchase return routes, subscription return routes, and the billing portal return route.
-- Manual React adoption guidance, so generated frontend files remain user-owned.
+- Legacy React integration guidance for projects that retain their own client.
 
 Boundaries:
 
@@ -166,8 +166,7 @@ answers the empty list, so a client can follow pages until one is empty.
 
 ### Module-owned billing pages
 
-The module ships Django pages that you can either use directly or treat as mount points for
-your React frontend. All billing routes are flat in both Solo and SaaS modes:
+The module ships server-rendered Django pages. All billing routes are flat in both Solo and SaaS modes:
 
 - `GET billing/dashboard/` renders the authenticated billing page with
   `<div id="billing-root" data-view="dashboard">`.
@@ -178,11 +177,11 @@ your React frontend. All billing routes are flat in both Solo and SaaS modes:
   return pages.
 - `GET billing/portal/return/` renders the Stripe billing-portal return page.
 
-### React integration guide
+### Legacy React integration guide
 
-This module documents how to wire billing into a generated React frontend without asking
-QuickScale to mutate user-owned frontend files. The module ships Django mount points and JSON
-APIs; your React app owns how those APIs are consumed.
+This guidance, retained for React clients predating the prepared v0.90.0 starter transition
+(2026-11-11), describes consuming the JSON APIs from a project-owned client. Fresh starters
+use the Django pages above; QuickScale does not rewrite existing user-owned frontend files.
 
 Integration assumptions:
 
@@ -313,8 +312,8 @@ project-owned apps and data.
 
 ### Update-safe customizations
 
-Change option values, consume the JSON APIs from project-owned frontend code, and adopt the
-module's Django pages or treat them as mount points; QuickScale never rewrites user-owned
+Change option values, consume the JSON APIs from project-owned frontend code, and customize the
+module's Django pages with project template overrides; QuickScale never rewrites user-owned
 frontend files. Project code calls the documented service API instead of reaching into module
 internals.
 
