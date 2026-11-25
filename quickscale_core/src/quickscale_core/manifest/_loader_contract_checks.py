@@ -1,7 +1,7 @@
 """
 Content/hash check parsing for the packaged project-contract declaration.
 
-Split from :mod:`quickscale_core.manifest.loader_sections` (SA463) so that file
+Split from :mod:`quickscale_core.manifest.loader_sections` so that file
 stays below the repository's file-size ceiling; the loader imports these
 helpers from this defining module, and nothing here imports the loader.
 """
@@ -78,10 +78,9 @@ def _parse_contract_content_check(
     A check declares either one target with ``path`` plus exactly one of
     ``contains``, ``sha256``, ``logging_handlers_require_filter`` and
     ``manifest_enabled_setting`` (the original forms), or a non-empty
-    ``targets`` list of such targets
-    (SA336c1).  The forms are mutually exclusive, so a check never mixes a
-    single path with a target list.  A malformed check fails closed instead
-    of being dropped.
+    ``targets`` list of such targets.  The forms are mutually exclusive, so a
+    check never mixes a single path with a target list.  A malformed check
+    fails closed instead of being dropped.
     ``requires_modules`` optionally limits the whole check to projects that
     install every named module.
     """
