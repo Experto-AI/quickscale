@@ -102,6 +102,6 @@ from quickscale_core.manifest.social_manifest import (
 
 # NOTE: this sub-module deliberately declares no ``__all__``.  The combined
 # ``quickscale_core.runtime`` facade owns the single hardcoded public-surface
-# literal that the SA9.2 compatibility checker resolves; duplicating it here
+# literal that the module-core compatibility checker resolves; duplicating it here
 # would only create a second list to keep in sync.  The repeated ``X as X``
 # imports keep every re-export explicitly public for linters.

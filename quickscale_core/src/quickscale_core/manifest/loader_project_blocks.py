@@ -1,4 +1,4 @@
-"""Manifest parsing for a module's generated-project blocks (SA320).
+"""Manifest parsing for a module's generated-project blocks.
 
 Split out of :mod:`quickscale_core.manifest.loader_sections` so the section's
 closed validation stays in a focused sibling while the loader facade re-exports

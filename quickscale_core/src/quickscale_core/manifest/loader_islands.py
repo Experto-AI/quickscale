@@ -1,4 +1,4 @@
-"""Manifest parsing for a module's island declarations (SA391).
+"""Manifest parsing for a module's island declarations.
 
 A module declares each custom-element island in the top-level ``islands``
 section: a list of ``{tag, entry}`` mappings.  The loader validates the

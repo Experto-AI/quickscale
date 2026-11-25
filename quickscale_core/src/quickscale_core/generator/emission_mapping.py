@@ -2,7 +2,7 @@
 
 The template mapping lists every file generation renders from the template
 tree, and the theme helpers classify a template's ownership. Both production
-generation and the SA66 conformance gate consume it, so a new or renamed
+generation and the generator conformance gate consume it, so a new or renamed
 template joins the gate without a second edit.
 
 The dynamic-output owner map names the files the generator writes from data
@@ -10,7 +10,7 @@ instead of a template: the lockfile, the island registry, and the family of
 one Vite shim per declared island. Generation skips the exact dynamic entries
 as template sources and writes the shim family separately, and the
 website-migration classifier consumes the same entries so a data-driven
-output is never mistaken for a project-owned file (SA498).
+output is never mistaken for a project-owned file.
 
 This module is generated-code-free: it reads the template tree and returns
 paths. Its only QuickScale dependencies are the managed island path constants,
@@ -31,7 +31,7 @@ from quickscale_core.generator.island_entries import (
 )
 
 # ---------------------------------------------------------------------------
-# Theme-to-emitted-path routing (consumed by SA66 conformance gate)
+# Theme-to-emitted-path routing
 # ---------------------------------------------------------------------------
 
 #: Theme prefix -> emitted-project directory mapping.
@@ -321,7 +321,7 @@ def get_generator_emission_mapping(
     generator emits for a given theme and module selection.
 
     This is the authoritative emission mapping consumed by both production
-    generation and the SA66 conformance gate.  Template paths use
+    generation and the generator conformance gate.  Template paths use
     ``{package}`` or ``package_name`` as a placeholder for the generated
     project's Python package name.
 
@@ -343,11 +343,8 @@ def get_generator_emission_mapping(
         package_name: Python package name placeholder.  For conformance
             mapping use the default ``{package}``; for production use the
             actual package name.
-        selected_modules: Optional list of selected module names.  After
-            SA105, this no longer filters frontend source files — all
-            module files are always emitted as dormant entries.  It is
-            retained for non-frontend surfaces (e.g. Django settings
-            wiring).
+        selected_modules: Optional list of selected module names. The mapping
+            does not filter template paths by module selection.
 
     Returns:
     -------

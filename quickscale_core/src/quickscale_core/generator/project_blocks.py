@@ -1,4 +1,4 @@
-"""Managed generated-project regions for module-declared blocks (SA320).
+"""Managed generated-project regions for module-declared blocks.
 
 The generated project's ``Makefile``, ``.github/workflows/ci.yml``, and
 ``docker-compose.yml`` are user-owned.  Each carries one or more marker-paired
