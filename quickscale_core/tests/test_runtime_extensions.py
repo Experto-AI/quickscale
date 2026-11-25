@@ -444,3 +444,35 @@ class TestRuntimeFacade:
         from quickscale_core import runtime
 
         assert runtime.get_extension is extensions.get_extension
+
+
+def test_example_registration_delivers_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    """Repeated example registration connects one logical receiver."""
+    import importlib.util
+    from types import SimpleNamespace
+
+    import django.contrib.auth
+    from django.db.models import signals
+    from django.dispatch import Signal
+
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "examples/client_extensions/backend_extensions.py"
+    )
+    copied = tmp_path / "backend_extensions.py"
+    copied.write_bytes(path.read_bytes())
+    spec = importlib.util.spec_from_file_location("client_extensions_example", copied)
+    assert spec is not None and spec.loader is not None
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    sender = type("ExampleUser", (), {})
+    monkeypatch.setattr(django.contrib.auth, "get_user_model", lambda: sender)
+    post_save = Signal()
+    monkeypatch.setattr(signals, "post_save", post_save)
+    example.register()
+    example.register()
+    with caplog.at_level("INFO", logger=example.__name__):
+        post_save.send(sender=sender, instance=SimpleNamespace(pk=7), created=True)
+    assert [record.message for record in caplog.records] == ["New user created: 7"]
