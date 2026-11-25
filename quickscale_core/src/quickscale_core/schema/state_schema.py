@@ -3,7 +3,7 @@
 Dataclasses and operations for .quickscale/state.yml state tracking.
 Implements Terraform-style state management for incremental applies.
 
-Phase 2 (M2) extends the state schema with consolidated sub-sections for
+The state schema includes consolidated sections for
 module-tracking metadata (previously in ``config.yml``) and managed-file
 drift/hash records (previously in ``file_hashes.yml``).  The new fields
 are optional so that existing ``state.yml`` files without consolidated
@@ -35,7 +35,7 @@ from quickscale_core.utils.regular_file import (
 class ModuleState:
     """State tracking for an embedded module.
 
-    Phase 2 adds optional tracking fields (``prefix``, ``branch``,
+    Optional tracking fields (``prefix``, ``branch``,
     ``installed_at``) that consolidate the module-tracking metadata
     previously stored only in ``.quickscale/config.yml``.  When these
     fields are present the state file is self-contained; when absent the
@@ -155,11 +155,11 @@ class ManagedRegionRecord:
 class ProjectState:
     """State tracking for the generated project.
 
-    SA10.1 adds ``project_contract``: the QuickScale contract version that
+    ``project_contract`` is the QuickScale contract version that
     the project was generated (or last applied) against.  Absent on legacy
     state files — loaded as ``None`` for backward compatibility.
 
-    SA207 adds ``adopted_contract_steps``: the ids of the generated-project
+    ``adopted_contract_steps`` lists the ids of the generated-project
     contract steps this project has adopted.  A step that declares an id is
     satisfied only when its id is recorded here, so a project generated
     before the step existed cannot pass on a shared package version alone.
@@ -179,9 +179,9 @@ class ProjectState:
 class QuickScaleState:
     """Complete QuickScale applied state from .quickscale/state.yml.
 
-    Phase 2 adds an optional ``managed_files`` mapping that consolidates
-    the managed-file hash ledger into the authoritative state file.  SA336b
-    adds ``managed_regions``: the hash of each marker-paired managed region's
+    The optional ``managed_files`` mapping consolidates
+    the managed-file hash ledger into the authoritative state file.
+    ``managed_regions`` records the hash of each marker-paired managed region's
     body, so ``quickscale status`` reports a local edit inside a region as
     region drift while leaving the user-authored lines around it alone.
     """
@@ -298,7 +298,7 @@ def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
                 module_name,
                 module_info.get("options") or {},
             ),
-            # Phase 2 consolidated tracking fields (optional).
+            # Consolidated tracking fields (optional).
             prefix=module_info.get("prefix"),
             branch=module_info.get("branch"),
             installed_at=module_info.get("installed_at"),
@@ -381,10 +381,10 @@ def build_state_payload(
 
     ``StateManager.save`` writes this mapping to ``state.yml``, the sole
     applied-state owner; the recovery ledger carries only the resume pointer
-    and diagnostic progress.  An explicit (even empty) ``modules`` key is the
-    authoritative-state marker that stops legacy read-through import (SA207);
-    ``include_empty_modules=False`` preserves the recovery ledger's historical
-    omit-when-empty form.
+    and diagnostic progress. An explicit ``modules: {}`` suppresses legacy
+    read-through import; a nonempty mapping alone does not.
+    ``include_empty_modules=False`` preserves
+    the recovery ledger's historical omit-when-empty form.
     """
     project_data: dict[str, Any] = {
         "slug": state.project.slug,
@@ -542,14 +542,10 @@ class StateManager:
     def flush_empty_consolidated_sections(self) -> None:
         """Rewrite state.yml with explicit empty consolidated sections.
 
-        After a removal that empties ``modules`` or ``managed_files``,
-        :meth:`save` omits those keys (they are empty collections).  Downstream
-        readers use the *absence* of consolidated keys to decide whether
-        legacy ``config.yml`` / ``file_hashes.yml`` should be read-through
-        imported.  An empty-but-authoritative state file must therefore
-        write explicit ``modules: {}`` / ``managed_files: []`` markers so
-        that readers can distinguish "M2 has spoken — nothing tracked"
-        from "pre-M2 state that never had consolidated sections."
+        The default :meth:`save` payload includes an empty ``modules`` mapping
+        but omits empty ``managed_files``. This method adds ``modules: {}``
+        or ``managed_files: []`` only when the corresponding key is absent,
+        leaving any existing values untouched.
 
         This is a no-op when the state file already contains explicit
         consolidated keys.  Its read uses the shared regular-file reader and

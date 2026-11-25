@@ -1,4 +1,4 @@
-"""Canonical apply-intent identity for the recovery ledger (SA347a).
+"""Canonical apply-intent identity for the recovery ledger.
 
 The recovery ledger records *where* an interrupted apply stopped.  It also
 has to record *what was being applied*: the desired inputs and execution
@@ -328,7 +328,7 @@ def classify_intent(
 ) -> IntentMatch:
     """Classify a recorded intent against the current invocation.
 
-    A ledger without an ``intent`` section is a pre-SA347 (legacy) cursor and
+    A legacy ledger has no ``intent`` section and
     has no identity to compare.  A supported record either carries the same
     digest or a different one.  An unsupported record never reaches this
     function: :meth:`ApplyIntentRecord.from_dict` refuses it at load time.

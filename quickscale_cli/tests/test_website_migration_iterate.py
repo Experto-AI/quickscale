@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -129,6 +130,19 @@ def _install_subprocess_stub(
     """Stub subprocess.run, simulating apply, git probes, and verification."""
     calls: list[dict[str, object]] = []
     configs = recorded_configs if recorded_configs is not None else []
+    reserved_ports: dict[str, str] = {}
+
+    def reserved_port(command: tuple[str, ...]) -> str | None:
+        """Return the reserved loopback port the run's override file names."""
+        compose_files = [
+            Path(command[index + 1])
+            for index, token in enumerate(command[:-1])
+            if token == "-f" and command[index + 1] != "-"
+        ]
+        if not compose_files:
+            return None
+        match = re.search(r"127\.0\.0\.1:(\d+):5432", compose_files[-1].read_text())
+        return match.group(1) if match else None
 
     def fake_run(argv: object, **kwargs: object) -> subprocess.CompletedProcess:
         command = tuple(argv)  # type: ignore[arg-type]
@@ -192,12 +206,19 @@ def _install_subprocess_stub(
                     ),
                     stderr="",
                 )
+            if "Mounts" in command[3]:
+                return subprocess.CompletedProcess(
+                    command, 0, stdout=json.dumps([]), stderr=""
+                )
             if "NetworkSettings.Ports" in command[3]:
+                project = command[4].removesuffix("_db")
+                port = reserved_ports.get(project)
+                assert port is not None
                 return subprocess.CompletedProcess(
                     command,
                     0,
                     stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
+                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": port}]}
                     ),
                     stderr="",
                 )
@@ -205,13 +226,26 @@ def _install_subprocess_stub(
         if command[:3] == ("docker", "compose", "--project-name"):
             if "config" in command:
                 project = command[3]
+                port = reserved_port(command)
+                db_service: dict[str, object] = {"container_name": f"{project}_db"}
+                if port is not None:
+                    reserved_ports[project] = port
+                    db_service["ports"] = [
+                        {
+                            "mode": "ingress",
+                            "host_ip": "127.0.0.1",
+                            "target": 5432,
+                            "published": port,
+                            "protocol": "tcp",
+                        }
+                    ]
                 return subprocess.CompletedProcess(
                     command,
                     0,
                     stdout=json.dumps(
                         {
                             "name": project,
-                            "services": {"db": {"container_name": f"{project}_db"}},
+                            "services": {"db": db_service},
                             "volumes": {},
                         }
                     ),

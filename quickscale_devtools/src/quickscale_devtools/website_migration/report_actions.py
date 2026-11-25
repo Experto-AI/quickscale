@@ -79,6 +79,33 @@ def _cleanup_actions(
                 ),
             )
         ]
+    if teardown.preserved_container:
+        model_volumes = ", ".join(teardown.model_volume_names) or "none"
+        return [
+            PendingManualAction(
+                action="complete-recipient-services-cleanup",
+                detail=(
+                    "Complete the run-owned verification Compose cleanup; the "
+                    f"resources were left in place: {detail}; model volume "
+                    f"names: {model_volumes}"
+                ),
+                paths=["."],
+                rule=(
+                    "The run left the database container in place because its "
+                    "mount evidence could not be read. Verify the container "
+                    "named in the report carries this run's Compose project and "
+                    "db service labels; while it still exists, read its mount "
+                    "table and record every volume that is not one of the model "
+                    "volume names listed in the report as image-declared. "
+                    "Remove the verified run-owned container and project first, "
+                    "and only after it is gone remove those recorded "
+                    "image-declared volumes. Model-declared volumes remain "
+                    "subject to their separate label checks. If the container "
+                    "is absent, its labels do not prove this run owns it, or the "
+                    "report lists no model volume names, stop instead of guessing."
+                ),
+            )
+        ]
     return [
         PendingManualAction(
             action="complete-recipient-services-cleanup",
@@ -91,10 +118,17 @@ def _cleanup_actions(
                 "Inspect the named verification project and remove only "
                 "resources whose Compose project label and model-declared "
                 "identity prove this run created them: the resolved network "
-                "name for a network and the logical-volume label for a volume; "
-                "never run a name-only volume teardown. If the run's original "
-                "frozen model or its resource identities are unavailable, "
-                "stop instead of guessing."
+                "name for a network and the logical-volume label for a named "
+                "volume. A volume the report names as image-declared was "
+                "mounted by the run-owned database container before teardown, "
+                "and the report records that exact name; remove only that "
+                "named volume when it is not one of the model's named volumes. "
+                "If the report names no image-declared volume, leave that route "
+                "out; that case does not block removing a network or named "
+                "volume whose own labels and model identity prove this run "
+                "created it. Never run a name-only volume teardown. If a "
+                "network or named volume cannot prove its own label and model "
+                "identity, stop instead of guessing."
             ),
         )
     ]

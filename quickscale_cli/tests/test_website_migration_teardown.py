@@ -83,6 +83,10 @@ def test_run_owned_network_keeps_marker_and_reports_cleanup(
     for detail in (stop.detail, action.detail):
         assert f"{project}_default" in detail
         assert "network" in detail
+    assert "resolved network name for a network" in action.rule
+    assert "leave that route out" in action.rule
+    assert "does not block removing a network" in action.rule
+    assert "cannot prove its own label and model identity, stop" in action.rule
     assert "remove-recipient-services-marker" not in {
         action.action for action in report.pending_manual_actions
     }

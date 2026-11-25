@@ -190,11 +190,17 @@ def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
 
     The recipient's Compose database service is started lazily under a unique
     run-owned Compose project before the first database-backed command and
-    stopped after the stack even when a command fails, so a blocked run leaves
-    no containers behind and removes only the volumes whose labels prove that
-    project created them. A command marked ``pre_port_surface`` records its
-    non-zero exit as a remaining manual action and the stack continues with the
-    next command; a non-zero exit from any other command still blocks.
+    stopped after the stack even when a command fails. After a successful
+    teardown, the run removes the volumes whose labels prove that project
+    created them plus image-declared volumes the run-owned database container
+    mounted outside the model, and leaves no container behind; a failed or
+    timed-out teardown keeps the marker and reports the resources it could not
+    clean. When the mount evidence cannot be read, the run-owned project, the
+    database container and the run marker are preserved for inspection, and
+    the report carries the recovery action. A command marked ``pre_port_surface``
+    records its non-zero
+    exit as a remaining manual action and the stack continues with the next
+    command; a non-zero exit from any other command still blocks.
     """
     if report.recipient is None:
         raise ValueError("Recipient snapshot is unavailable.")
