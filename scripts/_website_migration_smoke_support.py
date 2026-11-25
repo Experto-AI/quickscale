@@ -283,15 +283,24 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         "  # each answer so the hermetic gate never touches a real daemon.\n"
         '  if [ "${1:-}" = "compose" ]; then\n'
         '    project=""\n'
+        '    override=""\n'
         '    previous=""\n'
         '    for argument in "$@"; do\n'
         '      if [ "$previous" = "--project-name" ]; then project="$argument"; fi\n'
+        '      if [ "$previous" = "-f" ]; then override="$argument"; fi\n'
         '      previous="$argument"\n'
         "    done\n"
         '    case " $* " in\n'
-        '      *" config --format json "*) printf '
-        '\'{"name":"%s","services":{"db":{"container_name":"%s_db"}},'
-        '"volumes":{}}\\n\' "$project" "$project" ;;\n'
+        '      *" config --format json "*)\n'
+        '        port=""\n'
+        '        if [ -f "$override" ]; then\n'
+        "          port=$(sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\):5432.*/\\1/p' "
+        '"$override" | head -n 1)\n'
+        "        fi\n"
+        '        printf \'{"name":"%s","services":{"db":{"container_name":"%s_db",'
+        '"ports":[{"mode":"ingress","host_ip":"127.0.0.1","target":5432,'
+        '"published":"%s","protocol":"tcp"}]}},"volumes":{}}\\n\' '
+        '"$project" "$project" "$port" ;;\n'
         "    esac\n"
         "    exit 0\n"
         "  fi\n"
@@ -308,8 +317,18 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         '"com.docker.compose.service":"db"}\\n\' "${container%_db}" ;;\n'
         "      *Config.Env*) printf '%s\\n' "
         '\'["POSTGRES_DB=bap_web","POSTGRES_USER=postgres","POSTGRES_PASSWORD=postgres"]\' ;;\n'
-        "      *NetworkSettings.Ports*) printf '%s\\n' "
-        '\'{"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"55000"}]}\' ;;\n'
+        '      *Mounts*) printf "[]\\n" ;;\n'
+        "      *NetworkSettings.Ports*)\n"
+        '        container=""\n'
+        '        for argument in "$@"; do container="$argument"; done\n'
+        '        override="../.${container%_db}.verification.yml"\n'
+        '        port=""\n'
+        '        if [ -f "$override" ]; then\n'
+        "          port=$(sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\):5432.*/\\1/p' "
+        '"$override" | head -n 1)\n'
+        "        fi\n"
+        '        printf \'{"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"%s"}]}\\n\' '
+        '"$port" ;;\n'
         '      *) printf "true\\n" ;;\n'
         "    esac\n"
         "  fi\n"

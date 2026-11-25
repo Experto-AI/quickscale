@@ -270,8 +270,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     generated-untouched instead of customized.
   - **Website-migration verification owns its Compose project.** A database-backed verification run
     starts the recipient's database under a unique tool-owned Compose project and removes only the
-    containers, volumes and networks whose Compose labels prove that run created them; incomplete
-    cleanup keeps the run marker and reports the resources it left in place instead of guessing.
+    containers and networks whose Compose labels prove that run created them, plus volumes whose
+    Compose labels prove ownership and image-declared volumes the run-owned database container
+    mounted outside the model; incomplete cleanup keeps the run marker and reports the resources it
+    left in place instead of guessing.
+  - **Website-migration verification protects the database startup.** A database-backed
+    verification run replaces the recipient database's published ports with one reserved loopback
+    binding, allows only the generated init-script file mount on the `db` service, refuses a
+    persistent bind mount or declared anonymous database volume before the database starts, and
+    removes a volume the database image declares itself after the stack stops.
   - **The generated-project automation gate runs in the publish preflight.** The publish workflow
     provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
     test, migrate, and healthcheck commands before building or publishing, and the local make

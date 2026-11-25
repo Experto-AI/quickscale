@@ -126,36 +126,6 @@ def _install_subprocess_stub(
         calls.append((command_tuple, working_dir))
         if command_tuple[:1] == ("docker",):
             return _docker_verification_result(command_tuple)
-        if command_tuple[:2] == ("docker", "inspect"):
-            if command_tuple[3] == "{{.State.Health.Status}}":
-                return subprocess.CompletedProcess(
-                    command_tuple, 0, stdout="healthy", stderr=""
-                )
-            if "Config.Env" in command_tuple[3]:
-                return subprocess.CompletedProcess(
-                    command_tuple,
-                    0,
-                    stdout=json.dumps(
-                        [
-                            "POSTGRES_DB=app",
-                            "POSTGRES_USER=postgres",
-                            "POSTGRES_PASSWORD=postgres",
-                        ]
-                    ),
-                    stderr="",
-                )
-            if "NetworkSettings.Ports" in command_tuple[3]:
-                return subprocess.CompletedProcess(
-                    command_tuple,
-                    0,
-                    stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
-                    ),
-                    stderr="",
-                )
-            return subprocess.CompletedProcess(
-                command_tuple, 0, stdout="true", stderr=""
-            )
         if on_command is not None:
             on_command(command_tuple, working_dir)
         return subprocess.CompletedProcess(
