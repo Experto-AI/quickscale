@@ -294,7 +294,7 @@ Next ready work: QST12 (Track 4)
 |---|---|---|---|---|---|---|
 | 1 | SA549 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes | task tier | after review, serialized queue | — |
 | 2 | QST5 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (7 commits ahead) | yes: resume note 1ea69296e | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (7 commits ahead) | yes: resume note b95da989c | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 temporarily queues SA549 first, for `v91` only, while SA579 waits.
@@ -840,11 +840,13 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
   **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** —.
-  **Progress** Checkpoint `1ea69296e` on `wt-track3`, not merged, red: combined focused tests 23 failed, 532 passed; lint and typecheck pass. Evidence and resume handoff are partial, not reviewed clean.
+  **Progress** Checkpoint `b95da989c` on `wt-track3`, not merged, red: extended apply tests 23 failed, 319 passed. Evidence and resume handoff are partial, not reviewed clean. **Sizing** Tier 2-full: coupled CLI/core recovery and Docker proof; task tier.
   **Slices** (a) Persist bounded Docker target evidence in the existing recovery ledger and re-resolve Compose identity on resume; idempotent Django `migrate` on the verified model is the migration-state check. Refuse missing or changed evidence before advancing. Files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_core/src/quickscale_core/apply/executor.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/implementation_contract.md`.
   (b) Prove first-start volume ownership on resume and split apply startup from migrations; standalone `quickscale up` keeps migrating. Files: `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`. SA512 depends on (b).
-  **Closure criteria** (a) Verify the environment overlay with unchanged selectors and changed models using the real fingerprint check. Test persisted restarts before startup, before migration, and after migration before checkpoint; missing or mismatched evidence refuses without advancing. Repair affected existing failure tests, document evidence and recovery, and pass independent review and task gate. (b) A resumed first apply proves volume ownership from persisted evidence; a verified retry attaches and an unrelated or unproved volume refuses.
-  **Resume** Read `git log -1 1ea69296e` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
+  **Closure criteria** (a) Prove live Docker endpoint and migration target continuity or refuse, with accepting and rejecting controls; never activate an unproved target. A failed evidence write must prevent migration and downstream advancement; Docker-enabled historical ledgers past migration without proof refuse. Preserve no-Docker behavior and historical IDs.
+  Verify a nonempty environment overlay with unchanged selectors and changed models using the real fingerprint check. Test persisted restarts before startup, before migration, and after migration before checkpoint; missing or mismatched evidence refuses without advancing. Repair the 21 old failure fixtures without weakening admission and both Docker failure-summary tests; separately cover unresolved-target refusal. Remove the new split-facade import, document evidence, idempotent Django migrate and reconciliation, and pass independent review and task gate.
+  (b) A resumed first apply proves volume ownership from persisted evidence; a verified retry attaches and an unrelated or unproved volume refuses.
+  **Resume** Read `git log -1 b95da989c` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer.
