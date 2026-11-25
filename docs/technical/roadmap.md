@@ -255,7 +255,7 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST5 | Remove ticket IDs from package source, next: core state/apply prose | 2 | — | Optional |
+| QST5 | Remove ticket IDs from package source, next: core managed-output prose and helpers | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
@@ -288,13 +288,13 @@ Track 1: SA549 → SA579 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → QST13 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA549 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note a241b45b0 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
@@ -769,10 +769,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   Before publication. **Scope and acceptance** Remove internal citations from comments and docstrings only; scan each slice's files case-insensitively and preserve behavior, immutable identities and emitted bytes. **Dependencies** —. QST9 waits for all slices below. **Gate** Task tier: owning core or CLI unit lane (CLI also covers devtools).
-  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; (f) core generator prose complete; next (g). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
-  **Files** (g) Core state/apply prose: `quickscale_core/src/quickscale_core/project_state_hashes.py`, `quickscale_core/src/quickscale_core/project_state_manager.py`, `quickscale_core/src/quickscale_core/schema/state_schema.py`, `quickscale_core/src/quickscale_core/apply/__init__.py`, `quickscale_core/src/quickscale_core/apply/intent.py`.
-  **Slices** The ordered queue starts with (g) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
-  (h) core managed-output prose and helpers: `generator/{kit_styles,operations_page,ci_environment}.py`, `utils/{theme_validation,git_publish}.py`.
+  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; (f) core generator prose complete; (g) core state/apply prose complete; next (h). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
+  **Files** (h) Core managed-output prose and helpers: `quickscale_core/src/quickscale_core/generator/kit_styles.py`, `quickscale_core/src/quickscale_core/generator/operations_page.py`, `quickscale_core/src/quickscale_core/generator/ci_environment.py`, `quickscale_core/src/quickscale_core/utils/theme_validation.py`, `quickscale_core/src/quickscale_core/utils/git_publish.py`.
+  **Slices** The ordered queue starts with (h) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
   (i) core recovery persistence: `_dr_remote_storage.py`, `dr_engine/{_sidecar,_state,_policy,persistence}.py`.
   (j) core restore and generator docstrings: `dr_engine/_restore.py`, `generator/{island_entries,dev_proxy_routes}.py`; do not edit emitted string literals.
   (k) CLI module update: `commands/{_module_update,_module_update_io,_module_update_journal,_module_update_seal,_module_update_identity}.py`.
@@ -816,7 +815,8 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   `scripts/test_roadmap_tool.py`, the skipped files. **Acceptance** The check passes on the tree and rejects an added
   uppercase, lowercase, or underscore-embedded ID. Accept a preserved adoption identity and
   reject the same spelling in unrelated prose. **Dependencies** QST5 (all slices), QST6, QST7, QST8, SA397. **Gate** Task tier.
-  **Compatibility identities** (line numbers are lookup anchors, not allowlist keys): `qs-sa117b-` stays in `quickscale_cli/src/quickscale_cli/utils/_compose_identity.py:33` and `scripts/verify_public_module_apply.py:81–82` so cleanup still recognizes previously created verification resources.
+   **Compatibility identities** (line numbers are lookup anchors, not allowlist keys): `qs-sa117b-` stays in `quickscale_cli/src/quickscale_cli/utils/_compose_identity.py:33` and `scripts/verify_public_module_apply.py:81–82` so cleanup still recognizes previously created verification resources.
+   Keep `# F-EXCEPTION: F12.2` in `quickscale_core/src/quickscale_core/project_state_manager.py`, in `_read_through_import_legacy` and `materialize_authoritative_state`: the fail-hard policy requires these labels while the legacy state consolidation exception applies.
   Keep that prefix in the controls that assert the ownership boundary: `quickscale_cli/tests/commands/test_development_commands_extended.py:163,173,183,201,1038,2601,2639,2676`, `quickscale_cli/tests/test_apply_command_extended.py:580,594`, `quickscale_cli/tests/utils/test_docker_utils.py:1292`, `scripts/test_verify_public_module_apply.py:878,880,885,889,951,1013`.
   Keep `sa365-tailwind4-theme` where diagnostics or adoption guidance point to the existing Tailwind 4 step: `quickscale_core/src/quickscale_core/data/project_contract.yml:420,964`, `quickscale_devtools/src/quickscale_devtools/website_migration/design_layer.py:436`, `docs/releases/release-v0.90.0.md:167,227`, `docs/technical/generated_file_ownership.md:128,427`; keep its controls in `quickscale_cli/tests/test_website_migration_design_layer.py:164`, `quickscale_cli/tests/test_contract_vintage_enforcement.py:308`, `quickscale_core/tests/test_manifest_loader.py:3737`, `scripts/_website_migration_smoke_cases.py:254`.
   Keep `sa486-env-var-rename-v3` in `quickscale_core/src/quickscale_core/data/project_contract.yml:1001,1226`, `quickscale_devtools/src/quickscale_devtools/website_migration/compatibility.py:460`, `quickscale_cli/tests/test_website_migration.py:1741`, `quickscale_core/tests/test_manifest_loader.py:3828`, `quickscale_core/tests/test_contract_adoption_checks.py:987` to resolve or verify the existing env rename step.
@@ -1345,6 +1345,7 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The task-tier CLI suite fails 21 `quickscale_cli/tests/test_apply_command_extended.py::TestExecuteApplySteps` cases with "A pending apply recovery exists, but .quickscale/state.yml is missing"; reproduced on clean `v90`, queued as QST13 without weakening admission. (found in SA499)
+- The CLI status docstring in `quickscale_cli/src/quickscale_cli/commands/_status_diagnostics.py` overstates the legacy import cutoff: a nonempty `modules` mapping alone does not qualify as consolidated. Correct the prose in QST5(n) without changing the predicate. (found in QST5)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

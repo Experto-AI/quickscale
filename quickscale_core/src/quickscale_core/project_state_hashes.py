@@ -61,7 +61,7 @@ DEFAULT_MANAGED_WIRING_PATHS: tuple[str, ...] = (
     "urls_modules.py",
 )
 
-#: Managed project files retired by the SPA retirement (SA390).  A project
+#: Managed project files removed with the SPA.  A project
 #: generated before the change still carries their hash records; the first
 #: capture after adoption drops them so ``quickscale status`` stops reporting
 #: drift for files that regeneration can never recreate.
@@ -83,10 +83,10 @@ _PYCACHE_DIRECTORY = "__pycache__"
 # the Python package, so they resolve against the project root rather than the
 # package directory.  The CI environment file renders from each installed
 # module's declared CI placeholders and the operations page from each installed
-# module's declared operations text (SA286).  The Tailwind source list renders
-# from the embedded module set (SA365), the UI kit stylesheet from the
-# installed QuickScale version (SA367), and the dev-proxy route list from each
-# installed module's declared URL mount (SA487).
+# module's declared operations text.  The Tailwind source list renders from
+# the embedded module set, the UI kit stylesheet from the installed QuickScale
+# version, and the dev-proxy route list from each installed module's declared
+# URL mount.
 DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
@@ -309,7 +309,7 @@ def region_refresh_pending(
     """Return whether a present managed region needs the sync to refresh it.
 
     The caller is a no-delta ``quickscale apply`` deciding whether a plain run
-    has region work to do (SA336c4).  A region is pending when its file has a
+    has region work to do.  A region is pending when its file has a
     complete marker pair and either no recorded body hash yet (a project
     generated before region capture, or a marker pair the operator just
     added) or a body that differs from the recorded hash.  A file without a
