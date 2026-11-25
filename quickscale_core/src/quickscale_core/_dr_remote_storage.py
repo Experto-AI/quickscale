@@ -1,9 +1,9 @@
 """Private remote S3 storage adapter — isolated upload / delete operations.
 
-SA89b Phase 1: ``S3Storage`` and Django ``File`` imports are isolated here so
+``S3Storage`` and Django ``File`` imports are isolated here so
 the orchestration module does not need to import them at module level.
 This module is intentionally placed outside ``DR_ENGINE_ROOT`` so the
-unconditional AST gate over ``dr_engine/`` remains satisfiable after Phase 1.
+unconditional AST gate over ``dr_engine/`` remains satisfiable.
 
 This module is NOT part of the public runtime surface and is never
 re-exported in ``__all__``.

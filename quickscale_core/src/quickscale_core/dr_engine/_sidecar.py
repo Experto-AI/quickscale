@@ -4,7 +4,7 @@ Manifest building, sidecar persistence, and snapshot descriptor management.
 Cross-module references resolve through the sibling modules that define
 them.
 
-SA89b Phase 1: snapshot persistence operations are routed through the
+Snapshot persistence operations are routed through the
 module-level ``save_snapshot`` wrapper in ``quickscale_core.dr_engine.persistence``.
 """
 

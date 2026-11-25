@@ -67,7 +67,7 @@ def _load_active_policy_snapshot(
 ) -> BackupPolicySnapshot:
     """Load the active runtime policy snapshot with managed settings precedence.
 
-    SA89b Phase 1: policy introspection is routed through the persistence
+    Policy introspection is routed through the persistence
     provider seam; the settings-derived snapshot comes from the registered
     policy provider, which owns reading its own module's settings, so core
     names none of them.  ``ensure_default=False`` skips the default-policy
