@@ -9,9 +9,8 @@ Container idioms a hook might use to re-read an option — ``resolved["key"]``,
 ``resolved.get("key", fallback)``, iteration over the container — fail with
 ``TypeError`` or ``AttributeError`` by construction, so a hook cannot re-read
 an option through a raw container or manufacture a fallback for a value the
-boundary already defaulted.  That is what makes the hook boundary structural
-instead of policed by an adapter-code detector (arch audit
-``rules-held-by-parity-not-derivation``, option 2).
+boundary already defaulted.  The attribute-only interface enforces this
+boundary without relying on an adapter-code detector.
 
 The object is a shallow, frozen wrapper: the values are the canonical resolved
 values exactly as the manifest boundary produced them, and the object holds a
@@ -80,7 +79,7 @@ def _resolved_values(resolved: ResolvedOptions) -> Mapping[str, Any]:
     an already-resolved option set (Module Conventions rule 12).  The accessor
     is a module-private function rather than a method, so adapter hooks — which
     hold only the :class:`ResolvedOptions` object — still cannot re-read an
-    option through a mapping surface (SA281's boundary by construction).
+    option through a mapping interface.
     """
     return cast("Mapping[str, Any]", object.__getattribute__(resolved, "_values"))
 

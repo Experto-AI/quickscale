@@ -595,7 +595,7 @@ def _parse_project_contract_step_body(
     step_class = _parse_contract_step_class(raw_step.get("class"), label)
     content_check = _parse_contract_content_check(raw_step.get("content_check"), label)
     # A manual step is adopted only by proving its user-owned target carries
-    # the change; without a check its adoption cannot be verified (SA336c).
+    # the change; without a check its adoption cannot be verified.
     if step_class == "manual" and content_check is None:
         raise ManifestError(f"'{label}.content_check' is required for a manual step")
 

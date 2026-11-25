@@ -7,7 +7,7 @@ keep only their user configuration, so a contract fix ships through the
 ``quickscale-core`` lockstep pin instead of reaching only freshly generated
 projects.
 
-Public API (SA206):
+Public API:
 
 * :class:`ClientIdentityMiddleware` and :class:`CorrelationIdMiddleware` — the
   generated project's first-position middleware.
