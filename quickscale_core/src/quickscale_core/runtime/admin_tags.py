@@ -1,4 +1,4 @@
-"""Generic admin-shortcut region for module-owned admin templates (SA320).
+"""Generic admin-shortcut region for module-owned admin templates.
 
 The generated ``templates/admin/index.html`` and ``app_index.html`` are
 user-owned, so they name no module.  Each renders a module's own

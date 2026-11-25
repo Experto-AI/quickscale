@@ -60,7 +60,7 @@ auth, orgs, notifications, and social resolvers the facade once re-exported
 were removed when their manifests took over.
 
 ``__all__`` is a hardcoded literal (the curated union of the sub-module
-exports) so the SA9.2 module-core compatibility checker's static analysis can
+exports) so the module-core compatibility checker's static analysis can
 resolve all symbols without Python import-time side effects.  The sub-modules
 deliberately do not define their own ``__all__``: this facade is the single
 declared surface, and duplicating the lists would be dead weight.
@@ -95,7 +95,7 @@ from quickscale_core.runtime.privilege import (
     serving_process_selected as serving_process_selected,
 )
 
-#: Symbols served lazily by ``runtime.conventions`` (SA218).  The facade
+#: Symbols served lazily by ``runtime.conventions``.  The facade
 #: resolves them without importing the DR sub-module, so a Django process that
 #: only needs a convention helper never pays for the DR surface.
 _LAZY_CONVENTIONS_SYMBOLS: frozenset[str] = frozenset(
@@ -138,7 +138,7 @@ _LAZY_DRF_SYMBOLS: frozenset[str] = frozenset(
     }
 )
 
-#: Symbols served lazily by ``runtime.redaction`` (SA245).  A process that
+#: Symbols served lazily by ``runtime.redaction``.  A process that
 #: never scrubs stored identity never imports the redaction matchers.
 _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
     {
@@ -203,7 +203,7 @@ _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
 
 # ---------------------------------------------------------------------------
 # Public API — the curated hardcoded literal union of the runtime sub-module
-# surfaces.  Kept as a literal so the SA9.2 static-analysis checker
+# surfaces.  Kept as a literal so the static-analysis checker
 # (check_module_core_compatibility.py) can resolve every symbol without
 # importing the sub-modules.
 #
