@@ -10,9 +10,11 @@ path. The fresh-first workflow then runs against that regenerated recipient.
 Promotion retains the previous recipient in a sibling directory until the
 staged project is moved into place (the commit point). A failed final move
 restores the retained copy, and a retry recognizes an interruption between
-the moves (restore) or after publication (remove the superseded copy). A
-retained path with content that is neither empty nor a QuickScale project is
-an ownership mismatch and is refused rather than removed.
+the moves (restore) or after publication (remove the superseded copy). The
+promotion journal, its recorded identities and the ownership token are the
+ownership proof for a retained or staged tree, together with the recorded
+prior-recipient emptiness; recovery does not re-read a possibly dangling
+user-owned ``quickscale.yml`` to establish that proof.
 
 With ``existing_recipient`` the regeneration is skipped: the recipient is a
 baseline the operator already produced with ``quickscale plan`` + ``apply``,
@@ -45,12 +47,16 @@ from .model import (
     _shell_cwd,
 )
 from .preflight import _validate_project_root
+from .promotion_recovery import (
+    _proven_marker_only_recipient,
+    _recover_interrupted_promotion,
+)
 from .recipient_promotion import (
     _directory_identity,
+    _iterate_promotion_journal,
     _iterate_retained_dir,
     _iterate_stage_dir,
     _promote_iterate_recipient,
-    _recover_interrupted_promotion,
     _validate_iterate_retained_root,
 )
 from pathlib import Path
@@ -136,6 +142,7 @@ def _validate_iterate_recipient_root(
         path.exists()
         and any(path.iterdir())
         and not (path / "quickscale.yml").is_file()
+        and not _proven_marker_only_recipient(path)
     ):
         detail = (
             "Refusing to replace a non-QuickScale RECIPIENT directory: "
@@ -158,9 +165,11 @@ def _validate_iterate_recipient_root(
         _append_blocker(report, detail)
         return False
 
+    journal_path = _iterate_promotion_journal(path)
     if (
         stage_dir.exists()
         and any(stage_dir.iterdir())
+        and not journal_path.is_file()
         and not _stage_holds_quick_scale_project(stage_dir)
     ):
         detail = (
@@ -252,11 +261,49 @@ def _validate_iterate_distinct_paths(
 
 
 def _clear_stage_project(stage_dir: Path, project_dir: Path) -> None:
-    """Remove only this run's staged project, preserving every other entry."""
+    """Remove only this run's staged project, preserving every other entry.
+
+    The whole staging directory is validated before deletion: only the current
+    run's slug directory may be present, and it must carry a readable
+    ``quickscale.yml`` whose slug matches its directory name. An unexpected
+    entry leaves every tree in place and refuses the regeneration.
+    """
+    if stage_dir.is_symlink() or (stage_dir.exists() and not stage_dir.is_dir()):
+        raise ValueError(
+            f"Refusing to remove a non-directory staging path: {stage_dir}"
+        )
+    if stage_dir.exists():
+        entries = {entry.name for entry in stage_dir.iterdir()}
+        unexpected = sorted(entries - {project_dir.name})
+        if unexpected:
+            raise ValueError(
+                "Refusing to regenerate while the staging directory holds "
+                f"unexpected content ({', '.join(unexpected)}): {stage_dir}. "
+                "Nothing was removed; inspect or remove it before retrying."
+            )
     if project_dir.exists() or project_dir.is_symlink():
         if project_dir.is_symlink() or not project_dir.is_dir():
             raise ValueError(
                 f"Refusing to remove a non-directory staged project: {project_dir}"
+            )
+        config_path = project_dir / "quickscale.yml"
+        if config_path.is_symlink() or not config_path.is_file():
+            raise ValueError(
+                "Refusing to remove a staged project without a regular "
+                f"quickscale.yml: {project_dir}"
+            )
+        try:
+            staged_config = validate_config(config_path.read_text())
+        except Exception as exc:
+            raise ValueError(
+                "Refusing to remove a staged project without a readable "
+                f"quickscale.yml: {project_dir} ({exc})"
+            ) from exc
+        if staged_config.project.slug != project_dir.name:
+            raise ValueError(
+                "Refusing to remove a staged project whose quickscale.yml names "
+                f"another slug: {project_dir} names "
+                f"{staged_config.project.slug!r}."
             )
         _remove_path(project_dir)
     if stage_dir.exists() or stage_dir.is_symlink():

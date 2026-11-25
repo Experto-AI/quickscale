@@ -220,7 +220,16 @@ a Git repository must also have a clean tracked working tree: uncommitted tracke
 the run before any mutation so the migration stays a reviewable diff on the baseline commit.
 Untracked files are allowed. Nothing is removed, so the recipient's `.git` keeps the clean
 baseline commit and the migration lands as a reviewable diff on top of it. Without `BASELINE=1`,
-the recipient directory is deleted and regenerated, `.git` included.
+the applied project is built in `.<recipient>.stage`, the previous recipient is moved aside to
+`.<recipient>.previous`, and the staged project is published into the recipient path. That second
+move is the commit point: before it, a failed or interrupted iteration restores the previous
+recipient; after it, the iteration never rolls back and the next run finishes the retained cleanup
+instead. The previous recipient stays in `.<recipient>.previous` until the publish commits, with
+`.qs-retained-owner` as its ownership marker; the published recipient carries
+`.qs-published-owner` while the retained tree and the journal exist. Keep the staging, retained,
+journal and both marker paths in place when a run blocks, and rerun the same command to recover;
+inspect the journal before removing any of them. The recipient's `.git` is replaced only when the
+new project is published.
 
 The iteration runs under the repository's Poetry environment, whose `quickscale` shadows the
 installed CLI, so an unreleased target version resolves its lockstep `quickscale-core` pin only

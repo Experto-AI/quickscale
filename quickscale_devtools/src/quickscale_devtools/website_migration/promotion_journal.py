@@ -5,6 +5,11 @@ before the first rename. It is written and synced through a private temporary
 file, so a retry can read a complete record and a pre-existing sibling is never
 truncated. The caller verifies the recorded paths against the current
 recipient before using the record.
+
+The journal also records whether the previous recipient held any entry. A
+retained directory with no ownership marker can only be proved to be the
+previous recipient when that record says it was empty, so a markerless empty
+replacement is never restored over a recipient that held content.
 """
 
 from dataclasses import dataclass
@@ -14,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 
-_PROMOTION_SCHEMA = 1
+_PROMOTION_SCHEMA = 2
 
 
 @dataclass(frozen=True)
@@ -25,6 +30,7 @@ class PromotionJournal:
     retained: Path
     stage_project: Path
     recipient_identity: tuple[int, int] | None
+    recipient_was_empty: bool
     staged_identity: tuple[int, int]
     token: str
     phase: str
@@ -59,6 +65,7 @@ def _write_promotion_journal(
     project_dir: Path,
     retained_dir: Path,
     recipient_identity: tuple[int, int] | None,
+    recipient_was_empty: bool,
     staged_identity: tuple[int, int],
     token: str,
     phase: str = "prepared",
@@ -73,6 +80,7 @@ def _write_promotion_journal(
         "recipient_identity": (
             list(recipient_identity) if recipient_identity is not None else None
         ),
+        "recipient_was_empty": recipient_was_empty,
         "staged_identity": list(staged_identity),
         "token": token,
     }
@@ -171,6 +179,12 @@ def _read_promotion_journal(
         label="recipient_identity",
         journal_path=journal_path,
     )
+    recipient_was_empty = payload.get("recipient_was_empty")
+    if type(recipient_was_empty) is not bool:
+        raise ValueError(
+            f"Refusing a malformed promotion journal at {journal_path}: "
+            "recipient_was_empty must be a boolean."
+        )
     staged_identity = _journal_identity(
         payload.get("staged_identity"),
         allow_none=False,
@@ -199,6 +213,7 @@ def _read_promotion_journal(
         retained=retained_dir,
         stage_project=Path(stage_project),
         recipient_identity=recipient_identity,
+        recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
         token=token,
         phase=phase,

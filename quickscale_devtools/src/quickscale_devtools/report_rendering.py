@@ -159,39 +159,95 @@ def render_report_json(report: WebsiteMigrationReport) -> str:
     return json.dumps(_json_ready(report), indent=2)
 
 
+def _resolve_report_destination(report_path: Path) -> Path:
+    """Resolve a report destination without creating it."""
+    if report_path.is_absolute():
+        return report_path.resolve()
+    return (Path.cwd() / report_path).resolve()
+
+
+def _reserved_prefix_match(path: Path, reserved: Path) -> bool:
+    """Compare path components case-insensitively for alias-prone filesystems."""
+    path_parts = [part.casefold() for part in path.parts]
+    reserved_parts = [part.casefold() for part in reserved.parts]
+    return (
+        len(path_parts) >= len(reserved_parts)
+        and path_parts[: len(reserved_parts)] == reserved_parts
+    )
+
+
+def _reserved_report_path(
+    report_path: Path, reserved_paths: Iterable[Path]
+) -> Path | None:
+    """Return the reserved path the destination names or lives beneath, if any."""
+    resolved_path = _resolve_report_destination(report_path)
+    for reserved in reserved_paths:
+        reserved_path = reserved.resolve()
+        if (
+            resolved_path == reserved_path
+            or resolved_path.is_relative_to(reserved_path)
+            or _reserved_prefix_match(resolved_path, reserved_path)
+        ):
+            return reserved_path
+    return None
+
+
 def write_report_file(
     report: WebsiteMigrationReport,
     report_path: Path,
     *,
     reserved_paths: Iterable[Path] = (),
+    reserved_directories: Iterable[Path] = (),
 ) -> Path:
     """Write a JSON report to disk, refusing a reserved promotion path.
 
-    The comparison uses the filesystem identity when both paths exist, so a
-    hard link or a late alias cannot truncate a promotion journal or lock.
+    A destination at or beneath a reserved journal, marker or lock file, or
+    inside a reserved promotion directory (including an absent recipient), is
+    refused before any parent directory is created. The comparison uses the
+    filesystem identity when both paths exist, so a hard link or a late alias
+    cannot truncate a promotion journal or lock.
     """
-    resolved_path = (
-        report_path.resolve()
-        if report_path.is_absolute()
-        else (Path.cwd() / report_path).resolve()
-    )
-    for reserved in reserved_paths:
-        reserved_path = reserved.resolve()
-        if resolved_path == reserved_path:
+    reserved = tuple(reserved_paths)
+    resolved_path = _resolve_report_destination(report_path)
+    reserved_match = _reserved_report_path(report_path, reserved)
+    if reserved_match is not None:
+        raise ValueError(
+            f"Refusing to write a report over the reserved path {reserved_match}"
+        )
+    for directory in reserved_directories:
+        directory_path = directory.resolve()
+        if (
+            resolved_path == directory_path
+            or resolved_path.is_relative_to(directory_path)
+            or _reserved_prefix_match(resolved_path, directory_path)
+        ):
             raise ValueError(
-                f"Refusing to write a report over the reserved path {reserved_path}"
+                f"Refusing to write a report into the reserved directory "
+                f"{directory_path}"
             )
+    reserved_identities: dict[tuple[int, int], Path] = {}
+    for candidate in reserved:
         try:
-            if resolved_path.exists() and reserved_path.exists():
-                if os.path.samefile(resolved_path, reserved_path):
-                    raise ValueError(
-                        "Refusing to write a report over the reserved path "
-                        f"{reserved_path}"
-                    )
+            info = os.stat(candidate)
+        except FileNotFoundError, NotADirectoryError:
+            continue
         except OSError as exc:
             raise ValueError(
-                f"Could not verify the report path against {reserved_path}: {exc}"
+                f"Could not verify the report path against {candidate}: {exc}"
             ) from exc
+        reserved_identities[(info.st_dev, info.st_ino)] = candidate
+    if resolved_path.exists():
+        try:
+            report_info = os.stat(resolved_path)
+        except OSError as exc:
+            raise ValueError(
+                f"Could not verify the report path {resolved_path}: {exc}"
+            ) from exc
+        occupied = reserved_identities.get((report_info.st_dev, report_info.st_ino))
+        if occupied is not None:
+            raise ValueError(
+                f"Refusing to write a report over the reserved path {occupied}"
+            )
     resolved_path.parent.mkdir(parents=True, exist_ok=True)
     report.written_report_path = str(resolved_path)
     payload = (render_report_json(report) + "\n").encode("utf-8")
@@ -207,17 +263,23 @@ def write_report_file(
         ) from exc
     try:
         info = os.fstat(descriptor)
-        for reserved in reserved_paths:
+        occupied = reserved_identities.get((info.st_dev, info.st_ino))
+        if occupied is not None:
+            raise ValueError(
+                f"Refusing to write a report over the reserved path {occupied}"
+            )
+        for candidate in reserved:
             try:
-                reserved_info = os.stat(reserved)
-            except FileNotFoundError:
+                current = os.stat(candidate)
+            except FileNotFoundError, NotADirectoryError:
                 continue
-            if (info.st_dev, info.st_ino) == (
-                reserved_info.st_dev,
-                reserved_info.st_ino,
-            ):
+            except OSError as exc:
                 raise ValueError(
-                    f"Refusing to write a report over the reserved path {reserved}"
+                    f"Could not verify the report path against {candidate}: {exc}"
+                ) from exc
+            if (current.st_dev, current.st_ino) == (info.st_dev, info.st_ino):
+                raise ValueError(
+                    f"Refusing to write a report over the reserved path {candidate}"
                 )
         os.ftruncate(descriptor, 0)
         offset = 0

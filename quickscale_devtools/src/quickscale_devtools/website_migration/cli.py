@@ -8,7 +8,7 @@ from .model import (
     _append_completed_step,
 )
 from .planning import _build_pending_manual_actions
-from .execution import _reserved_promotion_paths
+from .promotion_paths import _reserved_promotion_paths
 import argparse
 import sys
 from ..report_rendering import (
@@ -112,12 +112,13 @@ def run_website_migration_cli(
         return 2
 
     if inputs.report_path is not None:
-        reserved_files, _ = _reserved_promotion_paths(inputs.recipient)
+        reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
         try:
             written_path = write_report_file(
                 report,
                 inputs.report_path,
                 reserved_paths=reserved_files,
+                reserved_directories=(*reserved_dirs, inputs.recipient),
             )
         except (OSError, ValueError) as exc:
             detail = f"Failed to write report to {inputs.report_path}: {exc}"

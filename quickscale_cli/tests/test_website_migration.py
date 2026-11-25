@@ -8482,6 +8482,8 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
     )
     _install_verification_success_stub(monkeypatch)
     stdout = io.StringIO()
+    report_directory = tmp_path / "report-directory"
+    report_directory.mkdir()
 
     exit_code = run_website_migration_cli(
         [
@@ -8493,7 +8495,7 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
             # A directory cannot receive the JSON report, so the CLI fails closed
             # after the execution phase already wrote the recipient prompt.
             "--report-path",
-            str(recipient),
+            str(report_directory),
         ],
         stdout=stdout,
     )

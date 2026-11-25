@@ -46,13 +46,9 @@ from .settings_facade import (
     _plan_pre_facade_settings_rewrite,
     _write_rewritten_settings,
 )
-from .promotion_filesystem import _PUBLISHED_MARKER, _RETAINED_MARKER
+from .promotion_paths import _validate_report_path
 from .recipient_promotion import (
     PromotionContentionError,
-    _iterate_promotion_journal,
-    _iterate_promotion_lock,
-    _iterate_retained_dir,
-    _iterate_stage_dir,
     _promotion_lock,
 )
 from .regeneration import (
@@ -687,68 +683,6 @@ def _run_website_migration_iterate(
     report = _execute_fresh_first(report)
     report.pending_manual_actions = _build_pending_manual_actions(report)
     return report
-
-
-def _reserved_promotion_paths(
-    recipient: Path,
-) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
-    """Return the reserved promotion files and directories for every spelling."""
-    files: list[Path] = []
-    directories: list[Path] = []
-    for candidate in (recipient, recipient.resolve()):
-        directories.extend(
-            [_iterate_stage_dir(candidate), _iterate_retained_dir(candidate)]
-        )
-        files.extend(
-            [
-                _iterate_promotion_journal(candidate),
-                _iterate_promotion_lock(candidate),
-                candidate / _PUBLISHED_MARKER,
-                _iterate_retained_dir(candidate) / _RETAINED_MARKER,
-            ]
-        )
-    return tuple(dict.fromkeys(files)), tuple(dict.fromkeys(directories))
-
-
-def _validate_report_path(inputs: WebsiteMigrationInput) -> None:
-    """Reserve the promotion paths and reject a lock inside the donor."""
-    reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
-    if not inputs.dry_run:
-        donor = inputs.donor.resolve()
-        for reserved in (*reserved_files, *reserved_dirs):
-            if reserved.resolve().is_relative_to(donor):
-                raise ValueError(
-                    "The promotion paths must be outside the DONOR: "
-                    f"{reserved} is inside {donor}"
-                )
-    if inputs.report_path is None:
-        return
-    resolved = inputs.report_path.resolve()
-    if any(
-        resolved == directory.resolve() or resolved.is_relative_to(directory.resolve())
-        for directory in reserved_dirs
-    ):
-        raise ValueError(
-            "REPORT_PATH must not name a promotion staging or retained directory: "
-            f"{inputs.report_path}"
-        )
-    for reserved in reserved_files:
-        reserved_path = reserved.resolve()
-        if resolved == reserved_path:
-            raise ValueError(
-                f"REPORT_PATH must not name a reserved promotion path: {inputs.report_path}"
-            )
-        if resolved.exists() and reserved_path.exists():
-            try:
-                if resolved.samefile(reserved_path):
-                    raise ValueError(
-                        "REPORT_PATH must not refer to the same file as a reserved "
-                        f"promotion path: {inputs.report_path}"
-                    )
-            except OSError as exc:
-                raise ValueError(
-                    f"Could not verify the report path against {reserved_path}: {exc}"
-                ) from exc
 
 
 def _run_website_migration_without_lock(
