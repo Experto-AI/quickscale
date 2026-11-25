@@ -77,7 +77,7 @@ def _run_locked_apply_gates(
         no_modules=no_modules,
     )
 
-    # SA347b: a recorded ledger is checked read-only before any write, so a
+    # A recorded ledger is checked read-only before any write, so a
     # mismatched intent still refuses before desired state is rewritten.
     # Binding a new ledger waits until the source reread and delta gate below
     # pass, so neither refusal can leave a stray recovery pointer.
@@ -123,7 +123,7 @@ def _run_locked_apply_gates(
         verify_lock()
     _context._attempt_provenance_repair_if_needed(ctx)
 
-    # SA347b: bind this invocation's intent, or refuse progress recorded for a
+    # Bind this invocation's intent, or refuse progress recorded for a
     # different/unidentified one, after all source checks and before step 1.
     # Binding last means a source refusal cannot replace the prior ledger.
     if verify_lock is not None:
@@ -138,12 +138,12 @@ def _run_locked_apply_gates(
 
     # A confirmed adoption on a project with nothing else to apply is recorded
     # here, under the lock, after its desired state and provenance are settled,
-    # so it is not discarded as a no-op (SA207).  The same path runs when the
-    # project can prove a step with no flag: a managed/region class (SA336b), a
-    # pin-proven package step (SA336c2), a verified manual or informational
-    # step, or a present managed region whose body drifted (SA336c4).  The
-    # managed wiring is regenerated first so the adoption carries the release's
-    # settings schema; a failed regeneration records nothing.
+    # so it is not discarded as a no-op.  The same path runs when the project
+    # can prove a step with no flag: a managed/region class, a pin-proven
+    # package step, a verified manual or informational step, or a present
+    # managed region whose body drifted.  The managed wiring is regenerated
+    # first so the adoption carries the release's settings schema; a failed
+    # regeneration records nothing.
     confirms_adoption = _context._context_confirms_contract_adoption(ctx)
     if (
         needs_adoption
@@ -236,10 +236,9 @@ def _run_locked_apply_sequence(
     )
 
     # Record the adoption after apply's own final state write, still under
-    # the lock, so the outer command never re-acquires it (SA207).  A
-    # confirmation records the verified steps and reports any failing
-    # target; without it, record every step the project proves with no
-    # flag (SA336b, SA336c2, SA336c4).
+    # the lock, so the outer command never re-acquires it.  A confirmation
+    # records the verified steps and reports any failing target; without it,
+    # record every step the project proves with no flag.
     if verify_lock is not None:
         verify_lock()
     if _context._context_needs_adoption_refresh(ctx):

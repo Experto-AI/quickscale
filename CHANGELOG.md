@@ -30,6 +30,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
   - **CLI helper prose avoids internal ticket references.** Module management, status, disaster recovery and Railway helpers describe their behavior without internal citations.
+  - **CLI apply and migration-tool prose avoids internal ticket references.** Contract-vintage, apply context and website-migration helpers describe their behavior without internal citations.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
     `showcase_react` project reports no known vulnerabilities from `pnpm audit`.

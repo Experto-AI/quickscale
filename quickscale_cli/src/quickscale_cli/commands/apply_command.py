@@ -355,10 +355,9 @@ def apply(
     has_pending_normalization = _config._normalization_pending(ctx)
 
     # Adoption-only confirmation: a project whose configuration is unchanged
-    # still needs a path to record the confirmed adoption (SA207), and a
-    # project that can prove its steps records them with no flag (SA336c4).
-    # The record is written under the same advisory lock the mutating path
-    # uses.
+    # still needs a path to record the confirmed adoption, and a project that
+    # can prove its steps records them with no flag.  The record is written
+    # under the same advisory lock the mutating path uses.
     if (
         _context._context_needs_adoption_refresh(ctx)
         and ctx.existing_state is not None

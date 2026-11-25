@@ -240,8 +240,8 @@ def _automatic_step_ids(
 
     An ``informational`` step changes no runtime behavior and records with no
     check; a ``manual`` step records only while every applicable target
-    verifies, or while the pending deterministic write can install the target
-    (SA336c4).  A package step is recorded separately from its pin proof.
+    verifies, or while the pending deterministic write can install the target.
+    A package step is recorded separately from its pin proof.
     """
     adopted = set(state.project.adopted_contract_steps or ())
     recordable_manual = set(
@@ -480,7 +480,7 @@ def _confirmed_selected_ids(
         if step.step_class == "informational" or step.step_class in applied_mechanical
     }
     # A manual step records only while every applicable target verifies; a
-    # failing one stays outstanding even with the flag (SA336c4).
+    # failing one stays outstanding even with the flag.
     selected_ids.update(
         step.id
         for step in steps
@@ -488,7 +488,7 @@ def _confirmed_selected_ids(
     )
     # A satisfied package-only step is recorded on the confirmation path too;
     # an unsatisfied one stays outstanding even with the flag, because the pin
-    # is its proof and the project does not carry it (SA336c2).
+    # is its proof and the project does not carry it.
     selected_ids.update(_satisfied_package_step_ids(steps, project_path))
     return selected_ids
 

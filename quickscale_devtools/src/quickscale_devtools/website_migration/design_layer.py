@@ -1,8 +1,8 @@
 """Port the donor's design into the recipient's project-owned design layer.
 
-SA214 slice (d): the ``showcase_react`` theme ships ``frontend/design/`` as a
-project-owned layer that no upgrade or ``quickscale apply`` overwrites. This
-stage copies the donor's design into that layer before verification:
+The ``showcase_react`` theme ships ``frontend/design/`` as a project-owned
+layer that no upgrade or ``quickscale apply`` overwrites. This stage copies
+the donor's design into that layer before verification:
 
 * a donor that already carries a design layer has every eligible layer file
   copied across, so the donor's design wins wholesale; never-carried build
