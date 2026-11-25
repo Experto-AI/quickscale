@@ -294,7 +294,7 @@ Next ready work: QST5 (Track 2)
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (13 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (14 commits ahead) | yes: resume note 6b5718456 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 6b5718456 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining four slots through SA513.
