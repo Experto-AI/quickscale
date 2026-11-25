@@ -21,6 +21,7 @@ from .model import (
     _append_check,
     _append_completed_step,
     _append_skipped_step,
+    _make_report,
     _record_changed_file,
     _remove_path,
 )
@@ -44,6 +45,15 @@ from .project_apps import (
 from .settings_facade import (
     _plan_pre_facade_settings_rewrite,
     _write_rewritten_settings,
+)
+from .promotion_filesystem import _PUBLISHED_MARKER, _RETAINED_MARKER
+from .recipient_promotion import (
+    PromotionContentionError,
+    _iterate_promotion_journal,
+    _iterate_promotion_lock,
+    _iterate_retained_dir,
+    _iterate_stage_dir,
+    _promotion_lock,
 )
 from .regeneration import (
     _execute_regenerate_recipient,
@@ -679,16 +689,107 @@ def _run_website_migration_iterate(
     return report
 
 
-def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
-    """Run the requested website migration workflow."""
+def _reserved_promotion_paths(
+    recipient: Path,
+) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """Return the reserved promotion files and directories for every spelling."""
+    files: list[Path] = []
+    directories: list[Path] = []
+    for candidate in (recipient, recipient.resolve()):
+        directories.extend(
+            [_iterate_stage_dir(candidate), _iterate_retained_dir(candidate)]
+        )
+        files.extend(
+            [
+                _iterate_promotion_journal(candidate),
+                _iterate_promotion_lock(candidate),
+                candidate / _PUBLISHED_MARKER,
+                _iterate_retained_dir(candidate) / _RETAINED_MARKER,
+            ]
+        )
+    return tuple(dict.fromkeys(files)), tuple(dict.fromkeys(directories))
+
+
+def _validate_report_path(inputs: WebsiteMigrationInput) -> None:
+    """Reserve the promotion paths and reject a lock inside the donor."""
+    reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
+    if not inputs.dry_run:
+        donor = inputs.donor.resolve()
+        for reserved in (*reserved_files, *reserved_dirs):
+            if reserved.resolve().is_relative_to(donor):
+                raise ValueError(
+                    "The promotion paths must be outside the DONOR: "
+                    f"{reserved} is inside {donor}"
+                )
+    if inputs.report_path is None:
+        return
+    resolved = inputs.report_path.resolve()
+    if any(
+        resolved == directory.resolve() or resolved.is_relative_to(directory.resolve())
+        for directory in reserved_dirs
+    ):
+        raise ValueError(
+            "REPORT_PATH must not name a promotion staging or retained directory: "
+            f"{inputs.report_path}"
+        )
+    for reserved in reserved_files:
+        reserved_path = reserved.resolve()
+        if resolved == reserved_path:
+            raise ValueError(
+                f"REPORT_PATH must not name a reserved promotion path: {inputs.report_path}"
+            )
+        if resolved.exists() and reserved_path.exists():
+            try:
+                if resolved.samefile(reserved_path):
+                    raise ValueError(
+                        "REPORT_PATH must not refer to the same file as a reserved "
+                        f"promotion path: {inputs.report_path}"
+                    )
+            except OSError as exc:
+                raise ValueError(
+                    f"Could not verify the report path against {reserved_path}: {exc}"
+                ) from exc
+
+
+def _run_website_migration_without_lock(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport:
+    """Run a read-only planning pass without creating the admission lock."""
+    if inputs.mode == "iterate":
+        return _run_website_migration_iterate(inputs)
+    report = _prepare_website_migration_report(inputs, execution_intent="run")
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
+def _run_website_migration_locked(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport:
+    """Run the mutating workflow under the recipient admission lock."""
     if inputs.mode == "iterate":
         return _run_website_migration_iterate(inputs)
 
     report = _prepare_website_migration_report(inputs, execution_intent="run")
-    if report.blockers or inputs.dry_run:
+    if report.blockers:
         report.pending_manual_actions = _build_pending_manual_actions(report)
         return report
 
     report = _execute_fresh_first(report)
     report.pending_manual_actions = _build_pending_manual_actions(report)
     return report
+
+
+def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
+    """Run the requested website migration workflow."""
+    _validate_report_path(inputs)
+    if inputs.dry_run:
+        return _run_website_migration_without_lock(inputs)
+    try:
+        with _promotion_lock(inputs.recipient):
+            return _run_website_migration_locked(inputs)
+    except PromotionContentionError as exc:
+        report = _make_report(inputs, phase="admission-refused")
+        detail = f"Promotion admission refused: {exc}"
+        _append_blocker(report, detail)
+        report.pending_manual_actions = _build_pending_manual_actions(report)
+        return report

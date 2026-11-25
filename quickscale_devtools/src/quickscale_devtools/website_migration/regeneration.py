@@ -1,11 +1,18 @@
-"""Throwaway-recipient regeneration for the iterate website-migration mode.
+"""Regeneration for the iterate website-migration mode.
 
 The iterate mode replaces the playbook's interactive ``plan`` + ``apply``
 staging sequence with one deterministic step: read slug, package, theme, and
 modules from the donor's ``quickscale.yml``, write the recipient's desired
 state, run the shipped ``quickscale apply`` command from a staging directory
-named after the slug, and move the fully applied project to the recipient
+named after the slug, and promote the fully applied project to the recipient
 path. The fresh-first workflow then runs against that regenerated recipient.
+
+Promotion retains the previous recipient in a sibling directory until the
+staged project is moved into place (the commit point). A failed final move
+restores the retained copy, and a retry recognizes an interruption between
+the moves (restore) or after publication (remove the superseded copy). A
+retained path with content that is neither empty nor a QuickScale project is
+an ownership mismatch and is refused rather than removed.
 
 With ``existing_recipient`` the regeneration is skipped: the recipient is a
 baseline the operator already produced with ``quickscale plan`` + ``apply``,
@@ -38,6 +45,14 @@ from .model import (
     _shell_cwd,
 )
 from .preflight import _validate_project_root
+from .recipient_promotion import (
+    _directory_identity,
+    _iterate_retained_dir,
+    _iterate_stage_dir,
+    _promote_iterate_recipient,
+    _recover_interrupted_promotion,
+    _validate_iterate_retained_root,
+)
 from pathlib import Path
 from quickscale_core.manifest.required_modules import resolve_required_modules
 from quickscale_core.schema.config_schema import (
@@ -48,7 +63,6 @@ from quickscale_core.schema.config_schema import (
     validate_config,
 )
 from collections.abc import Iterable
-import shutil
 import subprocess
 from typing import Literal
 
@@ -70,11 +84,6 @@ def _build_iterate_recipient_config(donor_config: QuickScaleConfig) -> QuickScal
         modules=donor_config.modules,
         docker=DockerConfig(start=False, build=False, create_superuser=False),
     )
-
-
-def _iterate_stage_dir(recipient: Path) -> Path:
-    """Return the staging directory used to apply the regenerated recipient."""
-    return recipient.parent / f".{recipient.name}.stage"
 
 
 def _stage_holds_quick_scale_project(stage_dir: Path) -> bool:
@@ -168,22 +177,52 @@ def _validate_iterate_recipient_root(
 
 
 def _validate_iterate_distinct_paths(
-    report: WebsiteMigrationReport, donor: Path, recipient: Path
+    report: WebsiteMigrationReport,
+    donor: Path,
+    recipient: Path,
+    *,
+    include_retained: bool = True,
 ) -> bool:
-    """Validate that donor, recipient, and stage are separate, non-overlapping roots.
+    """Validate that donor, recipient, stage, and retained paths are separate.
 
-    The staging directory is removed recursively during regeneration, so the
-    read-only donor must not live inside it (and the stage must not live inside
-    the donor).
+    The staging directory is removed recursively and the retained prior
+    recipient is restored or removed during recovery, so the read-only donor
+    must not live inside either (and neither may live inside the donor).
+    ``include_retained`` is false for an in-place baseline run, which neither
+    stages nor retains a recipient.
     """
     resolved_donor = donor.resolve()
     resolved_recipient = recipient.resolve()
     resolved_stage = _iterate_stage_dir(recipient).resolve()
+    resolved_retained = _iterate_retained_dir(recipient).resolve()
 
+    retained_pairs: tuple[tuple[Path, Path, str, str], ...] = ()
+    if include_retained:
+        retained_pairs = (
+            (
+                resolved_donor,
+                resolved_retained,
+                "DONOR",
+                "retained prior-recipient directory",
+            ),
+            (
+                resolved_recipient,
+                resolved_retained,
+                "RECIPIENT",
+                "retained prior-recipient directory",
+            ),
+            (
+                resolved_stage,
+                resolved_retained,
+                "staging directory",
+                "retained prior-recipient directory",
+            ),
+        )
     pairs = (
         (resolved_donor, resolved_recipient, "DONOR", "RECIPIENT"),
         (resolved_donor, resolved_stage, "DONOR", "staging directory"),
         (resolved_recipient, resolved_stage, "RECIPIENT", "staging directory"),
+        *retained_pairs,
     )
     for left, right, left_label, right_label in pairs:
         if left == right or left.is_relative_to(right) or right.is_relative_to(left):
@@ -201,8 +240,34 @@ def _validate_iterate_distinct_paths(
         f"non-overlapping directories: donor={resolved_donor}, "
         f"recipient={resolved_recipient}, stage={resolved_stage}."
     )
+    if include_retained:
+        detail = (
+            "DONOR, RECIPIENT, the staging directory, and the retained "
+            "prior-recipient directory resolve to distinct, non-overlapping "
+            f"directories: donor={resolved_donor}, recipient={resolved_recipient}, "
+            f"stage={resolved_stage}, retained={resolved_retained}."
+        )
     _append_check(report, name="distinct-paths", status="passed", detail=detail)
     return True
+
+
+def _clear_stage_project(stage_dir: Path, project_dir: Path) -> None:
+    """Remove only this run's staged project, preserving every other entry."""
+    if project_dir.exists() or project_dir.is_symlink():
+        if project_dir.is_symlink() or not project_dir.is_dir():
+            raise ValueError(
+                f"Refusing to remove a non-directory staged project: {project_dir}"
+            )
+        _remove_path(project_dir)
+    if stage_dir.exists() or stage_dir.is_symlink():
+        try:
+            stage_dir.rmdir()
+        except OSError as exc:
+            raise ValueError(
+                "Refusing to regenerate while the staging directory holds "
+                f"unexpected content: {stage_dir}. Inspect or remove it before "
+                "retrying."
+            ) from exc
 
 
 def _write_iterate_recipient_config(
@@ -350,10 +415,16 @@ def _iterate_planned_actions(
         recipient_action = PlannedAction(
             step="regenerate-recipient",
             description=(
-                "Remove the throwaway recipient and regenerate it from the donor config "
-                "through a staging directory named after the slug."
+                "Retain the previous recipient beside the destination, regenerate "
+                "the recipient from the donor config through a staging directory "
+                "named after the slug, and remove the retained copy only after "
+                "promotion commits."
             ),
-            targets=[str(recipient), str(project_dir)],
+            targets=[
+                str(recipient),
+                str(project_dir),
+                str(_iterate_retained_dir(recipient)),
+            ],
             commands=[_shell_cwd(project_dir) + " ".join(REGENERATION_APPLY_ARGV)],
             destructive=True,
         )
@@ -383,15 +454,20 @@ def _execute_regenerate_recipient(
 ) -> None:
     """Regenerate the throwaway recipient from the donor config.
 
-    The previous recipient is removed only after the staged apply succeeds, so
-    a failed regeneration leaves the last usable recipient in place.
+    The staged apply runs in the sibling staging directory. On success the
+    previous recipient, when present, is retained beside the destination; the
+    staged project is then moved into the recipient path and only after that
+    move commits is the retained copy removed. A failed final move restores
+    the previous recipient, so a regeneration failure leaves the last usable
+    recipient in place.
     """
     donor_config = _read_donor_config(inputs.donor)
     recipient_config = _build_iterate_recipient_config(donor_config)
     stage_dir = _iterate_stage_dir(inputs.recipient)
     project_dir = stage_dir / recipient_config.project.slug
 
-    _remove_path(stage_dir)
+    _recover_interrupted_promotion(report, recipient=inputs.recipient)
+    _clear_stage_project(stage_dir, project_dir)
     _write_iterate_recipient_config(recipient_config, project_dir / "quickscale.yml")
     _append_completed_step(
         report,
@@ -401,12 +477,15 @@ def _execute_regenerate_recipient(
         ),
     )
 
+    recipient_identity = _directory_identity(inputs.recipient)
     _run_iterate_apply(project_dir)
 
-    _remove_path(inputs.recipient)
-    shutil.move(str(project_dir), str(inputs.recipient))
-    _remove_path(stage_dir)
-    _remove_path(inputs.recipient / ".venv")
+    _promote_iterate_recipient(
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        stage_dir=stage_dir,
+        expected_identity=recipient_identity,
+    )
 
     _record_changed_file(report, inputs.recipient / "quickscale.yml")
     _record_changed_file(report, inputs.recipient)
@@ -420,6 +499,40 @@ def _execute_regenerate_recipient(
             f"modules={sorted(recipient_config.modules) or ['(none)']}."
         ),
     )
+
+
+def _validate_iterate_paths(
+    report: WebsiteMigrationReport, inputs: WebsiteMigrationInput
+) -> None:
+    """Validate donor, recipient, stage, retained paths and the journal."""
+    donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
+    try:
+        recipient_ok = _validate_iterate_recipient_root(report, path=inputs.recipient)
+    except OSError as exc:
+        detail = f"Failed to inspect RECIPIENT path {inputs.recipient}: {exc}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        recipient_ok = False
+    distinct_ok = False
+    if donor_ok and recipient_ok:
+        distinct_ok = _validate_iterate_distinct_paths(
+            report,
+            inputs.donor,
+            inputs.recipient,
+            include_retained=not inputs.existing_recipient,
+        )
+    if recipient_ok and distinct_ok and not inputs.existing_recipient:
+        try:
+            _validate_iterate_retained_root(report, recipient=inputs.recipient)
+        except OSError as exc:
+            detail = (
+                "Failed to inspect the retained prior-recipient path for "
+                f"{inputs.recipient}: {exc}"
+            )
+            _append_check(
+                report, name="RECIPIENT-retained-path", status="failed", detail=detail
+            )
+            _append_blocker(report, detail)
 
 
 def _plan_website_migration_iterate(
@@ -436,19 +549,9 @@ def _plan_website_migration_iterate(
         phase = "planning-only"
     report = _make_report(inputs, phase=phase)
     _append_parse_arguments_step(report, inputs)
+    _validate_iterate_paths(report, inputs)
 
-    donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
-    try:
-        recipient_ok = _validate_iterate_recipient_root(report, path=inputs.recipient)
-    except OSError as exc:
-        detail = f"Failed to inspect RECIPIENT path {inputs.recipient}: {exc}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        recipient_ok = False
-    if donor_ok and recipient_ok:
-        _validate_iterate_distinct_paths(report, inputs.donor, inputs.recipient)
-
-    if donor_ok and not report.blockers:
+    if not report.blockers:
         try:
             donor_config = _read_donor_config(inputs.donor)
         except Exception as exc:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -156,14 +159,73 @@ def render_report_json(report: WebsiteMigrationReport) -> str:
     return json.dumps(_json_ready(report), indent=2)
 
 
-def write_report_file(report: WebsiteMigrationReport, report_path: Path) -> Path:
-    """Write a JSON report to disk and return the resolved path."""
+def write_report_file(
+    report: WebsiteMigrationReport,
+    report_path: Path,
+    *,
+    reserved_paths: Iterable[Path] = (),
+) -> Path:
+    """Write a JSON report to disk, refusing a reserved promotion path.
+
+    The comparison uses the filesystem identity when both paths exist, so a
+    hard link or a late alias cannot truncate a promotion journal or lock.
+    """
     resolved_path = (
         report_path.resolve()
         if report_path.is_absolute()
         else (Path.cwd() / report_path).resolve()
     )
-    report.written_report_path = str(resolved_path)
+    for reserved in reserved_paths:
+        reserved_path = reserved.resolve()
+        if resolved_path == reserved_path:
+            raise ValueError(
+                f"Refusing to write a report over the reserved path {reserved_path}"
+            )
+        try:
+            if resolved_path.exists() and reserved_path.exists():
+                if os.path.samefile(resolved_path, reserved_path):
+                    raise ValueError(
+                        "Refusing to write a report over the reserved path "
+                        f"{reserved_path}"
+                    )
+        except OSError as exc:
+            raise ValueError(
+                f"Could not verify the report path against {reserved_path}: {exc}"
+            ) from exc
     resolved_path.parent.mkdir(parents=True, exist_ok=True)
-    resolved_path.write_text(render_report_json(report) + "\n")
+    report.written_report_path = str(resolved_path)
+    payload = (render_report_json(report) + "\n").encode("utf-8")
+    try:
+        descriptor = os.open(
+            resolved_path,
+            os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
+            0o644,
+        )
+    except OSError as exc:
+        raise ValueError(
+            f"Could not open the report path {resolved_path}: {exc}"
+        ) from exc
+    try:
+        info = os.fstat(descriptor)
+        for reserved in reserved_paths:
+            try:
+                reserved_info = os.stat(reserved)
+            except FileNotFoundError:
+                continue
+            if (info.st_dev, info.st_ino) == (
+                reserved_info.st_dev,
+                reserved_info.st_ino,
+            ):
+                raise ValueError(
+                    f"Refusing to write a report over the reserved path {reserved}"
+                )
+        os.ftruncate(descriptor, 0)
+        offset = 0
+        while offset < len(payload):
+            written = os.write(descriptor, payload[offset:])
+            if written <= 0:
+                raise OSError(errno.EIO, "report write made no progress")
+            offset += written
+    finally:
+        os.close(descriptor)
     return resolved_path

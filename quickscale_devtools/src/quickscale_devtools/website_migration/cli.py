@@ -8,6 +8,7 @@ from .model import (
     _append_completed_step,
 )
 from .planning import _build_pending_manual_actions
+from .execution import _reserved_promotion_paths
 import argparse
 import sys
 from ..report_rendering import (
@@ -104,12 +105,21 @@ def run_website_migration_cli(
     """Execute the website migration CLI."""
     output_stream = stdout if stdout is not None else sys.stdout
     inputs = parse_cli_args(argv)
-    report = run_website_migration(inputs)
+    try:
+        report = run_website_migration(inputs)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     if inputs.report_path is not None:
+        reserved_files, _ = _reserved_promotion_paths(inputs.recipient)
         try:
-            written_path = write_report_file(report, inputs.report_path)
-        except OSError as exc:
+            written_path = write_report_file(
+                report,
+                inputs.report_path,
+                reserved_paths=reserved_files,
+            )
+        except (OSError, ValueError) as exc:
             detail = f"Failed to write report to {inputs.report_path}: {exc}"
             _append_check(
                 report, name="write-report-file", status="failed", detail=detail
