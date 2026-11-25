@@ -290,7 +290,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | QST6 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 2 | QST6 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: see the isolated Docker/DB acceptance below | CLI and Core task tiers plus isolated Docker/DB verification | after review, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (4 commits ahead) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
