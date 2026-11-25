@@ -32,7 +32,7 @@ contract.
 
 **Theme Selection**:
 
-QuickScale uses the `showcase_react` React + TypeScript SPA as its sole theme. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.
+QuickScale's sole theme, `showcase_react`, renders pages as Django templates and uses React only for declared islands. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.
 
 ```bash
 # Create configuration - theme is always showcase_react
@@ -212,7 +212,7 @@ it.
 | Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
 | Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
 | `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
-| `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
+| `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
 
@@ -277,12 +277,15 @@ regenerates the wiring, and records the adoption; a no-delta `quickscale apply` 
 regenerates the wiring when a managed, region, informational, or verified manual step is pending,
 or a present managed region's body drifted, with no flag.
 
-For the shared-design step declared in the project-level contract, adopt all of the following
+For older projects adopting the shared-design step alongside the templates-first transition
+(prepared v0.90.0 candidate, 2026-11-11), follow `sa390-spa-retirement` for the retired SPA
+and adopt all of the following
 project-owned generated-file changes before recording adoption or using
 `--acknowledge-contract-vintage`:
 
-1. Compare and adopt the current `templates/base.html`, `templates/index.html`, and generated
-   `templates/social/*.html` files. Together they select the live DEBUG Vite token source or the
+1. Compare and adopt the current `templates/base.html` and generated
+   `templates/social/*.html` files. The retired SPA's `templates/index.html` is not part of this
+   templates-first path; follow the SPA-retirement step for legacy project-owned content. These templates select the live DEBUG Vite token source or the
    production `frontend/assets/index.css` build without letting a child host override the shell's
    choice; `base.html` also restores the persisted theme before paint.
 2. Compare and adopt the current `frontend/vite.config.ts` static proxy and exact-Host rules. Vite
@@ -292,7 +295,7 @@ project-owned generated-file changes before recording adoption or using
    normal localhost and IP exceptions.
 3. Compare and adopt the current `<package>/settings/local.py` definitions of
    `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN`. Django uses the full
-   browser-visible Vite origin when it renders the DEBUG stylesheet URL for both React and module
+    browser-visible Vite origin when it renders the DEBUG stylesheet URL for both theme and module
    pages, and rejects a non-canonical value instead of rendering a broken URL.
 4. Compare and adopt the current `docker-compose.yml` frontend workflow. It runs `pnpm build`
    before `pnpm dev`, publishes `${QS_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
@@ -325,7 +328,7 @@ following project-owned changes before recording adoption or using
    dropping a design resource.
 5. Keep future color, radius, font, and brand changes in `frontend/design/`: nothing overwrites
    that folder on an upgrade or `quickscale apply` run, so it is the one design source for the
-   React host and the Django-rendered shell.
+    Django-rendered shell and declared islands.
 6. Do not edit `frontend/src/quickscaleSources.css` or `frontend/src/quickscaleUi.css` by hand.
    `quickscale apply` and `quickscale update` regenerate them from the embedded module set and
    the installed QuickScale version. The kit classes are compiled into the theme entry, and the
@@ -375,7 +378,7 @@ and renders nothing.
 **After every update:**
 
 1. Run the project's test suite, including frontend tests.
-2. Exercise the React pages that call module APIs (orgs, forms, CRM, and any project API).
+2. Exercise the Django and module pages and any project-owned clients that call module APIs.
 3. For each overridden template, compare your copy with the updated module version
    (`git diff <commit-before-update> -- modules/<name>/templates/` shows what changed) and port
    relevant changes.
@@ -409,7 +412,7 @@ cancels instead of overwriting the file.
 
 The wizard guides you through:
 1. **Theme selection**: The sole theme is `showcase_react` (the former `showcase_html` option has been removed). Fresh `showcase_react` generations scaffold Django-owned public `/social` and `/social/embeds` pages.
-2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
+2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing participates in `quickscale plan`, `quickscale.yml`, and `quickscale apply`, and supplies Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (active organization owner only) pages. Fresh starter navigation does not link them: add desired links to your project-owned navigation. `quickscale apply` requires `auth` whenever billing is selected.
 3. **Docker configuration**: Configure Docker build/start options and optional first-start superuser creation
 
 **Generated `quickscale.yml` example**:

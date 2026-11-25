@@ -205,7 +205,7 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": "cli-development-child-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["ambiguity"], "members_affected": ["shell", "manage"], "rule_ref": "Implementation Contract, exit codes", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
     {"id": "cli-container-failure-diagnostics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["noninteractive shell", "noninteractive manage"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
     {"id": "cli-remove-keep-data-option-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["remove keep-data option help"], "rule_ref": "Implementation Contract module removal", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
-    {"id": "starter-rendering-guides-current", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "O", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["implementation matrix", "user manual", "generated README", "Forms manifest", "CRM readme"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "starter-rendering-guides-current", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "O", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["implementation matrix", "user manual", "generated README", "Forms manifest", "CRM readme"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-25", "verification_basis": "SA560 aligns current starter guidance with Django templates and declared islands, dates legacy React guidance, and records informational README adoption; existing project-owned copies remain outside automatic update", "confidence": "high"},
     {"id": "forms-required-control-semantics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["select", "radio", "textarea"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
     {"id": "module-snapshot-scalar-coercion", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["tax"], "members_affected": ["analytics", "backups", "billing", "notifications"], "rule_ref": "Module Conventions rules 3 and 42", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
     {"id": "coordinated-release-build-roster", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["tax"], "members_affected": ["Make full build"], "rule_ref": "Gate registry coordinates membership and order", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-22", "verification_basis": "the generated workspace include carries WS_RELEASE_DIRS in release_packages() order, and make build/make clean dispatch over it with the core wheel on the shared build_core_wheel.sh step; scripts/test_workspace_packages.py runs the real make build in a disposable tree, compares its ordered build calls with release_directories(), reads the same fixture registry through the shell/JSON export and, in an isolated process, scripts/prepare_publish.py's import-time package list, adds a fixture distribution and removes the kit, proves a dry run executes nothing and a failed release cleanup aborts both targets without building, and keeps a null-release_order package out; the five peer build-loop sources are inspected, not executed; the focused workspace-package suite ran 2026-11-22", "confidence": "high"},
@@ -326,13 +326,13 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache", "note": "SA495 makes readiness check the effective database cache table the pre-deploy bootstrap creates; the focused runtime-facade and generator template controls cover missing, present and Redis selections"}
   ],
-  "counts": {"unique_confirmed_needing_work": 28, "cost_classes": {"defect": 13, "ambiguity": 17, "tax": 12, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 12, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 27, "decided": 1, "resolved": 82, "superseded": 3, "accepted": 1}}
+  "counts": {"unique_confirmed_needing_work": 25, "cost_classes": {"defect": 11, "ambiguity": 15, "tax": 11, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 11, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 24, "decided": 1, "resolved": 85, "superseded": 3, "accepted": 1}}
 }
 ```
 
 ## 3. Summary table
 
-**28 confirmed current items need work.** Cost classes overlap: 13 defect, 1 collision, 12 contributor tax and 17 ambiguity. 12 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
+**25 confirmed current items need work.** Cost classes overlap: 11 defect, 1 collision, 11 contributor tax and 15 ambiguity. 11 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
 The remaining collision concerns duplicate authentication route ownership.
 
@@ -357,7 +357,6 @@ The remaining collision concerns duplicate authentication route ownership.
 | 29 · [`cli-development-child-exit-contract`](#cli-development-child-exit-contract) | rule-violation | J / cli | ambiguity | 2/6 development wrappers | open / high |
 | 30 · [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics) | drift | K / cli | ambiguity, tax | 2/4 captured backend command contexts | open / high |
 | 31 · [`cli-remove-keep-data-option-contract`](#cli-remove-keep-data-option-contract) | rule-violation | O / cli | ambiguity, tax | 1/2 help variants | open / high |
-| 32 · [`starter-rendering-guides-current`](#starter-rendering-guides-current) | drift | O / ui | ambiguity, tax | current-facing instructions and discovery copy | open / high |
 | 33 · [`forms-required-control-semantics`](#forms-required-control-semantics) | drift | P / ui | ambiguity, tax | 3/9 comparable visible scalar controls | open / high |
 | 34 · [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) | rule-violation | B / modules | tax | 4/5 snapshot producers | open / high source, medium cost |
 | 36 · [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity) | drift | U / release | tax | 5 stations, four effective strategy groups | open / high |
@@ -729,7 +728,7 @@ Prior unverified IDs and remaining pairs appear in §§10 and 12.
 | --- | --- | --- | --- |
 | partial | Current user manual, generated README and advertised module rendering were compared to shipped Django entry points. | implementation_contract.md:124–136, frontend.md, generated README.md.j2 | All historical/downstream copies remain. |
 
-**Qualifying differences.** [`starter-rendering-guides-current`](#starter-rendering-guides-current)
+**Qualifying differences.** None in this checked scope.
 
 **Unknowns and scope.** All historical/downstream copies remain.
 
@@ -1501,7 +1500,7 @@ Reusable CLI help contract; two variants of one command. --keep-data promises sk
 
 ### Item 32 — Describe the shipped Django starter in current instructions
 
-`starter-rendering-guides-current` · drift · open · [ui / O](#ui-o) · current-facing instructions and discovery copy · high confidence.
+`starter-rendering-guides-current` · drift · resolved · [ui / O](#ui-o) · current-facing instructions and discovery copy · high confidence.
 
 **Authority.** Frontend Rendering Decisions. **Cost.** ambiguity, tax.
 
@@ -1510,6 +1509,8 @@ Repo no longer ships SPA and generated first entry is Django TemplateView; front
 The CRM README at lines 104–107 also attributes current dashboard totals to a shipped React consumer. The server view computes the current template totals in `crm/views.py:101–113`. The separately supported stats endpoint and project-owned clients retain their own contracts.
 
 **Conformance rule.** Current instructions must describe the actual Django rendering and island boundaries. Date and scope migration instructions for legacy React clients.
+
+**Resolution.** SA560 updates the current manual, generated README, discovery copy, Forms description and CRM and Billing guidance to describe Django pages and declared islands; it dates legacy SPA examples and migration guidance, corrects the starter navigation claim, and records an informational adoption step for the user-owned README. Existing downstream copies are not automatically rewritten.
 
 **Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
 
@@ -1643,8 +1644,6 @@ The item wording applies existing authority where it is settled. The following r
 
 - [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics) · A captured child failure must preserve useful redacted diagnostics. Already streamed TTY output should not repeat.
 
-- [`starter-rendering-guides-current`](#starter-rendering-guides-current) · Current instructions must describe the actual Django rendering and island boundaries. Date and scope migration instructions for legacy React clients.
-
 - [`forms-required-control-semantics`](#forms-required-control-semantics) · Equivalent required scalar controls must expose required state at the browser and enforce it at the service.
 
 - [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity) · Every equivalent wheel builder must verify the same coordinated dependency invariant against the metadata its clients receive.
@@ -1702,7 +1701,7 @@ Standalone structural leads are optional kit shell fragment ownership, external 
 
 ## 10. Catalogue additions and residual work
 
-No new aspect was needed. This run has 8 complete scoped pairs, 38 partial pairs, 1 pending pair and 3 inert pairs. The final counterchecks and reconciliation concluded the independent pass for the scopes above. Complete peer behavior, runtime trust and artifacts need the work below. No sampled pair was carried forward as a substitute for source review.
+No new aspect was needed. This run has 7 complete scoped pairs, 39 partial pairs, 1 pending pair and 3 inert pairs. The final counterchecks and reconciliation concluded the independent pass for the scopes above. Complete peer behavior, runtime trust and artifacts need the work below. No sampled pair was carried forward as a substitute for source review.
 
 | Remaining pair | Continuation |
 | --- | --- |
@@ -1760,6 +1759,7 @@ Earlier dated entries are retained in the pre-write Git snapshot at `90fb85ef:do
 
 | Date and prior ID | Disposition | Current evidence or limit |
 | --- | --- | --- |
+| 2026-11-25 · `starter-rendering-guides-current` | resolved in original scope | SA560 aligns current starter guidance and dates legacy React instructions; existing project-owned copies require owner review. |
 | 2026-11-25 · `cli-apply-docker-migration-phase` | progress, still open | SA511(a) refuses Docker checkpoint recovery without dispatching later stages; (b) still makes the migration stage the only schema owner for apply. |
 | 2026-11-25 · `extension-example-registration-idempotence` | resolved in original scope | SA550 connects a stable receiver with a dispatch UID; the focused regression calls registration twice and observes one delivery. The unused alternative config is removed; existing project-owned copies require manual adoption. |
 | 2026-11-24 · `cli-local-schema-migration-role` | resolved in original scope | SA516 routes the native existing-project and `--no-docker` apply migration and cache-table children through `quickscale_core.runtime.privilege.privileged_command_environment`, so each child selects its sanctioned one-shot mode with `QS_RUNTIME_DB_URL` cleared and runs under the superuser `DATABASE_URL`, while the caller and ordinary serving keep the restricted runtime role; Django's `createcachetable` is a no-op for non-database caches. Focused CLI tests pin both privileged child environments, the unchanged serving environment, the migration-failure short circuit and the cache-table failure path; the generated README, production-settings cache example, .env.example runtime-role guidance, user manual, development guide, Docker workflow guide and the CLI's next-step examples show the same one-shot prefixes. The hosted native migration itself was not executed. |

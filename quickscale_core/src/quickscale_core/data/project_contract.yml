@@ -123,15 +123,16 @@ step_identity_since: "0.90.0"
 steps:
   - id: sa192-shared-design
     class: manual
+    prose_only: true
     content_check:
       path: "templates/base.html"
       contains: "QS_FRONTEND_ORIGIN"
     minimum: "0.89.0"
     title: "Adopt the shared design across generated templates"
     adoption_steps:
-      - "Compare and manually adopt the current templates/base.html, templates/index.html, and generated templates/social/*.html files so every DEBUG host loads the Vite-served /static/frontend/src/index.css, production loads frontend/assets/index.css, and the shell restores the persisted theme."
+      - "For the prepared templates-first 0.90.0 candidate, adopt `sa390-spa-retirement` for page and shell ownership and preserve project-owned customizations. Compare templates/base.html and templates/social/*.html against current output so DEBUG uses the Vite-served /static/frontend/src/index.css, production loads frontend/assets/index.css, and the shell restores the persisted theme. The old templates/index.html is only for a legacy SPA and is retired by that step."
       - "Compare and manually adopt the current frontend/vite.config.ts static proxy and exact HTTP/WebSocket Host enforcement so Vite serves /static/frontend/ directly and accepts only the effective browser Host: configured QS_FRONTEND_ORIGIN, or localhost:QS_FRONTEND_HOST_PORT when blank."
-      - "Compare and manually adopt the current <package>/settings/local.py QS_FRONTEND_HOST_PORT and validated QS_FRONTEND_ORIGIN settings so DEBUG React and module pages use the same browser-visible Vite stylesheet URL and malformed origins fail explicitly."
+      - "Compare and manually adopt the current <package>/settings/local.py QS_FRONTEND_HOST_PORT and validated QS_FRONTEND_ORIGIN settings so DEBUG theme and module pages use the same browser-visible Vite stylesheet URL and malformed origins fail explicitly."
       - "Compare and manually adopt the current docker-compose.yml frontend workflow so it builds assets before starting Vite, publishes ${QS_FRONTEND_HOST_PORT:-5173}:5173, passes the port and optional full origin to Vite and Django, probes Vite with the effective Host, and waits for the Vite-served stylesheet."
       - "Run pnpm dev alongside Django for DEBUG module pages; run pnpm build so static/frontend/assets/index.css exists before serving non-DEBUG module pages."
 
@@ -375,12 +376,14 @@ steps:
       - "Compare and manually adopt the current <package>/urls.py: the /crm/ React shell route is named crm-shell so the seam's crm path reverses it; a project that moved that route updates the name instead of editing the seam."
   - id: sa235-module-shell-routes-v2
     class: manual
+    prose_only: true
     content_check:
       path: "{package}/views.py"
       contains: "from django.views.generic import TemplateView"
     minimum: "0.89.0"
     title: "Adopt manifest-declared module React shell routes"
     adoption_steps:
+      - "Historical pre-0.90 SPA instructions follow. For the templates-first candidate, adopt `sa390-spa-retirement` instead of restoring the retired shell or its seam; preserve and port project-owned routes."
       - "Compare and manually adopt the current <package>/views.py and <package>/urls.py: the React shell view `react_shell_view` now lives in views.py, urls.py imports it and imports SPA_MODULE_URLPATTERNS from <package>/urls_modules.py, and appends `urlpatterns += SPA_MODULE_URLPATTERNS` after `urlpatterns += POST_HOME_MODULE_URLPATTERNS`. The retired `^(profile|blog|listings|settings)/?$` and `^crm/?$` (named crm-shell) reservations are gone, so /blog/ and /listings/ serve the module indexes; forms keeps its host reservations because its module entrypoint renders only a mount-point div. This supersedes the sa219-discovery-seam-producer-v2 step's crm-shell guidance."
       - "Run `quickscale apply` after updating the embedded modules: it regenerates <package>/urls_modules.py from each installed and enabled module's manifest-declared spa_routes, so the CRM shell route reverses as quickscale_crm_shell and a switched-off module contributes no shell route. A project that keeps importing react_shell_view from urls.py or lacks the SPA list fails to import its URLconf after the embedded-module update."
       - "Compare and manually adopt the current templates/index.html, templates/base.html, and templates/social/*.html: the two public social pages render the shared seam (flags and {% url %}-based modulePaths) through the `quickscale_seam` runtime template tag, and the CRM modulePaths entry reverses quickscale_crm_shell. The shell's project-owned navigation carries no module path read after `sa376b-kit-base-shell-form-renderer`; a project that wants Social and Embeds links adds them by hand."
@@ -454,6 +457,7 @@ steps:
       - "Compare and manually adopt the current Makefile check-tenant-isolation target and .github/workflows/ci.yml isolation step: both invoke `quickscale_orgs_check_tenant_isolation --postgres-only --json`, because the command's machine output flag is `--json` and `--format json` is no longer accepted."
   - id: sa258-runtime-seam-tag-v2
     class: manual
+    prose_only: true
     content_check:
       path: "templates/index.html"
       optional: true
@@ -461,6 +465,7 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the runtime React seam template tag"
     adoption_steps:
+      - "These are pre-0.90 legacy SPA instructions only. The templates-first `sa390-spa-retirement` step removes the seam and its settings registration; do not restore them when adopting that step."
       - "Compare and manually adopt the current templates/index.html and templates/social/*.html: the `window.__QUICKSCALE__.modules` and `modulePaths` bodies render through the `quickscale_seam` runtime template tag (`{% load static quickscale_seam %}` with `{% seam_module_flags %}` and `{% seam_module_paths %}`) instead of the generation-time module lines, so the module flags and paths follow the installed modules without editing those user-owned files again. A project that keeps the generated lines still renders; adopting the runtime seam is what ends the per-module edit. This supersedes the `sa235-module-shell-routes-v2` step's earlier `generator/seam.py` description of how those pages render the seam."
       - "Compare and manually adopt the current <package>/settings/base.py TEMPLATES options: add the `\"libraries\"` entry mapping `\"quickscale_seam\"` to `\"quickscale_core.runtime.seam_tags\"` so `{% load quickscale_seam %}` resolves; without it the adopted templates fail with a TemplateSyntaxError at render time."
 
@@ -476,15 +481,17 @@ steps:
 
   - id: sa258-managed-urlconf
     class: manual
+    prose_only: true
     content_check:
       path: "{package}/urls.py"
       contains: 'include("{package}.urls_modules")'
     minimum: "0.89.0"
     title: "Adopt the managed URLconf and the runtime template-URL context"
     adoption_steps:
+      - "The managed URLconf and context-processor delegation remain applicable. The shell-route and SPA references below describe the pre-0.90 layout; templates-first projects adopt `sa390-spa-retirement` instead of restoring React shell routes."
       - 'Compare and manually adopt the current <package>/urls.py: replace the module URL bucket imports (PRE_HOME_MODULE_URLPATTERNS, POST_HOME_MODULE_URLPATTERNS, and SPA_MODULE_URLPATTERNS) and their `urlpatterns +=` lines, plus the `react_shell_urlpatterns` block and the public social page routes, with one `path("", include("<package>.urls_modules"))` entry after the admin route. The shell reservations, the public social pages, the module URL includes, and the manifest-declared React shell routes now render from the managed URLconf, so the user-owned file names no module. This supersedes the `sa235-module-shell-routes-v2` step guidance for <package>/urls.py; adopt that step behaviorally through this one.'
-      - 'Compare and manually adopt the current <package>/context_processors.py: `installed_modules` returns `{"modules": installed_module_context(request)}` from quickscale_core.runtime.urls instead of reversing a module route inline. The module URL table and its anonymous/authenticated route selection moved to the versioned runtime library; the context key and value shape are unchanged. This supersedes the `sa235-context-processor-billing-urls` step guidance for that file.'
-      - 'Run `quickscale update` from a clean tree after the two edits (or `quickscale apply` once the step is recorded): it regenerates <package>/urls_modules.py as the managed URLconf that composes the theme shell routes and the module includes through quickscale_core.runtime.urls.compose_managed_urlpatterns. A project that keeps the old urls.py shape still imports, because the three buckets stay exported, but it does not receive the runtime shell-route contract.'
+      - 'Compare and manually adopt the current <package>/context_processors.py: `installed_modules` delegates module URL resolution to `installed_module_context(request)` and supplies both `modules` and `enabled_modules` to the templates. This supersedes the `sa235-context-processor-billing-urls` step guidance for that file.'
+      - 'Before regenerating current managed wiring, remove any old `SPA_MODULE_URLPATTERNS` import: that bucket is no longer emitted. Adopt the single managed include and context delegation above, then follow `sa390-spa-retirement` for the root Django page routes. From a clean tree run `quickscale update` when modules are embedded, or `quickscale apply` when none are embedded, to regenerate the managed URLconf and record verified adoption.'
 
   - id: sa262-social-resolution-marker
     class: manual
@@ -572,6 +579,7 @@ steps:
 
   - id: sa274-crm-theme-stats-v2
     class: manual
+    prose_only: true
     content_check:
       path: "frontend/src/pages/CrmPage.tsx"
       optional: true
@@ -579,7 +587,7 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the CRM stats endpoint in the theme's CRM workspace"
     adoption_steps:
-      - "Compare and manually adopt the current showcase_react CrmPage.tsx: the workspace's stat cards read the organization totals from the CRM module's `crm/api/stats/` endpoint (`{\"contacts\", \"companies\", \"deals\", \"tags\"}`) instead of inferring a count from the first bare-list page, which always showed 0. From a clean tree, run `quickscale update`: it updates the embedded CRM module to this release — an embedded module from an earlier release serves no stats route, so the cards would show no total — and records this step's adoption, and the update records the step once the embedded module carries the stats route; a project with no embedded modules runs `quickscale apply` instead, because `update` has nothing to pull. Rebuild the frontend (`pnpm build`) after adopting."
+      - "For a pre-0.90 legacy SPA that retains CrmPage.tsx, adopt the tagged 0.89.0 implementation's `CRM_RESOURCE_PATHS.stats` reference for its stat cards, update the embedded CRM module from a clean tree, and rebuild. The templates-first starter has no CrmPage.tsx: adopt `sa390-spa-retirement` and use the module's Django dashboard instead."
 
   - id: sa280-operations-stripe-version
     class: informational
@@ -757,6 +765,7 @@ steps:
 
   - id: sa320-managed-module-hooks-v2
     class: manual
+    prose_only: true
     content_check:
       path: "frontend/src/pages/CrmPage.tsx"
       optional: true
@@ -764,11 +773,13 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the managed module resource hooks"
     adoption_steps:
+      - "The following seam-hook instructions describe pre-0.90 SPA output only. With the 0.89.0 CLI, a no-module project uses `quickscale apply --confirm-contract-adoption` rather than plain apply. A templates-first project adopts `sa390-spa-retirement` instead of regenerating the retired seam hooks."
       - "Compare and manually adopt the current frontend/src/pages/CrmPage.tsx: import CrmStats and CRM_RESOURCE_PATHS from the managed frontend/src/quickscaleSeam.hooks.ts instead of declaring the interface and the stats/, contacts/, companies/, deals/, and tags/ subpaths in the page, then commit the page edit; update refuses a dirty tree."
       - "From the clean tree, run quickscale update when CRM is installed so the embedded module manifests are updated before the managed frontend/src/quickscaleSeam.hooks.ts is regenerated from them, then rebuild the frontend. A project without embedded modules runs quickscale apply instead, which renders the hook from the shipped manifests. Commit the managed hook with the adopted page, and do not hand-edit it because the next apply or update regenerates it; an apply that leaves an older embedded CRM manifest unwritten omits CRM_RESOURCE_PATHS and CrmStats and the adopted page will not build."
 
   - id: sa320b-theme-module-contracts-v2
     class: manual
+    prose_only: true
     content_check:
       path: "frontend/src/hooks/useOrgs.ts"
       optional: true
@@ -776,6 +787,7 @@ steps:
     minimum: "0.89.0"
     title: "Adopt the theme's generated module contracts"
     adoption_steps:
+      - "The following seam-hook instructions describe pre-0.90 SPA output only. With the 0.89.0 CLI, a no-module project uses `quickscale apply --confirm-contract-adoption` rather than plain apply. A templates-first project adopts `sa390-spa-retirement` instead of regenerating retired seam hooks."
       - "Compare and manually adopt the current frontend/src/hooks/useOrgs.ts, useFormSchema.ts, useModules.ts, usePublicSocialSurface.ts, src/components/forms/FormRenderer.tsx, and the emitted theme tests: import every module resource path, parameterized builder, response type, and the social public-page surface type from the managed frontend/src/quickscaleSeam.hooks.ts instead of declaring or writing them, and take the public-page endpoint from the seam's publicPage config."
       - "From a clean tree, run quickscale update when orgs, billing, forms, or social is installed so their embedded manifests are updated before the managed frontend/src/quickscaleSeam.hooks.ts is regenerated, then rebuild the frontend; a project without embedded modules runs quickscale apply. Commit the managed hook with the adopted pages and do not hand-edit it because the next apply or update regenerates it."
 
@@ -1247,13 +1259,14 @@ steps:
 
   - id: sa380d-spa-public-entry
     class: manual
+    prose_only: true
     content_check:
       path: "{package}/urls.py"
       contains: "Unmatched URLs return Django's real 404"
     minimum: "0.90.0"
     title: "Adopt the public entry: serve the declared shell routes and 404 the rest"
     adoption_steps:
-      - "Compare and manually adopt the current <package>/urls.py tail: remove the final `urlpatterns += [re_path(r\".*\", react_shell_view)]` block and the now-unused `react_shell_view` import (and `re_path` from the `django.urls` import when nothing else uses it), and leave the current public-entry comment in their place. Django's URL resolver then serves the React shell only at the declared shell routes in the managed URLconf and answers every other URL with a real 404 (`handler404` in production) instead of returning the SPA document with 200. Keep adding project-owned routes to `urlpatterns`; do not reintroduce a catch-all."
+      - "Compare and manually adopt the current <package>/urls.py: remove the SPA catch-all and retired shell imports, keep the public-entry comment, and install the root Django home, profile and settings routes described by `sa390-spa-retirement` before regenerating the managed URLconf. Keep project-owned routes and do not reintroduce a catch-all; unmatched URLs return a real 404."
 
   - id: sa389-ui-contract-kit-stamp
     class: managed
@@ -2295,3 +2308,10 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency and CLI to this release: native `quickscale apply` migrations and the cache-table bootstrap select their one-shot privileged command modes and clear the restricted runtime URL, so schema work uses the superuser `DATABASE_URL` while ordinary serving keeps the runtime role. Django's `createcachetable` creates a table only for a database-backed cache and is a no-op for every other backend."
       - "Compare and manually adopt the generated `{package}/settings/production.py` cache-table pointer, the `.env.example` runtime-role guidance, the `OPERATIONS.md` manual cache-table command and the README's native migration and serving examples: the schema commands use the one-shot prefixes (`QS_PRIVILEGED_COMMAND=migrate` or `QS_PRIVILEGED_COMMAND=createcachetable`, with `QS_RUNTIME_DB_URL=\"\"`), and an orgs project keeps the runtime URL and serves through the provisioned restricted role. The non-serving development and test allowance (`QS_ALLOW_BYPASSRLS=1`) is for commands such as pytest, never for serving HTTP, tenant-isolation testing or production. Existing projects own these files; no other project-side edit is required."
+
+  - id: starter-rendering-readme-guidance
+    class: informational
+    minimum: "0.90.0"
+    title: "Review the starter rendering guidance in the generated README"
+    adoption_steps:
+      - "Fresh projects receive README guidance for Django templates and declared islands. Existing projects own their README and may compare the new guidance; apply does not overwrite it."

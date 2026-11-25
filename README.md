@@ -57,7 +57,7 @@ When services auto-start and how to control them: [docker_workflows.md](./docs/t
 
 ## What you get
 
-A Django project with a React + TypeScript + shadcn/ui frontend (`showcase_react`, the only theme),
+A Django project with Django templates and declared React islands (`showcase_react`, the only theme),
 Docker for development and production, PostgreSQL, environment-split settings, pytest, GitHub
 Actions CI, Ruff hooks, Poetry, and Railway deployment automation. Full layout:
 [generated_project_structure.md](./docs/technical/generated_project_structure.md#generated-project-output).

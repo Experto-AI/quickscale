@@ -86,8 +86,8 @@ Billing contract rules:
 - `quickscale.yml` is the authoritative desired-state source for billing configuration, including the env-var names that planner/apply write into generated settings.
 - Stripe publishable keys, secret keys, and webhook secrets stay environment-only and must never persist in QuickScale database rows.
 - Billing requires auth-backed users at apply/runtime; QuickScale does not support a standalone billing install without the auth module.
-- Billing ships module-owned Django routes for public pricing (`/billing/pricing/`) and the signed-in dashboard (`/billing/dashboard/`).
-- Fresh starter output may link into those module-owned pages, but QuickScale does not generate a starter-owned billing React page and does not rewrite existing project React files to adopt billing automatically.
+- Billing ships module-owned Django routes for public pricing (`/billing/pricing/`) and the active-organization-owner dashboard (`/billing/dashboard/`).
+- Fresh starter navigation has no Billing links; projects may add links to those module-owned pages. QuickScale does not generate a starter-owned billing React page or rewrite existing project files to adopt billing automatically.
 - `WebhookEvent` is the transport-level replay/idempotency gate for incoming billing webhooks.
 - `debit_user` is the approved service API for credit consumption.
 
@@ -130,7 +130,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 | **MODULES & DISTRIBUTION** |
 | `quickscale_modules/` (split branch distribution) | IN | Modules distribute via git subtree split branches. Embed via `quickscale plan --add <name>` plus `quickscale apply`. |
 | Billing module (`quickscale_modules.billing`) | IN | Desired-state config lives in `quickscale.yml`; Stripe secrets remain env-only; billing ships module-owned pricing/dashboard routes and uses `debit_user` plus `WebhookEvent` as the stable credit-consumption and webhook gates. |
-| Themes (React sole theme) | IN | `showcase_react` is the sole shipped starter theme; no server-rendered HTML theme is offered. Shipped state: the 2026-11-07 [Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241) replace it with templates on `quickscale_ui` plus React islands in the migration release, and the frontend pins below change with it (Tailwind 4, htmx + `django-htmx`, Alpine.js CSP build, `lucide-static`, django-vite added; React Router, TanStack Query, Zustand, React Hook Form + Zod removed). |
+| Starter theme | IN | `showcase_react` is the sole starter: Django templates on `quickscale_ui`, with React limited to declared islands. The separate `showcase_html` theme is removed. See the [Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241). |
 | `quickscale_themes/` packaged themes | NOT CURRENT | Theme package distribution is out of contract unless a later release documents it explicitly. |
 | YAML declarative configuration (`quickscale.yml`) | IN | Shipped as part of the plan/apply system. |
 | State tracking (`.quickscale/state.yml`) | IN (consolidated Phase 2 / M2) | Sole authoritative applied-state store with consolidated sub-sections for module-tracking metadata and managed-file drift records. The [shared operation-lock contract](#planapply-architecture) covers concurrent project mutations. `quickscale status` reports drift and compatibility diagnostics. |

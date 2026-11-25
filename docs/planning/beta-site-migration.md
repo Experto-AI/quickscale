@@ -348,7 +348,7 @@ quickscale up
 # http://localhost:8000/admin/          — Django admin loads
 # http://localhost:8000/social          — if social module present: link tree page
 # http://localhost:8000/social/embeds   — if social module present: embeds page
-# All custom routes from App.tsx work (About, Services, Properties, etc.)
+# All project-owned custom routes work (About, Services, Properties, etc.)
 # Django admin → all new module admin sections visible
 ```
 
@@ -391,6 +391,12 @@ git push origin migrate/fresh-scaffold
 
 What happens to each file during the fresh-first workflow.
 
+The React-specific rows below describe legacy SPA donors and recipients before the prepared
+v0.90.0 templates-first transition (2026-11-11), not files guaranteed in a fresh current
+recipient. The migration can carry a donor's user-owned SPA files for manual porting; the
+current recipient renders pages as Django templates and uses declared islands instead of the
+SPA seam. Preserve custom content and follow `sa390-spa-retirement` when adopting that shape.
+
 | File / directory | Disposition (DONOR=existing project) |
 |-----------------|--------------------------------------|
 | `Dockerfile` | keep RECIPIENT's (already correct) |
@@ -399,8 +405,8 @@ What happens to each file during the fresh-first workflow.
 | `docker-compose.yml` | keep RECIPIENT's |
 | `.pre-commit-config.yaml` | keep RECIPIENT's |
 | `frontend/vite.config.ts`, `tsconfig*.json` | keep RECIPIENT's |
-| `frontend/src/hooks/useModules.ts` | keep RECIPIENT's — project-agnostic per SA106 (no baked identity; runtime from `window.__QUICKSCALE__`) |
-| `frontend/src/main.tsx` | keep RECIPIENT's (byte-identical only among projects from the same theme version; legacy pre-SA107 or customized recipients must compare/review for boot-validation and public-surface-handoff parity — parity is not proven) |
+| `frontend/src/hooks/useModules.ts` | legacy SPA recipient only: compare its project-agnostic runtime seam; current recipients do not emit it |
+| `frontend/src/main.tsx` | legacy SPA recipient only: compare boot validation and public-surface handoff; current recipients do not emit it |
 | `pyproject.toml` | keep RECIPIENT's; add any missing path deps from donor |
 | `frontend/package.json` | keep RECIPIENT's identity and scripts; merge donor-only `dependencies`/`devDependencies` and report every version conflict, keeping the recipient's version |
 | `quickscale.yml` | keep RECIPIENT's (already has target modules) |
@@ -409,12 +415,12 @@ What happens to each file during the fresh-first workflow.
 | `<pkg>/urls_modules.py` | auto-generated — keep RECIPIENT's |
 | `railway.json` | auto-generated — keep RECIPIENT's |
 | `modules/` | already embedded in RECIPIENT — keep |
-| `frontend/src/App.tsx` | copy from donor (custom routing); shipped gated routes (React.lazy via SA105) guaranteed only for **fresh current-theme recipients**; legacy/customized recipients must review/reconcile App.tsx |
+| `frontend/src/App.tsx` | legacy SPA donor: carry custom routing for review and port to Django routes; not emitted by a fresh current recipient |
 | `frontend/src/pages/` (custom) | copy pages only in DONOR (Home, About, etc.) |
-| `frontend/src/pages/` (scaffold) | keep RECIPIENT's (fresher; all module pages already present as dormant files per SA105) |
+| `frontend/src/pages/` (scaffold) | legacy SPA only; current module pages are Django templates, not dormant SPA files |
 | `frontend/src/components/` (custom) | copy from donor (home/, layout/, shared/, seo/, properties/) |
-| `frontend/src/components/ui/` | keep RECIPIENT's (fresh shadcn) |
-| `frontend/src/components/` (new modules) | keep RECIPIENT's (social/, forms/ — present as SA105 dormant files in fresh scaffold) |
+| `frontend/src/components/ui/` | legacy SPA recipient only: compare its shadcn components; current recipients use the kit and island components |
+| `frontend/src/components/` (new modules) | legacy SPA only; current module pages do not require dormant React components |
 | `frontend/src/assets/`, `data/`, `types/`, `stores/` | copy from donor |
 | `<pkg>/urls.py`, `views.py`, `middleware.py`, `sitemaps.py`, `context_processors.py` | copy from donor |
 | `<pkg>/settings/production.py` | copy from donor |
@@ -454,8 +460,8 @@ git checkout -b feat/add-<module>
 quickscale apply               # embeds module, regenerates wiring
 quickscale manage migrate
 
-# 2. Fresh current-theme generations ship every module surface as dormant files (SA105) — no manual copy needed. If surfaces are missing, do not assume they exist; stop and handle manually first.
-# 3. Add route in App.tsx if it's a dashboard page (not needed for public-surface pages; renderQuickScaleRoot() dispatches public-social surfaces after validateQuickScaleConfig() validates the seam)
+# 2. Confirm the installed module's Django routes and templates; add desired links to the project-owned navigation.
+# Legacy pre-v0.90 SPA projects must review their own App.tsx and seam until they adopt SPA retirement.
 
 pytest && cd frontend && pnpm test && cd ..
 git add -A && git commit -m "feat: add <module> module"
@@ -561,7 +567,7 @@ manual maintainer action, not a roadmap.md checklist item:
 [ ] quickscale update ran (for module code updates)
 [ ] quickscale apply ran (for new module additions)
 [ ] quickscale manage migrate ran
-[ ] Blog/crm/listings/forms/social dormant surfaces present (fresh current-theme generation ships them as SA105 dormant files); if any are missing, confirm/reconcile them before proceeding
+[ ] Installed module Django routes and templates work; add desired project-owned navigation links
 [ ] pytest passes; pnpm test passes
 [ ] Env vars set in Railway for any new modules
 [ ] Merged to main; Railway deployment confirmed
@@ -604,8 +610,9 @@ Local edits exist in a module directory. Stash or commit first. To contribute th
 
 ### Frontend build fails after the fresh-first file-copy steps
 
-A copied file imports something not yet present in the recipient. Read the build error message,
-find the missing import in the donor's `frontend/src/`, and copy only that file.
+A copied legacy SPA file may import a retired shell dependency: treat it as manual porting work,
+not a request to restore the old SPA in a templates-first recipient. For a genuinely needed
+project-owned asset, inspect the build error and donor, and carry only the required asset.
 
 ### `tomli_w` not installed
 

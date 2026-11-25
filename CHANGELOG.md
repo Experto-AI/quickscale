@@ -24,6 +24,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.91.0 — planned, not published — [Next maintenance release](docs/releases/release-v0.91.0.md). Consolidates post-0.90 maintenance.
+  - **Starter guidance describes the current rendering boundary.** The generated README and maintainer guides describe Django templates and declared islands, and distinguish older React migration instructions from fresh output.
   - **Client extension registration is idempotent.** The optional example uses a stable signal receiver identity so repeated registration handles a user creation once.
   - **Generated dependency floors include the release patch.** Fresh `pyproject.toml` files require `quickscale-core` and `quickscale-ui` at the generator's full release version or a later patch in the same minor series.
 

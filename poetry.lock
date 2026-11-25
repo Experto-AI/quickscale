@@ -2195,7 +2195,7 @@ url = "quickscale_modules/crm"
 [[package]]
 name = "quickscale-module-forms"
 version = "0.90.0"
-description = "QuickScale generic form-builder module with admin management and React frontend renderer"
+description = "QuickScale form builder with admin management and Django-rendered public forms"
 optional = false
 python-versions = ">=3.14,<3.15"
 groups = ["main"]
