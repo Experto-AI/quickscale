@@ -544,7 +544,7 @@ def get_railway_variables(
                     if len(parts) == 2:
                         key, value = parts
                         variables[key.strip()] = value.strip()
-            # CR-SA18.7-002: Non-empty output with zero parseable KEY=VALUE pairs
+            # Non-empty output with zero parseable KEY=VALUE pairs
             # is evidence of an unexpected output format — fail hard instead of
             # silently collapsing to {}. Truly empty output is benign.
             if not variables and result.stdout.strip():
