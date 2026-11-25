@@ -19,6 +19,7 @@ from quickscale_core.apply import (
     ApplyIntentError,
     ApplyIntentRecord,
     LedgerManager,
+    LedgerError,
     RecoveryLedger,
     ResumeCheckpoint,
     StepProgress,
@@ -888,6 +889,176 @@ class TestApplyEntryGate:
 class TestSameIntentLateConfirmation:
     """A same-intent resume still stops at the destructive/remote confirmation."""
 
+    @pytest.mark.parametrize(
+        "failure", ["before-start", "unresolved", "invalid-input", "after-start"]
+    )
+    def test_docker_failure_stops_before_advancing_past_startup(
+        self, tmp_path: Path, failure: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _config(docker_start=True)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+        )
+        StateManager(tmp_path).save(state)
+        manager = LedgerManager(tmp_path)
+        ctx = _ctx(tmp_path, config, pending=False, existing_state=state)
+        _enforce(ctx)
+        save = LedgerManager.save
+
+        def save_checkpoint(manager, record):
+            if failure == "before-start" and (
+                record.resume_checkpoint.resume_step_id == APPLY_STEPS[11].step_id
+            ):
+                raise LedgerError("injected pre-start save failure")
+            if failure == "after-start" and record.docker_evidence is not None:
+                raise LedgerError("injected evidence save failure")
+            save(manager, record)
+
+        expected_error = (
+            pytest.raises(click.Abort)
+            if failure in {"unresolved", "invalid-input"}
+            else pytest.raises(
+                click.ClickException,
+                match=(
+                    "Docker was not started"
+                    if failure == "before-start"
+                    else "Could not save Docker startup evidence"
+                ),
+            )
+        )
+        with (
+            patch.object(_steps, "_embed_modules_for_apply"),
+            patch.object(
+                _steps, "_resume_post_embed_state", return_value=(state, "abc123")
+            ),
+            patch.object(_steps, "_run_managed_artifact_steps"),
+            patch.object(_steps, "_run_env_example_sync_steps"),
+            patch.object(_steps, "_run_module_dependency_steps"),
+            patch.object(_steps, "_run_dependency_setup_step"),
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+            patch(
+                "quickscale_cli.commands._steps_docker.build_backend_compose_environment",
+                side_effect=ValueError("invalid resource prefix")
+                if failure == "invalid-input"
+                else None,
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                return_value=(
+                    None if failure == "unresolved" else Mock(config_digest="a" * 64)
+                ),
+            ) as resolve,
+            patch(
+                "quickscale_cli.commands._runtime._start_docker", return_value=True
+            ) as start,
+            patch.object(_steps, "_run_migration_step") as migrate,
+            patch.object(_steps, "_run_final_apply_steps") as suffix,
+            patch.object(LedgerManager, "save", save_checkpoint),
+            expected_error as caught,
+        ):
+            _steps._execute_apply_steps_locked(
+                ctx, force=False, no_docker=False, no_modules=False
+            )
+        assert resolve.call_count == (failure in {"unresolved", "after-start"})
+        assert start.call_count == (failure == "after-start")
+        migrate.assert_not_called()
+        suffix.assert_not_called()
+        ledger = manager.load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == APPLY_STEPS[2 if failure == "before-start" else 11].step_id
+        )
+        assert ledger.docker_evidence is None
+        assert APPLY_STEPS[11].step_id not in (ledger.step_progress or {})
+        if failure == "unresolved":
+            assert "Cannot resolve the Compose target" in capsys.readouterr().out
+        elif failure == "invalid-input":
+            assert "invalid resource prefix" in capsys.readouterr().out
+        else:
+            message = str(caught.value)
+            assert ".quickscale/apply-recovery.yml" in message
+            assert "Check that QuickScale can write" in message
+
+    def test_fresh_start_resolves_with_nested_cli_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_cli.commands import _steps_docker
+
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+
+        def resolve_model(_path, *, environment):
+            return SimpleNamespace(
+                config_digest=environment.get("PYTHONPATH", "default")
+            )
+
+        ctx = _ctx(tmp_path, _config(docker_start=True), pending=False)
+        checkpoint = Mock()
+        with (
+            patch(
+                "quickscale_cli.commands._runtime._should_check_stale_volumes",
+                return_value=False,
+            ),
+            patch(
+                "quickscale_cli.commands.apply_support._build_quickscale_env",
+                side_effect=lambda: {"PYTHONPATH": "/source-tree"},
+            ),
+            patch.object(
+                _steps_docker, "resolve_compose_identity", side_effect=resolve_model
+            ),
+            patch(
+                "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+                side_effect=resolve_model,
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._run_command", return_value=(True, "")
+            ) as child,
+        ):
+            started, preflight = _steps_docker._run_docker_startup_step(
+                ctx,
+                post_embed_state=None,
+                checkpoint_tree_id="abc123",
+                should_auto_start_docker=True,
+                verbose_docker=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+            )
+
+        assert started is True
+        assert preflight.fingerprint == "/source-tree"
+        child.assert_called_once()
+        assert child.call_args.kwargs["env"]["PYTHONPATH"] == "/source-tree"
+        checkpoint.assert_called_once()
+
+    def test_missing_docker_evidence_does_not_advance(self, tmp_path: Path) -> None:
+        from quickscale_cli.commands import _steps_docker
+
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        ctx = _ctx(tmp_path, config)
+        checkpoint = Mock()
+        with pytest.raises(click.Abort):
+            _steps_docker._run_migration_step(
+                ctx,
+                post_embed_state=None,
+                checkpoint_tree_id="abc123",
+                should_auto_start_docker=True,
+                docker_started=None,
+                should_run_local_migrations=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+            )
+        checkpoint.assert_not_called()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[12].step_id
+
     def test_resumed_run_still_prompts_and_keeps_the_bound_intent(
         self, tmp_path: Path
     ) -> None:
@@ -942,3 +1113,71 @@ class TestSameIntentLateConfirmation:
         ledger = LedgerManager(tmp_path).load()
         assert ledger is not None
         assert ledger.intent == record
+
+    @pytest.mark.parametrize(
+        ("next_step", "saved_evidence"),
+        [
+            (APPLY_STEPS[2], False),
+            (APPLY_STEPS[10], False),
+            (APPLY_STEPS[11], False),
+            (APPLY_STEPS[12], True),
+            (APPLY_STEPS[13], False),
+        ],
+    )
+    def test_unverified_docker_target_blocks_startup_migration_and_suffix(
+        self, tmp_path: Path, next_step, saved_evidence: bool
+    ) -> None:
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=next_step.step_id)
+        manager = LedgerManager(tmp_path)
+        ledger = manager.load()
+        assert ledger is not None
+        if saved_evidence:
+            ledger.docker_evidence = {"fingerprint": "digest", "environment": {}}
+            manager.save(ledger)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state)
+        migrate = Mock(return_value=True)
+        with (
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch(
+                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes"
+            ) as census,
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=EmbedModulesResult(success=True, embedded_modules=[]),
+            ),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker", migrate
+            ),
+            patch(
+                "quickscale_cli.commands._finalize._exec_step_railway_deploy"
+            ) as deploy,
+            patch(
+                "quickscale_cli.commands._finalize._finalize_apply_state"
+            ) as finalize,
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ):
+            with pytest.raises(click.ClickException, match="cannot be proven"):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+        census.assert_not_called()
+        start.assert_not_called()
+        migrate.assert_not_called()
+        deploy.assert_not_called()
+        finalize.assert_not_called()
+        assert manager.load() == ledger

@@ -252,12 +252,11 @@ def apply(
     Generates a Django project based on the configuration file,
     embeds selected modules, and optionally starts Docker services.
 
-    Apply is resumable from the first unsatisfied step when a
-    recovery checkpoint exists (.quickscale/apply-recovery.yml) and the
-    current desired configuration and invocation options match the
-    interrupted run. A changed or unidentified recovery is refused before
-    any step; --discard-recovery removes only the recovery pointer and
-    starts a fresh apply after the operator reviews the project.
+    Without Docker auto-start, apply can resume from a saved checkpoint
+    when configuration and invocation options match. A Docker-enabled
+    apply refuses to resume from a checkpoint even when those inputs match.
+    Reconcile prior effects first, then use --discard-recovery to start a
+    fresh apply; it does not roll back any effects.
     Steps 11-16 are gated behind a destructive/remote confirmation
     prompt: the operator must explicitly confirm before Docker startup,
     database migrations, Railway deploy, or state finalization proceed;

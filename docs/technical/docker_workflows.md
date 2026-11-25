@@ -284,8 +284,13 @@ reconcile it by restarting or recreating the container without a manual stop.
 lsof -i :8000
 
 # If another QuickScale project owns it, run 'quickscale down' in that project.
-# Otherwise stop the process, or set a different PORT in .env, then retry.
+# Otherwise stop the process, or set a different PORT in .env.
 ```
+
+Retry standalone `quickscale up` after fixing the conflict. If a Docker-enabled
+`quickscale apply` left a saved checkpoint, follow the
+[Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven)
+instead of retrying apply directly.
 
 ### "Compose inputs changed after the volume check"
 
@@ -296,7 +301,8 @@ model still resolves. Editing the Compose file, the project `.env`, or a file it
 includes so that the effective Compose model changes between the check and
 startup produces this refusal.
 
-**Solution**: Re-run `quickscale apply` without changing the Compose inputs. An
+**Solution**: Reconcile any prior Docker and database effects, then start a
+fresh apply as described below without changing Compose inputs during the run. An
 established project's stack re-uses its existing volumes and skips the census.
 The stale-volume cleanup releases containers from the same resolved model
 before removing the proven volumes; it never runs a name-only teardown. See
@@ -319,6 +325,15 @@ the project owns.
 
 **Solution**: Run `docker compose config` in the project directory, fix the
 reported input error, then retry `quickscale down`.
+
+### "The live Docker migration target cannot be proven"
+
+Docker-enabled `quickscale apply` refuses to resume from a saved checkpoint.
+Even a checkpoint from before startup may be stale, and a matching Compose
+configuration does not identify the live daemon, volumes or database. Inspect
+and reconcile those targets and the migration state first. Only then use
+`quickscale apply --discard-recovery` to start a fresh plan; it does not undo
+any prior effects. Standalone `quickscale up` still runs migrations.
 
 ---
 

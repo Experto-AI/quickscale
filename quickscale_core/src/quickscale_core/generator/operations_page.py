@@ -1,4 +1,4 @@
-"""The generated project's managed operations page (SA286).
+"""The generated project's managed operations page.
 
 The generated ``OPERATIONS.md`` is user-owned, so it names no module value:
 the operator-facing details an installed module owns — vendor versions,

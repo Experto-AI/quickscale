@@ -28,7 +28,8 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
-  - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state and apply recovery without changing behavior or generated output.
+  - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
+  - **CLI helper prose avoids internal ticket references.** Module management, status, disaster recovery and Railway helpers describe their behavior without internal citations.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
     `showcase_react` project reports no known vulnerabilities from `pnpm audit`.
@@ -425,6 +426,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **Docker apply refuses saved checkpoints.** `quickscale apply` with Docker enabled stops before
+    Docker startup or migrations when resuming from a saved checkpoint, and asks the operator to
+    reconcile prior effects before starting a fresh apply with `--discard-recovery`.
   - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
     selected configuration file beside its destination and publish it with one replacement, so a
     failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens

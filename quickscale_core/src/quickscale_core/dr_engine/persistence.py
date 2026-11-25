@@ -5,9 +5,8 @@ from Django-backed implementations.  Callers register concrete persistence
 implementations during bootstrap and then call the module-level getters to
 resolve artifacts, snapshots, or policy snapshots.
 
-SA89b Phase 1 expands the two-provider registry to cover all executable
-backups-model ORM lifecycle edges: artifact CRUD, snapshot CRUD, and
-policy introspection.
+The two-provider registry covers artifact CRUD, snapshot CRUD, and policy
+introspection without direct backups-model ORM access.
 """
 
 from __future__ import annotations
@@ -123,8 +122,8 @@ class PersistedBackupSnapshot(Protocol):
 class PersistedBackupPolicy(Protocol):
     """Protocol for a persisted backup policy database record.
 
-    SA89b Phase 1 structural protocol that replaces ``Any`` on the
-    ``ensure_default_policy`` return contract.  The backups module's
+    Structural protocol for the ``ensure_default_policy`` return contract.
+    The backups module's
     ``BackupPolicy`` model satisfies this protocol structurally.
     """
 
@@ -154,8 +153,7 @@ class PersistedBackupPolicy(Protocol):
 class BackupArtifactPersistence(Protocol):
     """Persistence contract for backup artifact and snapshot CRUD.
 
-    SA89b Phase 1 expands the original upload-resolution seam to cover
-    all executable ORM lifecycle edges.
+    Covers artifact and snapshot ORM lifecycle operations.
     """
 
     # --- Artifact operations ---
@@ -239,8 +237,7 @@ class BackupArtifactPersistence(Protocol):
 class BackupPolicyPersistence(Protocol):
     """Persistence contract for backup-policy configuration snapshots.
 
-    SA89b Phase 1 adds has_any_policy and ensure_default_policy for policy
-    introspection without direct ORM access.
+    Supports policy introspection without direct ORM access.
     """
 
     def load_default_policy(self) -> BackupPolicySnapshot: ...

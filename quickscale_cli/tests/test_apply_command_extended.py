@@ -3966,6 +3966,21 @@ class TestExecuteApplySteps:
     """Tests for _execute_apply_steps module-selection matrix."""
 
     @pytest.fixture(autouse=True)
+    def _isolate_project(self, tmp_path: Path) -> None:
+        """Keep fresh step tests clear of recovery files from other runs."""
+        self.project_path = tmp_path / "myapp"
+
+    @pytest.fixture
+    def compose_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> str:
+        """Stub Compose resolution in tests that mock startup and migration."""
+        digest = "a" * 64
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+            Mock(return_value=Mock(config_digest=digest)),
+        )
+        return digest
+
+    @pytest.fixture(autouse=True)
     def _stub_post_embed_manifest_load(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Downstream step tests use mocked embeds, so bypass disk manifest I/O."""
         monkeypatch.setattr(
@@ -4034,7 +4049,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4091,7 +4106,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth", "blog"]
@@ -4165,7 +4180,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth", "blog"]
@@ -4238,7 +4253,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4297,7 +4312,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -4369,7 +4384,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4445,7 +4460,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4517,7 +4532,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["backups"]
@@ -4592,6 +4607,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
         modules,
+        compose_fingerprint,
     ):
         """Docker startup flow should be identical for none/some/all module sets."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4607,7 +4623,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4638,8 +4654,16 @@ class TestExecuteApplySteps:
             ctx.qs_config,
         )
         mock_run_post.assert_called_once_with(ctx.output_path)
-        mock_start_docker.assert_called_once_with(ctx.output_path, True, False)
-        mock_run_migrations_in_docker.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+        )
+        mock_run_migrations_in_docker.assert_called_once_with(
+            ctx.output_path, **mock_start_docker.call_args.kwargs
+        )
         mock_display_next_steps.assert_called_once_with(
             ctx.output_path,
             ctx.qs_config,
@@ -4687,7 +4711,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4754,7 +4778,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4818,6 +4842,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
         mock_handle_delta,
+        monkeypatch,
     ):
         """Existing-project local migration failures must take the recovery-gated abort path."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4836,19 +4861,19 @@ class TestExecuteApplySteps:
         mock_run_migrations.return_value = False
 
         ctx = Mock()
-        ctx.existing_state = QuickScaleState(
-            version="1",
-            project=ProjectState(
-                slug="myapp",
-                package="myapp",
-                theme="showcase_react",
-                created_at="2025-01-01T00:00:00",
-                last_applied="2025-01-01T00:00:00",
-            ),
-            modules={},
-        )
         ctx.had_existing_state = True
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
+        _init_apply_git_repo(ctx.output_path)
+        (ctx.output_path / ".git" / "info" / "exclude").write_text(
+            "/.quickscale/state.lock\n"
+        )
+        ctx.existing_state = StateManager(ctx.output_path).load()
+        assert ctx.existing_state is not None
+        # The minimal Git fixture has no generated contract targets.
+        monkeypatch.setattr(
+            "quickscale_cli.commands._context._enforce_post_write_adoption",
+            Mock(),
+        )
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4906,6 +4931,7 @@ class TestExecuteApplySteps:
         mock_run_migrations,
         mock_save_state,
         mock_display_next_steps,
+        compose_fingerprint,
     ):
         """If Docker startup fails, apply aborts without local migration fallback."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4920,7 +4946,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4944,6 +4970,13 @@ class TestExecuteApplySteps:
                 )
 
         mock_run_post.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+        )
         mock_run_migrations_in_docker.assert_not_called()
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
@@ -4980,6 +5013,7 @@ class TestExecuteApplySteps:
         mock_run_migrations,
         mock_save_state,
         mock_display_next_steps,
+        compose_fingerprint,
     ):
         """If Docker migrations fail, apply aborts and does not continue."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4995,7 +5029,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5019,7 +5053,16 @@ class TestExecuteApplySteps:
                 )
 
         mock_run_post.assert_called_once_with(ctx.output_path)
-        mock_run_migrations_in_docker.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+        )
+        mock_run_migrations_in_docker.assert_called_once_with(
+            ctx.output_path, **mock_start_docker.call_args.kwargs
+        )
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
         mock_save_recovery.assert_called_once()
@@ -5076,7 +5119,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5193,7 +5236,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5276,7 +5319,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5693,7 +5736,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5765,7 +5808,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -9372,11 +9415,11 @@ class TestApplyFailureSummaryParity:
         )
         assert captured.err == ""
 
-    def test_non_auth_docker_startup(self, capsys):
+    def test_non_auth_docker_startup(self, capsys, tmp_path):
         """Non-auth (L2872-L2877) abort Path A: docker startup failed."""
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9437,6 +9480,10 @@ class TestApplyFailureSummaryParity:
             patch(
                 "quickscale_cli.commands._runtime._run_post_generation_steps",
                 return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64),
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9474,11 +9521,11 @@ class TestApplyFailureSummaryParity:
         )
         assert captured.err == ""
 
-    def test_non_auth_database_migrations(self, capsys):
+    def test_non_auth_database_migrations(self, capsys, tmp_path):
         """Non-auth (L2884-L2889) abort Path A: database migrations inside Docker."""
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9541,6 +9588,10 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
+                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64),
+            ),
+            patch(
                 "quickscale_cli.commands._runtime._start_docker",
                 return_value=True,
             ),
@@ -9572,8 +9623,8 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "database migrations",
-            "Migrations failed inside Docker backend container. "
-            "Run 'quickscale logs backend' for details.",
+            "Migrations failed or Compose evidence changed. Reconcile prior effects "
+            "first. --discard-recovery starts a fresh apply; it undoes nothing.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: database migrations"

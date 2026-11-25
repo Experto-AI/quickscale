@@ -294,12 +294,16 @@ class RecoveryLedger:
             Absent in pre-SA347 ledgers; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
+        docker_evidence: Optional Compose digest and bounded interpolation
+            metadata recorded at startup. Diagnostic only; neither field
+            identifies a live Docker daemon, volume or database.
     """
 
     git_index_checkpoint: str
     resume_checkpoint: ResumeCheckpoint | None = field(default=None)
     step_progress: dict[str, StepProgress] | None = field(default=None)
     intent: ApplyIntentRecord | None = field(default=None)
+    docker_evidence: dict[str, Any] | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -310,6 +314,9 @@ class RecoveryLedger:
 
         if self.intent is not None:
             data["intent"] = self.intent.to_dict()
+
+        if self.docker_evidence is not None:
+            data["docker_evidence"] = self.docker_evidence
 
         if self.step_progress:
             data["step_progress"] = [
@@ -503,10 +510,26 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
             f"got {raw_gic!r}"
         )
 
+    evidence = raw.get("docker_evidence")
+    if evidence is not None:
+        if (
+            not isinstance(evidence, dict)
+            or set(evidence) != {"fingerprint", "environment"}
+            or not isinstance(evidence["fingerprint"], str)
+            or not evidence["fingerprint"]
+            or not isinstance(evidence["environment"], dict)
+            or not all(
+                isinstance(key, str) and isinstance(value, str)
+                for key, value in evidence["environment"].items()
+            )
+        ):
+            raise LedgerError("Invalid Docker recovery evidence")
+
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,
         step_progress=step_progress,
         intent=intent,
+        docker_evidence=evidence,
         git_index_checkpoint=raw_gic,
     )
 

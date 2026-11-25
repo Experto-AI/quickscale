@@ -1,4 +1,4 @@
-"""SA94 read-only theme validation preflight.
+"""Read-only theme validation preflight.
 
 Independently parses and validates the ``theme`` field in the present
 desired and applied-state sources before any operational mutation.
