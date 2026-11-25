@@ -1,10 +1,10 @@
-"""Update journal for the module-set transaction (SA319 (b)).
+"""Update journal for the module-set transaction.
 
 ``quickscale update`` records the module set it is about to pull in
 ``.quickscale/update-journal.yml`` before the first subtree pull.  The journal
 is recovery intent only — it names the pre-update commit and each module's
 target commit, never applied state.  ``.quickscale/state.yml`` stays the sole
-applied-state owner (SA317).  It also records content digests of the tracking
+applied-state owner.  It also records content digests of the tracking
 files the transaction itself writes, so a resume can prove that a changed path
 is the transaction's recorded output rather than operator work.
 

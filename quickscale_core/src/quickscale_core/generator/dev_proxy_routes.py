@@ -1,4 +1,4 @@
-"""Render the managed Vite dev-proxy route list for a generated project (SA487).
+"""Render the managed Vite dev-proxy route list for a generated project.
 
 The Vite dev server forwards Django-owned prefixes so a module page works
 under ``pnpm dev``.  A module's mount is declared once in its manifest

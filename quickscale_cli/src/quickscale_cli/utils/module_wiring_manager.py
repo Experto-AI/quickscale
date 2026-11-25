@@ -271,7 +271,7 @@ def _build_wiring_specs(
     module_options: Mapping[str, Mapping[str, Any]],
     package_name: str,
 ) -> tuple[dict[str, ModuleWiringSpec] | None, str | None]:
-    # SA117: pre-check manifest version compatibility for registered modules
+    # Pre-check manifest version compatibility for registered modules
     # in deterministic sorted order.  A dedicated mismatch surfaces before
     # any ManifestError from the spec builder.  Modules without a registered
     # adapter are skipped (the spec builder handles them with the existing
@@ -303,7 +303,7 @@ def _build_wiring_specs(
 
 
 def _write_ci_environment(project_path: Path, entries: Mapping[str, str]) -> None:
-    """Write the managed CI environment file (SA286).
+    """Write the managed CI environment file.
 
     The file carries each installed module's declared non-live CI
     placeholders under the resolved variable names; the generated workflow
@@ -333,7 +333,7 @@ def _seed_local_environment(project_path: Path, entries: Mapping[str, str]) -> N
 
 
 def _write_operations_page(project_path: Path, content: str) -> None:
-    """Write the managed operations page (SA286).
+    """Write the managed operations page.
 
     The page carries each installed module's declared operations text under
     its own section; the user-owned ``OPERATIONS.md`` links it once, so a
@@ -347,7 +347,7 @@ def _write_operations_page(project_path: Path, content: str) -> None:
 
 
 def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None:
-    """Write the managed Tailwind 4 ``@source`` list (SA365).
+    """Write the managed Tailwind 4 ``@source`` list.
 
     The list names the project's ``templates/``, every embedded
     ``modules/<name>/`` folder, and ``src/islands/`` so Tailwind emits a
@@ -365,7 +365,7 @@ def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None
 
 
 def _write_island_files(project_path: Path, module_names: list[str]) -> None:
-    """Write the managed island registry and its Vite entry shims (SA391).
+    """Write the managed island registry and its Vite entry shims.
 
     The registry and one shim per declared island render from the embedded
     modules' manifests. Apply, embed, update, and remove regenerate them
@@ -376,7 +376,7 @@ def _write_island_files(project_path: Path, module_names: list[str]) -> None:
 
 
 def _write_dev_proxy_routes(project_path: Path, module_names: list[str]) -> None:
-    """Write the managed Vite dev-proxy route list (SA487).
+    """Write the managed Vite dev-proxy route list.
 
     The list names each installed module's manifest-declared URL mount, so the
     Vite dev server forwards a module page with no hand-written proxy entry.
@@ -392,7 +392,7 @@ def _write_dev_proxy_routes(project_path: Path, module_names: list[str]) -> None
 
 
 def _write_kit_styles(project_path: Path) -> None:
-    """Write the managed QuickScale UI kit stylesheet (SA367).
+    """Write the managed QuickScale UI kit stylesheet.
 
     The file carries the kit's component classes, stamped with the QuickScale
     version that rendered it.  Apply, embed, update, and remove all regenerate
@@ -524,7 +524,7 @@ def regenerate_managed_wiring(
     assert module_options is not None  # noqa: S101 - internal invariant guaranteed by the caller
 
     if not selected_modules:
-        # SA127: empty module selection requires no base path, manifests, or
+        # Empty module selection requires no base path, manifests, or
         # adapter refresh. Write empty managed wiring and return success.
         return _write_wiring_files(
             project_path,
@@ -554,7 +554,7 @@ def regenerate_managed_wiring(
         requirement_error = _missing_required_modules(selected_modules)
         if requirement_error is not None:
             return False, requirement_error
-        # SA286: the managed CI environment file and operations page render
+        # The managed CI environment file and operations page render
         # from the same installed-module manifests the wiring specs resolved,
         # with the project's configured options, so a renamed *_env_var
         # reaches CI and the operations page without editing a user-owned

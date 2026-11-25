@@ -2,9 +2,9 @@
 
 Implements `quickscale check`: module URL prefixes must not overlap (Module
 Conventions rule 41); two installed modules must not declare the same island
-tag and every declared island entry must resolve inside its module (SA391);
+tag and every declared island entry must resolve inside its module;
 and the managed kit stylesheet's stamp must name the ``quickscale-ui``
-version installed in the project's environment (SA389, SA425).
+version installed in the project's environment.
 
 The implementation lives in the private sibling module ``_check_context``;
 this module owns the public command surface and resolves collaborators

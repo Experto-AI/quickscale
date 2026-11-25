@@ -11,10 +11,16 @@ from collections.abc import Callable
 from typing import Any
 
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
+from quickscale_cli.utils._compose_identity import (
+    DOCKER_RECOVERY_GUIDANCE,
+    resolve_compose_identity,
+)
+from quickscale_cli.utils.docker_utils import build_backend_compose_environment
 
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._runtime as _runtime
+import quickscale_cli.commands.apply_support as _apply_support
 
 
 def _run_docker_startup_step(
@@ -54,20 +60,42 @@ def _run_docker_startup_step(
                             "history."
                         ),
                     )
-            if preflight.fingerprint is not None:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
-                    compose_fingerprint=preflight.fingerprint,
-                    compose_environment=preflight.environment,
+            if preflight.fingerprint is None:
+                resolution_failure = (
+                    "Cannot resolve the Compose target. Fix Docker configuration first."
                 )
-            else:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
+                try:
+                    environment = build_backend_compose_environment(
+                        ctx.output_path,
+                        base_environment=_apply_support._build_quickscale_env(),
+                    )
+                    _runtime._mark_generated_prefix(environment)
+                    identity = resolve_compose_identity(
+                        ctx.output_path, environment=environment
+                    )
+                except ValueError as error:
+                    resolution_failure = (
+                        f"Could not build this project's Docker identity: {error}"
+                    )
+                    identity = None
+                if identity is None:
+                    _finalize._abort_after_post_embed_failure(
+                        ctx,
+                        checkpoint_tree_id=checkpoint_tree_id,
+                        failed_step=_FAILED_STEP["docker startup"],
+                        reason=f"{resolution_failure} {DOCKER_RECOVERY_GUIDANCE}",
+                    )
+                    raise RuntimeError("Docker startup refusal returned unexpectedly")
+                preflight = _runtime.StaleVolumePreflight(
+                    True, identity, identity.config_digest, environment
                 )
+            docker_started = _runtime._start_docker(
+                ctx.output_path,
+                ctx.qs_config.docker.build,
+                verbose_docker,
+                compose_fingerprint=preflight.fingerprint,
+                compose_environment=preflight.environment,
+            )
             if not docker_started:
                 _finalize._abort_after_post_embed_failure(
                     ctx,
@@ -75,7 +103,18 @@ def _run_docker_startup_step(
                     failed_step=_FAILED_STEP["docker startup"],
                     reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
                 )
-        checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
+        if should_auto_start_docker and preflight.fingerprint is not None:
+            environment = {}
+            _runtime._carry_census_environment(environment, preflight.environment or {})
+            checkpoint_step(
+                _apply.APPLY_STEPS[11],
+                docker_evidence={
+                    "fingerprint": preflight.fingerprint,
+                    "environment": environment,
+                },
+            )
+        else:
+            checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
     return docker_started, preflight
 
 
@@ -93,6 +132,14 @@ def _run_migration_step(
 ) -> None:
     """Run step 13: database migrations in Docker or locally."""
     if should_run(13):
+        if should_auto_start_docker and docker_started is None:
+            _finalize._abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step=_FAILED_STEP["database migrations"],
+                reason=f"The live Docker target is unproved. {DOCKER_RECOVERY_GUIDANCE}",
+            )
+            raise RuntimeError("Migration refusal returned unexpectedly")
         if should_auto_start_docker and docker_started:
             run_kwargs: dict[str, Any] = {}
             if (
@@ -108,7 +155,7 @@ def _run_migration_step(
                     ctx,
                     checkpoint_tree_id=checkpoint_tree_id,
                     failed_step=_FAILED_STEP["database migrations"],
-                    reason="Migrations failed inside Docker backend container. Run 'quickscale logs backend' for details.",
+                    reason=f"Migrations failed or Compose evidence changed. {DOCKER_RECOVERY_GUIDANCE}",
                 )
         elif should_run_local_migrations:
             if not _runtime._run_local_migrations(ctx.output_path):

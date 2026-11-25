@@ -207,7 +207,7 @@ def _regenerate_and_record_managed_wiring(
     a half-written settings file or a wiring/state mismatch.
 
     The managed-file hash records are refreshed in the caller's in-memory
-    *state* and saved by the set's single ``state.yml`` write (SA319 (b)), so
+    *state* and saved by the set's single ``state.yml`` write, so
     ``quickscale status`` does not report QuickScale's own regeneration as
     drift.
     """
@@ -299,7 +299,7 @@ def _record_managed_wiring_hashes(
     """Record the regenerated wiring's hashes in the caller's state object.
 
     The caller loads state once for the whole module set and saves it once
-    (SA319 (b)); this helper only refreshes the hash records in memory.
+    for the set; this helper only refreshes the hash records in memory.
     """
     _project_state_hashes.record_managed_file_hashes(
         state.managed_files,
@@ -378,7 +378,7 @@ def _commit_module_update_set(
     *,
     transaction_id: str | None = None,
 ) -> None:
-    """Commit the whole updated module set once (SA319 (b)).
+    """Commit the whole updated module set once.
 
     ``git subtree pull`` creates its own transport commit per module; this
     single commit carries the set's metadata: every pulled module prefix, the

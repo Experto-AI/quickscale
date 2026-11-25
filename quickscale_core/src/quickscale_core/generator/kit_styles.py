@@ -1,6 +1,6 @@
 """Render the managed QuickScale UI kit stylesheet for a generated project.
 
-SA367: ``frontend/src/quickscaleUi.css`` carries the kit's component classes
+``frontend/src/quickscaleUi.css`` carries the kit's component classes
 into the generated project.  The stylesheet itself is owned by the
 ``quickscale_ui`` package; its body is bundled with ``quickscale_core`` as
 package data because generation and ``quickscale apply``/``update`` run from an
@@ -10,8 +10,8 @@ refreshes it.
 
 The emitted file is managed: a local edit is managed-file drift, and the stamp
 on its first line names the ``quickscale_ui`` version that rendered it (the kit
-ships in lockstep with the other QuickScale packages).  SA389 makes that stamp
-a checked contract: ``quickscale check`` parses it and fails when it differs
+ships in lockstep with the other QuickScale packages).  The stamp is a checked
+contract: ``quickscale check`` parses it and fails when it differs
 from the installed ``quickscale-ui`` distribution.
 """
 

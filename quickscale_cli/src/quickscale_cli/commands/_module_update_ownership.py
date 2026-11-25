@@ -1,4 +1,4 @@
-"""Content-ownership checks for a resumed module update (SA411).
+"""Content-ownership checks for a resumed module update.
 
 A resume restores tracking files and, for modules that did not reach their
 recorded target, module trees from the pre-update baseline.  This module owns

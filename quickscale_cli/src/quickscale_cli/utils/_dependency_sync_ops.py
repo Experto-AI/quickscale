@@ -85,7 +85,7 @@ def _merge_preferred_dependency(
 
     Cross-module conflict resolution using ``_prefer_dependency_value``
     ensures the highest compatible version floor wins regardless of module
-    iteration order (SA9.1-REV-004).
+    iteration order.
     """
     if dependency_name in pending:
         pending[dependency_name] = _dependency_write._prefer_dependency_value(
@@ -124,7 +124,7 @@ def _apply_pending_dependency_updates(
     """Write repin-mode updates, skipping entries already at the target value.
 
     Entries whose cross-module maximum already matches the current project
-    value are filtered out to avoid unnecessary rewrites (SA9.1-REV-004).
+    value are filtered out to avoid unnecessary rewrites.
     """
     if not pending_package_updates:
         return dict(pending_package_updates)
@@ -291,7 +291,7 @@ def sync_project_module_dependencies(
     In repin mode (``repin_existing=True``), existing project dependency
     entries are compared against the declared package spec, and any
     that differ are replaced inline.  This is used by the update path to
-    repin pre-SA9.1 path-style or out-of-range entries to the correct
+    repin older path-style or out-of-range entries to the correct
     compatible version range.  An existing path to a wheel already on disk is
     left unchanged: it is a committed local artifact, not a stale monorepo
     path.
@@ -414,7 +414,7 @@ def sync_project_module_dependencies(
 
     # Apply updates to existing entries (repin mode) before appending new ones.
     # Entries whose cross-module maximum already matches the current project
-    # value are filtered out to avoid unnecessary rewrites (SA9.1-REV-004).
+    # value are filtered out to avoid unnecessary rewrites.
     pending_package_updates = _apply_pending_dependency_updates(
         pyproject_path,
         project_dependencies,

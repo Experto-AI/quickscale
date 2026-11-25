@@ -290,7 +290,7 @@ def embed_module(
 
         os.chdir(project_path)
 
-        # CR-SA94-REV-A-003: Run read-only theme preflight before any
+        # Run read-only theme preflight before any
         # git, remote, auth, subtree, filesystem, or state mutation.
         # This rejects retired-theme / malformed-source projects before
         # any probe or mutation occurs.  The shared
@@ -489,11 +489,11 @@ def _sync_module_dependencies(
 
     Accepts a dict of ``{module_name: options_or_none}`` so that shared
     dependencies across multiple installed modules are resolved to the
-    highest compatible version floor during repinning (SA9.1-REV-004).
+    highest compatible version floor during repinning.
 
     Uses repin mode so that existing path-style or out-of-range entries
-    from pre-SA9.1 applies are corrected to the bounded range from the
-    updated module manifest (REV-001).
+    from older applies are corrected to the bounded range from the
+    updated module manifest.
     """
     click.echo("\n📦 Syncing dependency entries...")
 

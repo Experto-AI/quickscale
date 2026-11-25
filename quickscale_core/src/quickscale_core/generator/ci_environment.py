@@ -1,4 +1,4 @@
-"""The generated project's managed CI environment file (SA286).
+"""The generated project's managed CI environment file.
 
 The generated ``.github/workflows/ci.yml`` is user-owned, so it names no
 module value: the non-live credentials an enabled module's startup check

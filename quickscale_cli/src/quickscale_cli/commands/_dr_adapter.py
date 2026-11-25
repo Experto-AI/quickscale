@@ -64,7 +64,7 @@ def _call_adapter(
 
     The JSON payload is piped through stdin (``docker exec -i``) instead
     of passing ``--args-json`` on the command line, keeping secret values
-    off process argv (SA31).
+    off process argv.
     """
     args_json = json.dumps(kwargs, default=str)
     try:

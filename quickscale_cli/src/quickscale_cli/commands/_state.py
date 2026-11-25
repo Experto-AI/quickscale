@@ -547,6 +547,9 @@ def _save_apply_recovery_state(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
             intent=(existing_ledger.intent if existing_ledger is not None else None),
+            docker_evidence=(
+                existing_ledger.docker_evidence if existing_ledger is not None else None
+            ),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)
@@ -596,6 +599,9 @@ def _mark_apply_in_progress(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
             intent=(existing_ledger.intent if existing_ledger is not None else None),
+            docker_evidence=(
+                existing_ledger.docker_evidence if existing_ledger is not None else None
+            ),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)

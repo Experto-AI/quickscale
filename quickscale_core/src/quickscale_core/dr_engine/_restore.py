@@ -1134,7 +1134,7 @@ def _execute_restore_for_resolved_source(
         else:
             # The advisory lock follows the project's serving database, not the
             # privileged restore role: the org purge takes the same lock from its
-            # default connection, and SA407 allows the privileged URL to use a
+            # default connection, and the privileged URL may use a
             # documented host alias for that same database.  The already-resolved
             # guarded connection carries the lock on one direct session.
             try:
@@ -1428,7 +1428,7 @@ def _persist_restore_artifact_metadata(
     failure raises; it is never reported as a warning on an otherwise
     successful restore.
 
-    SA89b Phase 1: delegates to the persistence provider.
+    Delegates to the persistence provider.
     """
     return _persistence.update_artifact_after_restore(
         artifact,
@@ -1464,7 +1464,7 @@ def restore_admin_uploaded_backup(
             size_bytes=staged_upload.size_bytes,
         )
 
-        # CR-SA38-001: stale-aware RESTORING guard — parity with
+        # Stale-aware RESTORING guard — parity with
         # prepare_admin_uploaded_restore_artifact (services.py) so the
         # uploaded-file dry-run path applies the same eligibility guard
         # and recovery guidance as the recorded-artifact branch.

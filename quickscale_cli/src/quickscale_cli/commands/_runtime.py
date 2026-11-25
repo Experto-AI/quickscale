@@ -36,6 +36,7 @@ import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
 import quickscale_cli.utils.docker_utils as _docker_utils
+from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands.interaction as _interaction
@@ -173,8 +174,7 @@ def _run_migrations_in_docker_impl(
                 err=True,
             )
             click.echo(
-                "💡 Re-run 'quickscale apply' so the volume census and the "
-                "migration use the same Compose model.",
+                DOCKER_RECOVERY_GUIDANCE,
                 err=True,
             )
             return False
@@ -243,11 +243,8 @@ def _run_local_migrations(project_path: Path) -> bool:
 def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
     """Return whether this apply is provisioning a project's database anew.
 
-    ``had_existing_state`` is True only when an authoritative
-    ``.quickscale/state.yml`` was loaded, so it stays False for a resumed
-    apply — which carries a recovery ledger in ``existing_state`` but is
-    still a first-time provision, and is exactly the case that must not
-    silently adopt an unrelated project's volumes.
+    Docker checkpoint recovery is refused before reaching this check; the
+    applied snapshot alone cannot prove ownership after an interruption.
     """
     return not ctx.had_existing_state
 
@@ -312,8 +309,7 @@ def _preflight_stale_docker_volumes(
             )
             click.echo(
                 "💡 Run 'docker compose config' in the project directory, fix "
-                "the reported error, then re-run 'quickscale apply'.  Docker "
-                "startup is refused until the volume namespace can be checked.",
+                f"the reported error. {DOCKER_RECOVERY_GUIDANCE}",
                 err=True,
             )
             return StaleVolumePreflight(False)
@@ -331,9 +327,7 @@ def _preflight_stale_docker_volumes(
             err=True,
         )
         click.echo(
-            "💡 Make sure Docker is running, then re-run 'quickscale apply'. "
-            "Docker startup is refused until the volume namespace can be "
-            "checked.",
+            f"💡 Make sure Docker is running. {DOCKER_RECOVERY_GUIDANCE}",
             err=True,
         )
         return StaleVolumePreflight(False)
@@ -373,7 +367,7 @@ def _preflight_stale_docker_volumes(
         click.echo(
             "💡 Keep Docker available and run 'quickscale down --volumes'; it\n"
             "   removes only volumes whose Compose project, logical key and\n"
-            "   physical name are proven, then re-run 'quickscale apply'."
+            f"   physical name are proven. {DOCKER_RECOVERY_GUIDANCE}"
         )
         return StaleVolumePreflight(False)
 
@@ -388,8 +382,7 @@ def _preflight_stale_docker_volumes(
             err=True,
         )
         click.echo(
-            "💡 Re-run 'quickscale apply' so removal and startup use the same "
-            "Compose model.",
+            DOCKER_RECOVERY_GUIDANCE,
             err=True,
         )
         return StaleVolumePreflight(False)
@@ -469,8 +462,7 @@ def _start_docker_impl(
                 err=True,
             )
             click.echo(
-                "💡 Re-run 'quickscale apply' so the stale volumes and the "
-                "started stack are checked against the same Compose model.",
+                DOCKER_RECOVERY_GUIDANCE,
                 err=True,
             )
             return False

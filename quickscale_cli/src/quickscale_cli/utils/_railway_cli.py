@@ -410,7 +410,7 @@ def set_railway_variable(
     skip_deploy: bool = False,
 ) -> bool:
     """
-    Set Railway environment variable via stdin (SA31).
+    Set Railway environment variable via stdin.
 
     The value is piped through stdin (``railway variable set KEY --stdin``)
     rather than passed on the command line, avoiding secret exposure in
@@ -453,8 +453,8 @@ def set_railway_variables_batch(
     (confirmed 2026-07-05).  Each variable is set individually through
     ``railway variable set KEY --stdin``, which keeps the value off
     process argv.      ``--skip-deploys`` is forced on **all** writes so
-    that an auto-deploy is never triggered after a partial failure
-    (CR-SA31-001).  Callers are responsible for triggering a deploy
+    that an auto-deploy is never triggered after a partial failure.
+    Callers are responsible for triggering a deploy
     after confirming 100% success.
 
     Args:

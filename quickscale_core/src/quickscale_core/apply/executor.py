@@ -213,6 +213,7 @@ class ApplyExecutor:
         detail: str | None = None,
         next_step: ApplyStep | None = None,
         checkpoint_tree_id: str | None = None,
+        docker_evidence: dict | None = None,
     ) -> RecoveryLedger:
         """Write a checkpoint for a completed step.
 
@@ -285,6 +286,9 @@ class ApplyExecutor:
             resume_checkpoint=new_checkpoint,
             step_progress=merged_progress,
             intent=existing.intent if existing is not None else None,
+            docker_evidence=docker_evidence
+            if docker_evidence is not None
+            else (existing.docker_evidence if existing is not None else None),
             git_index_checkpoint=gic,
         )
 

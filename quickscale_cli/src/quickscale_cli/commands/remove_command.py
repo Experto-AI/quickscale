@@ -662,7 +662,7 @@ def remove(
     # refuse before the prompt so a removal never races that recovery.
     _refuse_pending_update_journal(project_path)
 
-    # CR-SA94-REV-A-003: Run read-only theme preflight before any
+    # Run read-only theme preflight before any
     # state loading, filesystem probe, or mutation.  The shared
     # regenerate_managed_wiring guard also runs preflight internally.
     try:

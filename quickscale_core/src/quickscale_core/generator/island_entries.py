@@ -1,4 +1,4 @@
-"""Render the managed island registry and Vite entry shims (SA391).
+"""Render the managed island registry and Vite entry shims.
 
 A module declares its custom-element islands in ``module.yml``.  The manifest
 is the one source for the declaration, but an island entry lives outside the
