@@ -370,7 +370,7 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
 def _load_settings_facade_contract(settings_path: Path) -> dict[str, set[str]]:
     """Confirm effective production settings call the versioned runtime facade.
 
-    SA206 moved the launcher one-shot command contract into
+    The launcher one-shot command contract lives in
     ``quickscale_core.runtime.settings``.  Donor settings that still carry an
     inline copy of the contract are refused before any mutation; the allowlists
     the launchers are checked against come from the facade itself, so the

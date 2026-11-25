@@ -252,11 +252,10 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST5 | Remove ticket IDs from package source, next: CLI context and devtools prose | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 2 | QST5, QST6, QST7, QST8, SA397 | Optional |
+| QST9 | Enforce ticket-ID placement across the tree | 2 | QST6, QST7, QST8, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -275,23 +274,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
-Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
+Track 2: — ► QST6 → QST8 ► SA548 → SA562 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2), SA511b (Track 3)
+Next ready work: SA511b (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (21 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 2 | QST6 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | yes: no open dependency | yes: see the isolated Docker/DB acceptance below | CLI and Core task tiers plus isolated Docker/DB verification | after review, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
@@ -735,12 +734,7 @@ use the `QST` prefix; `SA` tickets keep theirs until they close. QST4–QST8 pre
 and update references required by file renames. Skip files another active delivery is changing, checking each track against its
 integration branch and inspecting its working tree. QST9 sweeps the skipped files.
 
-- [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
-  Before publication. **Scope and acceptance** Remove internal citations from comments and docstrings only; scan each slice's files case-insensitively and preserve behavior, immutable identities and emitted bytes. **Dependencies** —. QST9 waits for all slices below. **Gate** Task tier: owning core or CLI unit lane (CLI also covers devtools).
-  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; (f) core generator prose complete; (g) core state/apply prose complete; (h) core managed-output prose and helpers complete; (i) core recovery persistence complete; (j) core restore and generator prose complete; (k) CLI module and command helpers complete; next (l). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
-  **Files** (l) CLI contract/application context and devtools prose: CLI `commands/{contract_vintage,_contract_vintage_support,_steps_lock,apply_command,_context}.py`; devtools `handoff_prompt.py`, `website_migration/{source_versions,classification,design_layer,settings_facade,project_apps,compatibility}.py`.
-  **Slices** The ordered queue starts with (l) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
-  QST9 owns skipped lifecycle files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/{_state,_steps,_apply_intent}.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`. Emitted template and renderer text stays unchanged until N11.
+- [x] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
 
 - [ ] **QST6 — Remove ticket IDs from tests. Tier 2-fast, Track 2.**
   **Scope** About 515 references in test code; rename `quickscale_cli/tests/test_sa94_theme_preflight.py`,
@@ -773,9 +767,12 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   `roadmap_tool.py check-ids` using the path and identity exceptions in Rules. Detect standalone
   IDs and IDs in names with underscore or hyphen separators, case-insensitively. Keep the
   self-test examples and immutable ID exceptions scoped to their explicit locations and values. Until N11 lands, also allow SA487 in emitted text in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py` and in `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/vite.config.ts`, SA391 in emitted text in `quickscale_core/src/quickscale_core/generator/island_entries.py`, SA377 in `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/public-pages.spec.ts`, and SA29 in `quickscale_core/src/quickscale_core/generator/templates/README.md.j2`. **Files** `scripts/roadmap_tool.py`,
-  `scripts/test_roadmap_tool.py`, the skipped files. **Acceptance** The check passes on the tree and rejects an added
+  `scripts/test_roadmap_tool.py`, the skipped files. The QST5-skipped lifecycle files are
+  `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/{_state,_steps,_apply_intent}.py`,
+  `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`;
+  emitted template and renderer text stays unchanged until N11. **Acceptance** The check passes on the tree and rejects an added
   uppercase, lowercase, or underscore-embedded ID. Accept a preserved adoption identity and
-  reject the same spelling in unrelated prose. **Dependencies** QST5 (all slices), QST6, QST7, QST8, SA397. **Gate** Task tier.
+  reject the same spelling in unrelated prose. **Dependencies** QST6, QST7, QST8, SA397. **Gate** Task tier.
    **Compatibility identities** (line numbers are lookup anchors, not allowlist keys): `qs-sa117b-` stays in `quickscale_cli/src/quickscale_cli/utils/_compose_identity.py:33` and `scripts/verify_public_module_apply.py:81–82` so cleanup still recognizes previously created verification resources.
    Keep `# F-EXCEPTION: F12.2` in `quickscale_core/src/quickscale_core/project_state_manager.py`, in `_read_through_import_legacy` and `materialize_authoritative_state`: the fail-hard policy requires these labels while the legacy state consolidation exception applies.
    Keep `# F-EXCEPTION: F12.2` in `quickscale_cli/src/quickscale_cli/commands/remove_command.py`, in `_load_legacy_tracking` and `_record_mutation_snapshots`: the fail-hard policy requires both labels for legacy tracking reads and rollback snapshots.
