@@ -292,7 +292,7 @@ Next ready work: QST6 (Track 2)
 | 1 | SA579 | in progress in `quickscale-wt-track1` (22 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST6 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note `a0017a3fa` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: resume note 97d1995f6 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -1020,17 +1020,23 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
   directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Checkpoint `223b9df65` on `wt-track4`, not merged, green: lint, typecheck and 451
-  focused website-migration tests. The promotion journal, ownership markers, admission lock,
-  descriptor-bound cleanup, prepared/published phases and report-path reservation are in place.
-  **Closure criteria** Keep the retained marker through a failed or interrupted restore and remove
-  it only after the restore rename and verified recipient identity; bind stage deletion to the
-  journal-verified staged project and refuse unexpected stage contents before clearing the journal;
-  require ownership proof for a markerless retained directory and never restore an empty
-  replacement; reject report destinations at or beneath a reserved journal or marker file path
-  before creating parents; then pass independent review and the task-tier gate.
-  **Resume** Read `git log -1 223b9df65` first. The next delivery reviews `35b55a3d5..HEAD` as one
-  delta, checkpoint included.
+  **Progress** Checkpoint `97d1995f6` on `wt-track4`, not merged, green: lint, typecheck and 484
+  focused website-migration tests plus one case-insensitive-volume control skipped on this Linux
+  host. The promotion journal (schema 2, token), marker-before-rename retention, token-named
+  staged quarantine, pre-rename emptiness/size checks, journal-backed marker-only admission,
+  descriptor-bound cleanup, report reservation at admission and publication (including late and
+  case aliases) and the macOS rename are in place.
+  **Closure criteria** Re-review `35b55a3d5..HEAD` (checkpoint included) with the post-round-4
+  fixes and leave no blocking finding open; verify the case-insensitive reserved-name rejection at
+  admission and publication on a verified case-insensitive volume with the marker absent, creating
+  neither spelling; pass the task-tier gate (`make test-unit -- --cli`, plus `make check QUIET=1`
+  for the repository gates); then close SA500 in the roadmap, resolve `website-iterate-replace-gap`
+  in the audit, add one CHANGELOG line, commit and merge into `v90`.
+  **Slices** (a) Re-review the full delta, run the task-tier gate and close on this host.
+  (b) After (a), verify the case-insensitive reserved-name rejection on a verified
+  case-insensitive volume and re-confirm the delivery.
+  **Resume** Read `git log -1 97d1995f6` first. The next delivery reviews `35b55a3d5..HEAD` as one
+  delta, checkpoint included; the `v90` merge at 47d8720d5 is base work.
 
 #### Post-release audit work
 
