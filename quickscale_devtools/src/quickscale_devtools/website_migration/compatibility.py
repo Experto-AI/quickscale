@@ -31,7 +31,7 @@ import re
 from pathlib import Path
 
 
-#: Environment names retired by the QS_ core/CLI/deploy rename (SA372a).
+#: Environment names retired by the QS_ core/CLI/deploy rename.
 #: A donor settings module that still reads one of these must adopt the
 #: current contract before it is migrated; the migration never reads an old
 #: name on the project's behalf.

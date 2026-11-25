@@ -19,7 +19,7 @@ import click
 
 from quickscale_core.manifest import ModuleManifest
 
-# AF6 Phase 2 — core step bodies
+# Core step bodies shared with the apply executor.
 from quickscale_core.apply.steps.types import StepContext
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
@@ -251,7 +251,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         )
         raise click.Abort() from error
 
-    # state.yml is the single applied-state owner.  A pre-SA317 ledger's
+    # state.yml is the single applied-state owner.  A legacy ledger's
     # embedded snapshot is read once for planning and materialized into
     # state.yml under the lock; the ledger itself stays a pointer.
     existing_state = _state._merge_legacy_recovery_state(
@@ -302,7 +302,7 @@ def _regenerate_managed_wiring_for_apply(
     ctx: ApplyContext,
     embedded_modules: list[str],
 ) -> bool:
-    """Thin wrapper delegating to core step body (AF6 Phase 2)."""
+    """Thin wrapper delegating to the core step body."""
 
     def _wiring_fn(
         output_path: Path,
@@ -326,11 +326,11 @@ def _regenerate_managed_wiring_for_apply(
             )
         except Exception as exc:
             # Reducing the exception to str(exc) discards the traceback, which
-            # is why installed-context failures like the SA112 managed-wiring
-            # NameError have stayed undiagnosable across cycles. Surface the
-            # full traceback to stderr when QS_DEBUG is set so the
-            # actual raising frame can be captured; default behavior (and the
-            # returned message) is unchanged.
+            # is why installed-context failures like a managed-wiring NameError
+            # have stayed undiagnosable across cycles. Surface the full
+            # traceback to stderr when QS_DEBUG is set so the actual raising
+            # frame can be captured; default behavior (and the returned
+            # message) is unchanged.
             if os.environ.get("QS_DEBUG"):
                 click.echo(traceback.format_exc(), err=True)
             return False, str(exc)
@@ -438,7 +438,7 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
         else None
     )
 
-    # A pre-SA317 ledger's snapshot is migrated into state.yml once, under the
+    # A legacy ledger's snapshot is migrated into state.yml once, under the
     # apply lock, so the ledger becomes a pointer from this point on.
     merged_state = _state._merge_legacy_recovery_state(
         authoritative_state, legacy_state, project_path=ctx.output_path
@@ -568,8 +568,8 @@ def _regenerate_and_record_adoption(
     proves is recorded with no flag (verified manual targets, informational
     steps, the mechanical classes the write applied, and pin-proven package
     steps); a deferred manual target that still fails after the write stops
-    the plain run (SA336c4).  Without it, the confirmation records the same
-    verified set and reports any failing target without recording it.
+    the plain run.  Without it, the confirmation records the same verified set
+    and reports any failing target without recording it.
     """
     embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
     if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
@@ -588,7 +588,7 @@ def _regenerate_and_record_adoption(
         # A plain run may defer a manual check to this write; if the write
         # could not satisfy it, stop before the destructive phase.  The
         # operator's one-invocation acknowledgement explicitly permits the
-        # run, so it keeps the preflight's bypass (SA336c4).
+        # run, so it keeps the preflight's bypass.
         _enforce_post_write_adoption(ctx)
     else:
         record_contract_adoption(
@@ -605,7 +605,7 @@ def _enforce_adoption_content(ctx: Any) -> None:
     Runs after the managed wiring and region sync and before the destructive
     and remote phase, so an adoption the write could not deliver stops the run
     before Docker, migrations, or deployment.  A confirmation run proceeds by
-    design and reports the failures without recording them (SA336c4).
+    design and reports the failures without recording them.
     """
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
@@ -621,7 +621,7 @@ def _enforce_post_write_adoption(ctx: Any) -> None:
     one-invocation acknowledgement keeps the preflight bypass it was granted.
     Both report the failing targets themselves, so the gate would duplicate
     the refusal.  Any other run stops before the destructive phase when a
-    deferred check still fails (SA336c4).
+    deferred check still fails.
     """
     if _context_confirms_contract_adoption(
         ctx
@@ -681,7 +681,7 @@ def _context_has_region_refresh(ctx: Any) -> bool:
 
     A no-delta apply otherwise never reaches the region sync, so a modified
     body or a marker pair added since generation could only be repaired with
-    the confirmation flag (SA336c4).
+    the confirmation flag.
     """
     existing_state = getattr(ctx, "existing_state", None)
     if not isinstance(existing_state, _state_schema.QuickScaleState):
@@ -701,7 +701,7 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
     stamped by the old one while its configuration matches applied state.  A
     plain ``apply`` would otherwise take its no-op path and never rewrite the
     managed file, leaving ``quickscale check`` failing with no repair the
-    operator can reach (SA389).
+    operator can reach.
     """
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
@@ -715,8 +715,8 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
     The confirmation flag always takes the path so it can verify and record
     even when nothing is pending; a plain run takes it when a managed,
     region, package, verified-manual, or informational step is pending, a
-    present managed region needs refreshing (SA336c4), or the managed kit
-    stylesheet is stamped with another QuickScale version (SA389).
+    present managed region needs refreshing, or the managed kit stylesheet is
+    stamped with another QuickScale version.
     """
     return (
         _context_confirms_contract_adoption(ctx)
@@ -744,8 +744,8 @@ def _record_adoption(
     read and the lock cannot be overwritten by a regeneration built from the
     stale context.  Returns ``None`` when the no-delta premise no longer
     holds; the caller aborts rather than acting on a stale desired snapshot.
-    With *automatic*, every step the project proves is recorded with no flag
-    (SA336c4); without it, the confirmation path runs.
+    With *automatic*, every step the project proves is recorded with no flag;
+    without it, the confirmation path runs.
     """
     lock = _advisory_lock.AdvisoryLock(ctx.output_path, operation="apply")
     try:
