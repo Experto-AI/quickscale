@@ -1,4 +1,4 @@
-"""Declared source-version range for the website migration path (SA277 a3).
+"""Declared source-version range for the website migration path.
 
 A *source version* is the QuickScale release whose generator produced a donor
 project.  The supported range is the running release plus the two preceding

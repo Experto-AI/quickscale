@@ -1,6 +1,6 @@
 """Project-owned Django app migration: public surface.
 
-Split-facade module (SA242): the implementation lives in
+Split-facade module: the implementation lives in
 ``project_apps_label``, ``project_apps_migration_analysis``,
 ``project_apps_ops``, ``project_apps_migration_carry``, and
 ``project_apps_preflight``.  This module re-exports the complete original

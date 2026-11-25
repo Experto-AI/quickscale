@@ -196,7 +196,7 @@ def _is_generated_emission_path(
     island registry and one Vite shim per declared island) come from the
     emitter's dynamic-output owner map.  Both are one inventory, so a donor's
     generated shim classifies as generated output instead of falling through
-    to the recognized-project-root fallback as project-owned (SA498).  A
+    to the recognized-project-root fallback as project-owned.  A
     project's own island under ``frontend/src/islands/`` names no owner entry
     and stays project-owned.
     """

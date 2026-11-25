@@ -1,9 +1,9 @@
 """Shared project-contract vintage checks for CLI command boundaries.
 
-SA207 declares generated-project contract changes once in the packaged
-``quickscale_core`` declaration (``data/project_contract.yml``) instead of
-copying adoption prose into every module manifest.  The project-level steps
-and the remaining module-specific vintages are enforced together here.
+The packaged ``quickscale_core`` declaration (``data/project_contract.yml``)
+carries generated-project contract changes once instead of copying adoption
+prose into every module manifest.  The project-level steps and the remaining
+module-specific vintages are enforced together here.
 
 Every declared step carries an ``id`` — the loader refuses a
 ``contract_vintage`` without one — and is satisfied only while the project
@@ -109,7 +109,7 @@ def recorded_step_content_failures(
 
     ``quickscale status`` calls this to report a step whose id is recorded
     while one of its declared targets is missing or no longer carries the
-    change (SA336c1).  The report is read-only: the ledger keeps the id and
+    change.  The report is read-only: the ledger keeps the id and
     the operator decides whether to restore the file or re-run the adoption.
     """
     if state is None:
@@ -146,21 +146,21 @@ def enforce_contract_vintage(
     set to the classes the project can actually write; a region step stays
     blocking while an existing region file lacks its marker pair, because the
     sync cannot refresh it.  A ``package`` step the installed lockstep pin
-    satisfies never blocks, on any command (SA336c2).
+    satisfies never blocks, on any command.
 
     With *records_verified_steps*, the command will record every step it can
-    prove with no flag (SA336c4): an ``informational`` step changes no
-    runtime behavior and needs no check, and a ``manual`` step whose declared
-    check passes is recorded.  Those steps therefore do not block, and a
-    manual step whose target the pending deterministic write can satisfy is
-    deferred to that write.  A manual step whose check still fails and that
-    the write cannot satisfy blocks a plain run.
+    prove with no flag: an ``informational`` step changes no runtime behavior
+    and needs no check, and a ``manual`` step whose declared check passes is
+    recorded.  Those steps therefore do not block, and a manual step whose
+    target the pending deterministic write can satisfy is deferred to that
+    write.  A manual step whose check still fails and that the write cannot
+    satisfy blocks a plain run.
 
     With *confirming*, the one-invocation acknowledgement is honoured while a
     manual check fails: the run proceeds and records only the steps whose
-    check passes, naming each failing file, and never records the rest
-    (SA336c4).  An adopted module-scoped safety check is still re-verified and
-    refuses a confirmation (SA336c).  *writes_managed_files* skips a check
+    check passes, naming each failing file, and never records the rest.  An
+    adopted module-scoped safety check is still re-verified and refuses a
+    confirmation.  *writes_managed_files* skips a check
     whose target is a managed file or marker-paired region, because this
     command rewrites it before the post-write recorder verifies it again.
     """
@@ -185,9 +185,9 @@ def enforce_contract_vintage(
         steps_behind, allow_mechanical_steps, applied_mechanical_classes
     )
     # A package-only step is satisfied by the project's installed lockstep pin:
-    # the change ships inside quickscale-core and no project file carries it
-    # (SA336c2).  The installed pin is the record's proof, so it never blocks a
-    # command; apply/update record it, and status still lists it until then.
+    # the change ships inside quickscale-core and no project file carries it.
+    # The installed pin is the record's proof, so it never blocks a command;
+    # apply/update record it, and status still lists it until then.
     steps_behind = _filter_satisfied_package_steps(
         steps_behind, declared_steps, project_path
     )
@@ -272,9 +272,9 @@ def _automatic_adoption(
 
     The automatic path records the mechanical classes a deterministic write
     applied, any package-only step whose installed pin proves it, every
-    informational step, and every manual step whose declared check passes
-    (SA336b, SA336c2, SA336c4).  A failing manual step stays unrecorded and is
-    reported; the run itself decides whether that is fatal.
+    informational step, and every manual step whose declared check passes.  A
+    failing manual step stays unrecorded and is reported; the run itself
+    decides whether that is fatal.
     """
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
@@ -287,7 +287,7 @@ def _automatic_adoption(
             # Recording is a claim about the tree as it is now: a check the
             # preflight deferred to a write is not proof until that write has
             # happened.  The recorder runs after the deterministic write, so
-            # strict verification sees the final content (SA336c4).
+            # strict verification sees the final content.
             writes_managed_files=False,
         )
         if project_path is not None
@@ -377,8 +377,8 @@ def _confirmed_adoption(
 
     An unadopted manual step whose check fails stays unrecorded and is
     reported; the confirmation proceeds for this invocation but never records
-    an unverified claim (SA336c4).  An adopted module-scoped safety check is
-    still re-verified and refuses the confirmation (SA336c).
+    an unverified claim.  An adopted module-scoped safety check is still
+    re-verified and refuses the confirmation.
     """
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
@@ -434,9 +434,9 @@ def apply_contract_adoption(
     With *step_classes*, this is the automatic path: it records the declared
     project steps of those classes, every informational step, every manual
     step whose declared check passes, and any package-only step the installed
-    pin satisfies, with no confirmation flag (SA336b, SA336c2, SA336c4).  A
-    manual step whose check fails stays unrecorded and is reported.  The path
-    advances ``project_contract`` when it proves every declared step.
+    pin satisfies, with no confirmation flag.  A manual step whose check fails
+    stays unrecorded and is reported.  The path advances ``project_contract``
+    when it proves every declared step.
 
     Without *step_classes*, this is the explicit confirmation.  Each unadopted
     manual step's content/hash check is verified against *project_path*, and an
@@ -444,8 +444,8 @@ def apply_contract_adoption(
     records only the steps whose check passes, every informational step, and
     any package step the installed pin satisfies, plus the mechanical steps
     this run actually wrote, named by *mechanical_classes*; a failing manual
-    step stays unrecorded and is reported instead of blocking the run
-    (SA336c4).  Callers that own the save report the result with
+    step stays unrecorded and is reported instead of blocking the run.
+    Callers that own the save report the result with
     :func:`report_contract_adoption`.
     """
     if not isinstance(state, QuickScaleState):
@@ -481,7 +481,7 @@ def enforce_adoption_content(
     write.  This runs after that sync and before the destructive/remote phase,
     so a deferred check the sync could not satisfy stops a plain run before
     Docker, migrations, or deployment.  A confirmation run proceeds by design
-    and reports the same failures without recording them (SA336c4).
+    and reports the same failures without recording them.
     """
     if state is None:
         return
@@ -515,8 +515,7 @@ def record_contract_adoption(
     With *step_classes*, this is the automatic path: it records those
     mechanical steps, every informational step, every manual step whose
     declared check passes, and any package step the installed pin satisfies,
-    with no flag, and advances the vintage when every declared step is proven
-    (SA336b, SA336c2, SA336c4).
+    with no flag, and advances the vintage when every declared step is proven.
 
     Without *step_classes*, this is the explicit confirmation.  An adopted
     module-scoped safety check is re-verified and refuses the confirmation;
@@ -524,8 +523,8 @@ def record_contract_adoption(
     the passing steps, the informational steps, and any package step the
     installed pin satisfies are recorded, plus the mechanical steps named by
     *mechanical_classes* (default: every mechanical class).  A failing manual
-    step stays unrecorded and is named; the run proceeds for this invocation
-    (SA336c4).  ``deploy`` passes an empty set because it does not rewrite
+    step stays unrecorded and is named; the run proceeds for this invocation.
+    ``deploy`` passes an empty set because it does not rewrite
     managed files or regions.
     """
     if state is None:
@@ -557,7 +556,7 @@ def apply_automatic_contract_adoption(
     """Apply every step this project proves without the confirmation flag.
 
     The project path is forwarded so a satisfying package-only pin and each
-    verified manual target record on the same path (SA336c2, SA336c4).
+    verified manual target record on the same path.
     """
     return apply_contract_adoption(
         state,

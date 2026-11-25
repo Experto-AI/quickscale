@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 HANDOFF_PROMPT_FILENAME = "MIGRATION_PROMPT.md"
 
-#: Format version of the rendered handoff prompt (SA277 a3).  Increment it
+#: Format version of the rendered handoff prompt.  Increment it
 #: whenever the prompt's sections, constraints, or remaining-work form change,
 #: and update ``quickscale_cli/tests/fixtures/handoff_prompt.md`` in the same
 #: change; a recipient can then name the exported format it follows.
