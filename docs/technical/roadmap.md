@@ -81,6 +81,12 @@ references identify source findings, not evidence that their proposed checks hav
   Other code, test data and shipped prose use behavior names or a version/date. The sweep checks
   uppercase, lowercase and IDs inside names with underscore or hyphen separators. List any identity exception by exact
   location and value, with its compatibility reason.
+- **Threat model.** A task whose code must survive interruption or concurrent use states one
+  **Threat model** line in its scope: interruption at any step then a re-run, the other actors in
+  scope (or none) and what is out of scope. Name every actor the ticket's acceptance or closure
+  criteria already require. Adaptive-mini's review treats a scenario whose actor neither the ticket
+  nor the repository's callers, configuration or supported platforms name as a known limit to
+  document, not a blocker. Without the line, the task runs **Plan first**.
 - **Pending leads.** A non-blocking issue a task discovers is recorded under Deferred and monitored
   as `- <lead> (found in <ID>)`; it does not grow the task's scope.
 
@@ -791,7 +797,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 - [x] **QST13 — Repair extended apply recovery fixtures. Tier 2-full, Track 3.**
 
 - [ ] **SA511b — Verify Docker retry and separate startup from migrations (SA511(b)). Tier 2-full, Track 3.**
-  Before migration. **Scope and acceptance** Prove first-start volume ownership before attachment and match persisted Compose, daemon, volume and database evidence to the live target before idempotent migration. Reject missing or changed evidence, external targets and unrelated volumes. Carry the verified identity to the migration child and keep that stage the only apply schema owner; standalone `quickscale up` keeps migrating. A failed evidence write prevents migration. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save.
+  Before migration. **Scope and acceptance** Prove first-start volume ownership before attachment and match persisted Compose, daemon, volume and database evidence to the live target before idempotent migration. Reject missing or changed evidence, external targets and unrelated volumes. Carry the verified identity to the migration child and keep that stage the only apply schema owner; standalone `quickscale up` keeps migrating. A failed evidence write prevents migration. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save. **Threat model** Interruption at any step, then a re-run. Other actors in scope: a competing apply on the same project namespace (closure criterion 2); a same-name volume recreated within the same second between runs, unless criterion 3's acceptance change is taken; and any other change to the recorded Compose, daemon, volume or database evidence between runs, which is rejected. Out of scope: an outside actor changing Docker state between two steps of one run, and a daemon or platform the host lacks.
   **Files** `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`.
   **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** —. **Gate** CLI and Core task tiers; verify retry against isolated Docker/DB. **Sizing** Bounded live-target recovery and failure-path integration.
   **Progress** checkpoint `a0017a3fa` on `wt-track3`, not merged, green: 493 focused, lint and typecheck; full CLI/Core passed before the final small edits.
@@ -805,7 +811,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   and the managed output writer named by the wiring stage. **Scope and
   acceptance** Resolve the effective set at the apply boundary, using persisted applied modules when
   embedding is skipped. Prove desired-only additions stay pending and existing wiring still
-  regenerates.
+  regenerates. **Threat model** Interruption at any step, then a re-run. Between runs: desired
+  configuration edits and a missing or inconsistent applied set, as named below. No concurrent
+  apply. Out of scope: hand edits to state or wiring during a run.
   **Audit** `apply-no-modules-wires-desired-set` `apply-step-ids-persisted-positional`. **Dependencies** SA511b.
   Cover desired-only additions and removals. If the applied module set is missing or
   inconsistent, use an existing verified legacy-state recovery path or refuse before rewriting
@@ -1016,6 +1024,11 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py` and `quickscale_devtools/src/quickscale_devtools/website_migration/execution.py`. **Scope and
   acceptance** Stage beside the destination, retain the old directory until promotion is committed
   and preserve it on a failed final move. Exercise interruption and refusal on ambiguous ownership.
+  **Threat model** Interruption at any step, then a re-run. A second run on the same recipient
+  waits on the promotion lock. Between runs: an unexpected directory or an ownership mismatch at
+  the destination, which is refused. Case-insensitive volumes: slice (b) only. Out of scope: an
+  outside process replacing paths during a run, inode reuse, recreation within the clock's
+  resolution, and a host without a no-replace rename (refused before any move).
   **Audit** T `website-iterate-replace-gap`. **Dependencies** —.
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
