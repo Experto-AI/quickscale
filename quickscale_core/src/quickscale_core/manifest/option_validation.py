@@ -702,8 +702,8 @@ def collect_resolved_option_validation_issues(
 
     The frozen
     :class:`~quickscale_core.manifest.resolved_options.ResolvedOptions` object
-    is accepted directly: it exposes no mapping surface to adapter hooks
-    (SA281), so the values are read here, inside core.
+    is accepted directly: it exposes no mapping surface to adapter hooks,
+    so the values are read here, inside core.
     """
     return collect_option_validation_issues(manifest, _resolved_values(resolved))
 
