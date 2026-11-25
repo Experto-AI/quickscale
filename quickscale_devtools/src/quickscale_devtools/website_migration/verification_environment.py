@@ -577,6 +577,8 @@ def _project_volume_names(identity: VerificationComposeIdentity) -> list[str] | 
 
 def owned_verification_volumes(
     identity: VerificationComposeIdentity,
+    *,
+    explain_conflict: bool = False,
 ) -> list[tuple[str, str]] | None:
     """Return the (logical key, physical name) pairs this run's project owns.
 
@@ -605,6 +607,15 @@ def owned_verification_volumes(
         if expected.get(volume_key) != name:
             # A same-project volume whose name or logical key does not match
             # the resolved model is an ownership conflict, not an absence.
+            if explain_conflict:
+                expected_keys = [
+                    key for key, physical in expected.items() if physical == name
+                ]
+                raise ValueError(
+                    f"Volume {name!r} has conflicting logical label: expected "
+                    f"{expected_keys or 'no volume with this physical name'!r}, "
+                    f"observed {volume_key!r}"
+                )
             return None
         pairs.append((volume_key, name))
     return pairs
@@ -618,7 +629,7 @@ def remove_owned_verification_volumes(
 
     The exact physical volume is inspected immediately before each removal, so
     a volume whose ownership labels no longer match is reported failed and
-    left in place. Returns ``(removed, failed)`` physical-name lists.
+    left in place. Returns removed names and failure descriptions.
     """
     removed: list[str] = []
     failed: list[str] = []
@@ -628,7 +639,13 @@ def remove_owned_verification_volumes(
             continue
         ownership = _volume_ownership(identity, physical_name)
         if ownership != (identity.project_name, volume_key):
-            failed.append(physical_name)
+            failed.append(
+                f"{physical_name!r} expected project={identity.project_name!r}, "
+                f"logical key={volume_key!r}; observed "
+                f"project={ownership[0]!r}, logical key={ownership[1]!r}"
+                if ownership is not None
+                else f"{physical_name!r}: ownership labels unavailable"
+            )
             continue
         attempted.add(physical_name)
         try:

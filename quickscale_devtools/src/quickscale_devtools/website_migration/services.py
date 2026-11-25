@@ -458,9 +458,15 @@ def _stop_recipient_services(run: RecipientServicesRun) -> str | None:
                     f"{_tail(result.stderr) or _tail(result.stdout) or '(no output)'}"
                 )
             else:
-                pairs = owned_verification_volumes(run.identity)
+                try:
+                    pairs = owned_verification_volumes(
+                        run.identity, explain_conflict=True
+                    )
+                except ValueError as exc:
+                    pairs = None
+                    detail = f"{exc}; left the verification project's volumes in place"
                 if pairs is None:
-                    detail = (
+                    detail = detail or (
                         "Docker could not prove the run-owned volume ownership; "
                         "left the verification project's volumes in place"
                     )
