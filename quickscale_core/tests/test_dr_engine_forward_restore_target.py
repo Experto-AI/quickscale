@@ -847,7 +847,7 @@ def test_real_forward_restore_inventory_refuses_a_target_only_object(
             dbname="postgres",
         )
         admin.autocommit = True
-        empty_name = f"qs_sa515_empty_{uuid.uuid4().hex[:12]}"
+        empty_name = f"qs_empty_target_{uuid.uuid4().hex[:12]}"
         with admin.cursor() as cursor:
             cursor.execute(f'CREATE DATABASE "{empty_name}"')
         try:

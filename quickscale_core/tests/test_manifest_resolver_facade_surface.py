@@ -1,9 +1,9 @@
 """Conformance gate: the split manifest resolver keeps its import surface.
 
-SA231 moved the resolver implementation into sibling ``resolver_*`` modules.
+moved the resolver implementation into sibling ``resolver_*`` modules.
 Every name the former ``manifest/resolver.py`` module exposed at import time
 must remain importable from the same module path; ``EXPECTED_MODULE_SURFACE``
-records that inventory.  SA263 retired the inert derivation-validation step
+records that inventory. retired the inert derivation-validation step
 (``_check_validation_rule``, ``_validate_value`` and their module), so those
 two names are deliberately outside the expected surface.
 """

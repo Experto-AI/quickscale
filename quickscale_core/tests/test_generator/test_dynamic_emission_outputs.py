@@ -1,4 +1,4 @@
-"""The emitter's dynamic outputs own their actual generated files (SA498).
+"""The emitter's dynamic outputs own their actual generated files.
 
 The template mapping covers files rendered from the template tree.  The
 generator also writes data-driven outputs the tree cannot enumerate: the

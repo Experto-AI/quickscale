@@ -1,4 +1,4 @@
-"""Contract tests for the managed island registry and Vite shims (SA391)."""
+"""Contract tests for the managed island registry and Vite shims."""
 
 from __future__ import annotations
 

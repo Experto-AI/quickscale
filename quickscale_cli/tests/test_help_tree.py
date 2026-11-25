@@ -1,4 +1,4 @@
-"""The CLI help tree is complete and self-describing (SA303)."""
+"""The CLI help tree is complete and self-describing."""
 
 from __future__ import annotations
 

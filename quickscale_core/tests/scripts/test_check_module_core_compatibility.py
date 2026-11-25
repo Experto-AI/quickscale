@@ -94,15 +94,10 @@ def test_skip_dict_reason_is_non_empty_and_dated() -> None:
         "backups",
     ],
 )
-def test_skip_entry_mentions_sa93_sa95(mod_name: str) -> None:
-    """The skip reason must reference the facade work that will fix the gap."""
+def test_skip_entry_names_the_facade_work(mod_name: str) -> None:
+    """The skip reason names the purpose-based facade work, never an internal work ID."""
     reason = compat.SKIP_INSTALL_PROBE_MODULES[mod_name]
-    assert (
-        "SA9.3" in reason
-        or "SA9.4" in reason
-        or "SA9.5" in reason
-        or "facade" in reason
-    )
+    assert "facade" in reason
 
 
 # ---------------------------------------------------------------------------
@@ -284,7 +279,7 @@ def test_resolve_import_ignores_uncalled_dynamic_submodule_helper(
 
 
 # ---------------------------------------------------------------------------
-# SA18.11 — malformed pyproject.toml raises instead of being silently skipped
+# malformed pyproject.toml raises instead of being silently skipped
 # ---------------------------------------------------------------------------
 
 
@@ -551,7 +546,7 @@ def test_main_reports_malformed_pyproject(
     non-zero exit status.
 
     Regression guard for the Phase 2 ``_get_module_package_name``
-    ``tomllib.TOMLDecodeError`` handler added in SA18.11.
+    ``tomllib.TOMLDecodeError`` handler added in that change.
     """
     # Create a minimal mock repository structure that lets a module
     # reach Phase 2 (install probe) in ``main()``.

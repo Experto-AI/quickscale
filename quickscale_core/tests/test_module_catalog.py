@@ -227,7 +227,7 @@ class TestDiscoveredCatalogIsCanonicalInventory:
 
 
 # ---------------------------------------------------------------------------
-# SA109 Phase 2 — authoritative source-or-bundled discovery, fail-hard
+# authoritative source-or-bundled discovery, fail-hard
 # ---------------------------------------------------------------------------
 
 
@@ -293,7 +293,7 @@ class TestGetDiscoveredModuleNamesSourceOrBundled:
 
 class TestGetDiscoveredModuleEntriesBundledAware:
     """``get_discovered_module_entries`` must use the same bundled-aware
-    discovery path as ``get_discovered_module_names`` (SA109-CR-001).
+    discovery path as ``get_discovered_module_names``.
     """
 
     def test_entries_use_source_when_available(self) -> None:

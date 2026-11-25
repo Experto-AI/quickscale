@@ -1,7 +1,7 @@
 """Tests for quickscale_core.contracts.module_options.
 
 Covers the sanitize dispatcher and the DR env-var portability helpers that form
-the central module-options contract surface.  SA217 removed the per-module
+the central module-options contract surface. removed the per-module
 normalizers and validators: the manifest's declared rules own canonicalization
 and validation, and the dispatcher applies them.
 """

@@ -407,7 +407,7 @@ class TestSharedAdminTemplates:
     def test_react_missing_shared_template_not_in_mapping(self, tmp_path: Path) -> None:
         """A missing template file simply won't appear in the emission mapping.
 
-        With the SA90 mapping-driven approach, templates are discovered via
+        With the mapping-driven approach, templates are discovered via
         filesystem enumeration, not hardcoded lists, so a missing file is
         simply absent from the mapping and never rendered.
         """

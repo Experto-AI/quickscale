@@ -73,7 +73,7 @@ _EXPECTED_LABELS: tuple[str | None, ...] = (
 class TestApplyStepsLabels:
     """failed_step_label values must match the authoritative list verbatim.
 
-    SA18.9 promoted step 4 from ``None`` (best-effort) to
+    Promoted step 4 from ``None`` (best-effort) to
     ``"capture managed file hashes"``, reducing the None count from 3 to 2
     and increasing the labeled count from 13 to 14.
     """

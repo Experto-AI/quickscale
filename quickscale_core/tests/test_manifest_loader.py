@@ -942,7 +942,7 @@ class TestModuleVersionMismatch:
             assert_manifest_version_matches_core("0.87.0-alpha", "auth")
 
     # ------------------------------------------------------------------
-    # SA117a: lockstep canonical version parser — private parser tests
+    # lockstep canonical version parser — private parser tests
     # ------------------------------------------------------------------
 
     def test_leading_zero_component_rejected(
@@ -1052,7 +1052,7 @@ class TestModuleVersionMismatch:
             assert_manifest_version_matches_core("0.88.0", "auth")
 
     # ------------------------------------------------------------------
-    # SA117a-CR-001: ASCII-only-digit invariant, no-strip, complete
+    # ASCII-only-digit invariant, no-strip, complete
     # expected strings including malformed core
     # ------------------------------------------------------------------
 
@@ -1227,7 +1227,7 @@ class TestModuleVersionMismatch:
         assert "expected core version 0.87.0" in msg
 
     # ------------------------------------------------------------------
-    # SA117-CR-001: exact complete-string message assertions for
+    # exact complete-string message assertions for
     # signed/Unicode/empty manifest versions and monkeypatched core.
     # ------------------------------------------------------------------
 
@@ -1485,7 +1485,7 @@ managed_files:
 
 
 # ---------------------------------------------------------------------------
-# CI environment declarations (SA286)
+# CI environment declarations
 # ---------------------------------------------------------------------------
 
 
@@ -1611,7 +1611,7 @@ ci_env:
             load_manifest(yaml_content, "mymod")
 
     def test_shipped_credential_manifests_declare_their_placeholders(self) -> None:
-        """The three credential-bearing modules own their CI values (SA286).
+        """The three credential-bearing modules own their CI values.
 
         The generated managed ``.github/quickscale-ci-env`` renders these
         declarations, so they are the single home of the non-live CI values
@@ -1637,7 +1637,7 @@ ci_env:
 
 
 # ---------------------------------------------------------------------------
-# Declared DRF throttle scopes (SA291)
+# Declared DRF throttle scopes
 # ---------------------------------------------------------------------------
 
 
@@ -1763,7 +1763,7 @@ config:
             load_manifest(yaml_content, "mymod")
 
     def test_shipped_throttled_manifests_declare_their_scopes(self) -> None:
-        """The five throttled modules own their scope rates (SA291)."""
+        """The five throttled modules own their scope rates."""
         repo_root = Path(__file__).resolve().parent.parent.parent
         modules_dir = repo_root / "quickscale_modules"
         expected = {
@@ -1785,7 +1785,7 @@ config:
 
 
 # ---------------------------------------------------------------------------
-# Operations declarations (SA286)
+# Operations declarations
 # ---------------------------------------------------------------------------
 
 
@@ -2002,12 +2002,12 @@ class TestLoadManifestRequiredModules:
 
 
 # ---------------------------------------------------------------------------
-# Closed-world top-level keys and bare dependency names (SA260)
+# Closed-world top-level keys and bare dependency names
 # ---------------------------------------------------------------------------
 
 
 class TestLoadManifestTopLevelKeys:
-    """Top-level keys outside the parsed set are refused (SA260)."""
+    """Top-level keys outside the parsed set are refused."""
 
     def test_unknown_top_level_key_is_refused(self) -> None:
         """An inert stray key like orgs' old middleware: fails the load."""
@@ -2044,7 +2044,7 @@ class TestLoadManifestTopLevelKeys:
 
 
 class TestLoadManifestDependencyNames:
-    """dependencies lists bare names; specs live in pyproject.toml (SA260)."""
+    """dependencies lists bare names; specs live in pyproject.toml."""
 
     def test_bare_names_are_preserved(self) -> None:
         """Bare package names load in declaration order."""
@@ -3254,7 +3254,7 @@ derivation:
 
 
 # ---------------------------------------------------------------------------
-# Contract-vintage section parsing (SA10.2)
+# Contract-vintage section parsing
 # ---------------------------------------------------------------------------
 
 
@@ -3278,12 +3278,12 @@ class TestLoadManifestContractVintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0"
 """
         manifest = load_manifest(yaml_content, "mymod")
         assert manifest.contract_vintage is not None
-        assert manifest.contract_vintage.id == "sa999-step"
+        assert manifest.contract_vintage.id == "sample-step"
         assert manifest.contract_vintage.minimum == "0.87.0"
         assert manifest.contract_vintage.manual_adoption_steps == []
 
@@ -3293,7 +3293,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0"
   manual_adoption_steps:
     - "Step one: do this"
@@ -3317,7 +3317,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - "Recreate the endpoint at API version {stripe_api_version}."
@@ -3334,7 +3334,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - 'Answer {"error": {"code": "x"}} with {unknown_token} unchanged.'
@@ -3351,14 +3351,14 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - "Step one"
 """
         manifest = load_manifest(yaml_content, "mymod")
         assert manifest.contract_vintage is not None
-        assert manifest.contract_vintage.id == "sa999-step"
+        assert manifest.contract_vintage.id == "sample-step"
 
     def test_contract_vintage_without_id_raises(self) -> None:
         """A declared vintage without an id fails closed (control manifest).
@@ -3553,7 +3553,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0-alpha"
 """
         manifest = load_manifest(yaml_content, "mymod")
@@ -3566,7 +3566,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0"
 """
         manifest = load_manifest(yaml_content, "mymod")
@@ -3575,7 +3575,7 @@ contract_vintage:
 
 
 class TestLoadManifestRetiredOptions:
-    """Tests for the optional retired_options section in load_manifest (SA217)."""
+    """Tests for the optional retired_options section in load_manifest."""
 
     def test_no_retired_options_section(self) -> None:
         """Manifests without a retired_options section produce an empty mapping."""
@@ -3719,7 +3719,7 @@ retired_settings:
 
 
 class TestLoadProjectContractVintage:
-    """Tests for the packaged generated-project contract declaration (SA207)."""
+    """Tests for the packaged generated-project contract declaration."""
 
     def test_packaged_declaration_loads(self) -> None:
         """The shipped declaration parses with its template contract steps."""
@@ -3786,7 +3786,7 @@ class TestLoadProjectContractVintage:
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:
-        """A fresh project records the reissued ids, never the superseded ones (SA412)."""
+        """A fresh project records the reissued ids, never the superseded ones."""
         reissued = {
             "sa153e3-public-page-prerender-reverted",
             "sa219-discovery-seam-producer",
@@ -3860,13 +3860,13 @@ class TestLoadProjectContractVintage:
         [
             ("steps: []\n", "non-empty list"),
             ("steps: not_a_list\n", "non-empty list"),
-            ("steps:\n  - id: sa1\n    minimum: '0.89.0'\n", "title"),
+            ("steps:\n  - id: sample-step\n    minimum: '0.89.0'\n", "title"),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n    title: t\n",
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n    title: t\n",
                 "adoption_steps",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: []\n",
                 "adoption_steps",
             ),
@@ -3876,135 +3876,135 @@ class TestLoadProjectContractVintage:
                 "id",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: abc\n"
+                "steps:\n  - id: sample-step\n    minimum: abc\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "dotted-numeric",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n"
-                "  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n",
                 "duplicates",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [1]\n",
                 "must be a non-empty string",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "class",
             ),
             (
-                "steps:\n  - id: sa1\n    class: bogus\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: bogus\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "class",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check: text\n",
                 "content_check",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      contains: x\n",
                 "content_check.path",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n      sha256: z\n",
                 "exactly one",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n",
                 "exactly one",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      sha256: not-a-digest\n",
                 "64-character",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "content_check.*required for a manual step",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n"
                 "      requires_modules: orgs\n",
                 "requires_modules",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n"
                 "      logging_handlers_require_filter: ''\n",
                 "non-empty string",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets: []\n",
                 "non-empty list",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n"
                 "      targets:\n        - path: z\n          contains: w\n",
                 "not both",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets:\n        - contains: y\n",
                 r"targets\[0\]\.path",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets:\n"
                 "        - path: x\n          contains: y\n          optional: 'yes'\n",
                 "optional",
             ),
             (
-                "steps:\n  - id: sa1\n    class: manual\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      targets:\n"
                 "        - path: x\n          contains: y\n          sha256: z\n",
                 "exactly one",
             ),
             (
-                "steps:\n  - id: sa1\n    class: package\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: package\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "package_minimum",
             ),
             (
-                "steps:\n  - id: sa1\n    class: package\n"
+                "steps:\n  - id: sample-step\n    class: package\n"
                 "    package_minimum: not-a-version\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "dotted-numeric",
             ),
             (
-                "steps:\n  - id: sa1\n    class: package\n    package_minimum: '0.90.0'\n"
+                "steps:\n  - id: sample-step\n    class: package\n    package_minimum: '0.90.0'\n"
                 "    minimum: '0.89.0'\n    title: t\n    adoption_steps: [s]\n"
                 "    content_check:\n      path: x\n      contains: y\n",
                 "not valid for a package step",
             ),
             (
-                "steps:\n  - id: sa1\n    class: informational\n"
+                "steps:\n  - id: sample-step\n    class: informational\n"
                 "    package_minimum: '0.90.0'\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "only valid for a package step",
@@ -4025,7 +4025,7 @@ class TestLoadProjectContractVintage:
         declaration_path = tmp_path / "project_contract.yml"
         declaration_path.write_text(
             "steps:\n"
-            "  - id: sa1\n"
+            "  - id: sample-step\n"
             "    class: manual\n"
             "    minimum: '0.89.0'\n"
             "    title: t\n"
@@ -4055,7 +4055,7 @@ class TestLoadProjectContractVintage:
         declaration_path = tmp_path / "project_contract.yml"
         declaration_path.write_text(
             "steps:\n"
-            "  - id: sa1\n"
+            "  - id: sample-step\n"
             "    class: manual\n"
             "    minimum: '0.89.0'\n"
             "    title: t\n"
@@ -4081,7 +4081,7 @@ class TestLoadProjectContractVintage:
         declaration_path = tmp_path / "project_contract.yml"
         declaration_path.write_text(
             "steps:\n"
-            "  - id: sa1\n"
+            "  - id: sample-step\n"
             "    class: package\n"
             "    package_minimum: '0.90.0'\n"
             "    minimum: '0.89.0'\n"
@@ -4097,11 +4097,11 @@ class TestLoadProjectContractVintage:
         assert step.content_check is None
 
     def test_multi_target_content_check_parses(self, tmp_path: Path) -> None:
-        """A check may declare one target per file a lane spans (SA336c1)."""
+        """A check may declare one target per file a lane spans."""
         declaration_path = tmp_path / "project_contract.yml"
         declaration_path.write_text(
             "steps:\n"
-            "  - id: sa1\n"
+            "  - id: sample-step\n"
             "    class: manual\n"
             "    minimum: '0.89.0'\n"
             "    title: t\n"

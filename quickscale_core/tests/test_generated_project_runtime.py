@@ -312,7 +312,7 @@ def _make_https_proxy_handler(
         # Keeping this at HTTP/1.0 avoids an HTTP/1.1 keep-alive/retry race when a
         # browser receives a response after the upstream connection is closed.
         protocol_version = "HTTP/1.0"
-        server_version = "QuickScaleSA160Proxy/1.0"
+        server_version = "QuickScaleProxy/1.0"
         sys_version = ""
 
         def setup(self) -> None:
@@ -606,7 +606,7 @@ def _https_reverse_proxy(
             proxy_port = server_address[1]
             server_thread = threading.Thread(
                 target=server.serve_forever,
-                name="quickscale-sa160-https-proxy",
+                name="quickscale-https-proxy",
                 daemon=True,
             )
             try:
@@ -663,7 +663,7 @@ def _loopback_http_server(
     server = _TrackedThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(
         target=server.serve_forever,
-        name="quickscale-sa160-http-upstream",
+        name="quickscale-http-upstream",
         daemon=True,
     )
     thread.start()
@@ -1053,7 +1053,7 @@ def _write_postgres_test_settings(
     _QS_SMOKE_DB_* environment variables.
 
     When *cache_database* is True, uses DatabaseCache instead of
-    LocMemCache so that ``createcachetable`` can be exercised (SA63).
+    LocMemCache so that ``createcachetable`` can be exercised.
     """
     from urllib.parse import urlparse
 
@@ -1283,7 +1283,7 @@ def _restricted_postgres_database(
     """Create and deterministically clean up a restricted, owned database."""
     import psycopg2
 
-    scope = os.environ.get("_QS_E2E_CONTAINER_PREFIX", "qs-sa151-180655")
+    scope = os.environ.get("_QS_E2E_CONTAINER_PREFIX", "qs-e2e")
     suffix = secrets.token_hex(8)
     database = f"{scope.replace('-', '_')}_db_{suffix}"
     role = f"{scope.replace('-', '_')}_role_{suffix}"
@@ -2213,7 +2213,7 @@ def test_generated_client_identity_middleware_aligns_installed_drf(
 def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     """A project whose older settings were updated to the facade still boots.
 
-    SA206 adoption shape: an existing project keeps its own middleware path
+    Adoption shape: an existing project keeps its own middleware path
     strings and user configuration, and the adoption edit replaces the inline
     contract with the runtime settings facade.  The boot must resolve the
     project-owned middleware paths, apply the facade's production SECRET_KEY
@@ -2431,7 +2431,7 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     """A legacy donor settings copy adopted onto the facade still boots.
 
     The fresh-first policy copies a donor ``settings/production.py`` over the
-    fresh recipient's file.  A donor that carried the pre-SA206 inline contract
+    fresh recipient's file. A donor that carried the pre-change inline contract
     is adopted by importing and calling the runtime settings facade; the
     adopted module must boot and the facade — not the retired inline copy —
     must govern the command-mode contract.
@@ -3141,7 +3141,7 @@ class TestGeneratedProjectRuntimeSmoke:
     ) -> None:
         """A generated project with DatabaseCache must run createcachetable successfully.
 
-        SA63 regression: the createcachetable step must complete without
+        Regression: the createcachetable step must complete without
         triggering the orgs boot guard under the generated test settings.
 
         This test generates a minimal project, installs its Poetry
@@ -3192,7 +3192,7 @@ class TestGeneratedProjectRuntimeSmoke:
     def test_production_settings_refuses_the_serving_bypass_hatch(
         self, tmp_path: Path, postgres_url: str
     ) -> None:
-        """Production serving refuses ``QS_ALLOW_BYPASSRLS=1`` (SA318).
+        """Production serving refuses ``QS_ALLOW_BYPASSRLS=1``.
 
         The bypass flag stays a non-serving development and test allowance. A
         generated project with orgs must load its real production settings only
@@ -3211,7 +3211,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa63_prod"
+        project_name = "runtime_prod"
         project_path = tmp_path / project_name
 
         # Phase 1: Generate project scaffold (React theme — with frontend).
@@ -3286,7 +3286,7 @@ class TestGeneratedProjectRuntimeSmoke:
         subprocess_env = build_isolated_poetry_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa318-test-production-secret-key-not-for-real-use",
+                "SECRET_KEY": "qs-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
                 "QS_ALLOW_BYPASSRLS": "1",
@@ -3316,8 +3316,7 @@ class TestGeneratedProjectRuntimeSmoke:
         self, tmp_path: Path, postgres_url: str
     ) -> None:
         """Generated project with orgs module must pass createcachetable via
-        the ``QS_PRIVILEGED_COMMAND`` contract (no bypass hatch,
-        CR-SA68-001).
+        the ``QS_PRIVILEGED_COMMAND`` contract (no bypass hatch).
 
         This e2e test follows the actual generated ``predeploy.sh.j2`` no-Redis
         path: it sets ``QS_PRIVILEGED_COMMAND=createcachetable``
@@ -3342,7 +3341,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa68_privcmd"
+        project_name = "runtime_privileged_command"
         project_path = tmp_path / project_name
 
         # Phase 1: Generate project scaffold (React theme — with frontend).
@@ -3416,11 +3415,11 @@ class TestGeneratedProjectRuntimeSmoke:
         # privileged-command bridge — no QS_ALLOW_BYPASSRLS.
         # Build subprocess env from a copy so we can strip ambient REDIS_URL.
         # The test must prove DatabaseCache/no-Redis path via privileged
-        # command (CR-SA68-001).
+        # command.
         subprocess_env = build_isolated_poetry_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa68-test-production-secret-key-not-for-real-use",
+                "SECRET_KEY": "qs-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
                 "QS_PRIVILEGED_COMMAND": "createcachetable",
@@ -3451,7 +3450,7 @@ class TestGeneratedProjectRuntimeSmoke:
     @pytest.mark.e2e
     def test_collectstatic_with_production_settings(self, tmp_path: Path) -> None:
         """Generated project must run collectstatic with production settings
-        when ``QS_NON_DB_COMMAND=collectstatic`` is set (SA68 Phase 3).
+        when ``QS_NON_DB_COMMAND=collectstatic`` is set.
 
         The non-DB command path must allow collectstatic to run without
         requiring ``QS_RUNTIME_DB_URL`` or a real database connection.
@@ -3523,7 +3522,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa160_csrf"
+        project_name = "runtime_runtime_csrf"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
 
@@ -3566,7 +3565,7 @@ class TestGeneratedProjectRuntimeSmoke:
         production_environment = _standalone_generated_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa160-production-csrf-test-secret-not-for-real-use",
+                "SECRET_KEY": "qs-production-csrf-test-secret-not-for-real-use",
                 "DATABASE_URL": postgres_url,
                 "QS_RUNTIME_DB_URL": "",
                 "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
@@ -3619,7 +3618,7 @@ class TestGeneratedProjectRuntimeSmoke:
         # Serve and create the browser credential through the same restricted
         # runtime role a deployment uses; the superuser URL stays privileged.
         restricted_runtime_url = _create_restricted_runtime_role(
-            postgres_url, "sa318_runtime_role"
+            postgres_url, "runtime_role"
         )
         production_environment["QS_RUNTIME_DB_URL"] = restricted_runtime_url
 
@@ -3688,9 +3687,9 @@ class TestGeneratedProjectRuntimeSmoke:
             from django.contrib.auth import get_user_model
 
             get_user_model().objects.create_user(
-                username="sa160_browser_user",
-                email="sa160_browser_user@example.test",
-                password="sa160-browser-password",
+                username="browser_user",
+                email="browser_user@example.test",
+                password="browser-password",
             )
             """
         )
@@ -3816,9 +3815,9 @@ class TestGeneratedProjectRuntimeSmoke:
                         assert login_input.count() == 1, (
                             "Authenticated calibration login field was not rendered"
                         )
-                        login_input.fill("sa160_browser_user@example.test")
+                        login_input.fill("browser_user@example.test")
                         positive_page.locator('input[name="password"]').fill(
-                            "sa160-browser-password"
+                            "browser-password"
                         )
                         with positive_page.expect_response(
                             lambda response: (
@@ -3911,7 +3910,7 @@ class TestGeneratedProjectRuntimeSmoke:
                             f"browser={browser_version}"
                         )
 
-                        omitted_header_name = "SA160 omitted-header control"
+                        omitted_header_name = "Omitted-header control"
                         omitted_header_result = positive_page.evaluate(
                             """
                             async (name) => {
@@ -3934,7 +3933,7 @@ class TestGeneratedProjectRuntimeSmoke:
                             f"{omitted_header_result!r}"
                         )
 
-                        organization_name = "SA160 browser-created organization"
+                        organization_name = "Browser-created organization"
                         with positive_page.expect_request(
                             lambda request: (
                                 request.url == f"{base_url}/orgs/new/"

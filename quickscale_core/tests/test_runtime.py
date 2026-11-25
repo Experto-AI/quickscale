@@ -1,4 +1,4 @@
-"""Tests for quickscale_core.runtime — SA89b Phase 2 public re-export surface.
+"""Tests for quickscale_core.runtime — public re-export surface.
 
 Verifies that all expected symbols are importable through the facade, that
 the ``__all__`` export list matches the declared re-export surface, and that
@@ -684,7 +684,7 @@ class TestManifestFacade:
 
 
 class TestRuntimeDrEagerSurface:
-    """SA89b Phase 2: dr sub-module uses direct eager imports — not lazy
+    """The DR sub-module uses direct eager imports — not lazy
     ``__getattr__``.
 
     All formerly-lazy symbols are now module-level names in
@@ -769,7 +769,7 @@ class TestRuntimeDrEagerSurface:
 
 
 # ===================================================================
-# SA89b Phase 2 — Caller-Parity Pass
+# Caller-Parity Pass
 # ===================================================================
 
 
@@ -1105,7 +1105,7 @@ class TestCallerParityPassEagerSurface:
     # ------------------------------------------------------------------
 
     # ------------------------------------------------------------------
-    # Section 9: SA89b — modules-absent runtime proof.  Proves that
+    # Section 9: modules-absent runtime proof. Proves that
     # the full core DR surface loads cleanly with zero quickscale_modules
     # available, and fail-hard paths raise BackupConfigurationError.
     # ------------------------------------------------------------------

@@ -423,7 +423,7 @@ class TestProjectGeneratorGeneration:
 class TestGeneratedProjectSettingsProxyMath:
     """Validate emitted settings files after full project generation.
 
-    SA36 regression: the inline proxy-math comment in the generated
+    Regression: the inline proxy-math comment in the generated
     ``base.py`` must match the actual ``-TRUSTED_PROXY_COUNT`` indexing
     used by ``get_client_ip()``. This test verifies the fix survives
     a full project generation (regeneration-path validation).
@@ -464,13 +464,13 @@ class TestGeneratedProjectSettingsProxyMath:
             compile(py_file.read_text(), str(py_file), "exec")
 
 
-class TestGeneratedProjectSa63RegenerationEvidence:
-    """Fresh regeneration evidence tests for SA63 launcher-contract behavior.
+class TestGeneratedProjectLauncherRegenerationEvidence:
+    """Fresh regeneration evidence tests for launcher-contract behavior.
 
-    CR-SA63-002/003 regression: verify that a fresh ``quickscale plan/apply``
+    Regression: verify that a fresh ``quickscale plan/apply``
     (simulated via ``ProjectGenerator``) emits the correct env pairs and
     bridge code in the generated project's ``predeploy.sh``, ``production.py``,
-    and ``local.py``. Schema work lives in ``predeploy.sh`` (SA321), not in the
+    and ``local.py``. Schema work lives in ``predeploy.sh``, not in the
     serving launcher.
     """
 
@@ -522,9 +522,7 @@ class TestGeneratedProjectSa63RegenerationEvidence:
         assert "QS_ALLOW_BYPASSRLS" not in content
 
         # Must NOT contain argv sniffing
-        assert "sys.argv" not in content, (
-            "production.py must not inspect sys.argv after SA68 Phase 1"
-        )
+        assert "sys.argv" not in content, "production.py must not inspect sys.argv"
 
     def test_emitted_launchers_and_settings_name_no_runtime_url(
         self, generated_project_path: Path
@@ -553,22 +551,20 @@ class TestGeneratedProjectSa63RegenerationEvidence:
     def test_emitted_local_py_has_no_argv_inspection(
         self, generated_project_path: Path
     ) -> None:
-        """The emitted local.py must not use argv sniffing (SA63)."""
+        """The emitted local.py must not use argv sniffing."""
         local_py = generated_project_path / "testproject" / "settings" / "local.py"
         assert local_py.exists(), "Generated local.py not found"
 
         content = local_py.read_text()
 
-        assert "import sys" not in content, "local.py should not import sys after SA63"
-        assert "sys.argv" not in content, (
-            "local.py should not inspect sys.argv after SA63"
-        )
+        assert "import sys" not in content, "local.py should not import sys"
+        assert "sys.argv" not in content, "local.py should not inspect sys.argv"
 
     def test_emitted_production_py_delegates_command_contract(
         self, generated_project_path: Path
     ) -> None:
         """The emitted production.py delegates the command-mode contract to
-        the runtime settings facade (SA206)."""
+        the runtime settings facade."""
         from quickscale_core.runtime.settings import (
             KNOWN_NON_DB_COMMANDS,
             NON_DB_FALLBACK_DB_URL,
@@ -652,28 +648,35 @@ class TestProjectGeneratorMultipleProjects:
             assert (output_path / project_name / "settings" / "base.py").exists()
 
 
-class TestGeneratedProjectSa142Contract:
-    """Verify fresh generation emits the SA142 image/resource contract."""
+class TestGeneratedProjectImageResourceContract:
+    """Verify fresh generation emits the image/resource contract."""
 
     def test_generated_compose_consumes_identity_and_labels_resources(
         self, tmp_path: Path
     ) -> None:
         """Generated Compose keeps direct defaults and labels all removable objects."""
-        output_path = tmp_path / "sa142_project"
-        ProjectGenerator(theme="showcase_react").generate("sa142_project", output_path)
+        output_path = tmp_path / "retention_project"
+        ProjectGenerator(theme="showcase_react").generate(
+            "retention_project", output_path
+        )
 
         compose = (output_path / "docker-compose.yml").read_text()
         dockerfile = (output_path / "Dockerfile").read_text()
 
         assert (
-            'image: "${QS_BACKEND_IMAGE:-quickscale-backend:sa142_project}"' in compose
+            'image: "${QS_BACKEND_IMAGE:-quickscale-backend:retention_project}"'
+            in compose
         )
         assert (
-            'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_backend"' in compose
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_backend"'
+            in compose
         )
-        assert 'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_db"' in compose
         assert (
-            'container_name: "${QS_RESOURCE_PREFIX:-sa142_project}_frontend"' in compose
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_db"' in compose
+        )
+        assert (
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_frontend"'
+            in compose
         )
         assert compose.count('com.quickscale.owner: "quickscale"') == 7
         assert compose.count('com.quickscale.lifecycle: "e2e"') == 7
@@ -958,8 +961,8 @@ class TestProjectGeneratorErrorPaths:
         assert captured.err == ""
 
 
-class TestSa90MappingDrivenGeneration:
-    """SA90: mapping-driven generation correctness.
+class TestMappingDrivenGeneration:
+    """Mapping-driven generation correctness.
 
     Verifies that ``get_generator_emission_mapping`` is the authoritative
     single source of truth and that production generation consumes it
@@ -1028,7 +1031,7 @@ class TestSa90MappingDrivenGeneration:
         )
 
     # ------------------------------------------------------------------
-    # Post-SA105: selected_modules no longer filters frontend/src files;
+    # Since the change, selected_modules no longer filters frontend/src files;
     # all optional source files are always present as dormant entries.
     # selected_modules parameter is retained for non-frontend surfaces.
     # ------------------------------------------------------------------
@@ -1175,7 +1178,7 @@ class TestSa90MappingDrivenGeneration:
         )
 
     # ------------------------------------------------------------------
-    # Union mapping for SA66 (no duplicates, covers all themes)
+    # Union mapping for the change (no duplicates, covers all themes)
     # ------------------------------------------------------------------
 
     def test_react_mapping_has_expected_files(self) -> None:
@@ -1193,13 +1196,13 @@ class TestSa90MappingDrivenGeneration:
         assert "frontend/src/quickscaleSeam.d.ts" not in react_map
         assert "frontend/package.json" in react_map
 
-        # Project-owned design layer (SA214 slice d, Tailwind 4 in SA365)
+        # Project-owned design layer.
         assert "frontend/design/tokens.css" in react_map
         assert "frontend/design/tailwind.preset.js" not in react_map
         assert "frontend/design/fonts/README.md" in react_map
         assert "frontend/design/brand/README.md" in react_map
 
-        # Managed UI kit component classes (SA367)
+        # Managed UI kit component classes
         assert "frontend/src/quickscaleUi.css" in react_map
 
         # Shared files should be present
@@ -1268,7 +1271,7 @@ class TestSa90MappingDrivenGeneration:
     def test_managed_dev_proxy_routes_follow_selected_modules(
         self, tmp_path: Path
     ) -> None:
-        """The managed route list follows the selected manifests (SA487)."""
+        """The managed route list follows the selected manifests."""
         from quickscale_core.generator.dev_proxy_routes import (
             DEV_PROXY_ROUTES_RELATIVE_PATH,
             render_dev_proxy_routes,
@@ -1297,7 +1300,7 @@ class TestSa90MappingDrivenGeneration:
     def test_managed_tailwind_sources_list_selected_modules(
         self, tmp_path: Path
     ) -> None:
-        """The managed ``@source`` list names the selected embedded modules (SA365)."""
+        """The managed ``@source`` list names the selected embedded modules."""
         from quickscale_core.generator.tailwind_sources import (
             TAILWIND_SOURCES_RELATIVE_PATH,
             render_tailwind_sources,
@@ -1329,7 +1332,7 @@ class TestSa90MappingDrivenGeneration:
     def test_managed_ci_environment_file_is_emitted_verbatim(
         self, tmp_path: Path
     ) -> None:
-        """Generation emits the managed CI environment file byte-for-byte (SA286).
+        """Generation emits the managed CI environment file byte-for-byte.
 
         The emission renders from the shipped manifests' ``ci_env``
         declarations, the same content ``apply``/``update``/``remove``
@@ -1360,7 +1363,7 @@ class TestSa90MappingDrivenGeneration:
     def test_managed_ci_environment_file_is_tracked_by_git(
         self, tmp_path: Path
     ) -> None:
-        """The generated ignore rules do not exclude the managed CI file (SA286).
+        """The generated ignore rules do not exclude the managed CI file.
 
         The generated workflow loads ``.github/quickscale-ci-env`` in one
         step, so the project's own ``.gitignore`` must not treat it as a local
@@ -1387,7 +1390,7 @@ class TestSa90MappingDrivenGeneration:
         assert listed.stdout.strip() == CI_ENVIRONMENT_RELATIVE_PATH
 
     def test_managed_operations_page_is_emitted_verbatim(self, tmp_path: Path) -> None:
-        """Generation emits the managed operations page byte-for-byte (SA286).
+        """Generation emits the managed operations page byte-for-byte.
 
         The page renders from the shipped manifests' ``operations``
         declarations, the same content ``apply``/``update``/``remove``
@@ -1415,7 +1418,7 @@ class TestSa90MappingDrivenGeneration:
         )
 
     def test_managed_operations_page_is_tracked_by_git(self, tmp_path: Path) -> None:
-        """The generated ignore rules do not exclude the managed page (SA286).
+        """The generated ignore rules do not exclude the managed page.
 
         The user-owned ``OPERATIONS.md`` links ``quickscale-operations.md``,
         so the project's own ``.gitignore`` must not treat it as an artifact:
@@ -1442,8 +1445,8 @@ class TestSa90MappingDrivenGeneration:
         assert listed.stdout.strip() == OPERATIONS_PAGE_RELATIVE_PATH
 
 
-class TestSa90ExactManifestParity:
-    """SA90 durable exact-manifest parity: every generated file's path, SHA-256
+class TestExactManifestParity:
+    """Durable exact-manifest parity: every generated file's path, SHA-256
     content hash, and executable mode is pinned against a checked-in fixture.
 
     The fixture (``sa90_emission_manifests.json``) is built independently from

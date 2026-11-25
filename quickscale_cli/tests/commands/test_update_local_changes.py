@@ -1,4 +1,4 @@
-"""End-to-end coverage for the embedded-module hand-edit guard (SA305)."""
+"""End-to-end coverage for the embedded-module hand-edit guard."""
 
 from __future__ import annotations
 

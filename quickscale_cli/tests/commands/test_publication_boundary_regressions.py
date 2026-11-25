@@ -1,4 +1,4 @@
-"""Reproduction tests for the SA582 findings F-017 and F-020-F-025.
+"""Reproduction tests for the findings F-017 and F-020-F-025.
 
 Each test drives the publication boundary that reported the finding.  The
 tests are written against the required behaviour: a rollback never removes a

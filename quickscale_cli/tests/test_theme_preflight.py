@@ -1,4 +1,4 @@
-"""Caller-sentinel tests for SA94 read-only theme preflight.
+"""Caller-sentinel tests for the read-only theme preflight.
 
 Tests verify that the preflight is invoked before operational mutation
 seams across plan, apply, wiring, DR, and development commands.
@@ -136,7 +136,7 @@ class TestCorePreflight:
         """Preflight passes when no sources exist."""
         validate_theme_preflight(tmp_path)
 
-    # CR-SA94-RESYNC-001: explicit null must be rejected.
+    # explicit null must be rejected.
     def test_null_theme_raises(self, null_project: Path) -> None:
         """Explicit project.theme: null must be rejected."""
         with pytest.raises(ThemeValidationError) as exc:
@@ -314,7 +314,7 @@ class TestDrPreflight:
             # The preflight itself passed without error.
             assert exc.value.code == 1
 
-    # CR-SA94-RESYNC-001: explicit null must be rejected before Docker probes.
+    # explicit null must be rejected before Docker probes.
     def test_build_context_null_rejected(
         self, null_project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -386,7 +386,7 @@ class TestDevUpPreflight:
         # Error must NOT be theme-related
         assert "showcase_html" not in (result.output or "")
 
-    # CR-SA94-RESYNC-001: explicit null must be rejected before Docker probes.
+    # explicit null must be rejected before Docker probes.
     def test_up_null_rejected(
         self, null_project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -490,7 +490,7 @@ class TestDevUpPreflight:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-A-002: Apply preflight with custom config path and output root
+# Apply preflight with custom config path and output root
 # ---------------------------------------------------------------------------
 
 
@@ -579,7 +579,7 @@ class TestApplyCustomConfigPreflight:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-A-003: Standalone embed / remove preflight sentinel
+# Standalone embed / remove preflight sentinel
 # ---------------------------------------------------------------------------
 
 

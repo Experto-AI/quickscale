@@ -1,4 +1,4 @@
-"""Tests for the generated-project managed regions (SA320).
+"""Tests for the generated-project managed regions.
 
 Each test exercises the production renderer and the marker-paired sync that
 ``quickscale apply``/``update``/``remove`` run, not a hand-built fixture.
