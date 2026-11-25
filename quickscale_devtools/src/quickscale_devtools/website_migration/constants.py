@@ -479,14 +479,22 @@ VERIFICATION_COMMAND_TIMEOUT_SECONDS = 600
 # recipient's Docker Compose database service: the generated production image
 # compiles the frontend sources in its build, and those sources are pre-port
 # manual work, so no backend container is started for verification. The tool
-# starts the database service with a reserved loopback publication, runs the
-# migration against it, and stops the service with its throwaway volumes even
-# when a command fails. Host-run commands (`poetry run pytest`) keep using the
-# operator's PostgreSQL 18 service documented in the migration playbook.
+# starts the database service under a run-owned Compose project with a reserved
+# loopback publication, resolves that project's effective identity, runs the
+# migration against it, stops only the services in the resolved model, and
+# removes only volumes whose Compose labels prove the run-owned project created
+# them, even when a command fails. Host-run commands (`poetry run pytest`) keep
+# using the operator's PostgreSQL 18 service documented in the migration
+# playbook.
+RECIPIENT_SERVICES_COMPOSE_PROJECT_PREFIX = "qs-website-verify-"
+RECIPIENT_SERVICES_PROJECT_ENV = "COMPOSE_PROJECT_NAME"
 RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT = 5432
 RECIPIENT_SERVICES_COMPOSE_DB_UP_ARGV = ("up", "-d", "db")
-RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV = ("down", "--remove-orphans", "--volumes")
+RECIPIENT_SERVICES_COMPOSE_DOWN_ARGV = ("down",)
 RECIPIENT_SERVICES_PREFIX_ENV = "QS_RESOURCE_PREFIX"
+RECIPIENT_SERVICES_MARKER_REMOVAL_FAILURE = "the run marker could not be removed"
+RECIPIENT_SERVICES_COMPOSE_CONFIG_TIMEOUT_SECONDS = 60
+RECIPIENT_SERVICES_VOLUME_TIMEOUT_SECONDS = 30
 RECIPIENT_SERVICES_TIMEOUT_SECONDS = 1800
 RECIPIENT_SERVICES_READY_TIMEOUT_SECONDS = 1800
 RECIPIENT_SERVICES_STOP_TIMEOUT_SECONDS = 300

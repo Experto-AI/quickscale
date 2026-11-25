@@ -59,6 +59,48 @@ class StepRecord:
 
 
 @dataclass(frozen=True)
+class RecipientServicesTeardown:
+    """Structured outcome of one run-owned Compose teardown.
+
+    ``networks_retained`` names the networks Docker still reports under the
+    run's project after ``docker compose down``; ``volumes_retained`` records
+    each volume failure with its physical name and ownership labels;
+    ``ownership_unproven`` records a census Docker could not prove.
+    ``marker_path`` is the retained run marker when cleanup is incomplete, and
+    ``marker_removal_failed`` records a marker that survived a completed or
+    never-started teardown. ``detail`` is the human-readable report text.
+    """
+
+    resources_may_exist: bool
+    detail: str = ""
+    networks_retained: tuple[str, ...] = ()
+    volumes_retained: tuple[str, ...] = ()
+    docker_cleanup_failed: bool = False
+    ownership_unproven: bool = False
+    marker_path: str | None = None
+    marker_removal_failed: bool = False
+
+    @property
+    def completed(self) -> bool:
+        """Return whether the teardown left nothing behind."""
+        return (
+            not self.docker_resources_may_remain
+            and not self.marker_removal_failed
+            and self.marker_path is None
+        )
+
+    @property
+    def docker_resources_may_remain(self) -> bool:
+        """Return whether Docker cleanup is incomplete or unproven."""
+        return bool(
+            self.networks_retained
+            or self.volumes_retained
+            or self.docker_cleanup_failed
+            or self.ownership_unproven
+        )
+
+
+@dataclass(frozen=True)
 class PreflightCheck:
     """A single preflight validation result."""
 
@@ -242,6 +284,7 @@ class WebsiteMigrationReport:
     preflight_checks: list[PreflightCheck] = field(default_factory=list)
     planned_actions: list[PlannedAction] = field(default_factory=list)
     verification_results: list[VerificationCommandResult] = field(default_factory=list)
+    recipient_services_teardown: RecipientServicesTeardown | None = None
     completed_steps: list[StepRecord] = field(default_factory=list)
     skipped_steps: list[StepRecord] = field(default_factory=list)
     changed_files: list[str] = field(default_factory=list)

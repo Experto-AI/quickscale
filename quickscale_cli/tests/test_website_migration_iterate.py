@@ -166,6 +166,19 @@ def _install_subprocess_stub(
                 return subprocess.CompletedProcess(
                     command, 0, stdout="healthy", stderr=""
                 )
+            if "Config.Labels" in command[3]:
+                project = command[4].removesuffix("_db")
+                return subprocess.CompletedProcess(
+                    command,
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "com.docker.compose.project": project,
+                            "com.docker.compose.service": "db",
+                        }
+                    ),
+                    stderr="",
+                )
             if "Config.Env" in command[3]:
                 return subprocess.CompletedProcess(
                     command,
@@ -189,6 +202,24 @@ def _install_subprocess_stub(
                     stderr="",
                 )
             return subprocess.CompletedProcess(command, 0, stdout="true", stderr="")
+        if command[:3] == ("docker", "compose", "--project-name"):
+            if "config" in command:
+                project = command[3]
+                return subprocess.CompletedProcess(
+                    command,
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "name": project,
+                            "services": {"db": {"container_name": f"{project}_db"}},
+                            "volumes": {},
+                        }
+                    ),
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        if command[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(
             command, 0, stdout=f"stdout:{' '.join(command)}", stderr=""
         )
