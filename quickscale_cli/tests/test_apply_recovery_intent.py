@@ -942,3 +942,41 @@ class TestSameIntentLateConfirmation:
         ledger = LedgerManager(tmp_path).load()
         assert ledger is not None
         assert ledger.intent == record
+
+    def test_docker_migration_is_not_skipped_after_startup_checkpoint(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state)
+        migrate = Mock(return_value=True)
+        with (
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=EmbedModulesResult(success=True, embedded_modules=[]),
+            ),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker", migrate
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_railway_deploy"),
+            patch("quickscale_cli.commands._finalize._finalize_apply_state"),
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ):
+            _steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                has_pending_post_embed_recovery=True,
+            )
+        migrate.assert_called_once()
