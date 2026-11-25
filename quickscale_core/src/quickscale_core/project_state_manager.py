@@ -97,13 +97,10 @@ class ProjectStateManager:
     def _state_file_has_consolidated_sections(self) -> bool:
         """Check whether ``state.yml`` has consolidated sections on disk.
 
-        Returns True when the state file exists and contains either the
-        ``managed_files`` section, an explicit ``modules`` key (even when
-        empty — signalling that M2 has authoritatively recorded "no
-        modules"), or modules with consolidated tracking fields
-        (``prefix``/``branch``).  This determines whether legacy
-        ``config.yml`` and ``file_hashes.yml`` should be read-through
-        imported or ignored.
+        Legacy import is skipped when state contains a ``managed_files`` key,
+        an explicitly empty ``modules: {}`` mapping, or a module entry with
+        any consolidated tracking key (``prefix``, ``branch``, or
+        ``installed_at``).
         """
         data = load_raw_state_data(self.state_file)
         if data is None:
@@ -120,13 +117,9 @@ class ProjectStateManager:
     ) -> QuickScaleState | None:
         """Load ``.quickscale/state.yml`` with read-through import.
 
-        Phase 2 (M2) makes ``state.yml`` the sole authority.  When the
-        consolidated sections (``managed_files`` or module tracking
-        fields) are absent from ``state.yml``, this method read-through
-        imports from legacy ``config.yml`` and ``file_hashes.yml``.
-
-        When consolidated sections are present, legacy files are ignored
-        even if they still exist on disk.
+        ``state.yml`` is the sole authority. This method reads through to
+        legacy ``config.yml`` and ``file_hashes.yml`` only when the state
+        lacks consolidated sections.
 
         With *admitted*, *state_bytes*, *legacy_config_bytes* and
         *legacy_hashes_bytes* are the caller's admitted inputs and ``None``
@@ -208,9 +201,9 @@ class ProjectStateManager:
 
         """
         # F-EXCEPTION: F12.2
-        # Pre-M2 projects may still need legacy config.yml/file_hashes.yml
+        # Older projects may still need legacy config.yml/file_hashes.yml
         # read-through import until consolidated state is materialized. Log
-        # and skip stale legacy data so the one-time M2 migration is not blocked.
+        # and skip stale legacy data so state consolidation is not blocked.
         legacy_config = self._load_legacy_config(
             context="for read-through import",
             payload=config_bytes,
@@ -365,7 +358,7 @@ class ProjectStateManager:
         caller can report both the path and the expected hash. The current
         hash, if any, is recomputed here and not stored on the record.
 
-        Phase 2 (M2): reads authoritative ``state.yml.managed_files`` first.
+        Reads authoritative ``state.yml.managed_files`` first.
         Falls back to the legacy ``file_hashes.yml`` ledger only when the
         consolidated section is absent from state.
         """
@@ -396,18 +389,16 @@ class ProjectStateManager:
     def _load_managed_file_records_for_drift(self) -> dict[str, ManagedFileHash]:
         """Load managed-file hash records from the authoritative source.
 
-        Phase 2 (M2) priority:
+        Read priority:
 
         1. ``state.yml.managed_files`` — consolidated authoritative records.
         2. ``file_hashes.yml`` — legacy fallback, only when the consolidated
            section is absent from state.
 
         Note:
-            This method is explicitly OUTSIDE F12.2 scope. Its legacy
-            fallback to ``file_hashes.yml`` is a drift-detection design
-            choice, not an M2 migration compatibility path.  F12.2 covers
-            only the read-through import in ``_read_through_import_legacy``
-            and ``materialize_authoritative_state``.
+            This legacy fallback supports drift detection, not state
+            consolidation. Read-through import and materialization handle
+            state consolidation separately.
         """
         # Try consolidated state.yml first.
         if self._state_file_has_consolidated_sections():
@@ -465,7 +456,7 @@ class ProjectStateManager:
                 )
 
         # 2. Fall back to validated quickscale.yml.
-        # SA18.6: validation errors propagate — a malformed or invalid
+        # Validation errors propagate — a malformed or invalid
         # quickscale.yml must fail loudly, not be indistinguishable from
         # "no project here."
         quickscale_yml = self.project_path / "quickscale.yml"
@@ -484,7 +475,7 @@ class ProjectStateManager:
     def _read_raw_project_timestamps(self) -> tuple[str, str] | None:
         """Read project timestamps from raw ``state.yml`` without fabrication.
 
-        CR-M5-P3-006: ``StateManager.load()`` fills in ``datetime.now()``
+        ``StateManager.load()`` fills in ``datetime.now()``
         when ``created_at`` or ``last_applied`` are absent from the YAML.
         This helper bypasses that default and returns the raw values only
         when both are explicitly present in the on-disk file.
@@ -526,7 +517,7 @@ class ProjectStateManager:
         """
         # F-EXCEPTION: F12.2
         # Materialization still consumes legacy config.yml/file_hashes.yml
-        # during the bounded M2 compatibility window; log-and-skip behavior
+        # during the state consolidation compatibility window; log-and-skip behavior
         # keeps stale legacy inputs from blocking consolidation.
         # Already consolidated — nothing to materialize.
         if self._state_file_has_consolidated_sections():
@@ -548,7 +539,7 @@ class ProjectStateManager:
         legacy_config = self._load_legacy_config(context="during materialization")
         legacy_hashes = self._load_legacy_hashes(context="during materialization")
 
-        # CR-M5-P3-006: preserve authoritative project timestamps from
+        # Preserve authoritative project timestamps from
         # raw state.yml when available.  When no authoritative timestamp
         # source exists, abort rather than fabricate timestamps.
         timestamps = self._read_raw_project_timestamps()
@@ -566,7 +557,7 @@ class ProjectStateManager:
         # Only persist when new data was added from legacy sources or
         # when creating a brand-new state from scratch.  Skipping the
         # save for unchanged states avoids unnecessary YAML
-        # re-serialization that could alter quoting (F12.2).
+        # re-serialization that could alter quoting.
         if _should_persist_materialized_state(
             existing_state, legacy_config, legacy_hashes
         ):
@@ -643,7 +634,7 @@ def _build_materialized_state(
 
     # The project contract and its adopted step ids are authoritative
     # project state; materialization must carry them forward rather than
-    # erase them (SA207).
+    # erase them.
     project_contract = (
         existing_state.project.project_contract if existing_state is not None else None
     )

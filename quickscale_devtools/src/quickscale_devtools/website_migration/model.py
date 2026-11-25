@@ -65,7 +65,10 @@ class RecipientServicesTeardown:
     ``networks_retained`` names the networks Docker still reports under the
     run's project after ``docker compose down``; ``volumes_retained`` records
     each volume failure with its physical name and ownership labels;
-    ``ownership_unproven`` records a census Docker could not prove.
+    ``ownership_unproven`` records a census Docker could not prove, and
+    ``preserved_container`` records a container left in place for its
+    unreadable mount evidence, and ``model_volume_names`` carries the
+    frozen model's physical volume names for manual comparison.
     ``marker_path`` is the retained run marker when cleanup is incomplete, and
     ``marker_removal_failed`` records a marker that survived a completed or
     never-started teardown. ``detail`` is the human-readable report text.
@@ -77,6 +80,8 @@ class RecipientServicesTeardown:
     volumes_retained: tuple[str, ...] = ()
     docker_cleanup_failed: bool = False
     ownership_unproven: bool = False
+    preserved_container: bool = False
+    model_volume_names: tuple[str, ...] = ()
     marker_path: str | None = None
     marker_removal_failed: bool = False
 

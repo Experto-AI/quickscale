@@ -269,13 +269,15 @@ def _fresh_first_actions(
                 description=(
                     "Stop the run-owned Docker Compose project from its resolved model "
                     "and remove only volumes whose Compose labels prove that project "
-                    "created them, after the verification stack, even when a "
-                    "verification command fails. Keep the run marker and report the "
-                    "leftover resources when a run-owned network or volume remains."
+                    "created them, plus an image-declared volume the run-owned database "
+                    "container mounted outside that model, after the verification stack, "
+                    "even when a verification command fails. Keep the run marker and "
+                    "report the leftover resources when a run-owned network or volume "
+                    "remains."
                 ),
                 commands=[
                     "docker compose --project-name <run-owned verification project> -f - down",
-                    "docker volume rm <volumes whose project and logical labels match the resolved model>",
+                    "docker volume rm <volumes whose project and logical labels match the resolved model, or whose exact names the run-owned db container mounted outside it>",
                 ],
                 targets=[str(recipient.path)],
             ),

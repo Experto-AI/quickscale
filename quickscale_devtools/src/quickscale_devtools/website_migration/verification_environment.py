@@ -8,6 +8,11 @@ cleanup all use the same frozen model. This package is intentionally decoupled
 from ``quickscale_cli``, so the resolver asks Compose for that model rather than
 importing the CLI's Docker helpers; Compose remains the single owner of its
 name, service and volume precedence.
+
+The resolved model must also prove the database can start without foreign
+storage: the ``db`` service may bind only init scripts inside the recipient,
+must publish one reserved loopback port, and must not declare an anonymous
+volume. The lifecycle verifies that publication in the database URL it builds.
 """
 
 from __future__ import annotations
@@ -21,6 +26,12 @@ import subprocess
 import uuid
 
 
+from ._verification_database import (
+    VerificationComposePort,
+    parse_compose_port,
+    validate_database_port_publication,
+    validate_service_mounts,
+)
 from .constants import (
     RECIPIENT_SERVICES_COMPOSE_CONFIG_TIMEOUT_SECONDS,
     RECIPIENT_SERVICES_COMPOSE_PROJECT_PREFIX,
@@ -53,6 +64,7 @@ class VerificationComposeService:
     mounts: tuple[Mapping[str, object], ...] = ()
     depends_on: tuple[str, ...] = ()
     volumes_from: tuple[str, ...] = ()
+    ports: tuple[VerificationComposePort, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +218,10 @@ def _parse_compose_service(
         if not isinstance(mount, Mapping):
             raise ValueError(f"Service {service_name!r} declares a malformed mount.")
         mounts.append(mount)
+    raw_ports = payload.get("ports", [])
+    if not isinstance(raw_ports, list):
+        raise ValueError(f"Service {service_name!r} declares malformed ports.")
+    ports = tuple(parse_compose_port(service_name, port) for port in raw_ports)
     raw_depends_on = payload.get("depends_on", {})
     if isinstance(raw_depends_on, Mapping):
         depends_on = tuple(name for name in raw_depends_on if isinstance(name, str))
@@ -232,6 +248,7 @@ def _parse_compose_service(
         mounts=tuple(mounts),
         depends_on=depends_on,
         volumes_from=tuple(raw_volumes_from),
+        ports=ports,
     )
 
 
@@ -349,64 +366,23 @@ def _freeze_compose_model(payload: dict[str, object]) -> str:
     return json.dumps(payload)
 
 
-def _validate_service_mounts(
-    service: VerificationComposeService,
-    volumes: Mapping[str, VerificationComposeVolume],
-    physical_names: set[str],
-    resolved_project_dir: Path,
-) -> None:
-    """Refuse a service mount that can reach storage outside the run."""
-    if service.volumes_from:
-        raise ValueError(
-            f"Verification service {service.name!r} inherits mounts through "
-            f"volumes_from {list(service.volumes_from)!r}; refusing storage this "
-            "run cannot prove it owns."
-        )
-    for mount in service.mounts:
-        mount_type = mount.get("type")
-        source = mount.get("source")
-        if mount_type == "volume":
-            if not isinstance(source, str) or (
-                source not in volumes and source not in physical_names
-            ):
-                raise ValueError(
-                    f"Verification service {service.name!r} mount {source!r} "
-                    "is not a project-scoped volume of the run-owned model."
-                )
-            continue
-        if mount_type == "bind":
-            if not isinstance(source, str) or not source:
-                raise ValueError(
-                    f"Verification service {service.name!r} declares a malformed bind."
-                )
-            if not Path(source).resolve().is_relative_to(resolved_project_dir):
-                raise ValueError(
-                    f"Verification service {service.name!r} bind {source!r} is "
-                    "outside the recipient; refusing a shared path."
-                )
-            continue
-        if mount_type == "tmpfs":
-            continue
-        raise ValueError(
-            f"Verification service {service.name!r} declares unsupported mount "
-            f"type {mount_type!r}; refusing unproven storage."
-        )
-
-
 def _validate_verification_isolation(
     project_name: str,
     project_dir: Path,
     services: Mapping[str, VerificationComposeService],
     volumes: Mapping[str, VerificationComposeVolume],
+    *,
+    database_port: str | None = None,
 ) -> None:
-    """Refuse shared storage this run cannot own or clean up.
+    """Refuse shared storage and database startup shapes this run cannot own.
 
     The verification database and every service Compose can start with it may
     use only project-scoped named volumes and bind mounts inside the recipient.
     An external, fixed-name or driver-backed volume, or a bind outside the
     recipient, could belong to another checkout or deployment; starting the
     database on it would write into foreign data before any cleanup check
-    could run.
+    could run. The db service itself may bind only init scripts and, when a
+    reserved publication is supplied, must expose exactly that loopback port.
     """
     physical_names: set[str] = set()
     for volume in volumes.values():
@@ -442,7 +418,10 @@ def _validate_verification_isolation(
             "The recipient's db service declares no resolved container name; "
             "verification cannot prove which container it owns."
         )
+    if database_port is not None:
+        validate_database_port_publication(project_name, database.ports, database_port)
     resolved_project_dir = project_dir.resolve()
+    volume_keys = set(volumes)
     pending = ["db"]
     validated: set[str] = set()
     while pending:
@@ -456,7 +435,15 @@ def _validate_verification_isolation(
                 f"Verification project {project_name} requires the omitted "
                 f"service {service_name!r}."
             )
-        _validate_service_mounts(service, volumes, physical_names, resolved_project_dir)
+        validate_service_mounts(
+            service.name,
+            service.mounts,
+            service.volumes_from,
+            volume_keys,
+            physical_names,
+            resolved_project_dir,
+            database=service_name == "db",
+        )
         pending.extend(
             dependency
             for dependency in service.depends_on
@@ -470,14 +457,18 @@ def resolve_verification_compose_identity(
     project_name: str,
     compose_arguments: tuple[str, ...],
     environment: Mapping[str, str],
+    database_port: str | None = None,
 ) -> VerificationComposeIdentity:
     """Return the effective identity Compose resolves for the run-owned project.
 
     The resolver asks Compose for its own ``config`` output under the same
     working directory, files and environment the lifecycle will use, freezes a
-    replayable model, and refuses shared storage before any container starts.
-    Startup, inspection and cleanup all consume this one model; any failed or
-    malformed resolution raises ``ValueError`` instead of guessing a namespace.
+    replayable model, and refuses shared storage and unsafe database startup
+    shapes before any container starts. When *database_port* is supplied, the
+    db service's effective host publications must resolve to exactly that
+    reserved loopback binding. Startup, inspection and cleanup all consume this
+    one model; any failed or malformed resolution raises ``ValueError`` instead
+    of guessing a namespace.
     """
     _validate_verification_compose_project_name(project_name)
     payload = _run_compose_config(
@@ -486,7 +477,13 @@ def resolve_verification_compose_identity(
     config_json = _freeze_compose_model(payload)
     services = _parse_compose_services(payload.get("services"))
     volumes = _parse_compose_volumes(payload.get("volumes", {}), project_name)
-    _validate_verification_isolation(project_name, project_dir, services, volumes)
+    _validate_verification_isolation(
+        project_name,
+        project_dir,
+        services,
+        volumes,
+        database_port=database_port,
+    )
     return VerificationComposeIdentity(
         project_name=project_name,
         project_dir=project_dir,

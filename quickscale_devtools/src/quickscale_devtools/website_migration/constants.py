@@ -483,9 +483,10 @@ VERIFICATION_COMMAND_TIMEOUT_SECONDS = 600
 # loopback publication, resolves that project's effective identity, runs the
 # migration against it, stops only the services in the resolved model, and
 # removes only volumes whose Compose labels prove the run-owned project created
-# them, even when a command fails. Host-run commands (`poetry run pytest`) keep
-# using the operator's PostgreSQL 18 service documented in the migration
-# playbook.
+# them, plus image-declared volumes the run-owned database container mounted
+# outside that model, even when a command fails. Host-run commands
+# (`poetry run pytest`) keep using the operator's PostgreSQL 18 service
+# documented in the migration playbook.
 RECIPIENT_SERVICES_COMPOSE_PROJECT_PREFIX = "qs-website-verify-"
 RECIPIENT_SERVICES_PROJECT_ENV = "COMPOSE_PROJECT_NAME"
 RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT = 5432

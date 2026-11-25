@@ -176,6 +176,16 @@ def pin_generated_project_core(local_core_wheelhouse: Path):
 
 
 @pytest.fixture(autouse=True)
+def _reset_website_migration_database_ports():
+    """Reset the website-migration Docker double's per-test port map."""
+    from _website_migration_docker_doubles import RESERVED_DATABASE_PORTS
+
+    RESERVED_DATABASE_PORTS.clear()
+    yield
+    RESERVED_DATABASE_PORTS.clear()
+
+
+@pytest.fixture(autouse=True)
 def _stub_module_update_seal_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep update suites hermetic and focused on their own mechanism.
 
