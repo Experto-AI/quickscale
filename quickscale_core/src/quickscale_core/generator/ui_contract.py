@@ -1,6 +1,6 @@
 """Validate selected modules' kit compatibility contracts before generation.
 
-SA389: a selected module's templates may use only the kit contract the
+A selected module's templates may use only the kit contract the
 embedding release supports, so generation refuses a manifest that declares no
 ``ui_contract`` or names one this release does not support.  The check lives
 here rather than in :mod:`quickscale_core.generator.generator` because the
