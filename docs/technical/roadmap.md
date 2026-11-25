@@ -289,15 +289,15 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA499 → QST12 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | no: SA500, SA513 | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 68f5c1aa3 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` (6 commits ahead) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: resume note 68f5c1aa3 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -774,6 +774,10 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   **Gate** Task tier.
   Apply the identity exceptions in Rules, and split by package if the write set exceeds the
   slice sizing limits.
+  **Progress** Checkpoint `562589afc` on `wt-track2`, not merged, green: lint, typecheck and UI tests; four UI docstrings cleaned, but scheduling not reviewed clean.
+  **Slices** (a) UI: `quickscale_ui/src/quickscale_ui/settings.py`, `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`, `_theme.py`, `_islands.py` (the latter three in that same directory). (b) Core contracts: `quickscale_core/src/quickscale_core/contracts/__init__.py`, `adoption_checks.py`, `adoption_verification.py`, `module_discovery.py`, `module_options.py`, `resolvers.py` (the latter five in that same directory), after (a). Remaining core, CLI and devtools require further bounded slices with exact paths; skip active-track files for QST9.
+  **Closure criteria** (a) Schedule the remaining bounded slices with exact ownership and keep QST9 dependent on their completion; preserve immutable identities and emitted templates. Review the checkpoint and scheduling together and pass the task gate before merging.
+  **Resume** Read `git log -1 562589afc` first. The next delivery reviews `132a0d0924ed0de768f9dd6691f384432243ab5a..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST6 — Remove ticket IDs from tests. Tier 2-fast, Track 2.**
   **Scope** About 515 references in test code; rename `quickscale_cli/tests/test_sa94_theme_preflight.py`,
