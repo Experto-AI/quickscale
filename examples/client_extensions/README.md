@@ -13,5 +13,10 @@ How to use in a generated project:
 Design notes:
 - `AppConfig.ready()` calls `backend_extensions.register()` if present.
 - Keep `register()` idempotent and avoid side effects on import.
+- The example uses a stable `dispatch_uid` for its receiver. Projects that copied an
+  earlier version must update their own receiver registration; package upgrades do not
+  rewrite project-owned code. Use a distinct stable UID for each logical receiver.
+- Use `client_extensions.apps.ClientExtensionsConfig` for the app configuration; the
+  unused alternative in `backend_extensions.py` has been removed.
 
 See also: [Module Extension Contract](../../docs/technical/module-extension.md)
