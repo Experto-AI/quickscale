@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -888,6 +889,29 @@ class TestApplyEntryGate:
 class TestSameIntentLateConfirmation:
     """A same-intent resume still stops at the destructive/remote confirmation."""
 
+    def test_missing_docker_evidence_does_not_advance(self, tmp_path: Path) -> None:
+        from quickscale_cli.commands import _steps_docker
+
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        ctx = _ctx(tmp_path, config)
+        checkpoint = Mock()
+        with pytest.raises(click.Abort):
+            _steps_docker._run_migration_step(
+                ctx,
+                post_embed_state=None,
+                checkpoint_tree_id="abc123",
+                should_auto_start_docker=True,
+                docker_started=None,
+                should_run_local_migrations=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+            )
+        checkpoint.assert_not_called()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[12].step_id
+
     def test_resumed_run_still_prompts_and_keeps_the_bound_intent(
         self, tmp_path: Path
     ) -> None:
@@ -948,6 +972,11 @@ class TestSameIntentLateConfirmation:
     ) -> None:
         config = _config(docker_start=True)
         _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        manager = LedgerManager(tmp_path)
+        ledger = manager.load()
+        assert ledger is not None
+        ledger.docker_evidence = {"fingerprint": "digest", "environment": {}}
+        manager.save(ledger)
         state = QuickScaleState(
             version="1",
             project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
@@ -979,4 +1008,6 @@ class TestSameIntentLateConfirmation:
                 no_modules=False,
                 has_pending_post_embed_recovery=True,
             )
-        migrate.assert_called_once()
+        migrate.assert_called_once_with(
+            tmp_path, compose_fingerprint="digest", compose_environment=dict(os.environ)
+        )

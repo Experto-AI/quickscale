@@ -7,6 +7,7 @@ in their own module, so the orchestrator stays below the source-size gate.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._runtime as _runtime
+import quickscale_cli.utils.docker_utils as _docker_utils
 
 
 def _run_docker_startup_step(
@@ -54,6 +56,27 @@ def _run_docker_startup_step(
                             "history."
                         ),
                     )
+            if preflight.fingerprint is None:
+                try:
+                    environment = _docker_utils.build_backend_compose_environment(
+                        ctx.output_path
+                    )
+                    identity = _docker_utils.resolve_compose_identity(
+                        ctx.output_path, environment=environment
+                    )
+                except ValueError, _docker_utils.BackendImageIdentityError:
+                    identity = None
+                if identity is None:
+                    _finalize._abort_after_post_embed_failure(
+                        ctx,
+                        checkpoint_tree_id=checkpoint_tree_id,
+                        failed_step=_FAILED_STEP["docker startup"],
+                        reason="Cannot resolve the Compose target. Fix Docker configuration and rerun apply.",
+                    )
+                    raise RuntimeError("Docker startup refusal returned unexpectedly")
+                preflight = _runtime.StaleVolumePreflight(
+                    True, identity, identity.config_digest, environment
+                )
             if preflight.fingerprint is not None:
                 docker_started = _runtime._start_docker(
                     ctx.output_path,
@@ -75,7 +98,18 @@ def _run_docker_startup_step(
                     failed_step=_FAILED_STEP["docker startup"],
                     reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
                 )
-        checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
+        if should_auto_start_docker and preflight.fingerprint is not None:
+            environment = {}
+            _runtime._carry_census_environment(environment, preflight.environment or {})
+            checkpoint_step(
+                _apply.APPLY_STEPS[11],
+                docker_evidence={
+                    "fingerprint": preflight.fingerprint,
+                    "environment": environment,
+                },
+            )
+        else:
+            checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
     return docker_started, preflight
 
 
@@ -93,6 +127,23 @@ def _run_migration_step(
 ) -> None:
     """Run step 13: database migrations in Docker or locally."""
     if should_run(13):
+        if should_auto_start_docker and docker_started is None:
+            ledger = _apply.LedgerManager(ctx.output_path).load()
+            evidence = ledger.docker_evidence if ledger else None
+            if evidence is None:
+                _finalize._abort_after_post_embed_failure(
+                    ctx,
+                    checkpoint_tree_id=checkpoint_tree_id,
+                    failed_step=_FAILED_STEP["database migrations"],
+                    reason="Missing Compose evidence. Re-run apply from Docker startup using --discard-recovery after reconciling prior effects.",
+                )
+                raise RuntimeError("Migration refusal returned unexpectedly")
+            environment = dict(os.environ)
+            environment.update(evidence["environment"])
+            compose_preflight = _runtime.StaleVolumePreflight(
+                True, fingerprint=evidence["fingerprint"], environment=environment
+            )
+            docker_started = True
         if should_auto_start_docker and docker_started:
             run_kwargs: dict[str, Any] = {}
             if (
@@ -108,7 +159,7 @@ def _run_migration_step(
                     ctx,
                     checkpoint_tree_id=checkpoint_tree_id,
                     failed_step=_FAILED_STEP["database migrations"],
-                    reason="Migrations failed inside Docker backend container. Run 'quickscale logs backend' for details.",
+                    reason="Migrations failed or Compose evidence changed. Reconcile prior effects, then rerun apply from Docker startup using --discard-recovery.",
                 )
         elif should_run_local_migrations:
             if not _runtime._run_local_migrations(ctx.output_path):

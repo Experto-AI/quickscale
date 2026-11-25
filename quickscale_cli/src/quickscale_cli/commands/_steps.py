@@ -546,6 +546,7 @@ def _execute_apply_steps_locked(
         step: ApplyStep,
         *,
         checkpoint_tree_id: str | None = None,
+        docker_evidence: dict[str, Any] | None = None,
     ) -> None:
         """Write checkpoint progress for a completed step.
 
@@ -559,6 +560,7 @@ def _execute_apply_steps_locked(
             executor.checkpoint_step(
                 step,
                 checkpoint_tree_id=checkpoint_tree_id,
+                docker_evidence=docker_evidence,
             )
         except _apply.LedgerError:
             click.secho(
