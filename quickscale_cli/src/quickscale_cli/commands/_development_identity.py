@@ -25,6 +25,7 @@ from quickscale_cli.utils._compose_identity import (
     get_docker_compose_command,
     verifier_compose_project_name,
 )
+from quickscale_cli.utils._docker_evidence import EvidenceCheck
 from quickscale_cli.utils.docker_utils import (
     IMAGE_DIGEST_ENV_VAR,
     IMAGE_REFERENCE_ENV_VAR,
@@ -310,3 +311,140 @@ def _port_owned_by_running_project(port: int, identity: ComposeIdentity | None) 
         if project_name is None:
             project_name = get_compose_project_name()
     return port_published_by_compose_project(port, project_name)
+
+
+def validate_project_and_docker(
+    *, is_project: Callable[[], bool], docker_running: Callable[[], bool]
+) -> bool:
+    """Validate that we're in a QuickScale project and Docker is running.
+
+    Returns:
+        True if validation passes, exits with code 1 otherwise.
+    """
+    if not is_project():
+        click.secho(
+            "❌ Error: Not in a QuickScale project directory", fg="red", err=True
+        )
+        if (Path.cwd() / "quickscale.yml").exists():
+            click.echo(
+                "💡 Tip: Found quickscale.yml but project files are not generated yet. "
+                "Run 'quickscale apply' first.",
+                err=True,
+            )
+        else:
+            click.echo(
+                "💡 Tip: Navigate to a generated project directory "
+                "(contains docker-compose.yml)",
+                err=True,
+            )
+        sys.exit(1)
+
+    if not docker_running():
+        click.secho("❌ Error: Docker is not running", fg="red", err=True)
+        click.echo("💡 Tip: Start Docker Desktop or the Docker daemon", err=True)
+        sys.exit(1)
+
+    return True
+
+
+def up_environment(
+    compose_environment: Mapping[str, str],
+    *,
+    reader: Callable[[], dict | None],
+) -> tuple[dict | None, dict[str, str]]:
+    """Read and merge the apply evidence a startup child was handed."""
+    import quickscale_cli.utils._docker_evidence as _docker_evidence
+
+    try:
+        evidence = reader()
+    except ValueError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
+    if evidence is None:
+        return None, dict(compose_environment)
+    return evidence, _docker_evidence.merge_evidence_environment(
+        compose_environment, evidence
+    )
+
+
+def verify_up_target(
+    project_path: Path,
+    compose_environment: Mapping[str, str],
+    *,
+    identity: ComposeIdentity | None,
+    evidence: Mapping | None,
+    resolver: Callable[..., ComposeIdentity | None],
+    verifier: Callable[..., EvidenceCheck],
+    first_start_requested: Callable[[], bool],
+    conflict: Callable[[ComposeIdentity], str | None],
+    guidance: str,
+) -> ComposeIdentity | None:
+    """Verify the apply evidence and first-start ownership before Compose."""
+    if evidence is not None:
+        check = verifier(
+            evidence,
+            project_path,
+            base_environment=compose_environment,
+            require_database=False,
+        )
+        if not check.ok:
+            click.secho(f"❌ Error: {check.reason}. {guidance}", fg="red", err=True)
+            sys.exit(1)
+        identity = check.identity
+        compose_environment = check.environment or compose_environment
+    if first_start_requested() and identity is not None:
+        conflict_reason = conflict(identity)
+        if conflict_reason is not None:
+            click.secho(
+                "❌ Error: This first start cannot prove volume ownership: "
+                f"{conflict_reason}. Remove the conflicting volume only after "
+                "confirming it is not needed before retrying.",
+                fg="red",
+                err=True,
+            )
+            sys.exit(1)
+    return identity
+
+
+def resolve_manage_identity(
+    project_path: Path,
+    *,
+    environment: Mapping[str, str],
+    resolver: Callable[..., ComposeIdentity | None],
+    verifier: Callable[..., EvidenceCheck],
+    expected_digest: Callable[..., str | None],
+    require_digest: Callable[..., None],
+    reader: Callable[[Mapping[str, str]], dict | None],
+    guidance: str,
+) -> ComposeIdentity | None:
+    """Resolve the identity an apply child must validate before addressing a container."""
+    import quickscale_cli.utils._docker_evidence as _docker_evidence
+
+    try:
+        evidence = reader(environment)
+    except ValueError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
+    if expected_digest(environment) is None and evidence is None:
+        return None
+    merged = dict(environment)
+    if evidence is not None:
+        merged = _docker_evidence.merge_evidence_environment(merged, evidence)
+    identity = resolver(project_path, environment=merged)
+    try:
+        require_digest(identity, environment=merged)
+    except ComposeIdentityUnavailableError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
+    if evidence is not None:
+        check = verifier(
+            evidence,
+            project_path,
+            base_environment=merged,
+            require_database=True,
+        )
+        if not check.ok:
+            click.secho(f"❌ Error: {check.reason}. {guidance}", fg="red", err=True)
+            sys.exit(1)
+        identity = check.identity
+    return identity

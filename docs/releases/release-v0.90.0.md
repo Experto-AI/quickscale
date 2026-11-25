@@ -111,6 +111,11 @@ environment variable from the per-environment list in the Railway guide.
   configuration and invocation options before the first step and refuses a changed, legacy or
   newer-format recovery before embedding; `--discard-recovery` starts a reviewed fresh apply and
   rolls back no local or remote effect.
+- **A Docker-enabled apply verifies its target before resuming.** A resumed Docker apply matches
+  the recorded Compose model, daemon, volume labels and PostgreSQL cluster/database identity to
+  the live target before attaching volumes or running the idempotent migration, refuses missing,
+  changed, external or unrelated targets, and leaves migrations to the apply migration stage
+  while `quickscale up` keeps migrating.
 - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
   selected configuration file beside its destination and publish it with one replacement, so a
   failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens

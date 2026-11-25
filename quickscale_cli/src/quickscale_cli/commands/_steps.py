@@ -1,8 +1,6 @@
 """Top-level apply step execution and recovery checkpointing.
 
-Implementation detail of :mod:`quickscale_cli.commands.apply_command`;
-collaborators are resolved through the sibling modules that define
-them (decisions.md, Split-Facade Seams).
+Implementation detail of :mod:`quickscale_cli.commands.apply_command`.
 """
 
 from __future__ import annotations
@@ -36,6 +34,7 @@ import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._steps_lock as _steps_lock
 import quickscale_cli.commands._embedding as _embedding
 import quickscale_cli.commands._runtime as _runtime
+import quickscale_cli.utils._docker_evidence as _docker_evidence
 from quickscale_cli.utils._compose_identity import (
     DISCARD_DOCKER_RECOVERY,
     DOCKER_RECOVERY_GUIDANCE,
@@ -188,6 +187,11 @@ def _resume_first_unsatisfied_step(
     cannot be read or parsed refuses before any step runs instead of being
     mistaken for a missing checkpoint.  *require_record* is false only for
     loose test doubles that simulate a pending recovery without a real file.
+
+    A Docker-enabled resume past startup must carry current evidence that
+    identifies the live target; the legacy ``{fingerprint, environment}``
+    record and a missing record both refuse here.  The full live match happens
+    in the Docker steps, before attachment or migration.
     """
     try:
         ledger = executor.load_ledger()
@@ -199,15 +203,26 @@ def _resume_first_unsatisfied_step(
                     "'quickscale apply'."
                 )
             return _apply.resolve_resume_step(None)
+        first_step = _apply.resolve_resume_step(ledger.resume_checkpoint)
         if auto_docker and ledger.resume_checkpoint is not None:
-            # Older runners could continue after a failed checkpoint write,
-            # even before startup. No saved pointer proves what Docker did.
-            raise click.ClickException(
-                "The live Docker migration target cannot be proven from this "
-                "checkpoint. Reconcile the Compose project, volumes and migration "
-                f"state first. {DISCARD_DOCKER_RECOVERY}"
-            )
-        return _apply.resolve_resume_step(ledger.resume_checkpoint)
+            if first_step.order > _apply.APPLY_STEPS[11].order:
+                if not _docker_evidence.is_current_evidence(ledger.docker_evidence):
+                    raise click.ClickException(
+                        "The live Docker migration target cannot be proven from "
+                        "this checkpoint: it records no verifiable Compose, "
+                        "daemon, volume and database evidence. Reconcile the "
+                        f"Compose project and its volumes first. {DISCARD_DOCKER_RECOVERY}"
+                    )
+            elif ledger.first_provision is None and ledger.docker_evidence is None:
+                raise click.ClickException(
+                    "This recovery record predates the durable first-provision "
+                    "and Docker-target evidence, so QuickScale cannot prove what "
+                    "the interrupted Docker startup did. Review the Compose "
+                    "project and its volumes, then use 'quickscale apply "
+                    "--discard-recovery' to start a fresh plan. It rolls back "
+                    "nothing."
+                )
+        return first_step
     except _apply.LedgerError as error:
         raise click.ClickException(
             "Failed to read .quickscale/apply-recovery.yml: "
@@ -558,11 +573,24 @@ def _execute_apply_steps_locked(
             return True
         return step_order >= first_step.order
 
+    def _mark_startup_attempted() -> None:
+        """Persist the pre-start marker before any Docker attachment."""
+        try:
+            executor.mark_docker_startup_attempted()
+        except _apply.LedgerError as error:
+            raise click.ClickException(
+                "Could not record the Docker startup attempt in "
+                ".quickscale/apply-recovery.yml; Docker was not started. "
+                "Check that QuickScale can write the recovery file and directory."
+            ) from error
+
     def _checkpoint_step(
         step: ApplyStep,
         *,
         checkpoint_tree_id: str | None = None,
         docker_evidence: dict[str, Any] | None = None,
+        first_provision: bool | None = None,
+        docker_startup_attempted: bool | None = None,
     ) -> None:
         """Write checkpoint progress for a completed step.
 
@@ -571,12 +599,18 @@ def _execute_apply_steps_locked(
             checkpoint_tree_id: Optional git tree id to seed the
                 recovery ledger with the real post-embed checkpoint
                 instead of a placeholder (AF5-CR-002).
+            docker_evidence: Optional versioned evidence identifying the
+                live Docker target reached by this step.
+            first_provision: Optional first-provision marker.  The Docker
+                startup checkpoint clears it once the target is confirmed.
         """
         try:
             executor.checkpoint_step(
                 step,
                 checkpoint_tree_id=checkpoint_tree_id,
                 docker_evidence=docker_evidence,
+                first_provision=first_provision,
+                docker_startup_attempted=docker_startup_attempted,
             )
         except _apply.LedgerError as error:
             if docker_evidence is not None:
@@ -706,6 +740,24 @@ def _execute_apply_steps_locked(
     _run_mutable_config_step(
         ctx, should_run=_should_run, checkpoint_step=_checkpoint_step
     )
+    docker_ledger = None
+    if auto_docker:
+        try:
+            docker_ledger = executor.load_ledger()
+        except _apply.LedgerError as error:
+            raise click.ClickException(
+                "Failed to read .quickscale/apply-recovery.yml: "
+                f"{error}. Fix or clear the ledger and re-run 'quickscale apply'."
+            ) from error
+    saved_evidence = (
+        docker_ledger.docker_evidence if docker_ledger is not None else None
+    )
+    first_provision = (
+        docker_ledger.first_provision if docker_ledger is not None else None
+    )
+    startup_attempted = (
+        docker_ledger.docker_startup_attempted if docker_ledger is not None else False
+    )
     docker_started, docker_preflight = _run_docker_startup_step(
         ctx,
         post_embed_state=post_embed_state,
@@ -715,6 +767,14 @@ def _execute_apply_steps_locked(
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
         non_interactive=non_interactive,
+        saved_evidence=saved_evidence,
+        first_provision=first_provision,
+        startup_attempted=startup_attempted,
+        mark_startup_attempted=_mark_startup_attempted,
+        resumed=(
+            first_step is not None and first_step.order >= _apply.APPLY_STEPS[11].order
+        ),
+        discarded=getattr(ctx, "discard_recovery", False) is True,
     )
     _run_migration_step(
         ctx,
@@ -726,6 +786,7 @@ def _execute_apply_steps_locked(
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
         compose_preflight=docker_preflight,
+        saved_evidence=saved_evidence,
     )
     _run_final_apply_steps(
         ctx,

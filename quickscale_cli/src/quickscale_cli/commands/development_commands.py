@@ -34,6 +34,8 @@ from quickscale_cli.utils.docker_utils import (
     teardown_compose_environment,
     wait_for_port_release,
 )
+from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
+import quickscale_cli.utils._docker_evidence as _docker_evidence
 from quickscale_cli.utils.development_state import (
     _dependencies_changed_since_last_build,
     _get_build_state_file,  # noqa: F401 - preserve the historical private seam
@@ -46,6 +48,7 @@ from quickscale_cli.utils.project_manager import (
     ProjectConfigLoadError,
     ProjectContainerNotFoundError,
 )
+import quickscale_cli.commands._development_identity as _development_identity
 from quickscale_cli.commands._development_identity import (
     _backend_compose_environment as _backend_compose_environment,
     _prove_compose_identity as _prove_compose_identity,
@@ -74,35 +77,11 @@ from quickscale_cli.commands._development_up_errors import (
 
 
 def _validate_project_and_docker() -> bool:
-    """Validate that we're in a QuickScale project and Docker is running.
-
-    Returns:
-        True if validation passes, exits with code 1 otherwise.
-    """
-    if not is_in_quickscale_project():
-        click.secho(
-            "❌ Error: Not in a QuickScale project directory", fg="red", err=True
-        )
-        if (Path.cwd() / "quickscale.yml").exists():
-            click.echo(
-                "💡 Tip: Found quickscale.yml but project files are not generated yet. "
-                "Run 'quickscale apply' first.",
-                err=True,
-            )
-        else:
-            click.echo(
-                "💡 Tip: Navigate to a generated project directory "
-                "(contains docker-compose.yml)",
-                err=True,
-            )
-        sys.exit(1)
-
-    if not is_docker_running():
-        click.secho("❌ Error: Docker is not running", fg="red", err=True)
-        click.echo("💡 Tip: Start Docker Desktop or the Docker daemon", err=True)
-        sys.exit(1)
-
-    return True
+    """Validate the project directory and Docker daemon with patchable seams."""
+    return _development_identity.validate_project_and_docker(
+        is_project=is_in_quickscale_project,
+        docker_running=is_docker_running,
+    )
 
 
 def _run_docker_compose_up(
@@ -246,7 +225,12 @@ def _run_up_services(
     compose_environment: dict[str, str],
     identity: ComposeIdentity | None = None,
 ) -> None:
-    """Start services and run the post-start Django commands."""
+    """Start services and run the post-start Django commands.
+
+    The apply startup child sets the skip flag and leaves schema work to the
+    migration stage; standalone ``quickscale up`` keeps migrations and superuser.
+    """
+    skip_schema_work = _docker_evidence.startup_migrations_skipped()
     try:
         compose_cmd = _require_docker_compose_command()
         if identity is not None:
@@ -282,8 +266,9 @@ def _run_up_services(
         if should_build:
             _update_last_build_timestamp()
 
-        _run_migrations_after_up(identity)
-        _handle_superuser_after_up(config, identity)
+        if not skip_schema_work:
+            _run_migrations_after_up(identity)
+            _handle_superuser_after_up(config, identity)
 
     except ProjectContainerNotFoundError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
@@ -313,6 +298,10 @@ def up(build: bool, no_cache: bool) -> None:
     # Compute the stable identity after strict configuration validation and
     # before the port probe or any Compose invocation.
     compose_environment = _backend_compose_environment()
+    handed_evidence, compose_environment = _development_identity.up_environment(
+        compose_environment,
+        reader=_docker_evidence.evidence_from_environment,
+    )
     _warn_about_changed_dependencies(should_build)
 
     # Resolve the effective Compose identity once and carry it through the
@@ -336,6 +325,17 @@ def up(build: bool, no_cache: bool) -> None:
         require_expected_compose_config_digest(
             identity,
             environment=compose_environment,
+        )
+        identity = _development_identity.verify_up_target(
+            Path.cwd(),
+            compose_environment,
+            identity=identity,
+            evidence=handed_evidence,
+            resolver=resolve_compose_identity,
+            verifier=_docker_evidence.verify_evidence,
+            first_start_requested=_docker_evidence.first_start_requested,
+            conflict=_docker_evidence.first_start_volume_conflict,
+            guidance=DOCKER_RECOVERY_GUIDANCE,
         )
     except ComposeIdentityUnavailableError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
@@ -579,25 +579,33 @@ def shell(cmd: str | None) -> None:
 def _resolve_manage_identity() -> ComposeIdentity | None:
     """Resolve the Compose identity an apply child must validate first.
 
-    An ordinary interactive ``manage`` keeps its existing lookup: without an
-    inherited census digest the container lookup resolves the model itself.
-    A migration child started by ``apply`` inherits the digest and refuses
-    before addressing a container when the effective model differs.
+    An ordinary interactive ``manage`` keeps its existing lookup; a migration
+    child started by ``apply`` inherits the digest and evidence and refuses
+    before addressing a container when either no longer matches.
     """
-    if expected_compose_config_digest() is None:
-        return None
-    identity = resolve_compose_identity(Path.cwd(), environment=None)
-    try:
-        require_expected_compose_config_digest(identity, environment=None)
-    except ComposeIdentityUnavailableError as error:
-        click.secho(f"❌ Error: {error}", fg="red", err=True)
-        sys.exit(1)
-    return identity
+    return _development_identity.resolve_manage_identity(
+        Path.cwd(),
+        environment=dict(os.environ),
+        resolver=resolve_compose_identity,
+        verifier=_docker_evidence.verify_evidence,
+        expected_digest=expected_compose_config_digest,
+        require_digest=require_expected_compose_config_digest,
+        reader=_docker_evidence.evidence_from_environment,
+        guidance=DOCKER_RECOVERY_GUIDANCE,
+    )
 
 
 def _manage_backend_container() -> str:
-    """Return the backend container, honoring an inherited apply census."""
+    """Return the verified backend container, honoring an inherited apply census."""
     identity = _resolve_manage_identity()
+    try:
+        evidence = _docker_evidence.evidence_from_environment()
+    except ValueError:
+        evidence = None
+    if evidence is not None and isinstance(evidence.get("database"), dict):
+        backend_id = evidence["database"].get("backend_container_id")
+        if isinstance(backend_id, str) and backend_id:
+            return backend_id
     if identity is None:
         return get_backend_container_name()
     return get_backend_container_name(identity=identity)

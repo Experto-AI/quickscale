@@ -186,6 +186,11 @@ def remove_volumes(
     return removed, failed
 
 
+def volume_ownership(volume_name: str) -> tuple[str, str] | None:
+    """Return one volume's exact Compose project and logical labels."""
+    return _volume_ownership(volume_name)
+
+
 def compose_down(
     project_path: Path,
     *,

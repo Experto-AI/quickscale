@@ -3973,10 +3973,44 @@ class TestExecuteApplySteps:
     @pytest.fixture
     def compose_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> str:
         """Stub Compose resolution in tests that mock startup and migration."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
         digest = "a" * 64
+        identity = Mock(config_digest=digest, volumes={})
+        evidence = {
+            "version": 2,
+            "captured_at": "2026-11-25T00:00:00+00:00",
+            "compose": {"project": "myapp", "digest": digest},
+            "daemon": {"id": "daemon-id"},
+            "volumes": [],
+            "database": {
+                "service": "db",
+                "container": "myapp_db",
+                "backend_container": "myapp_backend",
+                "backend_container_id": "backend-id",
+                "database": "myapp",
+                "system_identifier": "7412345678901234567",
+                "database_oid": "16384",
+                "user": "postgres",
+                "storage_volume": "myapp_postgres_data",
+                "storage_target": "/var/lib/postgresql",
+                "data_directory": "/var/lib/postgresql/data",
+            },
+            "environment": {},
+        }
         monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-            Mock(return_value=Mock(config_digest=digest)),
+            Mock(return_value=identity),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+            lambda *args, **kwargs: dict(evidence),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+            lambda *args, **kwargs: EvidenceCheck(
+                True, identity=identity, environment={}
+            ),
         )
         return digest
 
@@ -3994,6 +4028,10 @@ class TestExecuteApplySteps:
         monkeypatch.setattr(
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -4660,9 +4698,15 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=False,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
-            ctx.output_path, **mock_start_docker.call_args.kwargs
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
         )
         mock_display_next_steps.assert_called_once_with(
             ctx.output_path,
@@ -4976,6 +5020,9 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=False,
         )
         mock_run_migrations_in_docker.assert_not_called()
         mock_run_migrations.assert_not_called()
@@ -5059,9 +5106,15 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=False,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
-            ctx.output_path, **mock_start_docker.call_args.kwargs
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
         )
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
@@ -6832,6 +6885,10 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
         )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self: None,
+        )
 
     @patch("quickscale_cli.commands._finalize._display_next_steps")
     @patch("quickscale_cli.commands._state._save_project_state")
@@ -8366,6 +8423,10 @@ class TestApplyFailureSummaryParity:
             lambda *args, **kwargs: True,
         )
         monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self: None,
+        )
+        monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
             lambda *args, **kwargs: True,
         )
@@ -9523,6 +9584,8 @@ class TestApplyFailureSummaryParity:
 
     def test_non_auth_database_migrations(self, capsys, tmp_path):
         """Non-auth (L2884-L2889) abort Path A: database migrations inside Docker."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
         ctx = Mock()
         ctx.existing_state = None
         ctx.output_path = tmp_path
@@ -9589,7 +9652,43 @@ class TestApplyFailureSummaryParity:
             ),
             patch(
                 "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-                return_value=Mock(config_digest="a" * 64),
+                return_value=Mock(config_digest="a" * 64, volumes={}),
+            ),
+            patch(
+                "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+                lambda self: None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+                return_value={
+                    "version": 2,
+                    "captured_at": "2026-11-25T00:00:00+00:00",
+                    "compose": {"project": "myapp", "digest": "a" * 64},
+                    "daemon": {"id": "daemon-id"},
+                    "volumes": [],
+                    "database": {
+                        "service": "db",
+                        "container": "myapp_db",
+                        "backend_container": "myapp_backend",
+                        "backend_container_id": "backend-id",
+                        "database": "myapp",
+                        "system_identifier": "7412345678901234567",
+                        "database_oid": "16384",
+                        "user": "postgres",
+                        "storage_volume": "myapp_postgres_data",
+                        "storage_target": "/var/lib/postgresql",
+                        "data_directory": "/var/lib/postgresql/data",
+                    },
+                    "environment": {},
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    True,
+                    identity=Mock(config_digest="a" * 64, volumes={}),
+                    environment={},
+                ),
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",

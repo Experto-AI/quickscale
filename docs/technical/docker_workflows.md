@@ -174,7 +174,7 @@ quickscale plan myapp
 # Wizard defaults: docker.start=true, docker.build=true
 cd myapp
 quickscale apply
-# ✅ Services auto-start and the Docker startup path handles migrations
+# ✅ Services auto-start; the apply migration stage then applies migrations
 
 # Verify immediately:
 quickscale ps
@@ -287,17 +287,18 @@ lsof -i :8000
 # Otherwise stop the process, or set a different PORT in .env.
 ```
 
-Retry standalone `quickscale up` after fixing the conflict. If a Docker-enabled
-`quickscale apply` left a saved checkpoint, follow the
-[Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven)
-instead of retrying apply directly.
+Retry standalone `quickscale up` after fixing the conflict. A Docker-enabled
+`quickscale apply` that left a saved checkpoint retries only while its recorded
+target evidence still matches the live target; when it refuses, follow the
+[Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven).
 
 ### "Compose inputs changed after the volume check"
 
 **Cause**: When `quickscale apply` provisions a new project's Docker stack, it
 resolves the effective Compose model once, checks the project's existing volumes
-against it, and starts the backend and container migration only while that same
-model still resolves. Editing the Compose file, the project `.env`, or a file it
+against it, and attaches the backend only while that same model still resolves.
+Its migration stage then verifies the same model plus the recorded daemon, volume
+and database evidence before it migrates. Editing the Compose file, the project `.env`, or a file it
 includes so that the effective Compose model changes between the check and
 startup produces this refusal.
 
@@ -328,12 +329,19 @@ reported input error, then retry `quickscale down`.
 
 ### "The live Docker migration target cannot be proven"
 
-Docker-enabled `quickscale apply` refuses to resume from a saved checkpoint.
-Even a checkpoint from before startup may be stale, and a matching Compose
-configuration does not identify the live daemon, volumes or database. Inspect
-and reconcile those targets and the migration state first. Only then use
-`quickscale apply --discard-recovery` to start a fresh plan; it does not undo
-any prior effects. Standalone `quickscale up` still runs migrations.
+A resumed Docker-enabled `quickscale apply` matches the recorded Compose model,
+daemon and exact volume identities before it attaches volumes, and the recorded
+PostgreSQL connection before it runs the idempotent migration. It refuses when
+that evidence is missing, changed, external or unrelated.
+
+When the recorded target is stopped, start the existing stopped containers
+without recreating them (for example `docker compose start` in the generated
+project) and re-run apply; the retry verifies them before it migrates and
+performs no attachment of its own. Inspect the named Compose project, volumes and database,
+and reconcile any prior effects. Only then use `quickscale apply
+--discard-recovery` to start a fresh plan; it does not undo any prior effect.
+Apply keeps migrations at its own migration stage; standalone `quickscale up`
+still runs migrations.
 
 ---
 

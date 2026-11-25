@@ -214,16 +214,19 @@ class ApplyExecutor:
         next_step: ApplyStep | None = None,
         checkpoint_tree_id: str | None = None,
         docker_evidence: dict | None = None,
+        first_provision: bool | None = None,
+        docker_startup_attempted: bool | None = None,
     ) -> RecoveryLedger:
         """Write a checkpoint for a completed step.
 
         This reads the current recovery ledger, adds a
         :class:`StepProgress` entry for *step*, advances the
         :class:`ResumeCheckpoint` to the next step, and saves atomically.
-        The ledger's apply-intent record, when one is present, is carried
-        forward unchanged.  Applied state stays in ``.quickscale/state.yml``;
-        the ledger only records where execution stopped and what it was
-        applying.
+        The ledger's apply-intent record, first-provision marker and Docker
+        evidence, when present, are carried forward unchanged unless this
+        checkpoint supplies replacement values.  Applied state stays in
+        ``.quickscale/state.yml``; the ledger only records where execution
+        stopped and what it was applying.
 
         Args:
             step: The step that just completed.
@@ -234,6 +237,10 @@ class ApplyExecutor:
             checkpoint_tree_id: Optional git tree id.  When provided,
                 updates the ledger's ``git_index_checkpoint`` (overriding
                 any carried-forward value).
+            docker_evidence: Optional versioned evidence identifying the
+                live Docker target reached by this step.
+            first_provision: Optional first-provision marker.  ``None``
+                carries the existing value forward.
 
         Returns:
             The saved :class:`RecoveryLedger`.
@@ -286,12 +293,49 @@ class ApplyExecutor:
             resume_checkpoint=new_checkpoint,
             step_progress=merged_progress,
             intent=existing.intent if existing is not None else None,
+            first_provision=(
+                first_provision
+                if first_provision is not None
+                else (existing.first_provision if existing is not None else None)
+            ),
+            docker_startup_attempted=(
+                docker_startup_attempted
+                if docker_startup_attempted is not None
+                else (
+                    existing.docker_startup_attempted if existing is not None else False
+                )
+            ),
             docker_evidence=docker_evidence
             if docker_evidence is not None
             else (existing.docker_evidence if existing is not None else None),
             git_index_checkpoint=gic,
         )
 
+        self._ledger_manager.save(ledger)
+        return ledger
+
+    def mark_docker_startup_attempted(self) -> RecoveryLedger:
+        """Record that Docker startup is about to be called.
+
+        The marker survives a crash before the startup-evidence checkpoint, so
+        a resume can distinguish an untouched pre-start checkpoint from a
+        possibly executed startup.  It refuses when the recovery ledger is
+        absent.
+        """
+        existing = self._ledger_manager.load()
+        if existing is None:
+            raise LedgerError(
+                "Cannot record a Docker startup attempt without a recovery ledger."
+            )
+        ledger = RecoveryLedger(
+            resume_checkpoint=existing.resume_checkpoint,
+            step_progress=existing.step_progress,
+            intent=existing.intent,
+            first_provision=existing.first_provision,
+            docker_startup_attempted=True,
+            docker_evidence=existing.docker_evidence,
+            git_index_checkpoint=existing.git_index_checkpoint,
+        )
         self._ledger_manager.save(ledger)
         return ledger
 

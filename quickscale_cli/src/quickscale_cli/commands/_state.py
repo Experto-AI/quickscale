@@ -486,6 +486,8 @@ def _merge_legacy_recovery_state(
 def _bind_apply_intent(
     output_path: Path,
     intent: _apply.ApplyIntentRecord,
+    *,
+    first_provision: bool = False,
 ) -> bool:
     """Write a fresh recovery ledger bound to *intent*.
 
@@ -493,7 +495,9 @@ def _bind_apply_intent(
     prefix bound to the desired inputs and execution choices that produced it.
     The ledger carries no resume checkpoint or progress; a stop immediately
     after this write re-runs the workflow from the first step under the same
-    intent.
+    intent.  *first_provision* records that this run started without
+    authoritative state, so a later resume keeps the first-start volume guard
+    even after the post-embed snapshot writes ``state.yml``.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
@@ -501,6 +505,7 @@ def _bind_apply_intent(
             _apply.RecoveryLedger(
                 git_index_checkpoint="pending",
                 intent=intent,
+                first_provision=first_provision,
             )
         )
         return True
@@ -547,6 +552,14 @@ def _save_apply_recovery_state(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
             intent=(existing_ledger.intent if existing_ledger is not None else None),
+            first_provision=(
+                existing_ledger.first_provision if existing_ledger is not None else None
+            ),
+            docker_startup_attempted=(
+                existing_ledger.docker_startup_attempted
+                if existing_ledger is not None
+                else False
+            ),
             docker_evidence=(
                 existing_ledger.docker_evidence if existing_ledger is not None else None
             ),
@@ -599,6 +612,14 @@ def _mark_apply_in_progress(
                 existing_ledger.step_progress if existing_ledger is not None else None
             ),
             intent=(existing_ledger.intent if existing_ledger is not None else None),
+            first_provision=(
+                existing_ledger.first_provision if existing_ledger is not None else None
+            ),
+            docker_startup_attempted=(
+                existing_ledger.docker_startup_attempted
+                if existing_ledger is not None
+                else False
+            ),
             docker_evidence=(
                 existing_ledger.docker_evidence if existing_ledger is not None else None
             ),

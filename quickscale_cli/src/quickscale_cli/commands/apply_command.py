@@ -254,7 +254,9 @@ def apply(
 
     Without Docker auto-start, apply can resume from a saved checkpoint
     when configuration and invocation options match. A Docker-enabled
-    apply refuses to resume from a checkpoint even when those inputs match.
+    apply verifies the recorded Compose, daemon, volume and database
+    evidence against the live target before it attaches volumes or runs
+    the idempotent migration; missing or changed evidence refuses.
     Reconcile prior effects first, then use --discard-recovery to start a
     fresh apply; it does not roll back any effects.
     Steps 11-16 are gated behind a destructive/remote confirmation

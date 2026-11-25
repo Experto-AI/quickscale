@@ -7,7 +7,9 @@ command module stays below the source-size gate.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import subprocess
+from pathlib import Path
 
 import click
 
@@ -85,8 +87,16 @@ def _superuser_exists_in_backend(container_name: str) -> bool | None:
 def _handle_superuser_after_up(
     config: QuickScaleConfig | None,
     identity: ComposeIdentity | None = None,
+    *,
+    project_path: Path | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> None:
-    """Create superuser if configured and one does not already exist"""
+    """Create superuser if configured and one does not already exist.
+
+    The apply parent passes its verified project path and Compose environment
+    so an out-of-project invocation still addresses the container that the
+    migration child used.
+    """
     if config is None or config.docker is None:
         return
 
@@ -94,7 +104,11 @@ def _handle_superuser_after_up(
         return
 
     try:
-        container_name = get_backend_container_name(identity=identity)
+        container_name = get_backend_container_name(
+            identity=identity,
+            project_path=project_path,
+            environment=environment,
+        )
     except ProjectContainerNotFoundError as error:
         click.secho(f"⚠️  {error}", fg="yellow")
         click.echo("   Run: quickscale manage createsuperuser")

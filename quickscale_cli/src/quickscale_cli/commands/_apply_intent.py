@@ -112,7 +112,7 @@ def enforce_apply_intent(
         return
 
     if _discards_recovery(ctx):
-        _discard_and_rebind(ctx, intent)
+        _discard_and_rebind(ctx, intent, previous=ledger)
         return
 
     _refuse(match)
@@ -303,14 +303,29 @@ def _discards_recovery(ctx: ApplyContext) -> bool:
     return getattr(ctx, "discard_recovery", False) is True
 
 
-def _bind_fresh_intent(ctx: ApplyContext, intent: _apply.ApplyIntent) -> None:
+def _bind_fresh_intent(
+    ctx: ApplyContext,
+    intent: _apply.ApplyIntent,
+    *,
+    first_provision: bool | None = None,
+) -> None:
     """Write a fresh recovery ledger bound to *intent* before step 1.
 
     The write is atomic and replaces any prior pointer.  It carries no resume
     checkpoint or progress: if the process stops immediately afterwards, the
-    next run starts from step 1 under the same intent.
+    next run starts from step 1 under the same intent.  When the invocation
+    started without authoritative state, the ledger records first-provision
+    intent so a later resume keeps the first-start Docker volume guard.  An
+    explicit ``--discard-recovery`` carries the previous ledger's marker
+    forward: discarding the pointer does not complete the first provisioning.
     """
-    if not _state._bind_apply_intent(ctx.output_path, intent.to_record()):
+    if first_provision is None:
+        first_provision = getattr(ctx, "had_existing_state", False) is not True
+    if not _state._bind_apply_intent(
+        ctx.output_path,
+        intent.to_record(),
+        first_provision=first_provision,
+    ):
         _abort(
             "Failed to record the apply intent",
             "QuickScale could not write .quickscale/apply-recovery.yml. "
@@ -319,14 +334,25 @@ def _bind_fresh_intent(ctx: ApplyContext, intent: _apply.ApplyIntent) -> None:
         )
 
 
-def _discard_and_rebind(ctx: ApplyContext, intent: _apply.ApplyIntent) -> None:
+def _discard_and_rebind(
+    ctx: ApplyContext,
+    intent: _apply.ApplyIntent,
+    *,
+    previous: _apply.RecoveryLedger | None = None,
+) -> None:
     """Replace the recovery pointer and force a fresh apply from step 1.
 
     Replacing the file drops any resume checkpoint and progress.  Nothing in
     the project is rolled back: the operator explicitly chose a full
-    re-verification over reusing uncertain completed work.
+    re-verification over reusing uncertain completed work.  A first-provision
+    marker survives the discard, so the fresh run still proves volume
+    ownership before it attaches them.
     """
-    _bind_fresh_intent(ctx, intent)
+    _bind_fresh_intent(
+        ctx,
+        intent,
+        first_provision=previous.first_provision if previous is not None else None,
+    )
     click.secho(
         "\n⚠️  Discarding the recorded apply recovery; running a fresh apply "
         "from the first step. No local or remote effect is rolled back.",
@@ -359,9 +385,11 @@ def _refuse(match: _apply.IntentMatch) -> None:
         "configuration or execution choice; reusing that progress would skip "
         "work the current configuration needs. If the interrupted run did not "
         "use Docker auto-start, restore its original configuration and options "
-        "to resume. Docker-enabled runs cannot resume from a saved checkpoint. "
-        "Reconcile prior effects before running 'quickscale apply --discard-recovery' "
-        "to start a fresh plan. No local or remote effect is rolled back.",
+        "to resume. A Docker-enabled run can resume only while its recorded "
+        "Compose, daemon, volume and database evidence still matches the live "
+        "target. Reconcile prior effects before running 'quickscale apply "
+        "--discard-recovery' to start a fresh plan. No local or remote effect "
+        "is rolled back.",
     )
 
 

@@ -703,3 +703,170 @@ class TestApplyIntentLedgerSchema:
 
         with pytest.raises(LedgerError, match="newer QuickScale"):
             LedgerManager(tmp_path).load()
+
+
+def _docker_evidence_record() -> dict[str, Any]:
+    """Return one current-format Docker evidence record."""
+    return {
+        "version": 2,
+        "captured_at": "2026-11-25T00:00:00+00:00",
+        "compose": {"project": "demo", "digest": "a" * 64},
+        "daemon": {"id": "daemon-id"},
+        "volumes": [
+            {
+                "key": "postgres_data",
+                "name": "demo_postgres_data",
+                "created_at": "2026-11-25T00:00:00Z",
+                "driver": "local",
+            }
+        ],
+        "database": {
+            "service": "db",
+            "container": "demo_db",
+            "backend_container": "demo_backend",
+            "backend_container_id": "backend-id",
+            "database": "demo",
+            "system_identifier": "7412345678901234567",
+            "database_oid": "16384",
+            "user": "postgres",
+            "storage_volume": "demo_postgres_data",
+            "storage_target": "/var/lib/postgresql",
+            "data_directory": "/var/lib/postgresql/data",
+        },
+        "environment": {"QS_RESOURCE_PREFIX": "demo"},
+    }
+
+
+class TestFirstProvisionMarker:
+    """First-provision intent survives a resume independently of state.yml."""
+
+    def test_first_provision_round_trips(self, tmp_path: Path) -> None:
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                first_provision=True,
+            )
+        )
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.first_provision is True
+        assert loaded.to_dict()["first_provision"] is True
+
+    def test_first_provision_is_omitted_when_unknown(self) -> None:
+        ledger = RecoveryLedger(git_index_checkpoint=_GIT_INDEX_CHECKPOINT)
+
+        assert "first_provision" not in ledger.to_dict()
+        assert ledger.first_provision is None
+
+    def test_missing_first_provision_reads_unknown(self, tmp_path: Path) -> None:
+        _write_yaml(
+            tmp_path / ".quickscale" / "apply-recovery.yml", _minimal_ledger_dict()
+        )
+
+        loaded = LedgerManager(tmp_path).load()
+
+        assert loaded is not None
+        assert loaded.first_provision is None
+
+    def test_non_boolean_first_provision_raises(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["first_provision"] = "yes"
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="first_provision"):
+            LedgerManager(tmp_path).load()
+
+
+class TestDockerEvidenceSchema:
+    """The versioned Docker evidence record is validated and round-trips."""
+
+    def test_current_evidence_round_trips(self, tmp_path: Path) -> None:
+        evidence = _docker_evidence_record()
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                docker_evidence=evidence,
+            )
+        )
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.docker_evidence == evidence
+
+    def test_legacy_evidence_remains_readable(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["docker_evidence"] = {"fingerprint": "digest", "environment": {}}
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        loaded = LedgerManager(tmp_path).load()
+
+        assert loaded is not None
+        assert loaded.docker_evidence == {"fingerprint": "digest", "environment": {}}
+
+    @pytest.mark.parametrize(
+        "mutate",
+        [
+            lambda evidence: evidence.pop("daemon"),
+            lambda evidence: evidence.update(version=3),
+            lambda evidence: evidence["volumes"].append(
+                {"key": "postgres_data", "name": "other"}
+            ),
+            lambda evidence: evidence["database"].update(system_identifier=""),
+            lambda evidence: evidence["environment"].update(flag=True),
+            lambda evidence: evidence.update(extra=True),
+        ],
+        ids=[
+            "missing-daemon",
+            "wrong-version",
+            "duplicate-key",
+            "empty-db-id",
+            "non-str-env",
+            "unknown-key",
+        ],
+    )
+    def test_invalid_evidence_raises(self, tmp_path: Path, mutate) -> None:
+        evidence = _docker_evidence_record()
+        mutate(evidence)
+        data = _minimal_ledger_dict()
+        data["docker_evidence"] = evidence
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="Docker recovery evidence"):
+            LedgerManager(tmp_path).load()
+
+
+class TestDockerStartupAttemptMarker:
+    """The pre-start marker round-trips and stays absent when false."""
+
+    def test_round_trip(self, tmp_path: Path) -> None:
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                docker_startup_attempted=True,
+            )
+        )
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.docker_startup_attempted is True
+        assert loaded.to_dict()["docker_startup_attempted"] is True
+
+    def test_omitted_when_false(self) -> None:
+        ledger = RecoveryLedger(git_index_checkpoint=_GIT_INDEX_CHECKPOINT)
+
+        assert "docker_startup_attempted" not in ledger.to_dict()
+
+    def test_wrong_type_raises(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["docker_startup_attempted"] = "yes"
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="docker_startup_attempted"):
+            LedgerManager(tmp_path).load()
