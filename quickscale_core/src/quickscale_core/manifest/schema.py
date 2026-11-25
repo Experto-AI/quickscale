@@ -14,8 +14,8 @@ from typing import Any, Literal
 #: boundary enforced by the loader and assembler.
 MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 
-#: The ownership classes a generated-project contract step may declare
-#: (SA336a, SA336c2).  ``managed`` is written by ``quickscale apply``/``update``,
+#: The ownership classes a generated-project contract step may declare.
+#: ``managed`` is written by ``quickscale apply``/``update``,
 #: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
 #: user-owned file the operator edits and verifies, ``package`` is a change
 #: that reaches the project only through the installed ``quickscale-core``
@@ -26,11 +26,11 @@ CONTRACT_STEP_CLASSES = frozenset(
 )
 
 #: The classes an apply/update run writes and records without the bulk
-#: confirmation flag (SA336b).  A project whose only unadopted steps are
+#: confirmation flag.  A project whose only unadopted steps are
 #: these is not blocked: the deterministic write is the adoption.
 MECHANICAL_CONTRACT_STEP_CLASSES = frozenset({"managed", "region"})
 
-#: The kit compatibility contracts this QuickScale release supports (SA389).
+#: The kit compatibility contracts this QuickScale release supports.
 #: A module declares exactly one as the manifest's top-level ``ui_contract``
 #: field.  The value is an opaque ``vN`` identifier bumped only when the kit
 #: removes or renames a component, variant, or tag argument; each release
@@ -122,7 +122,6 @@ class ContractVintage:
     behind the module's contract and should follow
     ``manual_adoption_steps`` before the module is fully supported.
 
-    This is the additive metadata block that powers SA10.2 detection:
     ``quickscale status`` compares each installed module's declared step
     id against the project's recorded ids and surfaces the gap.
 
@@ -148,7 +147,7 @@ class ContractVintage:
 
 @dataclass(frozen=True)
 class ContentCheckTarget:
-    """One project file a manual adoption step's check verifies (SA336c1).
+    """One project file a manual adoption step's check verifies.
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
@@ -188,14 +187,14 @@ class ContentCheckTarget:
 
 @dataclass(frozen=True)
 class ContractContentCheck:
-    """A verifiable content or hash check for a manual adoption step (SA336a).
+    """A verifiable content or hash check for a manual adoption step.
 
     A ``manual`` step names one or more user-owned generated files the
     operator edits; the check says how a later verifier can prove every named
     target carries the change.  A step is satisfied only while every
     applicable target verifies, so a check that spans a lane — the orgs
-    tenant-isolation tests, Makefile target, CI job, and production settings
-    (SA336c1) — cannot pass on one file alone.
+    tenant-isolation tests, Makefile target, CI job, and production settings —
+    cannot pass on one file alone.
 
     Attributes:
         targets: The project files this check verifies, in declaration order.
@@ -207,7 +206,7 @@ class ContractContentCheck:
             names its module so a project that does not install it is not
             asked to carry it.  A module-scoped check is re-verified even
             after its step id is recorded, because a safety contract can be
-            absent while the id is present (SA336c).
+            absent while the id is present.
     """
 
     targets: tuple[ContentCheckTarget, ...]
@@ -218,21 +217,20 @@ class ContractContentCheck:
 class ProjectContractStep:
     """One generated-project contract change and its adoption steps.
 
-    SA207 declares every template contract change once, at the project
-    level, instead of copying adoption prose into each module manifest.
+    Each template contract change is declared once at the project level,
+    instead of copying adoption prose into each module manifest.
 
-    SA336a adds the ownership class and, for a ``manual`` step, its
-    content/hash check.  The class says how an existing project adopts the
-    change: a ``managed`` file is rewritten by ``quickscale apply``/``update``,
+    The ownership class says how an existing project adopts the change: a
+    ``managed`` file is rewritten by ``quickscale apply``/``update``,
     a ``region`` file is refreshed in its marker pair, a ``manual`` file is
     edited by the operator, a ``package`` step is proven by the project's
-    installed ``quickscale-core`` lockstep pin (SA336c2), and an
+    installed ``quickscale-core`` lockstep pin, and an
     ``informational`` step changes no generated-project runtime behavior.  A
     ``manual`` step always declares a check and adoption records it only after
-    the target verifies (SA336c).
+    the target verifies.
 
     Attributes:
-        id: Stable identifier for the change (e.g. ``"sa201-throttling"``).
+        id: Stable identifier for the change.
         minimum: Minimum ``project_contract`` version that satisfies the
             step.  A project below it is behind this step.
         title: One-line summary shown before the adoption steps.
@@ -257,7 +255,7 @@ class ProjectContractStep:
 
 @dataclass
 class ProjectContractVintage:
-    """The generated-project contract vintage declaration (SA207).
+    """The generated-project contract vintage declaration.
 
     Declares each template contract change once, with its adoption steps.
     Loaded from the packaged ``data/project_contract.yml``.
@@ -271,7 +269,7 @@ class ProjectContractVintage:
 
 @dataclass
 class ModuleOperations:
-    """A module's own operations text (SA286).
+    """A module's own operations text.
 
     Populated from the top-level ``operations`` section: the module names the
     operator-facing section (``title``), authors its Markdown body (``text``),
@@ -330,7 +328,7 @@ class FrontendResources:
 
 @dataclass(frozen=True)
 class IslandDeclaration:
-    """One custom-element island a module declares (SA391).
+    """One custom-element island a module declares.
 
     Declared in the top-level ``islands`` list: ``tag`` is the custom-element
     name the module defines (``qs-<module>-<purpose>``) and ``entry`` is the
@@ -416,7 +414,7 @@ class ModuleManifest:
     version: str
     description: str = ""
     ui_contract: str | None = None
-    """The kit compatibility contract this module renders against (SA389).
+    """The kit compatibility contract this module renders against.
 
     Declared as the top-level ``ui_contract: v1`` in ``module.yml``.  A shipped
     manifest must declare a supported value (:data:`SUPPORTED_UI_CONTRACTS`);
@@ -443,7 +441,7 @@ class ModuleManifest:
     :class:`FrontendResources`."""
 
     islands: tuple[IslandDeclaration, ...] = ()
-    """The module's declared custom-element islands (SA391).
+    """The module's declared custom-element islands.
 
     Empty when the manifest declares none.  Each declaration is the
     manifest's source for one Vite entry, and ``quickscale check`` proves each
@@ -469,7 +467,7 @@ class ModuleManifest:
     """
 
     # ------------------------------------------------------------------ #
-    # Derivation metadata (T2.3+)
+    # Derivation metadata
     #
     # These optional fields carry the derivation/validation rules that
     # instruct the resolver how to normalise, validate, project settings,
@@ -529,7 +527,7 @@ class ModuleManifest:
     scopes."""
 
     # ------------------------------------------------------------------ #
-    # Contract-vintage metadata (SA10.2)
+    # Contract-vintage metadata
     #
     # This optional field carries the module's contract-vintage step —
     # its id, minimum, and the manual-adoption steps an existing project
