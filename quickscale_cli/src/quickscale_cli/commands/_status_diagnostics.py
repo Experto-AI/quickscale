@@ -38,7 +38,7 @@ def _state_file_has_consolidated_sections(state_dir: Path) -> bool:
     """Check whether ``state.yml`` on disk has consolidated sections.
 
     Returns True when the state file exists and contains the
-    ``managed_files`` section, an explicit (even empty) ``modules`` key, or
+    ``managed_files`` section, an explicit empty ``modules`` mapping, or
     modules with consolidated tracking fields
     (``prefix``/``branch``/``installed_at``) — the same authoritative-state
     markers ``ProjectStateManager`` uses.
@@ -61,7 +61,7 @@ def _state_file_has_consolidated_sections(state_dir: Path) -> bool:
     modules_data = data.get("modules")
     if modules_data is not None and isinstance(modules_data, dict) and not modules_data:
         # An explicit empty ``modules: {}`` key records "no modules tracked"
-        # authoritatively; legacy config.yml must not be read through (SA207).
+        # authoritatively; legacy config.yml must not be read through.
         return True
 
     if isinstance(modules_data, dict):
@@ -281,7 +281,7 @@ def _compute_drift_diagnostics(
     # Version drift between state and config.
     version_drift = _version_drift_diagnostics(project_state_manager)
 
-    # SA10.2: contract-vintage check.
+    # Contract-vintage check.
     project_contract = state.project.project_contract if state else None
     vintage_manifests = (
         contract_manifests if contract_manifests is not None else manifests

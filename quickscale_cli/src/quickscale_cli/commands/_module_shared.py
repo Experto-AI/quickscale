@@ -283,7 +283,7 @@ def _apply_state_module_version(
     (version, commit_sha, branch, embedded_at) stays consistent.
 
     The caller owns the save.  ``quickscale update`` applies every module in
-    the set here and writes ``state.yml`` once (SA319 (b)); this helper never
+    the set here and writes ``state.yml`` once; this helper never
     saves on its own.  Returns ``True`` when the module entry was found and
     updated, ``False`` when state does not list the module.
     """

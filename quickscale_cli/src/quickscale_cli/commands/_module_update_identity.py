@@ -54,7 +54,7 @@ def _update_migration_identity_reason(
     """Return why this pull must keep the applied identity, or ``None``.
 
     Two keyings require every applied migration file to survive the pull
-    byte-identical (SA204 (e), SA204 (g)): an unchanged version label, which
+    byte-identical: an unchanged version label, which
     the database recorded with that content, and an applied vintage at or
     after the migration freeze, from which a shipped migration file is
     immutable and only new files may apply forward.  A vintage before the

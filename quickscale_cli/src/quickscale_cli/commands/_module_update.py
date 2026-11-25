@@ -87,8 +87,8 @@ def _update_single_module(
 ) -> _ModuleUpdateTarget | None:
     """Pull one module to its verified target and return its provenance.
 
-    This is the per-module transport step of the journaled set transaction
-    (SA319 (b)): it verifies the seal, pulls the subtree, and checks the
+    This is the per-module transport step of the journaled set transaction:
+    it verifies the seal, pulls the subtree, and checks the
     applied migration identity.  It deliberately does not write state or
     commit tracking files; the set finalization writes ``state.yml`` once and
     commits once after every pull succeeded.
@@ -104,7 +104,7 @@ def _update_single_module(
         ):
             return None
 
-        # SA204(e)/(g): capture the applied migration content identity before
+        # Capture the applied migration content identity before
         # the pull so the pull cannot replace it: an equal version label must
         # keep it, and from the migration freeze vintage on every pull must.
         # A vintage before the freeze is a release upgrade whose database
@@ -117,12 +117,12 @@ def _update_single_module(
             else None
         )
 
-        # SA319 (a): resolve the sealed tag and prove the canonical split
+        # Resolve the sealed tag and prove the canonical split
         # branch tip still carries its tree before the first pull.  The
         # command preflights the whole set and passes the plan in; a direct
         # call resolves its own module first.  The resolved branch SHA is
         # reused for both the subtree pull and state persistence
-        # (CR-PLAN-004), so the pull cannot drift after verification.
+        # so the pull cannot drift after verification.
         try:
             seal = seal_plan or _module_update_seal._resolve_update_seal(
                 default_remote,
@@ -155,13 +155,13 @@ def _update_single_module(
 
             pre_pull_head = _resolve_pre_update_head(project_path)
             try:
-                # Phase 2.3b (CR-M5-P3-005): bind the subtree pull to the
+                # Bind the subtree pull to the
                 # exact resolved commit SHA so the pulled content matches
                 # the commit_sha persisted to state.yml.  Passing the branch
                 # name here would allow the pull to drift if the remote
                 # branch advances between resolve_remote_ref and subtree.
                 #
-                # CR-M5-P3-007: ``git subtree pull <remote> <40-char SHA>
+                # ``git subtree pull <remote> <40-char SHA>
                 # --squash`` is verified to work on Git 2.43.0+ because
                 # ``git fetch <url> <hex>`` officially supports fully-spelled
                 # hex object names and git-subtree forwards the ref to
@@ -179,7 +179,7 @@ def _update_single_module(
                     project_path, name
                 )
 
-                # SA204(g): from the freeze vintage on, a pull must not change
+                # From the freeze vintage on, a pull must not change
                 # applied migration content, and it must not proceed while
                 # that content cannot be identified: a frozen project has no
                 # fresh-database escape hatch, so an unknown identity refuses
@@ -193,7 +193,7 @@ def _update_single_module(
                         "restore the embedded module tree before updating"
                     )
 
-                # SA204(e)/(g): an applied migration file must survive the
+                # An applied migration file must survive the
                 # pull byte-identical — under an unchanged version label, and
                 # on every pull from the migration freeze vintage on — so a
                 # rewrite or removal raises the identity refusal.
@@ -623,7 +623,7 @@ def _finalize_update_set(
     if not wiring_regenerated:
         return _UpdateOutcome([], [target.name for target in targets], False, True)
 
-    # SA336b/c2/c4: the regenerated managed wiring and regions are the
+    # The regenerated managed wiring and regions are the
     # adoption of a managed/region step, and a plain update also records a
     # pin-proven package step, every verified manual target, and every
     # informational step.  A confirmation records the same verified set and
@@ -722,7 +722,7 @@ def _run_update_under_lock(
         if local_guard_failure is not None:
             return _UpdateOutcome([local_guard_failure], [], False, False)
 
-        # SA319 (a): verify every installed module's sealed tag and split
+        # Verify every installed module's sealed tag and split
         # branch tree before the first pull.  A failure aborts the set
         # without mutating any module.
         seal_plans, seal_failure = _module_update_seal._preflight_update_seals(
@@ -746,7 +746,7 @@ def _run_update_under_lock(
                 "for resumption."
             )
 
-        # SA319 (b): record the whole set before the first pull.  A process
+        # Record the whole set before the first pull.  A process
         # that dies mid-set leaves this journal for the next update to resume.
         journal = _module_update_journal._write_update_journal(
             project_path,
