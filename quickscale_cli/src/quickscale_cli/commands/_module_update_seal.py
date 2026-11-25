@@ -5,7 +5,7 @@ update path proves every installed module's mutable split branch still carries
 the same tree as its immutable ``splits/<module>-module/<version>`` seal
 before the first subtree pull.  A moved branch then cannot change content
 under a fixed version label, and a missing seal fails closed before any
-mutation (SA319).
+mutation.
 """
 
 from __future__ import annotations
