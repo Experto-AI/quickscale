@@ -3,8 +3,7 @@
 Owns the module-name dispatcher ``sanitize_module_options`` — which refuses a
 manifest's retired keys and applies the manifest's declared normalization — and
 the DR env-var portability classification.  Per-module option defaults,
-normalization, and validation live in each module's ``module.yml``; SA217
-removed the last per-module option normalizers and validators from this surface.
+normalization, and validation live in each module's ``module.yml``.
 """
 
 from __future__ import annotations

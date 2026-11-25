@@ -255,7 +255,7 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST5 | Remove ticket IDs from package source, next: core contract docstrings | 2 | — | Optional |
+| QST5 | Remove ticket IDs from package source, next: core manifest schema and loader | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
@@ -288,13 +288,13 @@ Track 1: SA550 → SA579 … SA396 ► SA397 ► SA549 → SA560 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: none ready
+Next ready work: QST5 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA550 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 1 | SA550 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (6 commits ahead) | yes: resume note 1ea69296e | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
@@ -769,10 +769,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   Before publication. **Scope and acceptance** Remove internal citations from comments and docstrings only; scan each slice's files case-insensitively and preserve behavior, immutable identities and emitted bytes. **Dependencies** —. QST9 waits for all slices below. **Gate** Task tier: owning core or CLI unit lane (CLI also covers devtools).
-  **Progress** (a) UI kit docstrings complete (`562589afc`); next (b). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
-  **Files** (b) Core contracts: `quickscale_core/src/quickscale_core/contracts/__init__.py`, `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_core/src/quickscale_core/contracts/module_discovery.py`, `quickscale_core/src/quickscale_core/contracts/module_options.py`, `quickscale_core/src/quickscale_core/contracts/resolvers.py`.
-  **Slices** The ordered queue starts with (b) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
-  (c) core manifest schema/loader: `manifest/{schema,loader,loader_sections,_loader_contract_checks,loader_project_blocks}.py`.
+  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract comments and docstrings complete; next (c). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
+  **Files** (c) Core manifest schema/loader: `quickscale_core/src/quickscale_core/manifest/schema.py`, `quickscale_core/src/quickscale_core/manifest/loader.py`, `quickscale_core/src/quickscale_core/manifest/loader_sections.py`, `quickscale_core/src/quickscale_core/manifest/_loader_contract_checks.py`, `quickscale_core/src/quickscale_core/manifest/loader_project_blocks.py`.
+  **Slices** The ordered queue starts with (c) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
   (d) core manifest discovery/options: `manifest/{loader_islands,loader_frontend,required_modules,option_validation,resolved_options}.py`.
   (e) core runtime: `runtime/{__init__,manifest,dr,settings,admin_tags}.py`.
   (f) core generator prose: `generator/{generator,emission_mapping,ui_contract,tailwind_sources,project_blocks}.py`.
