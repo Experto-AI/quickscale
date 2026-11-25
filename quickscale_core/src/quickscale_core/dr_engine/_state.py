@@ -190,7 +190,7 @@ def _get_authoritative_snapshot_for_artifact(
 ) -> Any | None:
     """Return the linked snapshot for a dump artifact if one exists.
 
-    SA89b Phase 1: delegates to the persistence provider.
+    Delegates to the persistence provider.
     """
     return _persistence.get_authoritative_snapshot_for_artifact(artifact)
 
@@ -230,6 +230,6 @@ def _resolve_artifact_remote_policy(
 def get_backup_snapshot(snapshot_id: str) -> Any:
     """Return one stored snapshot addressed by the public snapshot locator.
 
-    SA89b Phase 1: delegates to the persistence provider.
+    Delegates to the persistence provider.
     """
     return _persistence.get_backup_snapshot(snapshot_id)
