@@ -889,6 +889,67 @@ class TestApplyEntryGate:
 class TestSameIntentLateConfirmation:
     """A same-intent resume still stops at the destructive/remote confirmation."""
 
+    def test_resume_checks_real_compose_model_with_environment_overlay(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_cli.commands import _steps_docker
+        from quickscale_cli.utils import docker_utils
+
+        compose = tmp_path / "compose.yaml"
+        compose.write_text('services:\n  backend:\n    image: "${TEST_IMAGE}"\n')
+        monkeypatch.setenv("COMPOSE_FILE", str(compose))
+        monkeypatch.setenv("TEST_IMAGE", "example:original")
+        identity = docker_utils.resolve_compose_identity(
+            tmp_path, environment=dict(os.environ)
+        )
+        assert identity is not None
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        manager = LedgerManager(tmp_path)
+        ledger = manager.load()
+        assert ledger is not None
+        ledger.docker_evidence = {
+            "fingerprint": identity.config_digest,
+            "environment": {},
+        }
+        manager.save(ledger)
+        ctx = _ctx(tmp_path, config)
+        checkpoint = Mock()
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command", return_value=(True, "")
+        ) as child:
+            _steps_docker._run_migration_step(
+                ctx,
+                post_embed_state=None,
+                checkpoint_tree_id="abc123",
+                should_auto_start_docker=True,
+                docker_started=None,
+                should_run_local_migrations=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+            )
+            child.assert_called_once()
+            checkpoint.assert_called_once()
+            checkpoint.reset_mock()
+            child.reset_mock()
+            monkeypatch.setenv("TEST_IMAGE", "example:changed")
+            with pytest.raises(click.Abort):
+                _steps_docker._run_migration_step(
+                    ctx,
+                    post_embed_state=None,
+                    checkpoint_tree_id="abc123",
+                    should_auto_start_docker=True,
+                    docker_started=None,
+                    should_run_local_migrations=False,
+                    should_run=lambda _: True,
+                    checkpoint_step=checkpoint,
+                )
+            child.assert_not_called()
+            checkpoint.assert_not_called()
+        after = manager.load()
+        assert after is not None and after.resume_checkpoint is not None
+        assert after.resume_checkpoint.resume_step_id == APPLY_STEPS[12].step_id
+
     def test_missing_docker_evidence_does_not_advance(self, tmp_path: Path) -> None:
         from quickscale_cli.commands import _steps_docker
 
