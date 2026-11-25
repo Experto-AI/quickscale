@@ -1879,6 +1879,88 @@ class TestRealRunnerRestarts:
         ):
             yield
 
+    @pytest.mark.parametrize(
+        ("discard", "first_provision"),
+        [(False, True), (True, True), (True, None)],
+        ids=["retry", "discard", "discard-markerless"],
+    )
+    def test_pending_first_provision_keeps_existing_volumes_by_default(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        discard: bool,
+        first_provision: bool | None,
+    ) -> None:
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+
+        config = _config(docker_start=True)
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[10].step_id,
+            first_provision=first_provision,
+        )
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state, discard=discard)
+        if discard:
+            _enforce(ctx)
+        with (
+            self._runner_environment(tmp_path, evidence=None),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
+                return_value="an existing volume was found",
+            ) as conflict,
+            patch(
+                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
+                return_value=StaleVolumePreflight(False),
+            ) as cleanup,
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch.object(_steps, "_run_migration_step") as migrate,
+            pytest.raises(click.Abort),
+        ):
+            _steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                has_pending_post_embed_recovery=True,
+                non_interactive=not discard,
+            )
+
+        conflict.assert_called_once()
+        cleanup.assert_not_called()
+        assert "volumes were left untouched" in capsys.readouterr().out
+        start.assert_not_called()
+        migrate.assert_not_called()
+
+    @pytest.mark.parametrize("docker_start", [True, False])
+    def test_partial_embed_failure_keeps_first_provision_pending(
+        self, tmp_path: Path, docker_start: bool
+    ) -> None:
+        config = _config(docker_start=docker_start, modules=_analytics())
+        ctx = _ctx(tmp_path, config, pending=False)
+        _enforce(ctx)
+        with (
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=EmbedModulesResult(
+                    success=False, embedded_modules=[], failed_module="analytics"
+                ),
+            ),
+            patch(
+                "quickscale_cli.commands._state._save_project_state", return_value=True
+            ),
+            pytest.raises(click.Abort),
+        ):
+            _steps._embed_modules_for_apply(
+                ctx, no_modules=False, split_ref_overrides=None
+            )
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.first_provision is True
+        assert ledger.resume_checkpoint is None
+
     def test_restart_before_migration_uses_the_persisted_evidence(
         self, tmp_path: Path
     ) -> None:
@@ -2162,8 +2244,22 @@ class TestStartupAttemptMarker:
         start.assert_called_once()
         migrate.assert_called_once()
 
-    def test_interrupted_after_the_marker_refuses_before_attachment(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("failure", "start_ok", "expected_exception"),
+        [
+            ("interrupt", False, KeyboardInterrupt),
+            ("startup", False, click.Abort),
+            ("capture", True, click.Abort),
+        ],
+        ids=["interrupted", "startup-failed", "evidence-capture-failed"],
+    )
+    def test_failure_after_the_marker_refuses_plain_retry_before_attachment(
+        self,
+        tmp_path: Path,
+        failure: str,
+        start_ok: bool,
+        expected_exception: type[BaseException],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         config = _config(docker_start=True)
         evidence = _evidence(database=_database_evidence())
@@ -2174,14 +2270,16 @@ class TestStartupAttemptMarker:
             first_provision=True,
         )
         ctx = self._ctx(tmp_path, config)
-        with self._environment(tmp_path, evidence):
+        with self._environment(tmp_path, None):
             with (
                 patch(
                     "quickscale_cli.commands._runtime._start_docker",
-                    side_effect=KeyboardInterrupt,
-                ),
+                    return_value=start_ok,
+                    side_effect=KeyboardInterrupt if failure == "interrupt" else None,
+                ) as first_start,
+                patch.object(_steps, "_run_migration_step") as first_migrate,
             ):
-                with pytest.raises(KeyboardInterrupt):
+                with pytest.raises(expected_exception):
                     _steps._execute_apply_steps_locked(
                         ctx,
                         force=False,
@@ -2189,14 +2287,21 @@ class TestStartupAttemptMarker:
                         no_modules=False,
                         has_pending_post_embed_recovery=True,
                     )
+        first_start.assert_called_once()
+        first_migrate.assert_not_called()
         persisted = LedgerManager(tmp_path).load()
         assert persisted is not None
         assert persisted.docker_startup_attempted is True
+        assert persisted.docker_evidence is None
+        assert persisted.resume_checkpoint is not None
+        assert persisted.resume_checkpoint.resume_step_id == APPLY_STEPS[11].step_id
+        capsys.readouterr()
 
         second = self._ctx(tmp_path, config)
         with self._environment(tmp_path, evidence):
             with (
                 patch("quickscale_cli.commands._runtime._start_docker") as start,
+                patch.object(_steps, "_run_migration_step") as migrate,
             ):
                 with pytest.raises(click.Abort):
                     _steps._execute_apply_steps_locked(
@@ -2207,3 +2312,5 @@ class TestStartupAttemptMarker:
                         has_pending_post_embed_recovery=True,
                     )
         start.assert_not_called()
+        migrate.assert_not_called()
+        assert "Docker startup was already attempted" in capsys.readouterr().out

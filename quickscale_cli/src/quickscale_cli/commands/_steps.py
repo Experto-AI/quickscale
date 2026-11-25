@@ -286,7 +286,7 @@ def _embed_modules_for_apply(
             ),
         )
         raise click.Abort()
-    _state._clear_apply_recovery_state(ctx.output_path)
+    _state._finish_partial_embed_recovery(ctx.output_path, ctx.qs_config)
     _finalize._print_apply_failure_summary(
         failed_step=_FAILED_STEP["module embedding"],
         reason=f"required module '{embed_result.failed_module}' failed to embed",
@@ -758,6 +758,7 @@ def _execute_apply_steps_locked(
     startup_attempted = (
         docker_ledger.docker_startup_attempted if docker_ledger is not None else False
     )
+    discarded = getattr(ctx, "discard_recovery", False) is True
     docker_started, docker_preflight = _run_docker_startup_step(
         ctx,
         post_embed_state=post_embed_state,
@@ -771,10 +772,8 @@ def _execute_apply_steps_locked(
         first_provision=first_provision,
         startup_attempted=startup_attempted,
         mark_startup_attempted=_mark_startup_attempted,
-        resumed=(
-            first_step is not None and first_step.order >= _apply.APPLY_STEPS[11].order
-        ),
-        discarded=getattr(ctx, "discard_recovery", False) is True,
+        resumed=has_pending_post_embed_recovery is True and not discarded,
+        discarded=discarded,
     )
     _run_migration_step(
         ctx,

@@ -105,11 +105,17 @@ def _startup_preflight(
             "project and its volumes, then use 'quickscale apply "
             "--discard-recovery' to start a fresh plan."
         )
-    if resumed and first_provision is not False:
+    if (resumed or discarded) and first_provision is not False:
         restarted = _resolve_startup_identity(ctx)
         assert restarted.identity is not None  # noqa: S101 - resolved above
         conflict = _docker_evidence.first_start_volume_conflict(restarted.identity)
         if conflict is not None:
+            if discarded:
+                raise _StartupRefusal(
+                    "Discarding a recovery record does not prove volume ownership. "
+                    f"The volumes were left untouched ({conflict}). Review the "
+                    "Compose project and reconcile existing resources separately."
+                )
             raise _StartupRefusal(
                 "This interrupted first start has no recorded Docker target "
                 "evidence, so its volumes cannot be proven to belong to it. "
@@ -126,7 +132,6 @@ def _startup_preflight(
         preflight = _runtime._preflight_stale_docker_volumes(
             ctx.output_path,
             non_interactive=non_interactive,
-            default_remove=not (resumed or discarded),
         )
         if not preflight.safe:
             raise _StartupRefusal(

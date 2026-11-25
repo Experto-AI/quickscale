@@ -345,13 +345,16 @@ def _discard_and_rebind(
     Replacing the file drops any resume checkpoint and progress.  Nothing in
     the project is rolled back: the operator explicitly chose a full
     re-verification over reusing uncertain completed work.  A first-provision
-    marker survives the discard, so the fresh run still proves volume
-    ownership before it attaches them.
+    marker survives the discard, and a legacy record without one takes the
+    guarded first-provision path: an applied snapshot alone does not prove
+    Docker provisioning completed.
     """
     _bind_fresh_intent(
         ctx,
         intent,
-        first_provision=previous.first_provision if previous is not None else None,
+        first_provision=(previous.first_provision is not False)
+        if previous is not None
+        else None,
     )
     click.secho(
         "\n⚠️  Discarding the recorded apply recovery; running a fresh apply "

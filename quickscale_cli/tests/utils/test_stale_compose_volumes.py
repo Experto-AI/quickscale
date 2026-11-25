@@ -2900,7 +2900,7 @@ def test_database_probe_must_match_the_declared_url(tmp_path, monkeypatch):
     assert _docker_evidence.capture_database(_db_identity()) is None
 
 
-def test_discarded_fresh_apply_defaults_to_keeping_volumes(tmp_path, monkeypatch):
+def test_discarded_first_provision_refuses_existing_volumes(tmp_path, monkeypatch):
     """A discard does not treat an interrupted first start's volumes as deletable."""
     from quickscale_cli.commands import _steps
     from quickscale_cli.commands._runtime import StaleVolumePreflight
@@ -2909,9 +2909,13 @@ def test_discarded_fresh_apply_defaults_to_keeping_volumes(tmp_path, monkeypatch
         "quickscale_cli.commands._runtime._should_check_stale_volumes",
         lambda ctx: True,
     )
-    census = Mock(return_value=StaleVolumePreflight(True, _identity(), "digest", {}))
+    census = Mock()
     monkeypatch.setattr(
         "quickscale_cli.commands._runtime._preflight_stale_docker_volumes", census
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands._steps_docker._resolve_startup_identity",
+        lambda ctx: StaleVolumePreflight(True, _identity(), "digest", {}),
     )
     monkeypatch.setattr(
         "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
@@ -2936,7 +2940,7 @@ def test_discarded_fresh_apply_defaults_to_keeping_volumes(tmp_path, monkeypatch
             discarded=True,
         )
 
-    assert census.call_args.kwargs["default_remove"] is False
+    census.assert_not_called()
     start.assert_not_called()
 
 
