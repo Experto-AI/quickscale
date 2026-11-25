@@ -296,8 +296,8 @@ Next ready work: QST5 (Track 2)
 |---|---|---|---|---|---|---|
 | 1 | SA579 | no: SA500, SA513 | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 68f5c1aa3 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` (6 commits ahead) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: resume note 68f5c1aa3 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (7 commits ahead) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
