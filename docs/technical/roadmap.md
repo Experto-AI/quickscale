@@ -207,7 +207,6 @@ operation or failed release proof that requires early delivery.
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
 | SA548 | Use shared prep in developer wheel consumers | 2 | — | Optional |
 | SA549 | Derive the generated core floor from the released version | 1 | — | Optional |
-| SA550 | Make documented extension registration idempotent | 1 | — | Optional |
 | SA556 | Document the Forms admin challenge consistently | 4 | — | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
@@ -277,28 +276,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA550 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA549 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | QST12 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA550 → SA579 … SA396 ► SA397 ► SA549 → SA560 … SA571
+Track 1: SA549 → SA579 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: QST5 (Track 2), QST12 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA550 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 1 | SA549 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task tier | after review, serialized queue | — |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (6 commits ahead) | yes: resume note 1ea69296e | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
-| 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 4 | QST12 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 temporarily queues SA550 first, for `v91` only, while SA579 waits.
+The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 temporarily queues SA549 first, for `v91` only, while SA579 waits.
 Return Track 1 to SA579 as soon as it can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA548 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
@@ -503,11 +502,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Identify the shared pin derivation used by generation and verification. Core and UI are
   released in lockstep and share `_lockstep_pin`; record the intended effect on both pins.
 
-- [ ] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
-  After release. **Files** `examples/client_extensions/apps.py`, `examples/client_extensions/backend_extensions.py`, `examples/client_extensions/README.md`, `quickscale_core/tests/test_runtime_extensions.py`. **Scope and
-  acceptance** Use a stable logical receiver identity and prove repeated registration still delivers
-  exactly once. Retain guidance for existing project owners.
-  **Audit** T `extension-example-registration-idempotence`. **Dependencies** —.
+- [x] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -1310,6 +1305,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
+| Extension example (tech/coherence `extension-example-registration-idempotence`) | 1 | SA550 delivered on `v91` in `fd1fe214b`; the v90 example and audit remain unchanged until the release branches join. Existing copied receivers require owner adoption. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
