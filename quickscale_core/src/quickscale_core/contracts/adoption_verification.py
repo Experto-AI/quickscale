@@ -1,4 +1,4 @@
-"""Content-check verification for generated-project contract adoption (SA336c).
+"""Content-check verification for generated-project contract adoption.
 
 The helpers here decide which unadopted manual checks a writing command may
 defer until after its deterministic write, and which ones must refuse before
@@ -177,7 +177,7 @@ def manual_content_failures(
 
     An adopted step whose check declares ``requires_modules`` is always
     verified: a module-scoped safety contract can be absent while its id is
-    recorded (SA336c).  Unadopted checks are returned only with
+    recorded.  Unadopted checks are returned only with
     *include_unadopted*, so a non-confirming run keeps the vintage-gap
     message instead of a content-check message.
 
@@ -189,8 +189,7 @@ def manual_content_failures(
     kept when its target is a managed file, or a region whose rendered body
     cannot supply the required text: the command's write cannot be assumed to
     restore those.  An adopted region check whose present body render does
-    supply the text is deferred to that sync and re-verified afterwards
-    (SA336c4).
+    supply the text is deferred to that sync and re-verified afterwards.
     """
     steps = tuple(project_steps)
     adopted = set(state.project.adopted_contract_steps or ())
@@ -229,8 +228,7 @@ def recordable_manual_step_ids(
     when the pending deterministic write can install a failing target: an
     update's embedded-module pull, or the apply/update managed-file and region
     sync.  A step whose target the run cannot rewrite stays out, so the
-    automatic path records a claim only when the project carries it
-    (SA336c4).
+    automatic path records a claim only when the project carries it.
     """
     steps = tuple(project_steps)
     adopted = set(state.project.adopted_contract_steps or ())
