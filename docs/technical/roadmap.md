@@ -287,14 +287,14 @@ Track 1: SA549 → SA579 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: QST12 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA549 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (8 commits ahead) | yes: resume note b95da989c | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 1 | SA549 | in progress in `quickscale-wt-track1` (6 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (9 commits ahead) | yes: resume note b95da989c | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | QST12 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 temporarily queues SA549 first, for `v91` only, while SA579 waits.
@@ -501,6 +501,10 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Audit** `generated-lockstep-floor-release-patch`. **Dependencies** —.
   Identify the shared pin derivation used by generation and verification. Core and UI are
   released in lockstep and share `_lockstep_pin`; record the intended effect on both pins.
+  **Progress** Checkpoint `282252aa74d3a108035e36ddeec3ce5f745ed79a` on `wt-track1`, not merged; focused tests green. **Sizing** Tier 2-full: bounded core/CLI pin verification and generated-project proof, within one slice; task tier and generated-project lane.
+  **Files** `quickscale_core/src/quickscale_core/generator/runtime_pins.py`, `quickscale_cli/src/quickscale_cli/utils/_dependency_write.py`, their tests, `docs/others/coherence-audit.md`, `CHANGELOG.md`.
+  **Closure criteria** Reuse the shared pin in CLI verification; test generated Core and UI pins for zero and nonzero patches, older-patch rejection and byte-identical valid lockfile; resolve the audit index and prose, add one changelog entry, review and validate, then merge to `v91` only.
+  **Resume** Read `git log -1 282252aa74d3a108035e36ddeec3ce5f745ed79a` first. The next delivery reviews `29f61927958ee99601b449fb1b8107990a8b08d7..HEAD` as one delta, checkpoint included.
 
 - [x] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
 
