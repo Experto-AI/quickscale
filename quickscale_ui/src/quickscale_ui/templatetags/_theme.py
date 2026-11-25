@@ -1,4 +1,4 @@
-"""Dark-mode toggle tag for ``qs_ui`` (SA392)."""
+"""Dark-mode toggle tag for ``qs_ui``."""
 
 from __future__ import annotations
 

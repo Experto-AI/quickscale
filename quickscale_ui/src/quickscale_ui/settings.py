@@ -1,4 +1,4 @@
-"""Kit-owned fragments a generated project's settings import (SA415).
+"""Kit-owned fragments a generated project's settings import.
 
 The kit's runtime wiring used to be copied into the user-owned
 ``settings/base.py``: its app list, its htmx middleware pair and the CSP source
