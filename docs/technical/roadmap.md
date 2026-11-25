@@ -180,9 +180,10 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA500 | Promote migration recipients without losing the prior one | 4 | — | Required |
-| SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | — | Required |
-| QST13 | Repair extended apply recovery fixtures | 3 | SA511 | Required |
-| SA512 | Use the applied module set when embedding is skipped | 3 | SA511, QST13 | Required |
+| SA511a | Refuse Docker apply recovery from saved checkpoints | 3 | — | Required |
+| QST13 | Repair extended apply recovery fixtures in the joined delivery | 3 | SA511a | Required |
+| SA511b | Verify Docker retry and separate startup from migrations | 3 | SA511a, QST13 | Required |
+| SA512 | Use the applied module set when embedding is skipped | 3 | SA511b, QST13 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512 | Required |
 | SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
@@ -277,14 +278,14 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA511 → QST13 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | SA511a+QST13 → SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
-Track 3: SA511 → QST13 … SA513 ► — ► SA507 → SA508 … SA578
+Track 3: SA511a+QST13 → SA511b … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA556 → SA561 … SA576
 Next ready work: none ready
 ```
@@ -293,7 +294,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | in progress in `quickscale-wt-track3` (19 commits ahead) | yes: resume note 0af804fbc | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 3 | SA511a+QST13 | in progress in `quickscale-wt-track3` (19 commits ahead) | yes: resume note `ec7a337b0` | CLI and Core task tiers | after green gates and a clean review of `d4cafb6d0..HEAD`, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task tier | after review, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining four slots through SA513.
@@ -312,7 +313,7 @@ the integrated candidate. Site migrations stay serial.
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
-| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511(a) keeps stable IDs and refuses ambiguous recovery; SA511(b) depends on (a) and proves the target before retry. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
+| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511(a)+QST13 keeps stable IDs, refuses ambiguous recovery and restores the CLI gate; SA511(b) depends on both and proves the target before retry. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA506 puts deployment behind the project lock and a settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
 | `independently-rebuilt-release-candidates` · Release artifacts | SA547 gates promotion on the exact bundle's install proof and TestPyPI verification, and the closeout check re-attests the released bytes on the tag. |
 
@@ -790,24 +791,21 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 #### Migration-bound audit work
 
-- [ ] **SA511 — Make Docker checkpoints prove prerequisites and migration. Tier 2-full, Track 3.**
-  Before migration. **Ownership** apply step registry, CLI Docker stages and resume checkpoints.
-  **Scope and acceptance** Keep historical step IDs readable. Named infrastructure stages
-  re-observe Compose identity and prove first-start volume ownership before attachment. The
-  migration stage owns schema changes. On resume after a missing or failed checkpoint, rerun the idempotent
-  migration only when persisted evidence matches the live target; otherwise refuse before advancing.
-  Exercise restart before first start, before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** —.
-  **Progress** Checkpoint `0af804fbc` on `wt-track3`, not merged or reviewed clean. Focused run: 90 passed, 2 Docker failure-summary fixtures fail at Compose resolution. **Sizing** Tier 2-full: bounded CLI/core recovery and fault-path tests, including re-review of the checkpoint; verified Docker/DB retry is a separate delivery. **Gate** Task tier.
-  **Slices** (a) Refusal only: use the existing ledger, without adding live-target proof or a retry path. Files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_core/src/quickscale_core/apply/executor.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/implementation_contract.md`, `docs/technical/docker_workflows.md`.
-  (b) After (a), verify a live target before retry and carry its identity to the migration child; prove first-start volume ownership and split apply startup from migrations. Standalone `quickscale up` keeps migrating. Files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`. SA512 depends on (b).
-  **Closure criteria** (a) Refuse an ambiguous pre-start pointer from an old-format Docker-enabled ledger before any Docker effect. Refuse at the startup checkpoint or later without matching live evidence; a Compose digest alone never qualifies. Retain fatal pre-start and post-start evidence-write checks, fresh apply, no-Docker behavior and historical IDs.
-  Repair the two Docker failure-summary fixtures; add unresolved-target and post-start evidence-save-failure controls that prove refusal without checkpoint advancement or subsequent dispatch. Align refusal text, ledger field inventory and operator docs: reconcile prior effects first; discard starts a fresh plan and undoes nothing. Leave QST13's 21 baseline failures there. Pass independent review and the task gate.
-  (b) Verify persisted Compose, daemon, volume and database evidence before attachment or idempotent migration; reject missing or changed evidence, external targets and unrelated volumes. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save. A failed evidence write prevents migration after the split.
-  **Resume** Read `git log -1 0af804fbc` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
+- [ ] **SA511a — Refuse Docker apply recovery from saved checkpoints (SA511(a)). Tier 2-full, Track 3.**
+  Before migration. **Scope and acceptance** Use the existing ledger to refuse Docker-enabled resume before Docker effects, from pre-start through later checkpoints. Keep historical IDs readable and preserve fresh apply and same-intent no-Docker resume. Retain the two repaired Docker failure-summary tests and controls for unresolved Compose inputs and fatal pre/post-start checkpoint writes. Operator guidance requires reconciling effects first: discard starts a fresh plan and undoes nothing.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** —; deliver together with QST13.
+  **Files** `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_core/src/quickscale_core/apply/executor.py`, `quickscale_cli/src/quickscale_cli/commands/_apply_intent.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/utils/_compose_identity.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/implementation_contract.md`, `docs/technical/docker_workflows.md`, `docs/technical/module_architecture.md`, `docs/others/arch-audit.md`, `docs/others/tech-audit.md`, `docs/others/coherence-audit.md`.
+  **Progress** Checkpoint `ec7a337b0` on `wt-track3`, not merged; refusal reviewed at `9294d7071`. Focused check red only on the 21 QST13 fixtures. **Sizing** Fixture edits in one test class; re-review the bounded CLI/Core refusal and its tests and guidance in the same delivery. **Gate** Task tier: `make test-unit -- --cli` and `make test-unit -- --core`.
+  **Closure criteria** Repair the 21 QST13 fixtures with valid recovery state without weakening admission; pass both full task gates; obtain one clean independent review covering the checkpoint and fixture repair. Restore one behavior-only CHANGELOG entry only on a mergeable result.
+  **Resume** Read `git log -1 ec7a337b0` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included, excluding imported `v90` changes.
 
 - [ ] **QST13 — Repair extended apply recovery fixtures. Tier 2-full, Track 3.**
-  Before migration. **Files** `quickscale_cli/tests/test_apply_command_extended.py`. **Scope and acceptance** Repair the 21 pre-existing failing fixtures with valid recovery state, without weakening admission; all affected tests pass. **Dependencies** SA511 (both slices). **Gate** Task tier. **Sizing** One test module; bounded fixture and admission discovery. why → restore the baseline CLI test lane.
+  Before migration. **Files** `quickscale_cli/tests/test_apply_command_extended.py`. **Scope and acceptance** Repair the 21 pre-existing failing fixtures with valid recovery state, without weakening admission; all affected tests pass. **Dependencies** SA511a in the same joined delivery (SA511(a)+QST13), not SA511b. **Gate** Joint CLI and Core task gates and review under SA511a. **Sizing** One test class; bounded fixture and admission discovery. why → restore the baseline CLI test lane.
+
+- [ ] **SA511b — Verify Docker retry and separate startup from migrations (SA511(b)). Tier 2-full, Track 3.**
+  Before migration. **Scope and acceptance** Prove first-start volume ownership before attachment and match persisted Compose, daemon, volume and database evidence to the live target before idempotent migration. Reject missing or changed evidence, external targets and unrelated volumes. Carry the verified identity to the migration child and keep that stage the only apply schema owner; standalone `quickscale up` keeps migrating. A failed evidence write prevents migration. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save.
+  **Files** `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** SA511a, QST13. **Gate** CLI and Core task tiers; verify retry against isolated Docker/DB. **Sizing** Bounded live-target recovery and failure-path integration.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer.
@@ -816,7 +814,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   acceptance** Resolve the effective set at the apply boundary, using persisted applied modules when
   embedding is skipped. Prove desired-only additions stay pending and existing wiring still
   regenerates.
-  **Audit** `apply-no-modules-wires-desired-set` `apply-step-ids-persisted-positional`. **Dependencies** SA511 (both slices), QST13.
+  **Audit** `apply-no-modules-wires-desired-set` `apply-step-ids-persisted-positional`. **Dependencies** SA511b, QST13.
   Cover desired-only additions and removals. If the applied module set is missing or
   inconsistent, use an existing verified legacy-state recovery path or refuse before rewriting
   wiring. Prove neither path treats the desired configuration as proof of applied modules.
@@ -1294,7 +1292,8 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - Release-tier checks on the merged tree remain red outside this task's surface and reproduce on clean `c8ec92f9`: security static-analysis (two Bandit B105 findings in the SA486 website-migration helpers), website-migration smoke (`.dockerignore` scaffold identity), split-facade imports (two core DR re-export imports), quality (17 fail-column findings) and secret scanning (four history findings); the typecheck, module-conventions and coverage reds are recorded above, and the vintage range checker passes directly but exceeds its focused test's 180s budget at a merge-commit HEAD. (found in SA565)
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
-- The task-tier CLI suite fails 21 `quickscale_cli/tests/test_apply_command_extended.py::TestExecuteApplySteps` cases with "A pending apply recovery exists, but .quickscale/state.yml is missing"; reproduced on clean `v90`, queued as QST13 without weakening admission. (found in SA499)
+- The task-tier CLI suite fails 21 `quickscale_cli/tests/test_apply_command_extended.py::TestExecuteApplySteps` cases with "A pending apply recovery exists, but .quickscale/state.yml is missing"; reproduced on clean `v90`, queued as QST13 in the joined refusal delivery without weakening admission. (found in SA499)
+- If Docker fails and saving apply recovery also fails, the failure summary can hide the original Docker error. Preserve both diagnostics when the failure-summary path is next owned without weakening the abort. (found in SA511a)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
