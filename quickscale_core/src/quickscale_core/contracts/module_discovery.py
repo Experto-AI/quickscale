@@ -322,7 +322,7 @@ def release_module_names() -> list[str]:
 
     The inventory prefers the maintainer monorepo's ``quickscale_modules/``
     workspace — the source the bundled manifests are materialized from at
-    build time (SA280 (b)) — and falls back to the bundled manifests when no
+    build time — and falls back to the bundled manifests when no
     source workspace exists (an installed package).  Only directories with a
     ``module.yml`` count, exactly as bundled discovery counts them; callers
     that need fail-closed presence validation still run
@@ -562,9 +562,8 @@ def resolve_manifest_base_path() -> Path:
 
     Prefers the maintainer monorepo's ``quickscale_modules/`` workspace and
     falls back to the manifest snapshots bundled inside the ``quickscale_core``
-    wheel when that workspace is absent (installed-wheel context).  This is the
-    AF7 discovery contract established by SA109/SA113/SA111a, single-homed here
-    so every manifest-reading call site resolves identically.
+    wheel when that workspace is absent (installed-wheel context).  Keeping
+    this fallback here lets every manifest reader resolve the same path.
 
     Fail-hard is preserved: when neither source resolves, ``ImproperlyConfigured``
     propagates from :func:`get_bundled_manifests_path` rather than yielding a

@@ -1,12 +1,11 @@
-"""Verification of generated-project contract adoption (SA336c).
+"""Verification of generated-project contract adoption.
 
 A ``manual`` project-contract step names user-owned generated files the
 operator edits.  Its declared ``content_check`` says how a verifier can prove
 that the project actually carries the change: each target path plus text it
 must contain, its SHA-256 digest, a logging-filter coverage rule, or the
 enabled setting its module manifest declares.  A step
-may name several targets
-(SA336c1), so a check that spans a lane — the tenant-isolation tests, the
+may name several targets, so a check that spans a lane — the tenant-isolation tests, the
 Makefile target, the CI job, and the production settings — passes only when
 every applicable target verifies.  The CLI adoption recorder evaluates these
 checks before it records a step, so a project cannot claim a manual adoption
@@ -18,8 +17,8 @@ project without orgs is not asked to carry the lane while a project with orgs
 must carry it.
 
 A ``package`` step changes no project file: the fix ships inside
-``quickscale-core``, so its proof is the project's declared lockstep pin
-(SA336c2).  :func:`declared_core_version` reads that pin and
+``quickscale-core``, so its proof is the project's declared lockstep pin.
+:func:`declared_core_version` reads that pin and
 :func:`package_step_satisfied` compares its floor with the step's declared
 ``package_minimum``.  A pin the reader cannot resolve proves nothing, so the
 step stays unrecorded.
@@ -577,7 +576,7 @@ def recorded_content_check_failures(
     """Return adopted manual steps whose content check no longer verifies.
 
     ``quickscale status`` uses this to report a recorded step whose targets
-    changed after its adoption (SA336c1).  The step stays recorded; the
+    changed after its adoption.  The step stays recorded; the
     report makes the drift visible instead of treating ledger membership as
     proof.  A check whose ``requires_modules`` are not installed does not
     apply and is not reported.

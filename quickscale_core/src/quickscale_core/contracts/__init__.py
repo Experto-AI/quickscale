@@ -115,7 +115,7 @@ __all__ = [
     "STORAGE_SECRET_ACCESS_KEY_ENV_VAR_OPTION",
     # Sanitize dispatcher
     "sanitize_module_options",
-    # Contract content/hash adoption checks (SA336c)
+    # Contract content/hash adoption checks
     "CHECK_FAILED",
     "CHECK_NOT_APPLICABLE",
     "CHECK_PASSED",
