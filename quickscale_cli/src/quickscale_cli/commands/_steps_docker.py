@@ -11,11 +11,12 @@ from collections.abc import Callable
 from typing import Any
 
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
+from quickscale_cli.utils._compose_identity import resolve_compose_identity
+from quickscale_cli.utils.docker_utils import build_backend_compose_environment
 
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._runtime as _runtime
-import quickscale_cli.utils.docker_utils as _docker_utils
 
 
 def _run_docker_startup_step(
@@ -57,39 +58,34 @@ def _run_docker_startup_step(
                     )
             if preflight.fingerprint is None:
                 try:
-                    environment = _docker_utils.build_backend_compose_environment(
-                        ctx.output_path
-                    )
-                    identity = _docker_utils.resolve_compose_identity(
+                    environment = build_backend_compose_environment(ctx.output_path)
+                    identity = resolve_compose_identity(
                         ctx.output_path, environment=environment
                     )
-                except ValueError, _docker_utils.BackendImageIdentityError:
+                except ValueError:
                     identity = None
                 if identity is None:
                     _finalize._abort_after_post_embed_failure(
                         ctx,
                         checkpoint_tree_id=checkpoint_tree_id,
                         failed_step=_FAILED_STEP["docker startup"],
-                        reason="Cannot resolve the Compose target. Fix Docker configuration and rerun apply.",
+                        reason=(
+                            "Cannot resolve the Compose target. Fix Docker configuration "
+                            "and reconcile any prior Docker effects before starting a new "
+                            "apply with --discard-recovery."
+                        ),
                     )
                     raise RuntimeError("Docker startup refusal returned unexpectedly")
                 preflight = _runtime.StaleVolumePreflight(
                     True, identity, identity.config_digest, environment
                 )
-            if preflight.fingerprint is not None:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
-                    compose_fingerprint=preflight.fingerprint,
-                    compose_environment=preflight.environment,
-                )
-            else:
-                docker_started = _runtime._start_docker(
-                    ctx.output_path,
-                    ctx.qs_config.docker.build,
-                    verbose_docker,
-                )
+            docker_started = _runtime._start_docker(
+                ctx.output_path,
+                ctx.qs_config.docker.build,
+                verbose_docker,
+                compose_fingerprint=preflight.fingerprint,
+                compose_environment=preflight.environment,
+            )
             if not docker_started:
                 _finalize._abort_after_post_embed_failure(
                     ctx,

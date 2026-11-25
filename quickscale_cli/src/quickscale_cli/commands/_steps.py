@@ -527,6 +527,7 @@ def _execute_apply_steps_locked(
     checkpoint is written to the recovery ledger.
     """
     executor = _apply.ApplyExecutor(ctx.output_path)
+    mutable_config, docker_startup = _apply.APPLY_STEPS[10:12]
     first_step: ApplyStep | None = None
     if has_pending_post_embed_recovery:
         first_step = _resume_first_unsatisfied_step(
@@ -535,11 +536,14 @@ def _execute_apply_steps_locked(
             is True,
         )
         auto_docker, _ = _dependency_setup_flags(ctx, no_docker=no_docker)
-        if auto_docker and first_step.order > 12:
+        if auto_docker and first_step.order >= docker_startup.order:
+            # At startup, the saved pointer cannot distinguish a crash before
+            # launch from a crash after attaching volumes. A later pointer and
+            # configuration digest cannot identify the live database either.
             raise click.ClickException(
-                "The live Docker migration target cannot be proven from a saved "
-                "Compose fingerprint. Reconcile prior effects, then rerun apply "
-                "from Docker startup using --discard-recovery."
+                "The live Docker migration target cannot be proven from this "
+                "checkpoint. Inspect the Docker project, database volumes and "
+                "migration state before using --discard-recovery to start a new apply."
             )
 
     def _should_run(step_order: int) -> bool:
@@ -574,6 +578,14 @@ def _execute_apply_steps_locked(
                 raise click.ClickException(
                     "Could not save Docker startup evidence; apply stopped. "
                     "Reconcile prior effects before retrying."
+                ) from error
+            if (
+                step == mutable_config
+                and _dependency_setup_flags(ctx, no_docker=no_docker)[0]
+            ):
+                raise click.ClickException(
+                    "Could not save the checkpoint before Docker startup; "
+                    "Docker was not started."
                 ) from error
             click.secho(
                 f"⚠️  Could not write apply checkpoint for step "

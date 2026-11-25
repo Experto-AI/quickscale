@@ -20,6 +20,7 @@ from quickscale_core.apply import (
     ApplyIntentError,
     ApplyIntentRecord,
     LedgerManager,
+    LedgerError,
     RecoveryLedger,
     ResumeCheckpoint,
     StepProgress,
@@ -889,8 +890,44 @@ class TestApplyEntryGate:
 class TestSameIntentLateConfirmation:
     """A same-intent resume still stops at the destructive/remote confirmation."""
 
-    def test_resume_checks_real_compose_model_with_environment_overlay(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def test_failed_prestartup_checkpoint_prevents_docker(self, tmp_path: Path) -> None:
+        config = _config(docker_start=True)
+        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[10].step_id)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+        )
+        StateManager(tmp_path).save(state)
+        manager = LedgerManager(tmp_path)
+        before = manager.ledger_file.read_bytes()
+        ctx = _ctx(tmp_path, config, existing_state=state)
+        with (
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+            patch("quickscale_cli.commands._steps._run_docker_startup_step") as startup,
+            patch(
+                "quickscale_core.apply.ApplyExecutor.checkpoint_step",
+                side_effect=LedgerError("injected write failure"),
+            ) as checkpoint,
+        ):
+            with pytest.raises(click.ClickException, match="Docker was not started"):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+        assert checkpoint.call_args.args == (APPLY_STEPS[10],)
+        startup.assert_not_called()
+        assert manager.ledger_file.read_bytes() == before
+
+    @pytest.mark.parametrize("image_changed", [False, True])
+    def test_compose_model_digest_alone_does_not_authorize_resume(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, image_changed: bool
     ) -> None:
         from quickscale_cli.commands import _steps_docker
         from quickscale_cli.utils import docker_utils
@@ -910,29 +947,21 @@ class TestSameIntentLateConfirmation:
         assert ledger is not None
         ledger.docker_evidence = {
             "fingerprint": identity.config_digest,
-            "environment": {},
+            "environment": {docker_utils.IMAGE_REFERENCE_ENV_VAR: "example:original"},
         }
         manager.save(ledger)
         ctx = _ctx(tmp_path, config)
         checkpoint = Mock()
+        if image_changed:
+            monkeypatch.setenv("TEST_IMAGE", "example:changed")
+        current = docker_utils.resolve_compose_identity(
+            tmp_path, environment=dict(os.environ)
+        )
+        assert current is not None
+        assert (current.config_digest != identity.config_digest) == image_changed
         with patch(
             "quickscale_cli.commands._git_ops._run_command", return_value=(True, "")
         ) as child:
-            _steps_docker._run_migration_step(
-                ctx,
-                post_embed_state=None,
-                checkpoint_tree_id="abc123",
-                should_auto_start_docker=True,
-                docker_started=None,
-                should_run_local_migrations=False,
-                should_run=lambda _: True,
-                checkpoint_step=checkpoint,
-            )
-            child.assert_called_once()
-            checkpoint.assert_called_once()
-            checkpoint.reset_mock()
-            child.reset_mock()
-            monkeypatch.setenv("TEST_IMAGE", "example:changed")
             with pytest.raises(click.Abort):
                 _steps_docker._run_migration_step(
                     ctx,
@@ -1028,16 +1057,21 @@ class TestSameIntentLateConfirmation:
         assert ledger is not None
         assert ledger.intent == record
 
-    def test_docker_migration_is_not_skipped_after_startup_checkpoint(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("next_step", "saved_evidence"),
+        [(APPLY_STEPS[11], False), (APPLY_STEPS[12], True), (APPLY_STEPS[13], False)],
+    )
+    def test_unverified_docker_target_blocks_startup_migration_and_suffix(
+        self, tmp_path: Path, next_step, saved_evidence: bool
     ) -> None:
         config = _config(docker_start=True)
-        _seed_ledger(tmp_path, config=config, resume_step=APPLY_STEPS[12].step_id)
+        _seed_ledger(tmp_path, config=config, resume_step=next_step.step_id)
         manager = LedgerManager(tmp_path)
         ledger = manager.load()
         assert ledger is not None
-        ledger.docker_evidence = {"fingerprint": "digest", "environment": {}}
-        manager.save(ledger)
+        if saved_evidence:
+            ledger.docker_evidence = {"fingerprint": "digest", "environment": {}}
+            manager.save(ledger)
         state = QuickScaleState(
             version="1",
             project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
@@ -1047,6 +1081,10 @@ class TestSameIntentLateConfirmation:
         ctx = _ctx(tmp_path, config, existing_state=state)
         migrate = Mock(return_value=True)
         with (
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch(
+                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes"
+            ) as census,
             patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
@@ -1058,17 +1096,25 @@ class TestSameIntentLateConfirmation:
             patch(
                 "quickscale_cli.commands._runtime._run_migrations_in_docker", migrate
             ),
-            patch("quickscale_cli.commands._finalize._exec_step_railway_deploy"),
-            patch("quickscale_cli.commands._finalize._finalize_apply_state"),
+            patch(
+                "quickscale_cli.commands._finalize._exec_step_railway_deploy"
+            ) as deploy,
+            patch(
+                "quickscale_cli.commands._finalize._finalize_apply_state"
+            ) as finalize,
             patch("quickscale_cli.commands._finalize._display_next_steps"),
         ):
-            _steps._execute_apply_steps_locked(
-                ctx,
-                force=False,
-                no_docker=False,
-                no_modules=False,
-                has_pending_post_embed_recovery=True,
-            )
-        migrate.assert_called_once_with(
-            tmp_path, compose_fingerprint="digest", compose_environment=dict(os.environ)
-        )
+            with pytest.raises(click.ClickException, match="cannot be proven"):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+        census.assert_not_called()
+        start.assert_not_called()
+        migrate.assert_not_called()
+        deploy.assert_not_called()
+        finalize.assert_not_called()
+        assert manager.load() == ledger
