@@ -254,7 +254,7 @@ operation or failed release proof that requires early delivery.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
-| QST5 | Remove ticket IDs from package source, next: core runtime | 2 | — | Optional |
+| QST5 | Remove ticket IDs from package source, next: core generator prose | 2 | — | Optional |
 | QST6 | Remove ticket IDs from tests | 2 | — | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
@@ -768,10 +768,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [ ] **QST5 — Remove ticket IDs from package source. Tier 2-fast, Track 2.**
   Before publication. **Scope and acceptance** Remove internal citations from comments and docstrings only; scan each slice's files case-insensitively and preserve behavior, immutable identities and emitted bytes. **Dependencies** —. QST9 waits for all slices below. **Gate** Task tier: owning core or CLI unit lane (CLI also covers devtools).
-  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; next (e). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
-  **Files** (e) Core runtime: `quickscale_core/src/quickscale_core/runtime/__init__.py`, `quickscale_core/src/quickscale_core/runtime/manifest.py`, `quickscale_core/src/quickscale_core/runtime/dr.py`, `quickscale_core/src/quickscale_core/runtime/settings.py`, `quickscale_core/src/quickscale_core/runtime/admin_tags.py`.
-  **Slices** The ordered queue starts with (e) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
-  (f) core generator prose: `generator/{generator,emission_mapping,ui_contract,tailwind_sources,project_blocks}.py`.
+  **Progress** (a) UI kit docstrings complete (`562589afc`); (b) core contract prose complete; (c) core manifest schema/loader prose complete; (d) core manifest discovery/options prose complete; (e) core runtime prose complete; next (f). Dispatch one pending slice per session, in order; advance the schedule description and **Files** to the next slice on delivery.
+  **Files** (f) Core generator prose: `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_core/src/quickscale_core/generator/emission_mapping.py`, `quickscale_core/src/quickscale_core/generator/ui_contract.py`, `quickscale_core/src/quickscale_core/generator/tailwind_sources.py`, `quickscale_core/src/quickscale_core/generator/project_blocks.py`.
+  **Slices** The ordered queue starts with (f) above. Expand brace lists literally under `quickscale_<package>/src/quickscale_<package>/` for the named package (no wildcards); recheck active write sets at dispatch.
   (g) core state/apply: `{project_state_hashes,project_state_manager}.py`, `schema/state_schema.py`, `apply/{__init__,intent}.py`.
   (h) core managed-output prose and helpers: `generator/{kit_styles,operations_page,ci_environment}.py`, `utils/{theme_validation,git_publish}.py`.
   (i) core recovery persistence: `_dr_remote_storage.py`, `dr_engine/{_sidecar,_state,_policy,persistence}.py`.
