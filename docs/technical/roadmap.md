@@ -180,16 +180,16 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA499 | Make website-migration verification own its Compose project | 4 | — | Required |
+| QST12 | Protect migration verification database startup | 4 | SA499 | Required |
 | SA500 | Promote migration recipients without losing the prior one | 4 | SA499 | Required |
 | SA511 | Make Docker checkpoints prove prerequisites and migration | 3 | — | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511 | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512 | Required |
-| QST10 | Inventory both sites' migration shapes | 1 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | QST10, SA500, SA513 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | SA477, QST12 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -266,10 +266,10 @@ A dash means the task consumes no other open task. Table order adds no edges. Tr
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
 work into `v91`. The readiness tool reports the written queue head and its open dependencies.
 If an idle track's head is blocked, move an eligible task to the queue head and sync the board
-before claiming it. Use an earlier eligible phase first. When an earlier phase has only blocked
+before starting it. Use an earlier eligible phase first. When an earlier phase has only blocked
 work, temporarily move its blocked entries behind the selected task in the board while keeping
 their delivery phase in their task bodies. Check the task's integration branch and release
-eligibility before claiming. Leave an active claim and its queue head in place. Validate
+eligibility before starting. Leave an in-progress track and its queue head in place. Validate
 publication work against a stable fixture revision while migration work changes product files. Prepare
 separate databases, Compose projects, ports and build output paths. Shared validation runs after
 a join and reads the merged files.
@@ -278,29 +278,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | QST10 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA499 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA499 → QST12 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: QST10 → SA579 … SA396 ► SA397 ► SA549 → SA550 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA549 → SA550 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: SA499 → SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: QST5 (Track 2), SA511 (Track 3)
+Track 4: SA499 → QST12 … SA500 ► — ► SA556 → SA561 … SA576
+Next ready work: QST5 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST10 | in progress in `quickscale-wt-track1` | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | no: SA500, SA513 | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST5 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 389f1c9e5 | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
+| 3 | SA511 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 68f5c1aa3 | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
+| 4 | SA499 | in progress in `quickscale-wt-track4` (6 commits ahead) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 delivers the
-QST10 site inventory meanwhile, then may take its early tasks (SA549, SA550, SA560) until
+The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 may take its early tasks (SA549, SA550, SA560) until
 SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA548 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
@@ -349,7 +348,7 @@ remain verification scope with SA476 as applicable.
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release; Track 1 took SA506, which changed only
   the deploy command and consumed the delivered admission owner. Before release, Track 4 owns the
-  SA499–SA500 migration-verification tooling. After
+  SA499, QST12 and SA500 migration-verification tooling. After
   release it owns Forms, CRM, Billing, Blog, Social and Notifications module behavior. Rebalanced
   2026-11-23 to fill idle slots: Track 2 takes SA490 (gate registry) and SA562 (global install,
   after SA548); Track 4 takes SA561 (plan guidance over its config writers), SA558 (development
@@ -358,7 +357,7 @@ remain verification scope with SA476 as applicable.
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
 - Cross-track files follow explicit edges. SA509 delivers the effective Compose identity; SA499 and SA511 consume it. SA579 consumes the island-output ownership inventory and the
-  migration verification and promotion work from SA499–SA500.
+  migration verification and promotion work from SA499, QST12 and SA500.
   SA548 precedes SA562 on installation.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
@@ -432,15 +431,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA506 — Keep deploy on the settled project snapshot. Tier 2-full, Track 1.**
 
-- [ ] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
-  Before migration. **Ownership** M5 intake checklist and per-site inventory records. **Scope and
-  acceptance** Read-only on product code; split from SA579 so it runs while Track 3 finishes
-  SA513. Produce one preflight record for each site from its current revision: generated and
-  managed files, project-owned overrides, distribution pins, selected modules and the apply,
-  remove, update and restore flows M5 will use. For each deferred site-facing slice, name the
-  package or managed seam that delivers it and any override that would mask it. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** —. **Gate** Task tier (docs and
-  inventory checks).
+- [x] **QST10 — Inventory both sites' migration shapes. Tier 2-full, Track 1.**
 
 - [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
   Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
@@ -450,7 +441,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
   workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
   inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** QST10, SA500, SA513.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA513.
   **Handoff** For each fixture record donor revision and supported migration route, initial
   distribution pins, module set, launcher/override ownership, candidate SHA, and the command and
   result for Compose isolation, publication recovery, deploy admission and interrupted apply.
@@ -585,7 +576,7 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Dependencies:** SA477. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** SA477, QST12. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -838,6 +829,11 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or migration state is uncertain, stop before advancing. Exercise restart before first start,
   before migration and after migration succeeds but before the checkpoint is saved. **Decision** D15.
   **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard`,`cli-apply-docker-migration-phase` D15. **Dependencies** —.
+  **Progress** Checkpoint `68f5c1aa3` on `wt-track3`, not merged, red: focused migration-resume test fails (Docker migration called 0 times); nothing delivered or reviewed.
+  **Slices** (a) Migration stage owns schema changes: persist bounded Docker target evidence in the existing recovery ledger, re-resolve Compose identity and inspect migration state on resume, run pending work only after the target is proved, and refuse without advancing otherwise; restart tests at before first start, before migration and after migration before its checkpoint, with one verified retry and one unproved refusal. Files: `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`.
+  (b) Prove first-start volume ownership on resume and split apply startup from migrations; standalone `quickscale up` keeps migrating. Files: `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`. SA512 depends on (b).
+  **Closure criteria** (a) The persisted restart tests pass and an unproved target stops before advancing with a concrete reconciliation path. (b) A resumed first apply proves volume ownership from persisted evidence; a verified retry attaches and an unrelated or unproved volume refuses.
+  **Resume** Read `git log -1 68f5c1aa3` first. The next delivery reviews `d4cafb6d0..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer.
@@ -1062,20 +1058,23 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   project. Prove cleanup only affects resources created by the same run and preserves a same-basename
   checkout. Refuse ambiguous cleanup.
   **Audit** `website-migration-compose-project-collision`. **Dependencies** —.
-  **Progress** Checkpoint `389f1c9e5` on `wt-track4`, not merged, green: lint, typecheck and 226
-  focused website-migration tests; the smoke lifecycle assertions pass before the pre-existing
-  `.dockerignore` identity failure. Delivered: a unique run-owned Compose project, a frozen replayable
-  model for startup and teardown, project-scoped storage refusal for db and its startable
-  dependencies, label-checked container and volume ownership, run-environment volume calls, and a
-  bounded run marker with its own cleanup action.
-  **Closure criteria** (1) When a same-project volume's logical key conflicts with the resolved model,
-  the skipped stop step and pending cleanup action name the physical volume and the expected versus
-  observed logical label instead of the generic ownership message, with a report-level regression.
-  (2) Complete an independent review of `f346c81a0..HEAD` with no open blocking finding, then run the
-  task-tier CLI suite, the quality gate and the roadmap checks. (3) Reconcile the audit finding
-  `website-migration-compose-project-collision` and add one CHANGELOG line.
-  **Resume** Read `git log -1 389f1c9e5` first. The next delivery reviews `f346c81a0..HEAD` as one
+  **Progress** Checkpoint `af7eb4e7` on `wt-track4`, not merged, green: lint, typecheck and 368
+  focused website-migration tests. Delivered: a unique run-owned Compose project, a frozen replayable
+  model, project-scoped storage refusal, label-checked container and volume ownership, a bounded run
+  marker, volume-label conflict detail with report regressions, and a live same-basename named-volume
+  preservation proof. Startup bind, port and anonymous-volume risks moved to QST12.
+  **Closure criteria** (1) Keep the marker and report incomplete cleanup when a run-owned network
+  remains, with a regression. (2) Choose marker-only recovery from a structured teardown outcome, not
+  detail text. (3) Keep the physical volume and expected/observed labels when the observed label is
+  absent or empty. (4) Add the QST12 real-migration stop to `docs/planning/beta-site-migration.md`.
+  (5) Complete an independent review of `f346c81a0..HEAD` with no open blocking finding, sync the
+  current base, then run the task-tier CLI suite, the quality gate and the roadmap checks.
+  (6) Reconcile the audit finding and add one CHANGELOG line.
+  **Resume** Read `git log -1 af7eb4e7` first. The next delivery reviews `f346c81a0..HEAD` as one
   delta, checkpoint included.
+
+- [ ] **QST12 — Protect migration verification database startup. Tier 2-full, Track 4.**
+  Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/verification_environment.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/services.py` and their tests. **Scope and acceptance** Refuse persistent database bind mounts while preserving the generated init-script mount; replace database port publications with a reserved loopback binding verified in the database URL and update the Docker doubles to report it; track or refuse anonymous database volumes. Prove failure and accepting controls for each. **Dependencies** SA499. **Gate** Task tier.
 
 - [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
   Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py` and `quickscale_devtools/src/quickscale_devtools/website_migration/execution.py`. **Scope and
@@ -1372,5 +1371,6 @@ Changes to this schedule must pass
 `poetry run python scripts/roadmap_tool.py check` and
 `poetry run python scripts/roadmap_tool.py sync --check`; the controls run as
 `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
-Roadmap tool: `ready [--json]` reports track readiness; `claim <track> <ticket>` and `release <track>`
-own track claims; `check-audits` checks audit and roadmap finding links; `sync` writes the board.
+Roadmap tool: `ready [--json]` reports track readiness; a track is in progress while its worktree has
+uncommitted changes or commits the base branch lacks, or its state row records progress;
+`check-audits` checks audit and roadmap finding links; `sync` writes the board.

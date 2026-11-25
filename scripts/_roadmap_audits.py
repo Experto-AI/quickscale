@@ -1,10 +1,9 @@
 """
 Audit-index checks for the roadmap tool.
 
-The entry module ``roadmap_tool.py`` owns the CLI, git probes, claims and
-readiness. This private sibling keeps the fenced-index loader, historical-label
-extractor and bidirectional citation check under the governance module size
-threshold.
+The entry module ``roadmap_tool.py`` owns the CLI, git probes and readiness.
+This private sibling keeps the fenced-index loader, historical-label extractor
+and bidirectional citation check under the governance module size threshold.
 """
 
 from __future__ import annotations
