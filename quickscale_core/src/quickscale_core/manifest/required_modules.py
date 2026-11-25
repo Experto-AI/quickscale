@@ -117,7 +117,7 @@ def resolve_required_modules(
             modules_base_path = get_modules_base_path()
             _bundled_fallback = False
         except ImproperlyConfigured:
-            # SA113: fall back to bundled manifest snapshots when the
+            # Fall back to bundled manifest snapshots when the
             # source-tree modules workspace is unavailable (installed
             # wheel context).  In this mode missing manifests are a
             # hard failure — the bundled snapshot is expected to be
