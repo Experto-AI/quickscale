@@ -210,7 +210,7 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": "module-snapshot-scalar-coercion", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["tax"], "members_affected": ["analytics", "backups", "billing", "notifications"], "rule_ref": "Module Conventions rules 3 and 42", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
     {"id": "coordinated-release-build-roster", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["tax"], "members_affected": ["Make full build"], "rule_ref": "Gate registry coordinates membership and order", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-22", "verification_basis": "the generated workspace include carries WS_RELEASE_DIRS in release_packages() order, and make build/make clean dispatch over it with the core wheel on the shared build_core_wheel.sh step; scripts/test_workspace_packages.py runs the real make build in a disposable tree, compares its ordered build calls with release_directories(), reads the same fixture registry through the shell/JSON export and, in an isolated process, scripts/prepare_publish.py's import-time package list, adds a fixture distribution and removes the kit, proves a dry run executes nothing and a failed release cleanup aborts both targets without building, and keeps a null-release_order package out; the five peer build-loop sources are inspected, not executed; the focused workspace-package suite ran 2026-11-22", "confidence": "high"},
     {"id": "release-wheel-dependency-rewrite-parity", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["tax"], "members_affected": ["five wheel preparation stations"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-11-20", "last_verified": "2026-11-23", "verification_basis": "the roster-derived staging policy and artifact checker are source-observed and their focused controls ran 2026-11-22; the hosted publish workflow builds one candidate through that policy and installs it before publishing, and manual publication now builds or consumes one verified candidate, smokes its exact files, and publishes only the manifest-listed artifacts (SA545); the E2E/global-install stations still carry their own selectors (SA548), so parity remains open", "confidence": "high"},
-    {"id": "generated-lockstep-floor-release-patch", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "R", "population": "generated", "cost": ["ambiguity", "tax"], "members_affected": ["nonzero patch generation"], "rule_ref": "Publish Procedure version integrity", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source"},
+    {"id": "generated-lockstep-floor-release-patch", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "R", "population": "generated", "cost": ["ambiguity", "tax"], "members_affected": ["nonzero patch generation"], "rule_ref": "Publish Procedure version integrity", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-25", "verification_basis": "SA549 gives generated Core and UI and CLI path replacements the same full release floor; scaffold and CLI tests cover zero and nonzero patch floors, rejection of an earlier wheel patch, and a valid offline Poetry lock kept byte-identical after deploy preflight", "confidence": "high scoped"},
     {"id": "root-poetry-venv-scope", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["ambiguity", "tax"], "members_affected": ["UI", "devtools"], "rule_ref": "Development guide root environment policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
     {"id": "orgs-view-as-kit-controls", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["tax"], "members_affected": ["orgs VIEW-AS partial"], "rule_ref": "Design System template and style policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
     {"id": "forms-admin-anonymous-status-documentation", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["ambiguity", "tax"], "members_affected": ["Forms README"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
@@ -326,13 +326,13 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache", "note": "SA495 makes readiness check the effective database cache table the pre-deploy bootstrap creates; the focused runtime-facade and generator template controls cover missing, present and Redis selections"}
   ],
-  "counts": {"unique_confirmed_needing_work": 29, "cost_classes": {"defect": 13, "ambiguity": 18, "tax": 13, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 12, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 28, "decided": 1, "resolved": 81, "superseded": 3, "accepted": 1}}
+  "counts": {"unique_confirmed_needing_work": 28, "cost_classes": {"defect": 13, "ambiguity": 17, "tax": 12, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 12, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 27, "decided": 1, "resolved": 82, "superseded": 3, "accepted": 1}}
 }
 ```
 
 ## 3. Summary table
 
-**29 confirmed current items need work.** Cost classes overlap: 13 defect, 1 collision, 13 contributor tax and 18 ambiguity. 12 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
+**28 confirmed current items need work.** Cost classes overlap: 13 defect, 1 collision, 12 contributor tax and 17 ambiguity. 12 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
 The remaining collision concerns duplicate authentication route ownership.
 
@@ -361,7 +361,6 @@ The remaining collision concerns duplicate authentication route ownership.
 | 33 · [`forms-required-control-semantics`](#forms-required-control-semantics) | drift | P / ui | ambiguity, tax | 3/9 comparable visible scalar controls | open / high |
 | 34 · [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) | rule-violation | B / modules | tax | 4/5 snapshot producers | open / high source, medium cost |
 | 36 · [`release-wheel-dependency-rewrite-parity`](#release-wheel-dependency-rewrite-parity) | drift | U / release | tax | 5 stations, four effective strategy groups | open / high |
-| 37 · [`generated-lockstep-floor-release-patch`](#generated-lockstep-floor-release-patch) | rule-violation | R / generated | ambiguity, tax | 1/2 derivations under a nonzero patch | open / high source |
 | 38 · [`root-poetry-venv-scope`](#root-poetry-venv-scope) | rule-violation | N / validation | ambiguity, tax | 2/17 package manifests | open / high source, medium cost |
 | 39 · [`orgs-view-as-kit-controls`](#orgs-view-as-kit-controls) | rule-violation | P / ui | tax | 1/9 normal page families | open / high |
 | 40 · [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation) | rule-violation | O / modules | ambiguity, tax | 1/3 compared module access guides | open / high |
@@ -846,9 +845,9 @@ Prior unverified IDs and remaining pairs appear in §§10 and 12.
 
 | State | Observed effective contract | Source anchors | Coverage or exception |
 | --- | --- | --- | --- |
-| partial | Core floor consumers were compared. Checked release has a zero patch. Project-owned files keep adoption policy. | runtime_pins.py:41–53, check_release_published.py:108–128 | Older consumers and lockfile combinations pending. |
+| partial | Generated Core and UI pins now use the full release floor, as does CLI path replacement; the independent publication verifier already used the full floor. | `runtime_pins.py`, `_dependency_write.py`, `check_release_published.py` | Older consumers and broader lockfile combinations pending. |
 
-**Qualifying differences.** [`generated-lockstep-floor-release-patch`](#generated-lockstep-floor-release-patch)
+**Qualifying differences.** None remaining in the scope of [`generated-lockstep-floor-release-patch`](#generated-lockstep-floor-release-patch).
 
 **Unknowns and scope.** Older consumers and lockfile combinations pending.
 
@@ -1580,15 +1579,17 @@ The documented Make build for all distributions (development.md:503–509) was t
 
 ### Item 37 — Use the same released core floor in generation and publication
 
-`generated-lockstep-floor-release-patch` · rule-violation · open · [generated / R](#generated-r) · 1/2 derivations under a nonzero patch · high source confidence.
+`generated-lockstep-floor-release-patch` · rule-violation · resolved · [generated / R](#generated-r) · high scoped confidence.
 
 **Authority.** Publish Procedure version integrity. **Cost.** ambiguity, tax.
 
-Rule violation/allowed hazard, ambiguity and tax, high on formula. docs/technical/publish_procedure.md:36–41 says generated core minimum is full released VERSION; scripts/check_release_published.py:108–111,119–128 uses full version. G/runtime_pins.py:41–53 truncates min to major.minor.0 for rendered core and UI. Current floor 0.90.0 matches. Local release tags include 0.74.2 and accepted release vocabulary has three components. A future nonzero patch admits an older same-minor core at generation while verification reasons over full release min. Not a live 0.90.0 defect and explicit owner formula names core. Reuse full-version bound rule in generation and verification or record intentionally broader supported range as new decision. Existing pin conformance check should compare representative .0 and incremental patch; reject an earlier patch under published floor. Existing user lockfiles need no automatic edit.
+At audited revision `90fb85ef`, `runtime_pins.py` truncated the minimum to `major.minor.0` for rendered Core and UI pins, while `check_release_published.py` used the full version as specified by the Publish Procedure. The formulas agreed for `0.90.0` but diverged for releases with a nonzero patch such as `0.74.2`: generation could admit an older patch in the same minor series.
 
-**Conformance rule.** The generated core dependency must use the current full release floor and its existing next-minor upper bound.
+**Resolution.** SA549 keeps the full release version as the floor for both Core and UI, with the next minor excluded, and uses the generator's derivation for CLI path replacements. The standalone publication verifier retains its dependency-free derivation from the release version. Existing project pins and valid locks do not require an adoption step or a rewrite for this change.
 
-**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+**Conformance rule.** Generated Core and UI dependencies must use the full release floor and the existing next-minor upper bound.
+
+**Evidence state.** Focused tests render both pins for `.0` and `.3`, accept matching and refuse older patch wheel candidates, and exercise byte preservation with real `poetry check --lock` on a dependency-free project. This is not live-index or downstream deployment evidence. **Responsibility.** Maintainers of the cited surface.
 
 <a id="root-poetry-venv-scope"></a>
 

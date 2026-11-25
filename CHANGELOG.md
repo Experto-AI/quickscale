@@ -25,6 +25,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 
 - v0.91.0 — planned, not published — [Next maintenance release](docs/releases/release-v0.91.0.md). Consolidates post-0.90 maintenance.
   - **Client extension registration is idempotent.** The optional example uses a stable signal receiver identity so repeated registration handles a user creation once.
+  - **Generated dependency floors include the release patch.** Fresh `pyproject.toml` files require `quickscale-core` and `quickscale-ui` at the generator's full release version or a later patch in the same minor series.
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Site migration intake records ownership.** The beta-site migration playbook records local

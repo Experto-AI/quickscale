@@ -16,6 +16,7 @@ from typing import Any, Mapping
 
 
 import quickscale_cli.utils._dependency_io as _dependency_io
+from quickscale_core.generator.runtime_pins import _lockstep_pin
 from quickscale_core.version import __version__ as CORE_VERSION
 
 
@@ -358,17 +359,6 @@ def _has_unresolvable_path_dependency(
     return False
 
 
-def _lockstep_release_spec(version: str) -> str:
-    """Return the bounded lockstep spec for a QuickScale release version.
-
-    Like the generator's runtime pin, the floor keeps the release's full
-    ``major.minor.patch`` version so an embedded module's replacement dependency
-    cannot admit an older patch than the release it ships with.
-    """
-    major, minor, *_ = version.split(".")
-    return f">={version},<{major}.{int(minor) + 1}.0"
-
-
 #: Distributions shipped from this repository whose module pyproject entries
 #: point at sibling paths that do not exist inside a generated project. Their
 #: published replacement is the lockstep release spec derived from the running
@@ -388,7 +378,7 @@ def _published_path_dependency_spec(dep_name: str) -> str | None:
     no published spec.
     """
     if dep_name in _LOCKSTEP_PATH_DEPENDENCIES:
-        return _lockstep_release_spec(CORE_VERSION)
+        return _lockstep_pin(CORE_VERSION)
     return None
 
 
