@@ -329,7 +329,7 @@ No open findings.
 #### Finding 28 · Resumed first apply can attach stale Docker volumes
 
 - **ID** `apply-resume-skips-fresh-volume-guard`.
-- **Current disposition (SA511(a), track candidate)** Plain Docker checkpoint recovery refuses before any Docker effect; the original bypass below describes the audit basis. First-provision ownership and verified retry remain open in (b).
+- **Current disposition (SA511(a))** Plain Docker checkpoint recovery refuses before any Docker effect; the original bypass below describes the audit basis. First-provision ownership and verified retry remain open in (b).
 - **Severity** S2. Critical × Rare. The project has pending initial deployment and same-name volumes already exist. Deployment reality is CLI.
 - **Category** II.
 - **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.

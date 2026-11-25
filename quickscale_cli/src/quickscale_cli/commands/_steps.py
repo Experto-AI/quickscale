@@ -581,13 +581,16 @@ def _execute_apply_steps_locked(
         except _apply.LedgerError as error:
             if docker_evidence is not None:
                 raise click.ClickException(
-                    "Could not save Docker startup evidence; apply stopped. "
+                    "Could not save Docker startup evidence in "
+                    ".quickscale/apply-recovery.yml; apply stopped. "
+                    "Check that QuickScale can write the recovery file and directory. "
                     f"{DOCKER_RECOVERY_GUIDANCE}"
                 ) from error
             if step == mutable_config and auto_docker:
                 raise click.ClickException(
                     "Could not save the checkpoint before Docker startup; "
-                    "Docker was not started."
+                    "Docker was not started. Check that QuickScale can write "
+                    ".quickscale/apply-recovery.yml and its directory."
                 ) from error
             click.secho(
                 f"⚠️  Could not write apply checkpoint for step "

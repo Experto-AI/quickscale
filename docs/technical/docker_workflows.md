@@ -284,8 +284,13 @@ reconcile it by restarting or recreating the container without a manual stop.
 lsof -i :8000
 
 # If another QuickScale project owns it, run 'quickscale down' in that project.
-# Otherwise stop the process, or set a different PORT in .env, then retry.
+# Otherwise stop the process, or set a different PORT in .env.
 ```
+
+Retry standalone `quickscale up` after fixing the conflict. If a Docker-enabled
+`quickscale apply` left a saved checkpoint, follow the
+[Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven)
+instead of retrying apply directly.
 
 ### "Compose inputs changed after the volume check"
 

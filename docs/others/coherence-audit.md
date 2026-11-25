@@ -1246,7 +1246,7 @@ Validation testing standards :194–202 calls module integration a restricted ow
 
 **Authority.** Apply startup and migration step contract. **Cost.** defect, ambiguity.
 
-Apply docs separate startup at 12 and migrations at 13. Step 12 still dispatches standalone `up`, which can migrate before returning; step 13 repeats migration after a fresh start. At the audit basis, a resume could record migration without dispatch. The SA511(a) candidate refuses Docker checkpoint recovery instead; a historical checkpoint does not prove migration succeeded on the live target. Native apply still migrates at step 13. The remaining work is to isolate apply startup from migration without changing standalone `up`, prove the live target before verified retry, and test fresh migration exactly once and failure ownership.
+Apply docs separate startup at 12 and migrations at 13. Step 12 still dispatches standalone `up`, which can migrate before returning; step 13 repeats migration after a fresh start. At the audit basis, a resume could record migration without dispatch. SA511(a) refuses Docker checkpoint recovery instead; a historical checkpoint does not prove migration succeeded on the live target. Native apply still migrates at step 13. The remaining work is to isolate apply startup from migration without changing standalone `up`, prove the live target before verified retry, and test fresh migration exactly once and failure ownership.
 
 **Conformance rule.** Apply startup and migration must own their separate checkpoints. Standalone up retains its convenience migration behavior.
 

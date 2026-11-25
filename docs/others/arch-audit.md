@@ -50,7 +50,7 @@ The important configuration axes are module selection subject to declared depend
 
 `dr execute` and the backups command enter the shared DR wrapper. The wrapper preflights the artifact/source and target histories, resolves a privileged target, stages a stable archive and acquires the target lifecycle lease. It rereads and unions history under that lease, writes the attempt and replay marker before the archive runner, then prepares preserved schema, optionally migrates forward, refreshes cross-database history, and replays known purges. A verified lease transaction finalizes evidence and clears the marker. A post-commit failure tries to replay known history and leaves the marker. The lease does not span each effect's connection, and the generated service can classify the target as ready using connectivity and migration state while that marker is pending. Read together, the marker protects a closeout decision, while effect ownership and traffic admission are separate contracts. See `quickscale_core/src/quickscale_core/dr_engine/_restore.py:587–888`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py:249–334` and `quickscale_core/src/quickscale_core/generator/templates/project_name/urls.py.j2:43–61`.
 
-At the audit basis, a resumed apply could skip Docker startup and lose the in-memory value that migration used to choose its execution path. Finalization and ledger cleanup could then follow a checkpoint whose intended effect never ran. The SA511(a) candidate refuses that resume; verified retry and prerequisite ownership remain open in Finding 4.
+At the audit basis, a resumed apply could skip Docker startup and lose the in-memory value that migration used to choose its execution path. Finalization and ledger cleanup could then follow a checkpoint whose intended effect never ran. SA511(a) refuses that resume; verified retry and prerequisite ownership remain open in Finding 4.
 
 ### Measurements
 
@@ -297,7 +297,7 @@ The prior ownership manifestations also survive. Backups' `services.py:290–318
 
 **ID** `apply-step-ids-persisted-positional`
 
-**Current disposition (SA511(a), track candidate).** The original failure below is historical for the candidate: plain Docker checkpoint recovery refuses before startup or migration. Proving prerequisites for verified retry and migrating the remaining stages to named descriptors stay open.
+**Current disposition (SA511(a)).** The original failure below describes the audit basis: plain Docker checkpoint recovery now refuses before startup or migration. Proving prerequisites for verified retry and migrating the remaining stages to named descriptors stay open.
 
 **Rank rationale** Medium × High = 6, Steep. Existing recovery can skip required migrations. The positional runtime grew from 15 to 16 registered steps and the documented resume path already uses it. **Horizon** Now, on the next interrupted Docker apply or migration failure. **Confidence** High from a concrete control-flow trace and census. **Context** Wrong regardless for the project's convergence contract.
 

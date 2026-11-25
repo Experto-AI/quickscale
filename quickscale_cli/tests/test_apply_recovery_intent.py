@@ -960,7 +960,7 @@ class TestSameIntentLateConfirmation:
             patch.object(_steps, "_run_migration_step") as migrate,
             patch.object(_steps, "_run_final_apply_steps") as suffix,
             patch.object(LedgerManager, "save", save_checkpoint),
-            expected_error,
+            expected_error as caught,
         ):
             _steps._execute_apply_steps_locked(
                 ctx, force=False, no_docker=False, no_modules=False
@@ -981,6 +981,10 @@ class TestSameIntentLateConfirmation:
             assert "Cannot resolve the Compose target" in capsys.readouterr().out
         elif failure == "invalid-input":
             assert "invalid resource prefix" in capsys.readouterr().out
+        else:
+            message = str(caught.value)
+            assert ".quickscale/apply-recovery.yml" in message
+            assert "Check that QuickScale can write" in message
 
     def test_fresh_start_resolves_with_nested_cli_environment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
