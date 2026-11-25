@@ -1,6 +1,6 @@
 """Render the managed Tailwind 4 ``@source`` list for a generated project.
 
-SA365: ``frontend/src/quickscaleSources.css`` lists the project's
+``frontend/src/quickscaleSources.css`` lists the project's
 ``templates/`` directory, every embedded ``modules/<name>/`` folder, and
 ``src/islands/`` so Tailwind 4 emits utilities written only in a Django
 template.  The file is managed: generation writes it from the selected module
@@ -35,7 +35,7 @@ def render_tailwind_sources(
 
     Paths are relative to this stylesheet (``frontend/src/``): ``../../`` is
     the generated project root, so project templates and embedded modules are
-    siblings of ``frontend/``.  Each declared island entry (SA391) is listed
+    siblings of ``frontend/``.  Each declared island entry is listed
     explicitly as well as through its module folder, so a manifest entry stays
     scanned if a module later moves it; the list is deterministic and names
     are de-duplicated, so generation and apply render byte-identical content

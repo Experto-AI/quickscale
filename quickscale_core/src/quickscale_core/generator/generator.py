@@ -67,10 +67,8 @@ class ProjectGenerator:
             template_dir: Path to template directory (auto-detected if None)
             theme: Theme name to use (default: showcase_react)
             selected_modules: Optional list of module names that the user
-                selected. After SA105, this no longer gates frontend source
-                files — all module files are always emitted as dormant entries
-                regardless of selection. It is retained for non-frontend
-                surfaces (e.g. Django settings wiring).
+                selected. Used for module-specific generation, not to filter
+                the static frontend source files copied from the theme.
 
         Raises:
         ------
@@ -105,7 +103,7 @@ class ProjectGenerator:
         self.env = Environment(  # noqa: S701 - renders source templates, not HTML; autoescape would corrupt output
             loader=FileSystemLoader(str(template_dir), followlinks=True),
             keep_trailing_newline=True,
-            # Fail closed on a missing or renamed context key (SA196). The
+            # Fail closed on a missing or renamed context key. The
             # default ``Undefined`` renders empty text, so a template reading an
             # absent key silently emits incomplete output — the runtime role's
             # attributes and grants, for example, would vanish from
@@ -193,7 +191,7 @@ class ProjectGenerator:
                 project is left at ``output_path``.
 
         """
-        # SA94 retired-theme sentinel: reject retired themes before any
+        # Reject retired themes before any
         # tempfile creation, file writes/copies, cleanup, or subprocess.
         available_themes = ["showcase_react"]
         if self.theme not in available_themes:
@@ -263,14 +261,14 @@ class ProjectGenerator:
         output_path: Path,
     ) -> None:
         """Generate project structure in specified directory"""
-        # Refuse a selected module without the supported kit contract (SA389).
+        # Refuse a selected module without the supported kit contract.
         from quickscale_core.generator.ui_contract import (
             validate_selected_module_ui_contracts,
         )
 
         validate_selected_module_ui_contracts(self.selected_modules)
 
-        # The managed CI environment file (SA286) renders from each selected
+        # The managed CI environment file renders from each selected
         # module's declared ``ci_env`` placeholders — the same content
         # ``apply``/``update``/``remove`` regenerate under the managed-file
         # hash guard.  Imported here, not at module scope, so the
@@ -280,7 +278,7 @@ class ProjectGenerator:
             render_ci_environment,
         )
 
-        # The managed operations page (SA286) renders from each selected
+        # The managed operations page renders from each selected
         # module's declared ``operations`` text — the same content
         # ``apply``/``update``/``remove`` regenerate under the managed-file
         # hash guard.
@@ -288,19 +286,19 @@ class ProjectGenerator:
             render_operations_page,
         )
 
-        # The managed Tailwind source list (SA365) names the project and
+        # The managed Tailwind source list names the project and
         # embedded-module template roots; ``apply``/``update``/``remove``
         # regenerate the same content from the embedded module set.
         from quickscale_core.generator.tailwind_sources import (
             render_tailwind_sources,
         )
 
-        # The managed UI kit component classes (SA367) carry the kit's
+        # The managed UI kit component classes carry the kit's
         # ``@layer components`` stylesheet, stamped with the rendering
         # version; ``apply``/``update``/``remove`` regenerate the same bytes.
         from quickscale_core.generator.kit_styles import render_kit_styles
 
-        # The managed island registry and its Vite shims (SA391) render from
+        # The managed island registry and its Vite shims render from
         # each selected module's declared ``islands:`` section.
         from quickscale_core.generator.island_entries import (
             island_sources,
@@ -308,7 +306,7 @@ class ProjectGenerator:
             sync_island_files,
         )
 
-        # The managed dev-proxy route list (SA487) renders from each selected
+        # The managed dev-proxy route list renders from each selected
         # module's declared URL mount; apply/update/remove regenerate the same
         # content from the embedded module set.
         from quickscale_core.generator.dev_proxy_routes import (
@@ -318,7 +316,7 @@ class ProjectGenerator:
         island_entries = load_declared_islands(self.selected_modules)
 
         # The generated project's user-owned root files carry module-declared
-        # managed regions (SA320); render the same content the CLI recomputes.
+        # managed regions; render the same content the CLI recomputes.
         from quickscale_core.generator.project_blocks import (
             render_project_block_content,
         )
@@ -332,7 +330,7 @@ class ProjectGenerator:
             "project_name": project_slug,
             "package_name": package_name,
             "theme": self.theme,
-            # Local-settings inputs the generated settings read (SA494): the
+            # Local-settings inputs the generated settings read: the
             # ignore templates derive their exclusions from this one list.
             "local_settings_filenames": LOCAL_SETTINGS_FILENAMES,
             "host_uid": os.getuid() if hasattr(os, "getuid") else 1000,
@@ -357,29 +355,29 @@ class ProjectGenerator:
             "stripe_api_version": STRIPE_API_VERSION,
             # Runtime DB role (RLS enforcement — NOSUPERUSER, NOBYPASSRLS)
             **runtime_db_template_context(package_name),
-            # Managed CI environment file (SA286): the module-owned non-live
+            # Managed CI environment file: the module-owned non-live
             # CI credentials, rendered for the selected module set.
             "ci_environment": render_ci_environment(
                 ci_environment_entries(self.selected_modules)
             ),
-            # Managed operations page (SA286): the module-owned operations
+            # Managed operations page: the module-owned operations
             # text the user-owned OPERATIONS.md links once.
             "operations_page": render_operations_page(self.selected_modules),
-            # Managed Tailwind 4 @source list (SA365, SA391): project
+            # Managed Tailwind 4 @source list: project
             # templates, each selected module's embedded folder, each declared
             # island entry, and project islands.
             "tailwind_sources": render_tailwind_sources(
                 self.selected_modules, island_sources(island_entries)
             ),
-            # Managed Vite dev-proxy route list (SA487): each selected
+            # Managed Vite dev-proxy route list: each selected
             # module's manifest-declared URL mount, read by the theme's
             # user-owned vite.config.ts.
             "dev_proxy_routes": render_dev_proxy_routes(self.selected_modules),
-            # Managed UI kit component classes (SA367), stamped with the
+            # Managed UI kit component classes, stamped with the
             # rendering version and guarded like every managed theme file.
             "kit_styles": render_kit_styles(),
             # Managed regions in the user-owned Makefile, CI workflow, and
-            # Compose file (SA320): each module's declared project blocks.
+            # Compose file: each module's declared project blocks.
             "module_make": project_blocks.make,
             "module_ci_test_env": project_blocks.ci_test_env,
             "module_ci_steps": project_blocks.ci_steps,
