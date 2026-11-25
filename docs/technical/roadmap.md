@@ -266,10 +266,10 @@ A dash means the task consumes no other open task. Table order adds no edges. Tr
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
 work into `v91`. The readiness tool reports the written queue head and its open dependencies.
 If an idle track's head is blocked, move an eligible task to the queue head and sync the board
-before claiming it. Use an earlier eligible phase first. When an earlier phase has only blocked
+before starting it. Use an earlier eligible phase first. When an earlier phase has only blocked
 work, temporarily move its blocked entries behind the selected task in the board while keeping
 their delivery phase in their task bodies. Check the task's integration branch and release
-eligibility before claiming. Leave an active claim and its queue head in place. Validate
+eligibility before starting. Leave an in-progress track and its queue head in place. Validate
 publication work against a stable fixture revision while migration work changes product files. Prepare
 separate databases, Compose projects, ports and build output paths. Shared validation runs after
 a join and reads the merged files.
@@ -1371,5 +1371,6 @@ Changes to this schedule must pass
 `poetry run python scripts/roadmap_tool.py check` and
 `poetry run python scripts/roadmap_tool.py sync --check`; the controls run as
 `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
-Roadmap tool: `ready [--json]` reports track readiness; `claim <track> <ticket>` and `release <track>`
-own track claims; `check-audits` checks audit and roadmap finding links; `sync` writes the board.
+Roadmap tool: `ready [--json]` reports track readiness; a track is in progress while its worktree has
+uncommitted changes or commits the base branch lacks, or its state row records progress;
+`check-audits` checks audit and roadmap finding links; `sync` writes the board.
