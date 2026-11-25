@@ -278,29 +278,29 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA550 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA550 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA549 → SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511 → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA499 → QST12 → SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA579 → SA585 … SA396 ► SA397 ► SA549 → SA550 … SA571
+Track 1: SA550 → SA579 … SA396 ► SA397 ► SA549 → SA560 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511 → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA499 → QST12 … SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: none ready
+Next ready work: SA550 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | no: SA500, SA513 | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 1 | SA550 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
 | 2 | QST5 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: resume note 1ea69296e | task tier | after a clean review of d4cafb6d0..HEAD, serialized queue | — |
 | 4 | SA499 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note af7eb4e7 (`quickscale-wt-track4`) | task tier | after a clean review of f346c81a0..HEAD, serialized queue | — |
 
-The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 may take its early tasks (SA549, SA550, SA560) until
-SA579 can start. Track 4 holds the migration-verification tooling before release. From SA579 to
+The critical path to SA579 runs through Track 3's remaining three slots to SA513; Track 1 temporarily queues SA550 first, for `v91` only, while SA579 waits.
+Return Track 1 to SA579 as soon as it can start. Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA548 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
 Track 4 SA556, SA561, SA558 and SA586. SA564 and
@@ -504,7 +504,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   released in lockstep and share `_lockstep_pin`; record the intended effect on both pins.
 
 - [ ] **SA550 — Make documented extension registration idempotent. Tier 2-full, Track 1.**
-  After release. **Ownership** copyable extension example and receiver contract tests. **Scope and
+  After release. **Files** `examples/client_extensions/apps.py`, `examples/client_extensions/backend_extensions.py`, `examples/client_extensions/README.md`, `quickscale_core/tests/test_runtime_extensions.py`. **Scope and
   acceptance** Use a stable logical receiver identity and prove repeated registration still delivers
   exactly once. Retain guidance for existing project owners.
   **Audit** T `extension-example-registration-idempotence`. **Dependencies** —.
