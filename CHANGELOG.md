@@ -426,6 +426,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **Docker apply refuses saved checkpoints.** `quickscale apply` with Docker enabled stops before
+    Docker startup or migrations when resuming from a saved checkpoint, and asks the operator to
+    reconcile prior effects before starting a fresh apply with `--discard-recovery`.
   - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
     selected configuration file beside its destination and publish it with one replacement, so a
     failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens

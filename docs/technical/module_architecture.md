@@ -68,9 +68,8 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ✅ Hold an advisory lock (`.quickscale/<name>.lock`, exclusive-create, fail-fast)
   around every `state.yml` read/modify/write so concurrent apply, update and
   remove operations fail closed instead of racing
-- ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds only the
-  saga-model resume checkpoint, diagnostic progress, and the optional apply-intent
-  identity (a nonsecret digest of the desired inputs and execution choices), and
+- ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds recovery
+  metadata as defined by the [Plan/Apply Contract](implementation_contract.md#planapply-architecture), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
   commit, module targets and the digests of the tracking files and module trees
   it writes; the next update resumes that set, refusing a commit or unrecorded

@@ -295,9 +295,10 @@ class ComposeIdentityUnavailableError(RuntimeError):
     """Raised when a project's effective Compose configuration is unreadable."""
 
 
+DISCARD_DOCKER_RECOVERY = "--discard-recovery starts a fresh apply; it undoes nothing."
+DOCKER_RECOVERY_GUIDANCE = f"Reconcile prior effects first. {DISCARD_DOCKER_RECOVERY}"
 COMPOSE_CONFIG_DIGEST_REFUSAL = (
-    "Compose inputs changed after the volume check. Re-run 'quickscale apply' "
-    "so the volume census and the started stack use the same Compose model."
+    f"Compose inputs changed after the volume check. {DOCKER_RECOVERY_GUIDANCE}"
 )
 
 
