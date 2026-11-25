@@ -534,6 +534,13 @@ def _execute_apply_steps_locked(
             require_record=getattr(ctx, "has_pending_post_embed_recovery", None)
             is True,
         )
+        auto_docker, _ = _dependency_setup_flags(ctx, no_docker=no_docker)
+        if auto_docker and first_step.order > 12:
+            raise click.ClickException(
+                "The live Docker migration target cannot be proven from a saved "
+                "Compose fingerprint. Reconcile prior effects, then rerun apply "
+                "from Docker startup using --discard-recovery."
+            )
 
     def _should_run(step_order: int) -> bool:
         """Return ``True`` when the step at *step_order* should execute
@@ -562,7 +569,12 @@ def _execute_apply_steps_locked(
                 checkpoint_tree_id=checkpoint_tree_id,
                 docker_evidence=docker_evidence,
             )
-        except _apply.LedgerError:
+        except _apply.LedgerError as error:
+            if docker_evidence is not None:
+                raise click.ClickException(
+                    "Could not save Docker startup evidence; apply stopped. "
+                    "Reconcile prior effects before retrying."
+                ) from error
             click.secho(
                 f"⚠️  Could not write apply checkpoint for step "
                 f"'{step.step_id}'. Continuing anyway.",

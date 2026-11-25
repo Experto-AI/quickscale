@@ -7,7 +7,6 @@ in their own module, so the orchestrator stays below the source-size gate.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -128,22 +127,13 @@ def _run_migration_step(
     """Run step 13: database migrations in Docker or locally."""
     if should_run(13):
         if should_auto_start_docker and docker_started is None:
-            ledger = _apply.LedgerManager(ctx.output_path).load()
-            evidence = ledger.docker_evidence if ledger else None
-            if evidence is None:
-                _finalize._abort_after_post_embed_failure(
-                    ctx,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    failed_step=_FAILED_STEP["database migrations"],
-                    reason="Missing Compose evidence. Re-run apply from Docker startup using --discard-recovery after reconciling prior effects.",
-                )
-                raise RuntimeError("Migration refusal returned unexpectedly")
-            environment = dict(os.environ)
-            environment.update(evidence["environment"])
-            compose_preflight = _runtime.StaleVolumePreflight(
-                True, fingerprint=evidence["fingerprint"], environment=environment
+            _finalize._abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step=_FAILED_STEP["database migrations"],
+                reason="The live Docker target is unproved. Reconcile prior effects, then rerun apply from Docker startup using --discard-recovery.",
             )
-            docker_started = True
+            raise RuntimeError("Migration refusal returned unexpectedly")
         if should_auto_start_docker and docker_started:
             run_kwargs: dict[str, Any] = {}
             if (
