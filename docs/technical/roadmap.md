@@ -289,10 +289,10 @@ Next ready work: QST6 (Track 2)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (22 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | QST6 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: see the isolated Docker/DB acceptance below | CLI and Core task tiers plus isolated Docker/DB verification | after review, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (4 commits ahead) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note `a0017a3fa` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 223b9df65 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -310,7 +310,7 @@ the integrated candidate. Site migrations stay serial.
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
-| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511(a) kept stable IDs and refused ambiguous Docker recovery; QST13 repaired the CLI fixtures. SA511(b) proves the target before retry. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
+| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511(a) kept stable IDs and refused ambiguous Docker recovery; QST13 repaired the CLI fixtures. SA511(b) is implementing the live-target retry and the migration-stage schema ownership; its same-namespace ownership, same-second volume identity and closeout evidence remain open. SA512/SA513 protect the effective module set and provenance. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA506 puts deployment behind the project lock and a settled snapshot. SA507 and SA508 add command-specific recovery evidence to that owner. |
 | `independently-rebuilt-release-candidates` · Release artifacts | SA547 gates promotion on the exact bundle's install proof and TestPyPI verification, and the closeout check re-attests the released bytes on the tag. |
 
@@ -794,6 +794,10 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Before migration. **Scope and acceptance** Prove first-start volume ownership before attachment and match persisted Compose, daemon, volume and database evidence to the live target before idempotent migration. Reject missing or changed evidence, external targets and unrelated volumes. Carry the verified identity to the migration child and keep that stage the only apply schema owner; standalone `quickscale up` keeps migrating. A failed evidence write prevents migration. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save.
   **Files** `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`.
   **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** —. **Gate** CLI and Core task tiers; verify retry against isolated Docker/DB. **Sizing** Bounded live-target recovery and failure-path integration.
+  **Progress** checkpoint `a0017a3fa` on `wt-track3`, not merged, green: 493 focused, lint and typecheck; full CLI/Core passed before the final small edits.
+  **Closure criteria** (1) preserve `docker_startup_attempted` across every recovery rewrite and prove both ordinary startup-failure paths refuse a plain retry; (2) put the stale-volume census and cleanup under the shared namespace lock and add a deterministic competing-apply control; (3) distinguish a same-second same-name volume replacement or obtain an explicit acceptance change and scope the claims; (4) restart existing stopped containers without recreating them and rerun the isolated Docker/DB drill on the final candidate.
+  **Resume** Read `git log -1 a0017a3fa` first. The next delivery reviews `f37192ff4..HEAD` as one delta, checkpoint included.
+  **Slices** (A) Close the four closure criteria above and get a clean review of `f37192ff4..HEAD`, then merge. (B) After A merges, rerun the isolated Docker/DB drill on the final candidate and close the task, CHANGELOG and audit statuses.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
   Before migration. **Ownership** CLI apply wiring stage and managed output writer.
