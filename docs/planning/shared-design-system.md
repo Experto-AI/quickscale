@@ -24,6 +24,10 @@ section 9.
 
 ## 1. Problem
 
+The problem and inventory in sections 1–3 describe the pre-M2 baseline of 2026-11-06,
+not a fresh project from the prepared v0.90.0 candidate. That candidate renders pages as
+Django templates on the kit, with React limited to declared islands; the SPA is retired.
+
 A generated project renders pages in two ways:
 
 - the `showcase_react` SPA (React + shadcn/ui), and
@@ -66,7 +70,7 @@ that every component exists only once as code.
 Theme facts that matter (from `themes/showcase_react/package.json.j2`): `react-router-dom` 7 in
 library (SPA) mode, `tailwindcss` 4.3 through `@tailwindcss/vite`, Vite 8. Python is 3.14.
 
-## 3. Current state
+## 3. Historical baseline (2026-11-06)
 
 > **Baseline note:** this inventory records the pre-M2 state that justified the plan; the
 > option-1 design system steps have since replaced the duplicated CSS and markup it lists.
@@ -126,10 +130,10 @@ Every page starts at the bottom of a ladder and moves up only when the step belo
 | 4 | **Screen island** | A screen region that is an app (shared client state, many interacting widgets, e.g. a kanban board): one larger island owns the whole region, inside a normal template page |
 
 **The logged-in area uses the same stack as public pages.** There is no SPA step. The
-SPA's screens today (`Dashboard`, `orgs/`, `ProfilePage`, `SettingsPage`, and the module pages
+former SPA screens (`Dashboard`, `orgs/`, `ProfilePage`, `SettingsPage`, and the module pages
 `BlogPage`, `CrmPage`, `ListingsPage`, `FormsPage`, `Social*PublicPage` under
-`themes/showcase_react/src/pages/`) are rewritten as templates. The logged-in module pages that are
-Django today (billing dashboard and checkout results, CRM dashboard) stay templates and move onto
+`themes/showcase_react/src/pages/`) were rewritten as templates. The logged-in module pages that were
+Django (billing dashboard and checkout results, CRM dashboard) stay templates and move onto
 kit partials. Navigation between screens is ordinary full page loads; `hx-boost` is not used.
 
 Consequences:
@@ -176,9 +180,8 @@ catch-all). Both are built in step 5.
 Guard on top of all of it: the **drift guard**, kit regression snapshots of every partial plus
 partial-vs-island parity for components an island reuses (step 14).
 
-Today the social public pages are Django templates whose content is a client-rendered React
-surface, so crawlers see no content; under this base their content moves into the template, and
-any widget that needs React stays as an island.
+Before M2 the social public pages mounted client-rendered React. The prepared v0.90.0 candidate
+renders their content server-side in Django templates; any widget that needs React can be an island.
 
 ### Template pages: Django templates on kit partials
 
@@ -259,7 +262,7 @@ logic lives in `Alpine.data()` components registered in JS files and attributes 
 
 ### Islands: custom elements
 
-Every island is a custom element, whatever renders inside it. This generalizes the existing
+Every island is a custom element, whatever renders inside it. This generalizes the former
 social mechanism (`renderQuickScaleRoot(surface)` mounted from a Django template, section 3):
 same idea, with a lifecycle that survives htmx swaps and one entry per island.
 
@@ -466,8 +469,8 @@ Sources read 2026-11-07.
 
 ### API layer
 
-Today the modules expose REST endpoints (DRF serializers and views in billing, crm, orgs, forms,
-blog, …) and the SPA is their main consumer: `src/pages/` calls `/api/…` for billing balance and
+Before SPA retirement the modules exposed REST endpoints (DRF serializers and views in billing, crm, orgs, forms,
+blog, …) and the SPA was their main consumer: `src/pages/` called `/api/…` for billing balance and
 subscription, org members, invitations, roles and settings, form submission, and the example
 data. With every screen a template, **views call module services directly**, with no HTTP round
 trip, and htmx requests hit ordinary Django views that return HTML fragments, not JSON.

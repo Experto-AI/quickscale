@@ -12,7 +12,7 @@ import quickscale_cli.commands.interaction as _interaction
 
 # Available themes for selection
 AVAILABLE_THEMES = [
-    ("showcase_react", "React + TypeScript + shadcn/ui (default, production-ready)"),
+    ("showcase_react", "Django templates with declared React islands (default)"),
 ]
 
 

@@ -165,6 +165,8 @@ class TestPlanThemeSelection:
             )
 
             assert result.exit_code == 0
+            assert "Django templates with declared React islands" in result.output
+            assert "React + TypeScript + shadcn/ui" not in result.output
 
             with open("myapp/quickscale.yml") as f:
                 content = f.read()

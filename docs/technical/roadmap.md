@@ -208,7 +208,6 @@ operation or failed release proof that requires early delivery.
 | SA556 | Document the Forms admin challenge consistently | 4 | — | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
-| SA560 | Describe the shipped starter and migration boundaries | 1 | — | Optional |
 | SA561 | Print the selected desired config in plan guidance | 4 | — | Optional |
 | SA562 | Keep the previous CLI install active through failed activation | 2 | SA548 | Optional |
 | SA563 | Give scanner downloads a clear cleanup owner | 2 | — | Optional |
@@ -274,14 +273,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA560 → SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | QST5 → QST6 → QST8 | SA548 → SA562 → SA563 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► QST5 → QST6 … QST8 ► SA548 → SA562 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA556 → SA561 … SA576
@@ -466,11 +465,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Record the exact baseline and the active predicates being retired, with the evidence owner
   for each. Keep the separate website-migration donor window under its existing policy.
 
-- [ ] **SA560 — Describe the shipped starter and migration boundaries. Tier 2-fast, Track 1.**
-  After release. **Ownership** starter documentation, CLI discovery copy and legacy instructions.
-  **Scope and acceptance** Describe Django templates and declared islands in current docs. Date
-  legacy React migration instructions and keep historical references.
-  **Audit** `starter-rendering-guides-current`. **Dependencies** —.
+- [x] **SA560 — Describe the shipped starter and migration boundaries. Tier 2-fast, Track 1.**
 
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version

@@ -46,7 +46,7 @@ QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py m
 # 4. Create a superuser (optional)
 poetry run python manage.py createsuperuser
 
-# 5. Build the Django-served SPA JavaScript, then keep Vite running for live styles
+# 5. Build frontend assets, then keep Vite running for live styles
 pnpm --dir frontend build && pnpm --dir frontend dev
 ```
 
@@ -62,14 +62,14 @@ poetry run python manage.py runserver
 ```
 
 `make setup` installs frontend dependencies only when `frontend/package.json` exists. The initial
-build materializes the React JavaScript that Django serves on port 8000; keep both development
-servers running so the React shell and Django-rendered pages load the same live token stylesheet
+build materializes frontend assets, including declared island bundles; keep both development
+servers running so Django-rendered pages load the live token stylesheet
 from Vite on browser-facing port 5173 by default. Native Vite startup fails explicitly if port 5173
 is occupied instead of silently selecting a port that Django does not use.
 
 Visit http://127.0.0.1:8000 to see your application.
 
-The Compose frontend service builds the Django-served React JavaScript, then keeps Vite running and
+The Compose frontend service builds the frontend assets, then keeps Vite running and
 exposes port 5173 so every DEBUG page can load the shared token stylesheet. To use another host
 port, set `QS_FRONTEND_HOST_PORT` to a canonical decimal from 1 through 65535 before
 starting Compose. With a blank
@@ -194,7 +194,8 @@ poetry run pre-commit run --all-files
 {% if theme == "showcase_react" %}
 ### Frontend Code Quality
 
-The React starter includes `frontend/` plus root Makefile targets that delegate into it:
+The starter renders pages as Django templates, with React limited to declared islands. It includes
+`frontend/` plus root Makefile targets that delegate into it:
 
 ```bash
 # Run frontend lint checks from the project root
@@ -484,7 +485,7 @@ python manage.py <command>
 poetry run python manage.py collectstatic --noinput
 
 # In development, Django serves backend static files automatically
-# Build the Django-served React JavaScript, then keep Vite running for shared tokens
+# Build frontend assets, then keep Vite running for shared tokens
 pnpm --dir frontend build && pnpm --dir frontend dev
 # In production, WhiteNoise handles static files
 ```

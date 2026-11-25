@@ -250,12 +250,6 @@ project's install, type-check and build, and the tag gate invokes the same targe
 
 ## Known gaps
 
-- **Islands ship with a per-page manifest.** A module declares `{tag, entry}` in `module.yml`,
-  the generator writes `src/quickscaleIslands.ts` and one shim under `src/islands/quickscale/`,
-  and the page loads its entry through django-vite. The embedded blog module's
-  `qs-blog-reading-progress` is the documented example.
-- **Website migration still carries legacy donor SPA pages.** The migration tool copies a legacy
+- **Website migration carries legacy donor SPA pages.** As of 2026-11-25, the migration tool copies a legacy
   donor's `App.tsx` and custom pages when it finds them, because there is no automatic React-to-
   template conversion. The site migrations (SA395/SA396) must move those pages onto templates.
-- **`manifest: true` is emitted but unused**, leaving the unhashed-filename convention as the
-  only thing keeping `{% static %}` references valid.
