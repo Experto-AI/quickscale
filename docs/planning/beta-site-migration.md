@@ -56,6 +56,128 @@ port's own document. The two-stage upgrade path is binding in
 SA299 deletes and regenerates `bap-web-new`; the earlier port's prompt, `CUTOVER.md`, run report,
 and history are preserved in `~/code/bap-web-new-salvage/` outside every repository.
 
+## M5 intake: local checkout observations
+
+These are preflight observations, not evidence of deployed state or permission to mutate a
+site. Recheck each revision, working tree, overrides and effective module set before building a
+fixture. SA579 owns that fixture and the workflow rehearsal; SA585 owns placement decisions.
+Never copy secrets or an unfinished recovery ledger into a fixture.
+
+| Site | Revision and state | Desired and applied shape | Owned and managed boundaries |
+|---|---|---|---|
+| experto-ai-web | `develop` `fec3fac2973b2123cdd37bb01355262bb0a1bdae`; modified `.env.example`, `experto_ai_web/settings/modules.py`, `experto_ai_web/urls_modules.py`, untracked `.quickscale/apply-recovery.yml` | `quickscale.yml` selects auth, forms, blog and analytics. `pyproject.toml` and `poetry.lock` list only auth, forms and blog; `state.yml` has those three with null versions. The recovery ledger is not applied-state proof. Reconcile the unfinished apply before relying on its output. | Project `templates/base.html`, `index.html`, error pages, `experto_ai_web/urls.py` and React SPA routes are user-owned. Settings and URL module wiring are generated; their dirty bytes are not revision evidence. |
+| bap-web | `main` `2735f0ac4e7ba868abfec97326237ccb1551b820`, clean local checkout; `docs/sa330-cutover.md` records a different production revision | `quickscale.yml` and `.quickscale/state.yml` name auth, listings, forms, analytics, notifications, orgs and storage at 0.89.0. `pyproject.toml` pins a local 0.89.0 core wheel and seven module paths. | State records managed module settings, URL wiring, seam files, CI environment and operations guide. `properties/`, `client_extensions/`, project templates, settings and launchers are project-owned; forms email and admin templates override packaged templates. |
+
+The older experto checkout has no declared `quickscale-core` or `quickscale-ui` pin in its
+`pyproject.toml`; its Python constraint is `^3.12`. bap-web uses Python `>=3.14,<3.15` and
+the local wheel path. Both use `showcase_react`. Site `quickscale.yml`, `pyproject.toml`,
+`poetry.lock`, `.quickscale/state.yml` and the project template and settings trees are the
+sources for these observations. Do not interpret a local checkout as proof of a running service.
+At experto's recorded commit the analytics module tree is embedded, but applied state and
+dependency declarations omit it; only the dirty settings wiring adds it to installed apps. A
+fixture representing the committed baseline must preserve that distinction; a fully applied
+analytics fixture is a separate future state, not a copy of the unfinished ledger.
+
+**Ownership detail at those revisions.** In experto, `settings/modules.py` and
+`urls_modules.py` are generated wiring, and the dirty `.env.example` contains an Analytics
+managed block. Its old `state.yml` has no managed-file or region hashes. `templates/base.html`,
+`index.html`, `404.html`, `500.html`, `experto_ai_web/{urls,views,middleware,sitemaps}.py`,
+settings, the React `frontend/`, `Makefile`, CI, Compose, Dockerfile and `start.sh` are site
+surfaces. There is no active project Blog template override in the local `templates/` tree.
+The old frontend uses Tailwind 3 and an explicit proxy list; `start.sh` runs migrations at boot,
+`railway.json` uses `/healthcheck/`, and the checkout has no `predeploy.sh` or
+`gunicorn.conf.py`. Embedded manifest versions are auth 0.71.0, blog 0.73.0, forms 0.75.0
+and analytics 0.80.0; legacy `config.yml`, the pending recovery and applied state disagree.
+Do not treat any one of these as a verified completed apply.
+The committed `poetry.lock` resolves Auth 0.63.0, Blog 0.66.0 and Forms 0.75.0, not the
+manifest versions above; it has no Analytics distribution. Applied state records null versions.
+
+In bap-web, the seven hash-recorded managed files are `bap_web/settings/modules.py`,
+`bap_web/urls_modules.py`, the three `frontend/src/quickscaleSeam.*` files,
+`.github/quickscale-ci-env` and `quickscale-operations.md`; marker regions exist in `Makefile`,
+CI and Compose, but the recorded state has no region hashes. The user-owned `properties/`
+app carries its data and RLS migrations; `client_extensions/` carries form seeding and import
+commands. Project overrides include `templates/quickscale_forms/email/`, `templates/admin/`,
+`templates/social/`, the shell and error templates. Its SPA, Tailwind 3 design layer, Vite
+configuration, Python settings, launchers, Dockerfile, CI outside markers, and dependency
+files remain site-owned. `start.sh` provisions the runtime role and seeds forms at boot;
+`predeploy.sh` runs migrations, and `railway.json` selects `/ready/`. The recorded 0.89.0
+wheel and old environment names require explicit adoption review, not a presumed package-only
+upgrade. `MIGRATION_PROMPT.md` is historical and is not a current completion oracle.
+
+### Workflow preflight
+
+- Apply regenerates managed wiring from desired state; first preserve and investigate experto's
+  pending recovery and dirty files. Do not discard or resume the ledger as an inventory action.
+- Update consumes the applied module set and sealed module releases; compare managed drift and
+  the embedded module migration identities first. Remove changes wiring and dependencies but
+  retains data; inspect the affected state and recovery requirements before an operator acts.
+- Restore is an operator-gated operation, not a fixture setup shortcut. Follow the
+  [exclusive-maintenance runbook](../deployment/railway-operations.md#m5-exclusive-maintenance-restore-runbook),
+  preserve a verified recovery point, drain writers and prove the target before a restore.
+- Record the current site-owned launchers, Dockerfile, Vite configuration, settings, routes,
+  templates and project apps against the regenerated fixture; these are not silently replaced by
+  a sealed module update. Verify the actual apply, update, remove and restore flows on disposable
+  fixtures before relying on the D1 delivery assumption.
+
+| Site | Apply | Update | Remove | Restore |
+|---|---|---|---|---|
+| experto | Stop on the dirty wiring and pending apply ledger; preserve evidence and reconcile the interrupted operation before a new apply. | Stop until apply recovery is resolved and installed state and immutable module refs are verified. | Stop until recovery and the affected module's ownership and retained data are understood. | Backups is not selected; stop as described below before any restore. |
+| bap-web | Start from its clean recorded checkout, inspect state and adoption prerequisites before applying; project-owned files are not silently replaced. | Verify the installed wheel and sealed refs, module migration identities and managed drift before updating. | Verify the target module and retained schema/data and preserve a recovery point before removal. | Backups is not selected; stop as described below before any restore. |
+
+These are preflight routes and stops, not proof that a command was executed or a recovery path
+is compatible. SA579 rehearses on disposable fixtures; the maintainer owns actual restore.
+The shipped routed `quickscale dr execute` database restore also invokes the Backups Django
+adapter, so it is not an alternative on either recorded module shape. bap-web's
+`docs/sa330-cutover.md` records an earlier operator `pg_restore` procedure, not proof that it
+works for the candidate. SA579 must carry an explicit stop until the operator chooses a supported
+route or approves a Backups-enabled shape, and the artifact and target are proved compatible.
+
+### Deferred delivery seams to verify
+
+These are intended delivery boundaries, not proof that either site's overrides permit them.
+An uninstalled module has no active module behavior, but may have a site fallback. For each row
+SA579 must compare actual routes, templates and settings on each migrated fixture.
+
+| Slices | Intended seam | Potential masking owner |
+|---|---|---|
+| SA530–SA531, SA533, SA576 | Forms module views, adapters and templates via sealed update | experto `frontend/src/pages/Contact.tsx` posts to `/api/forms/contact/submit/`; bap-web's `frontend/src/pages/Contact.tsx` posts to `/forms/api/<slug>/submit/`. Both are API consumers, not packaged HTML or metadata-hook proof. bap-web `start.sh` invokes `client_extensions`' `forms_seed_presets`, which changes field definitions; email templates are overridden. Inspect existing choices and reserved names before SA530 to avoid losing submissions |
+| SA532 | Forms retention management command and helper via sealed update | Check the site's actual command invocation and scheduling boundary, not just web overrides |
+| SA535, SA537–SA538 | Billing module views and templates via sealed update | Project billing routes and template overrides; neither listed selection includes billing |
+| SA539, SA554 | Blog service, routes and templates via sealed update | Expert site's SPA routes and project template overrides; bap-web does not select blog |
+| SA540, SA567 | SA540 ships in the embedded Social module; SA567 covers active module views and inactive core runtime routes with scaffold/project templates | Neither selection includes social; core/kit upgrade and adoption of site-owned fallback templates, not a Social update, govern inactive `/social/` and `/social/embeds/`. Check bap-web's `templates/social/` and both fixture routes |
+| SA527, SA536, SA568 | Auth module and managed URL wiring | Both sites mount direct allauth before QuickScale Auth; bap-web's embedded Auth URLconf also nests allauth, while experto's committed Auth URLconf does not. The first direct include owns overlapping paths today; upgrading can change resolution. Verify effective routes and rendered metadata on both fixtures, not only the module view |
+| SA555 | Orgs fragment and UI kit package | Site shell and banner override; experto does not select orgs |
+| SA541, SA569, SA574 | Notifications configured-profile proof, module adapter disable behavior and delivery-result handling, respectively | bap-web selects notifications; its project settings and extensions may mask adapter behavior and must be checked on the fixture |
+| SA551–SA553 | UI kit package helpers and browser script | Site shell, cache decorators and scripts that do not call the kit |
+| SA488, SA570–SA571 | Core package adoption checks and contract ledger | Older pin, project-owned manual targets and overridden wiring |
+| SA549 | Generator's shared Core and UI lockstep dependency floor on fresh output | Existing `pyproject.toml` and lockfile remain project-owned |
+| SA528, SA529, SA566 | Orgs invitation, promotion command and JSON action parser in the embedded module | bap-web selects orgs; site routes, clients and scheduled promotion invocation can bypass or mask the changed seam; experto does not select orgs |
+| SA489 | Orgs middleware and readiness behavior via module update | bap-web's middleware list, site routes and health probes must adopt it; M5 uses traffic isolation, not this deferred protection |
+| SA507, SA508, SA514, SA559 | Installed CLI remove, update and apply recovery and help | Both sites' state, journals and operator scripts determine the actual invocation; experto's unfinished apply must be reconciled first |
+| SA519, SA521–SA525 | Core DR and Backups module capture, media, restore, maintenance and reporting | Neither recorded module set includes Backups; core CLI workflows and operator scheduling still require examination before relying on them. Storage is selected by bap-web |
+| SA491, SA518, SA578 | Core DR writer-authority proofs and isolated maintenance integration | Operator entry point, target identity and traffic-drain procedures; no production activation follows from a package update alone |
+| SA534 | CRM module nested-note actions | Neither recorded site selects CRM; a future installation or project-owned equivalent must be checked separately |
+| SA564, SA557 | SA564 is a module-convention verification control, not a downstream payload; SA557 changes module snapshot reads | Project-owned handlers and overrides may bypass module paths; test actual routes and settings on each fixture |
+| SA550 | Documented extension registration example | Project-owned receiver registration is not rewritten by a package update; inspect existing receivers before adopting the example |
+| SA556, SA560, SA561 | Forms documentation, starter guidance and CLI plan copy | Documentation or copied project guidance can stay stale; these do not themselves update existing site files |
+
+The candidate Forms route is `/forms/api/contact/submit/`; experto's custom client must adopt it
+manually or provide explicitly verified compatibility routing. SA579 must exercise its contact
+POST on the fixture. bap-web's `forms_seed_presets` upserts declared preset fields and deletes
+undeclared field definitions (existing values retain their `SET_NULL` behavior); check effective
+definitions after seeding before comparing the new field validation.
+For SA533, experto's committed baseline has Analytics absent from applied state and the lock,
+so a passing form POST there does not exercise its Analytics policy. bap-web's managed settings
+enable Analytics, exclude debug and do not exclude staff. After settings adoption SA579 must
+verify the effective enabled, debug and staff exclusion inputs and compare eligible and excluded
+requests on both configured candidate fixtures.
+
+The inventory does not assert whether a deferred fix is safe for a one-time migration operation;
+record any such hazard and its avoiding workflow for the subsequent placement decision.
+The privilege-mode serving and local-media watches also require a per-site operator recheck:
+checkout launcher and storage settings cannot establish which credentials or assets a live service uses.
+
 ---
 
 ## Running a migration iteration
@@ -120,7 +242,8 @@ Check the iteration by the run report, the remaining items in `$RECIPIENT/MIGRAT
 and the donor's pytest and Vitest suites run in the recipient. A recorded pre-port surface — a
 failed `pnpm build`, `poetry run pytest`, or `pnpm test` that belongs to the donor's manual-port
 work — appears as a failed verification result and a remaining action, not a blocker. Live-site
-Playwright and screenshot parity run in the final iteration only.
+Playwright and screenshot parity against the live site are manual maintainer work in the final
+iteration only; agent-run browser checks stay on local fixtures.
 
 ### After a fix
 
@@ -417,8 +540,8 @@ listing IDs remain after the deletion. Record the served sitemap check with the 
 
 Per `decisions.md §Beta-Site External Verification Scope`, verifying and
 patching the *live* deployed state of `bap-web` is out of
-scope for repo automation and any coding-agent session — no repository or
-deployment access to the site exists from within this monorepo. This is a
+scope for repo automation and any coding-agent session. A local checkout can be
+inspected read-only for migration planning, but does not prove deployed state. This is a
 manual maintainer action, not a roadmap.md checklist item:
 
 ```

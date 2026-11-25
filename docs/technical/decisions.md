@@ -864,17 +864,16 @@ are binding in [migration_upgrade_path.md](migration_upgrade_path.md).
 **Decision:** Verifying the *deployed* state of `bap-web` — confirming a commit's changes
 reached the running site, checking its live Redis configuration, or patching its donor-owned
 `settings/production.py` — is **permanently out of scope for this monorepo's automated
-tooling and any coding-agent session inside it.** Neither the site's repository nor its
-Railway deployment is reachable from here; this is a structural property of the two-repo
-maintainer workflow (`quickscale_devtools/website_migration/`,
+tooling and any coding-agent session inside it.** A locally available site checkout may be
+inspected read-only for migration planning; this does not authorize site edits or access to
+the live deployment. This boundary belongs to the two-repo maintainer workflow
+(`quickscale_devtools/website_migration/`,
 [beta-site-migration.md](../planning/beta-site-migration.md)).
 
-**Why:** the beta sites are external maintainer-operated repositories; no tooling in this repo can reach their Railway shells or push to them.
+**Why:** the sites are maintainer-operated; a local checkout is not evidence of deployed state.
 
-**What stays in scope:** everything this repo verifies mechanically — the generator templates,
-the website-migration file taxonomy and its conformance gate, and the launcher env-pair
-contract's correctness in the templates it emits. This decision scopes out only confirming a
-human maintainer applied a fix to a live external deployment.
+**What stays in scope:** the generator templates, website-migration taxonomy and conformance gate, and the launcher env-pair
+contract's correctness in the templates it emits. Live inspection and patching remain excluded.
 
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is

@@ -1,7 +1,7 @@
 """
 Roadmap schedule model, structural controls and board rendering.
 
-The entry module ``roadmap_tool.py`` owns git probes, claims and readiness.
+The entry module ``roadmap_tool.py`` owns git probes and readiness.
 This private sibling keeps the parser, the migrated consistency controls and
 the pure board renderer under the governance quality thresholds.
 """
@@ -11,7 +11,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from difflib import unified_diff
-from pathlib import Path
 
 TICKET = r"(?:SA|QST)\d+[a-z]?"
 TRACKS = ("1", "2", "3", "4")
@@ -52,15 +51,6 @@ class Entry:
     state: str
     title: str
     body: str
-
-
-@dataclass(frozen=True)
-class Claim:
-    ticket: str
-    worktree: str
-    path: Path
-    age_seconds: float
-    fresh: bool
 
 
 @dataclass(frozen=True)
@@ -406,7 +396,7 @@ def unplaced_tickets(roadmap: Roadmap) -> list[str]:
 
 
 def recorded_progress(cell: str) -> bool:
-    """Return True for an explicit marker, not a generated claim marker."""
+    """Return True for an explicit marker, not a generated Git-evidence marker."""
     return cell.startswith("in progress;")
 
 
@@ -456,7 +446,6 @@ def _state_values(
     track: str,
     roadmap: Roadmap,
     queues: dict[str, list[list[str]]],
-    claims: dict[str, Claim],
     running: dict[str, str],
 ) -> tuple[str, str, str]:
     head = _head(queues, track) or "—"
@@ -465,14 +454,7 @@ def _state_values(
         head = roadmap.state_cells[track][1]
     deps = open_dependencies(head, roadmap) if head != "—" else []
     explicit = running.get(track)
-    claim = claims.get(track)
-    if explicit is not None and recorded_progress(explicit):
-        can_start = explicit
-    elif claim is not None:
-        can_start = f"in progress in `{claim.worktree}`"
-        if claim.ticket != head:
-            can_start += f" ({claim.ticket})"
-    elif explicit is not None:
+    if explicit is not None:
         can_start = explicit
     elif head == "—":
         can_start = "no queued work"
@@ -484,7 +466,7 @@ def _state_values(
     return head, can_start, blocked
 
 
-def sync_text(text: str, *, claims: dict[str, Claim], running: dict[str, str]) -> str:
+def sync_text(text: str, *, running: dict[str, str]) -> str:
     roadmap = parse(text)
     queues, unplaced = _synced_queues(roadmap)
     if unplaced:
@@ -506,13 +488,13 @@ def sync_text(text: str, *, claims: dict[str, Claim], running: dict[str, str]) -
         head = _head(queues, track)
         if head is None or open_dependencies(head, roadmap):
             continue
-        if track in claims or track in running:
+        if track in running:
             continue
         ready.append(f"{head} (Track {track})")
     lines[roadmap.next_line] = "Next ready work: " + (", ".join(ready) if ready else "none ready")
     for track in TRACKS:
         cells = list(roadmap.state_cells[track])
-        head, can_start, blocked = _state_values(track, roadmap, queues, claims, running)
+        head, can_start, blocked = _state_values(track, roadmap, queues, running)
         cells[1] = head
         cells[2] = can_start
         cells[6] = blocked
@@ -522,7 +504,7 @@ def sync_text(text: str, *, claims: dict[str, Claim], running: dict[str, str]) -
 
 
 def check_sync(text: str) -> tuple[int, str]:
-    """Return (status, diff). Status 1 when the claim-independent board is stale."""
+    """Return (status, diff). Status 1 when the board, live worktree markers aside, is stale."""
     roadmap = parse(text)
     running: dict[str, str] = {}
     for track in TRACKS:
@@ -532,7 +514,7 @@ def check_sync(text: str) -> tuple[int, str]:
         elif roadmap.state_cells[track][2].startswith("in progress in "):
             running[track] = roadmap.state_cells[track][2]
     try:
-        expected = sync_text(text, claims={}, running=running)
+        expected = sync_text(text, running=running)
     except SyncError as error:
         return 1, str(error)
     if expected == text:

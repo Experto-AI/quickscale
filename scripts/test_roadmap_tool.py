@@ -8,11 +8,8 @@ structural controls independent of the live backlog.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
-import threading
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +19,6 @@ import roadmap_tool as tool
 
 ROOT = Path(__file__).resolve().parents[1]
 ROADMAP = ROOT / "docs/technical/roadmap.md"
-NOW = datetime(2026, 11, 20, 21, 0, tzinfo=UTC)
 _STATES_HEADER = "| " + " | ".join(state.STATE_COLUMNS) + " |"
 
 ROADMAP_TEXT = f"""# Roadmap
@@ -419,12 +415,6 @@ def test_accepts_checked_ticket_outside_open_schedule() -> None:
     state.validate(closed)
 
 
-def _worktree(tmp_path: Path, track: str = "2") -> tool.Worktree:
-    git_dir = tmp_path / f"git-track{track}"
-    git_dir.mkdir()
-    return tool.Worktree(tmp_path / f"quickscale-wt-track{track}", git_dir, f"wt-track{track}")
-
-
 def _git_worktree_with_roadmap(tmp_path: Path, track: str = "1") -> tool.Worktree:
     worktree = _git_worktree(tmp_path, track)
     path = worktree.path / "docs/technical/roadmap.md"
@@ -486,7 +476,6 @@ def test_ready_reports_live_track_state(tmp_path: Path) -> None:
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["base_branch"] == "v90"
     assert [track["track"] for track in report["tracks"]] == ["1", "2", "3", "4"]
@@ -503,7 +492,6 @@ def test_ready_requires_a_base_branch(tmp_path: Path) -> None:
             state.parse(ROADMAP_TEXT),
             tracked=set(),
             worktrees=[worktree],
-            now=NOW,
         )
 
 
@@ -514,10 +502,9 @@ def test_ready_uses_the_written_queue(tmp_path: Path) -> None:
         state.parse(stale),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["head"] is None
-    synced = state.sync_text(stale, claims={}, running={})
+    synced = state.sync_text(stale, running={})
     assert "| 1 | — | QST900 | QST903 |" in synced
 
 
@@ -532,7 +519,6 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "IDLE"
     path.write_text(
@@ -545,7 +531,6 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     path.write_text(
@@ -558,7 +543,6 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     body = generated.replace(
@@ -576,7 +560,6 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     path.write_text(generated)
@@ -591,7 +574,6 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
 
@@ -622,14 +604,13 @@ def test_ready_ignores_a_generated_post_closure_successor(tmp_path: Path) -> Non
         capture_output=True,
     )
     subprocess.run(["git", "-C", str(worktree.path), "branch", "-f", "v90", "HEAD"], check=True)
-    synced = state.sync_text(CLOSED_TEXT, claims={}, running={})
+    synced = state.sync_text(CLOSED_TEXT, running={})
     assert tool._diff_confined_to_generated(CLOSED_TEXT, synced) is True
     path.write_text(synced)
     report = tool.ready_report(
         state.parse(synced),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["head"] == "QST903"
     assert report["tracks"][0]["status"] == "IDLE"
@@ -648,7 +629,6 @@ def test_ready_treats_a_worktree_recorded_marker_as_running(tmp_path: Path) -> N
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
 
@@ -697,7 +677,7 @@ def test_sync_keeps_the_recorded_delivery_on_a_split_queue() -> None:
         "| 1 | QST900+QST901 | yes: no open dependency |",
         "| 1 | QST900+QST901 | in progress; partial merged |",
     )
-    synced = state.sync_text(split, claims={}, running={"1": "in progress; partial merged"})
+    synced = state.sync_text(split, running={"1": "in progress; partial merged"})
     assert "| 1 | QST900+QST901 | in progress; partial merged |" in synced
     assert state.check_sync(synced)[0] == 0
 
@@ -770,7 +750,6 @@ def test_ready_does_not_group_separate_queue_entries() -> None:
         state.parse(STALE_GROUP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["head"] == "QST901"
     assert report["tracks"][0]["blocked_by"] == ["QST900"]
@@ -783,7 +762,6 @@ def test_ready_reports_shared_path_overlap() -> None:
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     overlaps = {(overlap["a"], overlap["b"]): overlap["paths"] for overlap in report["overlaps"]}
     assert overlaps[("QST900", "QST901")] == ["shared.py"]
@@ -796,7 +774,6 @@ def test_ready_reports_unproven_paths() -> None:
         state.parse(ROADMAP_TEXT),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tasks"]["QST903"]["files"] == "unproven"
     assert "QST903" in report["unproven"]
@@ -815,127 +792,11 @@ def test_files_for_requires_exact_tracked_paths() -> None:
     assert tool.files_for(entry, tracked) == {"shared.py"}
 
 
-def test_claim_refuses_a_fresh_second_claim(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    claim = tool.claim_track("2", "QST901", roadmap, [worktree], now=NOW)
-    assert claim.path == worktree.git_dir / "track-active"
-    assert claim.path.read_text().startswith("QST901 ")
-    with pytest.raises(tool.ClaimError, match="claimed by QST901"):
-        tool.claim_track("2", "QST902", roadmap, [worktree], now=NOW)
-
-
-def test_claim_replaces_a_stale_claim(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    path = worktree.git_dir / "track-active"
-    path.write_text("QST901 old\n")
-    old = NOW.timestamp() - 13 * 3600
-    os.utime(path, (old, old))
-    claim = tool.claim_track("2", "QST902", roadmap, [worktree], now=NOW)
-    assert claim.ticket == "QST902"
-    assert path.read_text().startswith("QST902 ")
-
-
-def test_claim_is_exclusive_under_contention(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    barrier = threading.Barrier(2)
-    results: list[str | None] = []
-    lock = threading.Lock()
-
-    def worker(ticket: str) -> None:
-        barrier.wait()
-        try:
-            tool.claim_track("2", ticket, roadmap, [worktree], now=NOW)
-            winner = ticket
-        except tool.ClaimError:
-            winner = None
-        with lock:
-            results.append(winner)
-
-    threads = [threading.Thread(target=worker, args=(ticket,)) for ticket in ("QST901", "QST902")]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert len([result for result in results if result]) == 1
-
-
-def test_claim_release_reclaim_uses_one_persistent_lock(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    first = tool.claim_track("2", "QST901", roadmap, [worktree], now=NOW)
-    assert first.path.exists()
-    assert tool.release_track("2", [worktree]) is True
-    second = tool.claim_track("2", "QST902", roadmap, [worktree], now=NOW)
-    assert second.ticket == "QST902"
-    assert (worktree.git_dir / "track-active.lock").exists()
-    assert (worktree.git_dir / "track-active").read_text().startswith("QST902 ")
-
-
-def test_claim_refuses_a_different_delivery_while_one_is_recorded(
-    tmp_path: Path,
-) -> None:
-    recorded = ROADMAP_TEXT.replace(
-        "| 1 | QST900 | yes: no open dependency |",
-        "| 1 | QST900 | in progress; partial merged |",
-    )
-    worktree = _worktree(tmp_path, "1")
-    roadmap = state.parse(recorded)
-    with pytest.raises(tool.ClaimError, match="records QST900 in progress"):
-        tool.claim_track("1", "QST903", roadmap, [worktree], now=NOW)
-    claim = tool.claim_track("1", "QST900", roadmap, [worktree], now=NOW)
-    assert claim.ticket == "QST900"
-
-
-def test_claim_refuses_a_successor_on_a_split_combined_queue(tmp_path: Path) -> None:
-    split = COMBINED_TEXT.replace(
-        "| 1 | — | QST900+QST901 | — |", "| 1 | — | QST900 → QST901 | — |"
-    ).replace(
-        "| 1 | QST900+QST901 | yes: no open dependency |",
-        "| 1 | QST900+QST901 | in progress; partial merged |",
-    )
-    worktree = _worktree(tmp_path, "1")
-    roadmap = state.parse(split)
-    with pytest.raises(tool.ClaimError, match=r"records QST900\+QST901 in progress"):
-        tool.claim_track("1", "QST903", roadmap, [worktree], now=NOW)
-    claim = tool.claim_track("1", "QST900+QST901", roadmap, [worktree], now=NOW)
-    assert claim.ticket == "QST900+QST901"
-
-
-def test_claim_refuses_an_empty_fresh_marker(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    path = worktree.git_dir / "track-active"
-    path.write_text("")
-    os.utime(path, (NOW.timestamp(), NOW.timestamp()))
-    with pytest.raises(tool.ClaimError, match="unreadable"):
-        tool.claim_track("2", "QST901", state.parse(ROADMAP_TEXT), [worktree], now=NOW)
-
-
-def test_claim_rejects_wrong_track_and_closed_ticket(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    with pytest.raises(tool.ClaimError, match="Track 2, not Track 1"):
-        tool.claim_track("1", "QST901", roadmap, [worktree], now=NOW)
-    with pytest.raises(tool.ClaimError, match="unknown or closed"):
-        tool.claim_track("2", "QST899", roadmap, [worktree], now=NOW)
-
-
-def test_release_removes_a_claim(tmp_path: Path) -> None:
-    worktree = _worktree(tmp_path)
-    roadmap = state.parse(ROADMAP_TEXT)
-    tool.claim_track("2", "QST901", roadmap, [worktree], now=NOW)
-    assert tool.release_track("2", [worktree]) is True
-    assert not (worktree.git_dir / "track-active").exists()
-    assert tool.release_track("2", [worktree]) is False
-
-
 def test_sync_adds_a_missing_queue_ticket_and_passes_check() -> None:
-    synced = state.sync_text(ROADMAP_TEXT, claims={}, running={})
+    synced = state.sync_text(ROADMAP_TEXT, running={})
     assert "| 1 | — | QST900 | QST903 |" in synced
     assert state.check_sync(synced)[0] == 0
-    assert state.sync_text(synced, claims={}, running={}) == synced
+    assert state.sync_text(synced, running={}) == synced
 
 
 def test_sync_check_rejects_a_stale_queue() -> None:
@@ -944,17 +805,17 @@ def test_sync_check_rejects_a_stale_queue() -> None:
     assert "QST903" in diff
 
 
-def test_sync_check_ignores_claim_lifecycle() -> None:
-    claim = state.Claim("QST900", "quickscale-wt-track1", Path("claim"), 0.0, True)
-    synced = state.sync_text(ROADMAP_TEXT, claims={"1": claim}, running={})
-    assert "in progress in `quickscale-wt-track1`" in synced
+def test_sync_check_ignores_git_marker_lifecycle() -> None:
+    marker = "in progress in `quickscale-wt-track1` (dirty tree)"
+    synced = state.sync_text(ROADMAP_TEXT, running={"1": marker})
+    assert marker in synced
     assert state.check_sync(synced)[0] == 0
-    released = state.sync_text(ROADMAP_TEXT, claims={}, running={})
+    released = state.sync_text(ROADMAP_TEXT, running={})
     assert state.check_sync(released)[0] == 0
 
 
 def test_sync_check_still_rejects_a_wrong_ordinary_state() -> None:
-    synced = state.sync_text(ROADMAP_TEXT, claims={}, running={})
+    synced = state.sync_text(ROADMAP_TEXT, running={})
     wrong = synced.replace(
         "| 1 | QST900 | yes: no open dependency |",
         "| 1 | QST900 | no: QST901 |",
@@ -969,7 +830,7 @@ def test_sync_drops_a_wrong_track_entry() -> None:
     )
     queues = state.board_queues(state.parse(wrong))
     assert "QST900" not in [token for phase in queues["2"] for token in phase]
-    synced = state.sync_text(wrong, claims={}, running={})
+    synced = state.sync_text(wrong, running={})
     track_two = next(line for line in synced.splitlines() if line.startswith("| 2 | — |"))
     assert "QST900" not in track_two
 
@@ -981,7 +842,7 @@ def test_sync_requires_an_exact_phase_sentence() -> None:
     )
     assert "QST903" in state.unplaced_tickets(state.parse(changed))
     with pytest.raises(state.SyncError, match="QST903"):
-        state.sync_text(changed, claims={}, running={})
+        state.sync_text(changed, running={})
 
 
 def test_sync_rejects_a_near_match_phase_sentence() -> None:
@@ -991,7 +852,7 @@ def test_sync_rejects_a_near_match_phase_sentence() -> None:
     )
     assert "QST903" in state.unplaced_tickets(state.parse(changed))
     with pytest.raises(state.SyncError, match="QST903"):
-        state.sync_text(changed, claims={}, running={})
+        state.sync_text(changed, running={})
 
 
 def test_sync_rejects_an_unplaced_open_ticket() -> None:
@@ -999,11 +860,11 @@ def test_sync_rejects_an_unplaced_open_ticket() -> None:
         "| 2 | — | QST901 → QST902 | — |", "| 2 | — | QST901 | — |"
     ).replace("  Before publication. **Files** `other.py`.", "  **Files** `other.py`.")
     with pytest.raises(state.SyncError, match="QST902"):
-        state.sync_text(missing, claims={}, running={})
+        state.sync_text(missing, running={})
     status, message = state.check_sync(missing)
     assert status == 1
     assert "QST902" in message
-    synced = state.sync_text(ROADMAP_TEXT, claims={}, running={})
+    synced = state.sync_text(ROADMAP_TEXT, running={})
     assert state.check_sync(synced)[0] == 0
 
 
@@ -1035,7 +896,7 @@ def test_sync_preserves_a_recorded_in_progress_delivery() -> None:
         "| 1 | QST900 | yes: no open dependency |",
         "| 1 | QST900 | in progress; partial merged |",
     )
-    synced = state.sync_text(recorded, claims={}, running={"1": "in progress; partial merged"})
+    synced = state.sync_text(recorded, running={"1": "in progress; partial merged"})
     assert "in progress; partial merged" in synced
     assert "Next ready work: none ready" in synced
     assert state.check_sync(synced)[0] == 0
@@ -1044,49 +905,44 @@ def test_sync_preserves_a_recorded_in_progress_delivery() -> None:
         state.parse(recorded),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     assert report["tracks"][0]["can_start"] is False
 
 
-def test_release_restores_readiness_after_a_claim_marker() -> None:
-    claim = state.Claim("QST900", "quickscale-wt-track1", Path("claim"), 0.0, True)
-    claimed = state.sync_text(ROADMAP_TEXT, claims={"1": claim}, running={})
-    assert "in progress in" in claimed
-    released = state.sync_text(claimed, claims={}, running={})
+def test_readiness_returns_when_git_evidence_clears() -> None:
+    marker = "in progress in `quickscale-wt-track1` (dirty tree)"
+    marked = state.sync_text(ROADMAP_TEXT, running={"1": marker})
+    assert "in progress in" in marked
+    released = state.sync_text(marked, running={})
     assert "in progress in" not in released
     assert state.check_sync(released)[0] == 0
     worktree = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
     report = tool.ready_report(
-        state.parse(claimed),
+        state.parse(marked),
         tracked={"shared.py", "other.py"},
         worktrees=[worktree],
-        now=NOW,
     )
     assert report["tracks"][0]["status"] == "IDLE"
 
 
-def test_explicit_progress_wins_over_a_live_claim() -> None:
+def test_explicit_progress_wins_over_git_evidence() -> None:
     recorded = ROADMAP_TEXT.replace(
         "| 1 | QST900 | yes: no open dependency |",
         "| 1 | QST900 | in progress; partial merged |",
     )
-    claim = state.Claim("QST900", "quickscale-wt-track1", Path("claim"), 0.0, True)
-    synced = state.sync_text(
-        recorded, claims={"1": claim}, running={"1": "in progress; partial merged"}
-    )
+    synced = state.sync_text(recorded, running={"1": "in progress; partial merged"})
     assert "in progress; partial merged" in synced
     assert "in progress in `quickscale-wt-track1`" not in synced
     assert state.check_sync(synced)[0] == 0
     worktree = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
-    markers = tool.state_markers(state.parse(recorded), {"1": claim}, [worktree], "v90", NOW)
+    markers = tool.state_markers(state.parse(recorded), [worktree], "v90")
     assert markers["1"] == "in progress; partial merged"
 
 
 def test_sync_preserves_a_combined_delivery_and_its_running_state() -> None:
     running = {"1": "in progress in `quickscale-wt-track1` (dirty tree)"}
-    synced = state.sync_text(COMBINED_TEXT, claims={}, running=running)
+    synced = state.sync_text(COMBINED_TEXT, running=running)
     assert "| 1 | QST900+QST901 | in progress in `quickscale-wt-track1` (dirty tree) |" in synced
     assert "Track 1: — ► QST900+QST901" in synced
     assert "Next ready work: QST902 (Track 2)" in synced
