@@ -288,15 +288,15 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA560 → SA573 … SA571
 Track 2: — ► — ► SA548 → SA562 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA556 → SA561 … SA576
-Next ready work: SA548 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (25 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | SA548 | yes: no open dependency | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: resume note `fb6b404c2` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 97d1995f6 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 2 | SA548 | in progress in `quickscale-wt-track2` (27 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `fb6b404c2` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (7 commits ahead) | yes: resume note a76b5a388 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -1023,23 +1023,34 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
   directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Checkpoint `97d1995f6` on `wt-track4`, not merged, green: lint, typecheck and 484
-  focused website-migration tests plus one case-insensitive-volume control skipped on this Linux
-  host. The promotion journal (schema 2, token), marker-before-rename retention, token-named
-  staged quarantine, pre-rename emptiness/size checks, journal-backed marker-only admission,
-  descriptor-bound cleanup, report reservation at admission and publication (including late and
-  case aliases) and the macOS rename are in place.
-  **Closure criteria** Re-review `35b55a3d5..HEAD` (checkpoint included) with the post-round-4
-  fixes and leave no blocking finding open; verify the case-insensitive reserved-name rejection at
-  admission and publication on a verified case-insensitive volume with the marker absent, creating
-  neither spelling; pass the task-tier gate (`make test-unit -- --cli`, plus `make check QUIET=1`
-  for the repository gates); then close SA500 in the roadmap, resolve `website-iterate-replace-gap`
-  in the audit, add one CHANGELOG line, commit and merge into `v90`.
-  **Slices** (a) Re-review the full delta, run the task-tier gate and close on this host.
-  (b) After (a), verify the case-insensitive reserved-name rejection on a verified
-  case-insensitive volume and re-confirm the delivery.
-  **Resume** Read `git log -1 97d1995f6` first. The next delivery reviews `35b55a3d5..HEAD` as one
-  delta, checkpoint included; the `v90` merge at 47d8720d5 is base work.
+  **Progress** Checkpoint `a76b5a388` on `wt-track4`, not merged, green: lint, typecheck and 129
+  focused iterate tests (the broader website-migration run had 518 passed, 1 skipped) plus the
+  case-insensitive-volume control skipped on this Linux host. The candidate writes the promotion
+  journal before the staged project exists and advances it through initializing, applying, prepared,
+  published and discarding; the apply runs in the journal-recorded `run` directory with a
+  token-owned `.qs-stage-owner`; the project identity is journal-recorded; the previous recipient is
+  retained until publication commits; the report admission covers resolved, lexical and symlink
+  targets; rollback, recovery and `.venv` cleanup are present.
+  **Closure criteria** Clear the open review criteria: (1) walk the original report components,
+  including input-level `..` and every relative symlink target, and refuse a promotion-owned
+  traversal before mutation in direct and pending-recovery cases; (2) accept only one marker
+  temporary or the final marker in the temporary run, preserving extra content and the journal;
+  (3) reserve the published marker at the staged project and quarantine for report admission and
+  publication, with a CLI dry-run control; (4) validate the run marker and outer stage before any
+  post-publication deletion, `.venv` cleanup, retained cleanup or journal advance; (5) pin the CLI
+  dry-run refusal for the temporary run marker and diagnose a symlink loop; (6) exercise the real
+  iterate-created staging layout at the real Git boundary and check the index and initial commit;
+  (7) inject the second interruption inside real early-discard deletion and verify the project
+  content, run marker and prior recipient; (8) publish to the same external destination admitted
+  before mutation, or refuse before it; (9) distinguish journal-backed iterate retries from the
+  fresh-first report continuation in the guidance. Then pass the task-tier gate (`make test-unit --
+  --cli` and `make check QUIET=1`) and merge into `v90`.
+  **Slices** (a) Blocked in review: the checkpoint is committed on `wt-track4` but unmerged; the
+  closure criteria above are the next work. (b) After (a) merges, verify the case-insensitive
+  reserved-name rejection on a verified case-insensitive volume; then close SA500, resolve
+  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm the delivery.
+  **Resume** Read `git log -1 a76b5a388` first. The next delivery reviews `35b55a3d5..HEAD` as one
+  delta, checkpoint included; the `v90` merge at 47d8720d5 and later are base work.
 
 #### Post-release audit work
 
