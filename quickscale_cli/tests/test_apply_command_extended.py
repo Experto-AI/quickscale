@@ -3995,7 +3995,7 @@ class TestExecuteApplySteps:
                 "user": "postgres",
                 "storage_volume": "myapp_postgres_data",
                 "storage_target": "/var/lib/postgresql",
-                "data_directory": "/var/lib/postgresql/data",
+                "data_directory": "/var/lib/postgresql/18/docker",
             },
             "environment": {},
         }
@@ -9701,7 +9701,7 @@ class TestApplyFailureSummaryParity:
                         "user": "postgres",
                         "storage_volume": "myapp_postgres_data",
                         "storage_target": "/var/lib/postgresql",
-                        "data_directory": "/var/lib/postgresql/data",
+                        "data_directory": "/var/lib/postgresql/18/docker",
                     },
                     "environment": {},
                 },

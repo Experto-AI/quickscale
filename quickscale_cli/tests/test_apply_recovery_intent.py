@@ -142,7 +142,7 @@ def _database_evidence() -> dict[str, str]:
         "user": "postgres",
         "storage_volume": "demo_postgres_data",
         "storage_target": "/var/lib/postgresql",
-        "data_directory": "/var/lib/postgresql/data",
+        "data_directory": "/var/lib/postgresql/18/docker",
     }
 
 
@@ -1018,6 +1018,18 @@ class TestSameIntentLateConfirmation:
                 ),
             ) as resolve,
             patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.established_target_conflict",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.namespace_witness",
+                return_value=(None, None),
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.reset_admission",
+                return_value=(False, None),
+            ),
+            patch(
                 "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
                 return_value=None,
             ),
@@ -1821,6 +1833,258 @@ class TestVerifiedDockerRetry:
                     checkpoint_step=Mock(),
                 )
         start.assert_not_called()
+
+
+class TestEstablishedTargetBranch:
+    """The runner selects the established branch for a no-ledger project.
+
+    Live ownership behavior is exercised end to end by
+    ``TestEstablishedRunnerOwnership`` in the Docker-evidence suite.
+    """
+
+    def _state(self) -> QuickScaleState:
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+
+    def _preflight(self):
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+
+        identity = Mock(project_name="demo", volumes={}, config_digest="a" * 64)
+        return StaleVolumePreflight(True, identity, "a" * 64, {})
+
+    @contextmanager
+    def _environment(self, tmp_path: Path, *, evidence, established):
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        preflight = self._preflight()
+        with (
+            patch.object(_steps, "_embed_modules_for_apply"),
+            patch.object(
+                _steps,
+                "_resume_post_embed_state",
+                return_value=(self._state(), "abc123"),
+            ),
+            patch.object(_steps, "_run_managed_artifact_steps"),
+            patch.object(_steps, "_run_env_example_sync_steps"),
+            patch.object(_steps, "_run_module_dependency_steps"),
+            patch.object(_steps, "_run_dependency_setup_step"),
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+            patch.object(_steps, "_run_final_apply_steps"),
+            patch(
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity",
+                return_value=preflight,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.established_target_conflict",
+                return_value=established,
+            ) as established_proof,
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.reset_admission",
+                return_value=(False, None),
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
+                return_value=None,
+            ) as first_start,
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+                return_value=evidence,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._development_up._handle_superuser_after_up"
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    True,
+                    identity=Mock(config_digest="a" * 64, project_name="demo"),
+                    environment={},
+                ),
+            ),
+        ):
+            yield established_proof, first_start
+
+    def test_established_apply_reuses_its_owned_target(self, tmp_path: Path) -> None:
+        config = _config(docker_start=True)
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, pending=False, existing_state=state)
+        _enforce(ctx)
+        evidence = _evidence(database=_database_evidence())
+
+        with (
+            self._environment(tmp_path, evidence=evidence, established=None) as (
+                proof,
+                first_start,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._start_docker", return_value=True
+            ) as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker",
+                return_value=True,
+            ) as migrate,
+        ):
+            _steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        proof.assert_called_once()
+        first_start.assert_not_called()
+        start.assert_called_once()
+        assert start.call_args.kwargs["first_start"] is False
+        assert start.call_args.kwargs["docker_evidence"] is None
+        migrate.assert_called_once()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.docker_evidence == evidence
+        assert ledger.first_provision is False
+        assert ledger.docker_startup_attempted is False
+
+    def test_established_apply_refuses_a_foreign_target(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _config(docker_start=True)
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, pending=False, existing_state=state)
+        _enforce(ctx)
+        reason = "volume 'demo_postgres_data' was not created by this Compose project"
+
+        with (
+            self._environment(tmp_path, evidence=None, established=reason) as (
+                proof,
+                first_start,
+            ),
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch.object(_steps, "_run_migration_step") as migrate,
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        proof.assert_called_once()
+        first_start.assert_not_called()
+        start.assert_not_called()
+        migrate.assert_not_called()
+        output = capsys.readouterr().out
+        assert "established Docker target" in output
+        assert "not created by this Compose project" in output
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.docker_evidence is None
+        assert ledger.docker_startup_attempted is False
+
+    def test_retry_refuses_a_changed_database_before_startup(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _config(docker_start=True)
+        evidence = _evidence(database=_database_evidence())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[11].step_id,
+            first_provision=True,
+            docker_evidence=evidence,
+        )
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state)
+
+        with (
+            self._environment(tmp_path, evidence=evidence, established=None),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.recorded_database_conflict",
+                return_value="the database target changed since this apply started",
+            ) as database_check,
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker"
+            ) as migrate,
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        database_check.assert_called_once()
+        start.assert_not_called()
+        migrate.assert_not_called()
+        assert "database target changed" in capsys.readouterr().out
+
+    def test_retry_refuses_before_replacing_changed_database_evidence(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _config(docker_start=True)
+        recorded = _evidence(database=_database_evidence())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[11].step_id,
+            first_provision=True,
+            docker_evidence=recorded,
+        )
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state)
+        captured = _evidence(
+            database={
+                **_database_evidence(),
+                "system_identifier": "9999999999999999999",
+            }
+        )
+
+        with (
+            self._environment(tmp_path, evidence=captured, established=None),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_ownership.recorded_database_conflict",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._start_docker", return_value=True
+            ) as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker"
+            ) as migrate,
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        start.assert_called_once()
+        migrate.assert_not_called()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.docker_evidence == recorded
+        assert ledger.docker_startup_attempted is True
+        assert ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[11].step_id
+        assert (
+            "cannot replace this apply's recorded evidence" in capsys.readouterr().out
+        )
 
 
 class TestCompletedMigrationResume:

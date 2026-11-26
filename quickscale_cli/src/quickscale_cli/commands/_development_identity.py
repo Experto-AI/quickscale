@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
@@ -26,7 +27,13 @@ from quickscale_cli.utils._compose_identity import (
     get_docker_compose_command,
     verifier_compose_project_name,
 )
-from quickscale_cli.utils._docker_evidence import EvidenceCheck
+from quickscale_cli.utils._docker_evidence import (
+    EvidenceCheck,
+    first_start_requested,
+    startup_migrations_skipped,
+)
+import quickscale_cli.utils._compose_start_lock as _compose_start_lock
+import quickscale_cli.utils._docker_ownership as _docker_ownership
 from quickscale_cli.utils.docker_utils import (
     IMAGE_DIGEST_ENV_VAR,
     IMAGE_REFERENCE_ENV_VAR,
@@ -357,6 +364,107 @@ def up_environment(
     )
 
 
+def _refuse_up(reason: str) -> None:
+    """Report one standalone ownership refusal and stop before Compose."""
+    click.secho(
+        f"❌ Error: {reason}. Docker resources were left untouched; inspect "
+        "the existing Compose project before retrying.",
+        fg="red",
+        err=True,
+    )
+    sys.exit(1)
+
+
+def _verify_owner_record(
+    project_path: Path,
+    identity: ComposeIdentity,
+) -> tuple[bool, Mapping[str, object] | None]:
+    """Verify the namespace owner and recorded target; return the reset state."""
+    owner_conflict = _compose_start_lock.namespace_owner_conflict(
+        identity.project_name, project_path
+    )
+    if owner_conflict is not None:
+        _refuse_up(
+            f"{owner_conflict}. Run the project from its owning checkout or "
+            "remove the namespace owner record after confirming no other "
+            "checkout uses it"
+        )
+    recorded_database = _compose_start_lock.namespace_owner_database(
+        identity.project_name
+    )
+    if recorded_database is None:
+        return False, None
+    reset, reset_conflict = _docker_ownership.reset_admission(
+        identity, recorded_database
+    )
+    if reset_conflict is not None:
+        _refuse_up(reset_conflict)
+    if reset:
+        try:
+            _compose_start_lock.claim_namespace_owner(
+                identity.project_name, project_path, clear_database=True
+            )
+        except OSError as error:
+            click.secho(f"❌ Error: {error}", fg="red", err=True)
+            sys.exit(1)
+        return True, None
+    declared = _docker_ownership.declared_database_directory(identity)
+    recorded_directory = recorded_database.get("data_directory")
+    if declared is None or declared != recorded_directory:
+        _refuse_up(
+            "The declared PostgreSQL data directory no longer matches this "
+            "namespace's recorded target. Restore the original PGDATA or back "
+            "up and recreate the database"
+        )
+    return False, recorded_database
+
+
+def _verify_up_witness(
+    project_path: Path,
+    identity: ComposeIdentity,
+) -> Mapping[str, object] | None:
+    """Verify an unclaimed namespace's independent checkout witness."""
+    witness_conflict, observed_database = _docker_ownership.namespace_witness(
+        identity, project_path
+    )
+    if witness_conflict is not None:
+        _refuse_up(witness_conflict)
+    return observed_database
+
+
+def _verify_established_up(
+    identity: ComposeIdentity,
+    recorded_database: Mapping[str, object] | None,
+    established_conflict: Callable[..., str | None],
+) -> None:
+    """Verify the established target's live or recorded database identity."""
+    conflict_reason = established_conflict(
+        identity, recorded_database=recorded_database
+    )
+    if conflict_reason is not None:
+        _refuse_up(conflict_reason)
+
+
+def _claim_up_namespace(
+    project_path: Path,
+    identity: ComposeIdentity,
+    observed_database: Mapping[str, object] | None,
+    recorded_database: Mapping[str, object] | None,
+) -> None:
+    """Claim an unclaimed namespace after its admission proof."""
+    if _compose_start_lock.namespace_owner_recorded(identity.project_name):
+        return
+    try:
+        _compose_start_lock.claim_namespace_owner(
+            identity.project_name,
+            project_path,
+            database=observed_database or recorded_database,
+        )
+    except OSError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
+
+
 def verify_up_target(
     project_path: Path,
     compose_environment: Mapping[str, str],
@@ -367,9 +475,10 @@ def verify_up_target(
     verifier: Callable[..., EvidenceCheck],
     first_start_requested: Callable[[], bool],
     conflict: Callable[[ComposeIdentity], str | None],
+    established_conflict: Callable[..., str | None] | None = None,
     guidance: str,
 ) -> ComposeIdentity | None:
-    """Verify the apply evidence and first-start ownership before Compose."""
+    """Verify handed evidence, first-start vacancy, or established ownership."""
     if evidence is not None:
         check = verifier(
             evidence,
@@ -385,15 +494,112 @@ def verify_up_target(
     if first_start_requested() and identity is not None:
         conflict_reason = conflict(identity)
         if conflict_reason is not None:
+            _refuse_up(
+                "This first start cannot prove Compose target ownership: "
+                f"{conflict_reason}"
+            )
+    if identity is None:
+        return identity
+    state_present = (project_path / ".quickscale" / "state.yml").is_file()
+    _reset, recorded_database = _verify_owner_record(project_path, identity)
+    observed_database: Mapping[str, object] | None = None
+    if recorded_database is None and evidence is None and not first_start_requested():
+        observed_database = _verify_up_witness(project_path, identity)
+    proves_target = state_present or _docker_ownership.has_declared_database(identity)
+    if (
+        evidence is None
+        and not first_start_requested()
+        and established_conflict is not None
+        and proves_target
+    ):
+        _verify_established_up(identity, recorded_database, established_conflict)
+    _claim_up_namespace(project_path, identity, observed_database, recorded_database)
+    return identity
+
+
+def _require_declared_database(identity: ComposeIdentity) -> bool:
+    """Return whether the identity declares a database with a proved directory."""
+    if not _docker_ownership.has_declared_database(identity):
+        return False
+    if _docker_ownership.declared_database_directory(identity) is None:
+        _refuse_up(
+            "The PostgreSQL image's data directory cannot be proved; declare "
+            "PGDATA explicitly"
+        )
+    return True
+
+
+@contextmanager
+def standalone_up_admission(
+    identity: ComposeIdentity | None,
+    evidence: Mapping | None,
+) -> Iterator[None]:
+    """Hold the apply namespace lock around a standalone up admission."""
+    if (
+        identity is None
+        or evidence is not None
+        or first_start_requested()
+        or startup_migrations_skipped()
+    ):
+        yield
+        return
+    try:
+        with _compose_start_lock.first_start_lock(
+            identity.project_name, blocking=False
+        ):
+            yield
+    except _compose_start_lock.NamespaceBusy as error:
+        click.secho(
+            f"❌ Error: {error}. Docker resources were left untouched; wait for "
+            "the other apply to settle before retrying.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+
+
+def verify_started_up_target(identity: ComposeIdentity | None) -> None:
+    """Refuse a standalone migration when the started cluster changed."""
+    if identity is None or not _require_declared_database(identity):
+        return
+    recorded = _compose_start_lock.namespace_owner_database(identity.project_name)
+    if recorded is None:
+        return
+    reason = _docker_ownership.started_database_conflict(identity, recorded)
+    if reason is not None:
+        click.secho(
+            f"❌ Error: {reason}. Migrations did not run; restore the recorded "
+            "database or back up and recreate it before retrying.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+
+
+def record_started_up_target(identity: ComposeIdentity | None) -> None:
+    """Persist the started cluster as the namespace's database target."""
+    if identity is None or not _require_declared_database(identity):
+        return
+    recorded = _compose_start_lock.namespace_owner_database(identity.project_name)
+    database = _docker_ownership.started_database_record(identity)
+    if database is None:
+        if recorded is None:
             click.secho(
-                "❌ Error: This first start cannot prove Compose target ownership: "
-                f"{conflict_reason}. Docker resources were left untouched; "
-                "inspect the configuration and namespace before retrying.",
+                "❌ Error: The started database target cannot be recorded. "
+                "Migrations did not run; restore a readable PostgreSQL probe "
+                "and retry.",
                 fg="red",
                 err=True,
             )
             sys.exit(1)
-    return identity
+        return
+    try:
+        _compose_start_lock.claim_namespace_owner(
+            identity.project_name, Path.cwd(), database=database
+        )
+    except OSError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        sys.exit(1)
 
 
 def resolve_manage_identity(

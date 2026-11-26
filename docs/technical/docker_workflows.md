@@ -71,12 +71,40 @@ Controls whether to rebuild Docker images during auto-start.
 1. ✅ **`docker.start: true` in quickscale.yml** (default)
 2. ✅ **`--no-docker` flag NOT used**
 
-These options request startup; they do not authorize an occupied target. Apply
-without saved target evidence requires a vacant namespace and vacant named
-volumes. Applies sharing a home directory and a Compose project name exclude
-one another during startup and Docker migrations, including migration-only
-retries. The guard does not cover other home directories, standalone commands,
-or direct Docker clients.
+These options request startup; they do not authorize an occupied target. A
+first provision without saved target evidence requires a vacant namespace and
+vacant named volumes. An established project with applied state and no pending
+recovery record requires every present volume to carry this project's exact
+Compose project and logical labels, refuses an external or unreadable volume,
+and proves the PostgreSQL volume's live backing, PostgreSQL mount and declared
+data directory before it reuses them; an absent volume carries no data and is
+created. The first occupied namespace is claimed for its checkout in the user's
+cache only when a container records the same checkout, and a different checkout
+that resolves the same namespace refuses before Compose; apply and standalone
+`quickscale up` enforce the same ownership and recorded database target. The
+claim records the database target so a later stopped stack still has a
+data-directory witness. A standalone `up` holds the namespace admission, verifies the started cluster
+against that target before its migrations, and refuses when the new target
+cannot be recorded after a vacant start. `quickscale down --volumes` retires the
+recorded target only when the recorded PostgreSQL volume itself was removed; a
+declared volume that changes while the recorded volume still exists refuses. A
+vacant reset clears the retired target and the started cluster replaces it. A
+namespace volume or container outside the current model is a contender, not
+vacancy, and the namespace census refuses it before apply records an attempt. A
+checkout without applied state still respects an existing owner record; only the
+admitted owner publishes a target.
+The PostgreSQL container is inspected directly, through a read-only psql probe
+when it is running, so the proof never boots the newly wired app image. An
+image without a declared `PGDATA` is read from the supported image layout
+(PostgreSQL 18 uses `/var/lib/postgresql/18/docker`); an unproved image layout
+refuses, and a PostgreSQL command or entrypoint that selects its own data
+directory (`-D`, `--data-directory`, `--data-directory=VALUE` or
+`-c data_directory=…`) is refused before launch. Applies sharing a home directory and a Compose
+project name exclude one another during startup and Docker migrations, including
+migration-only retries. The first-start guard does not cover other home
+directories, standalone commands, or direct Docker clients; a standalone
+`quickscale up` in a project with applied state performs the established-target
+proof before Compose.
 
 If startup or migration did not report success, settle the interrupted apply
 before any other Docker command — see
@@ -239,7 +267,7 @@ vim quickscale.yml  # Add 'crm' module
 quickscale apply
 # ✅ Embeds crm module
 # ✅ Refreshes dependencies and managed wiring
-# An occupied target without saved evidence stops before Docker startup and migrations.
+# An established target must prove its existing volumes belong to this project before Docker startup; a foreign or unreadable target stops.
 # ✅ If docker.start: false, keeps Docker stopped but still runs local migrations
 
 # For projects configured for manual startup, after apply completes:
@@ -300,9 +328,10 @@ checks the live target. Do not clear the QuickScale lock directory as cache clea
 
 A verified apply retry re-runs the original `quickscale apply` invocation and
 re-proves the recorded Compose model, daemon, volume identities and database
-connection before it migrates. A standalone command does not read or verify
-that evidence; wait until the pending record is settled before running
-`quickscale manage`, `quickscale up`, or any direct Docker mutation.
+connection before it migrates; while the recorded stack is running, the
+database check happens before startup too. A standalone command does not read
+or verify that evidence; wait until the pending record is settled before
+running `quickscale manage`, `quickscale up`, or any direct Docker mutation.
 
 ### "Port 8000 already in use"
 
@@ -371,8 +400,16 @@ An untouched first-provision checkpoint can retry with the same intent if the
 namespace and named volumes are still vacant. If Docker startup was attempted
 but its target was not recorded, a plain retry refuses. After startup, apply
 checks the recorded Compose model, daemon, volumes and PostgreSQL connection
-before migration. The pre-start storage check covers the stock mount layout;
-custom PostgreSQL data-directory overrides are not proved by the mount check.
+before migration. The pre-start storage check proves the named PostgreSQL
+volume and the declared `PGDATA` or supported image default; a directory outside
+the volume, or a live or stored data directory that differs from the
+declaration, refuses before launch. When the PostgreSQL container is running,
+apply reads its cluster identity through a read-only psql probe in that
+container before startup and refuses a changed or inconclusive target; a
+stopped container is compared through its recorded environment and mounts, and
+an occupied volume with no container keeps its recorded data-directory witness.
+A capture taken after startup must keep the recorded identity before it replaces
+the evidence.
 
 Before manually changing Docker state, follow the
 [pending-operation procedure](#settle-an-interrupted-docker-apply) and confirm
@@ -518,7 +555,7 @@ quickscale up  # No rebuild needed
 
 | Situation | Command | Auto-start? |
 |-----------|---------|-------------|
-| `quickscale apply` with `docker.start: true`, no saved Docker evidence | `cd myapp && quickscale apply` | Only after proving vacancy; an occupied target refuses |
+| `quickscale apply` with `docker.start: true`, no saved Docker evidence | `cd myapp && quickscale apply` | A first provision only after proving vacancy; an established project only after proving the existing target is its own |
 | Docker apply interrupted after recording startup evidence | Re-run the original `quickscale apply` invocation | No startup; a matching recorded target can proceed to migration |
 | After `quickscale down` | `quickscale up` | ❌ No (manual start) |
 | Existing-project apply with `docker.start: false` | `quickscale apply` | ❌ No Docker auto-start, but local migrations still run |

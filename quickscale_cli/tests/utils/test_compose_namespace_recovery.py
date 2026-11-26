@@ -396,7 +396,7 @@ elif database_exists and args[:1] == ['inspect']:
 elif database_exists and db_probe:
     print('QSDATABASE=recovery', 'QSUSER=postgres', 'QSSYSTEM=123456789',
           ('QSDBOID=16385' if (root / 'replace-database').exists() else 'QSDBOID=16384'),
-          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/data', sep='\\n')
+          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/18/docker', sep='\\n')
 elif database_exists and args[:1] == ['exec'] and args[-2:] == ['manage.py', 'migrate']:
     assert 'test_backend-id' in args
     hold_effect()
@@ -567,15 +567,14 @@ except (steps._StartupRefusal, click.Abort) as error:
         assert "pending-operation procedure" in mismatched.stdout
         assert "docker compose start" not in mismatched.stdout
         assert_refusal_has_no_effect()
-    admitted = run_from(second)
-    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
-    assert (tmp_path / "second.settled").is_file()
-    assert (tmp_path / "second.startup").exists() is not migration
-    assert_resume_step(second, 14)
-    (mutation,) = (tmp_path / "second.mutations").read_text().splitlines()
-    args = json.loads(mutation)
     if migration:
-        assert args == [
+        admitted = run_from(second)
+        assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+        assert (tmp_path / "second.settled").is_file()
+        assert not (tmp_path / "second.startup").exists()
+        assert_resume_step(second, 14)
+        (mutation,) = (tmp_path / "second.mutations").read_text().splitlines()
+        assert json.loads(mutation) == [
             "exec",
             "-e",
             "QS_RUNTIME_DB_URL=",
@@ -587,15 +586,16 @@ except (steps._StartupRefusal, click.Abort) as error:
             "migrate",
         ]
     else:
-        assert args == [
-            "compose",
-            "--project-name",
-            "shared-recovery",
-            "-f",
-            "-",
-            "up",
-            "-d",
-        ]
+        denied_owner = run_from(second)
+        assert denied_owner.returncode == 3, denied_owner.stderr
+        assert "claimed by another checkout" in denied_owner.stdout
+        assert not (tmp_path / "second.startup").exists()
+        assert not (tmp_path / "second.mutations").exists()
+        owner_admitted = run_from(first)
+        assert owner_admitted.returncode == 0, (
+            owner_admitted.stdout + owner_admitted.stderr
+        )
+        assert (tmp_path / "first.startup").exists()
 
 
 def test_completed_migration_checkpoint_reproves_the_live_target(tmp_path):
@@ -682,7 +682,7 @@ elif migration:
 elif db_probe:
     print('QSDATABASE=recovery', 'QSUSER=postgres', 'QSSYSTEM=123456789',
           ('QSDBOID=16385' if (root / 'replace-database').exists() else 'QSDBOID=16384'),
-          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/data', sep='\\n')
+          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/18/docker', sep='\\n')
 else:
     raise SystemExit(f'unexpected Docker command: {{args}}')
 """
@@ -1224,7 +1224,7 @@ def _ledger_evidence() -> dict:
             "user": "postgres",
             "storage_volume": "demo_postgres_data",
             "storage_target": "/var/lib/postgresql",
-            "data_directory": "/var/lib/postgresql/data",
+            "data_directory": "/var/lib/postgresql/18/docker",
         },
         "environment": {},
     }

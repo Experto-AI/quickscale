@@ -36,6 +36,8 @@ from quickscale_cli.utils.docker_utils import (
 )
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
 import quickscale_cli.utils._docker_evidence as _docker_evidence
+import quickscale_cli.utils._docker_ownership as _docker_ownership
+import quickscale_cli.utils._compose_start_lock as _compose_start_lock
 from quickscale_cli.utils.development_state import (
     _dependencies_changed_since_last_build,
     _get_build_state_file,  # noqa: F401 - preserve the historical private seam
@@ -263,6 +265,8 @@ def _run_up_services(
             _update_last_build_timestamp()
 
         if not skip_schema_work:
+            _development_identity.verify_started_up_target(identity)
+            _development_identity.record_started_up_target(identity)
             _run_migrations_after_up(identity)
             _handle_superuser_after_up(config, identity)
 
@@ -322,44 +326,44 @@ def up(build: bool, no_cache: bool) -> None:
             identity,
             environment=compose_environment,
         )
-        identity = _development_identity.verify_up_target(
-            Path.cwd(),
-            compose_environment,
-            identity=identity,
-            evidence=handed_evidence,
-            resolver=resolve_compose_identity,
-            verifier=_docker_evidence.verify_evidence,
-            first_start_requested=_docker_evidence.first_start_requested,
-            conflict=_docker_evidence.first_start_volume_conflict,
-            guidance=DOCKER_RECOVERY_GUIDANCE,
-        )
+        with _development_identity.standalone_up_admission(identity, handed_evidence):
+            identity = _development_identity.verify_up_target(
+                Path.cwd(),
+                compose_environment,
+                identity=identity,
+                evidence=handed_evidence,
+                resolver=resolve_compose_identity,
+                verifier=_docker_evidence.verify_evidence,
+                first_start_requested=_docker_evidence.first_start_requested,
+                conflict=_docker_evidence.first_start_volume_conflict,
+                established_conflict=_docker_ownership.established_target_conflict,
+                guidance=DOCKER_RECOVERY_GUIDANCE,
+            )
+            port: int | None
+            if identity is None:
+                port = effective_backend_port(None, environment=compose_environment)
+            else:
+                port = backend_host_port(identity)
+            startup_environment = dict(compose_environment)
+
+            # Check the host port before Compose: this project's running
+            # backend is reconcilable, another owner is refused.
+            if port is not None and not is_port_available(port):
+                if _port_owned_by_running_project(port, identity):
+                    click.echo(
+                        f"ℹ️  Port {port} is held by this project's running backend; "
+                        "letting Docker Compose reconcile it."
+                    )
+                else:
+                    _show_port_conflict_error(port)
+                    sys.exit(1)
+
+            _run_up_services(
+                config, should_build, no_cache, startup_environment, identity
+            )
     except ComposeIdentityUnavailableError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
         sys.exit(1)
-
-    port: int | None
-    if identity is None:
-        port = effective_backend_port(None, environment=compose_environment)
-    else:
-        port = backend_host_port(identity)
-    startup_environment = dict(compose_environment)
-
-    # Check whether the required port is already published BEFORE calling
-    # docker compose.  This project's own running backend is not a conflict:
-    # Compose reconciles it by restarting or recreating the container.  Any
-    # other owner keeps the explicit refusal.  A stack that publishes no
-    # fixed backend host port has no port to check.
-    if port is not None and not is_port_available(port):
-        if _port_owned_by_running_project(port, identity):
-            click.echo(
-                f"ℹ️  Port {port} is held by this project's running backend; "
-                "letting Docker Compose reconcile it."
-            )
-        else:
-            _show_port_conflict_error(port)
-            sys.exit(1)
-
-    _run_up_services(config, should_build, no_cache, startup_environment, identity)
 
 
 @click.command(cls=QuickScaleCommand)
@@ -490,6 +494,9 @@ def down(volumes: bool) -> None:
                     err=True,
                 )
                 sys.exit(1)
+            _compose_start_lock.retire_namespace_database(
+                volume_project, Path.cwd(), removed_volumes=removed
+            )
 
         # Wait for the same port the resolved stack published.  The identity
         # is carried from before teardown so a concurrent `.env` edit cannot

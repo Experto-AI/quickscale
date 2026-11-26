@@ -11,6 +11,7 @@ real cause.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 import subprocess
@@ -20,6 +21,9 @@ from unittest.mock import Mock
 import pytest
 
 
+from quickscale_cli.utils._docker_ownership import (
+    namespace_witness as _real_namespace_witness,
+)
 from quickscale_cli.utils.docker_utils import (
     ComposeIdentity,
     ComposeServiceIdentity,
@@ -956,7 +960,7 @@ class TestApplyComposeModelHandoff:
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
-            lambda identity: None,
+            lambda identity, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
@@ -1338,7 +1342,7 @@ def _db_evidence() -> dict[str, object]:
             "user": "postgres",
             "storage_volume": "test87_postgres_data",
             "storage_target": "/var/lib/postgresql",
-            "data_directory": "/var/lib/postgresql/data",
+            "data_directory": "/var/lib/postgresql/18/docker",
         },
         "environment": {},
     }
@@ -1349,34 +1353,40 @@ def _db_identity(
     digest: str = "digest",
     volumes: dict[str, ComposeVolumeIdentity] | None = None,
     database_url: str = "postgresql://postgres:postgres@db:5432/test87",
+    pgdata: str | None = None,
+    volume_name: str = "test87_postgres_data",
+    image: str = "postgres:18-alpine",
 ) -> ComposeIdentity:
     """Return a Compose identity that declares one PostgreSQL service."""
     if volumes is None:
         volumes = {
-            "postgres_data": ComposeVolumeIdentity("test87_postgres_data"),
+            "postgres_data": ComposeVolumeIdentity(volume_name),
         }
+    database_service: dict[str, object] = {
+        "image": image,
+        "container_name": "test87_db",
+        "volumes": [
+            {
+                "type": "volume",
+                "source": "postgres_data",
+                "target": "/var/lib/postgresql",
+            }
+        ],
+    }
+    if pgdata is not None:
+        database_service["environment"] = {"PGDATA": pgdata}
     model = json.dumps(
         {
             "name": "test87",
             "services": {
-                "db": {
-                    "image": "postgres:18-alpine",
-                    "container_name": "test87_db",
-                    "volumes": [
-                        {
-                            "type": "volume",
-                            "source": "postgres_data",
-                            "target": "/var/lib/postgresql",
-                        }
-                    ],
-                },
+                "db": database_service,
                 "backend": {
                     "image": "app",
                     "container_name": "test87_backend",
                     "environment": {"DATABASE_URL": database_url},
                 },
             },
-            "volumes": {"postgres_data": {"name": "test87_postgres_data"}},
+            "volumes": {"postgres_data": {"name": volume_name}},
         }
     )
     return ComposeIdentity(
@@ -1401,14 +1411,22 @@ class _EvidenceDocker:
         daemon_id: str = "daemon-id",
         volumes: dict[str, dict[str, str]] | None = None,
         containers: dict[str, list[str]] | None = None,
+        container_states: dict[str, str] | None = None,
         database_probe: str = (
             "QSDATABASE=test87\nQSUSER=postgres\n"
             "QSSYSTEM=7412345678901234567\nQSDBOID=16384\n"
-            "QSSERVER=172.18.0.2\nQSDATADIR=/var/lib/postgresql/data\n"
+            "QSSERVER=172.18.0.2\nQSDATADIR=/var/lib/postgresql/18/docker\n"
         ),
+        psql_probe: str = (
+            "test87\tpostgres\t7412345678901234567\t16384\t/var/lib/postgresql/18/docker\n"
+        ),
+        database_environment: list[str] | None = None,
         database_returncode: int = 0,
         volume_created_at: str = "2026-11-25T00:00:00Z",
         volume_mounts: list[dict[str, str]] | None = None,
+        volume_options: dict[str, str] | None = None,
+        container_working_dir: object | None = None,
+        namespace_volumes: list[str] | None = None,
     ) -> None:
         self.daemon_id = daemon_id
         self.volumes = (
@@ -1426,10 +1444,22 @@ class _EvidenceDocker:
             if containers is not None
             else {"db": ["test87_db"], "backend": ["test87_backend"]}
         )
+        self.container_states = container_states or {}
         self.database_probe = database_probe
+        self.psql_probe = psql_probe
+        self.database_environment = database_environment or [
+            "POSTGRES_DB=test87",
+            "POSTGRES_USER=postgres",
+            "POSTGRES_PASSWORD=postgres",
+            "PGDATA=/var/lib/postgresql/18/docker",
+        ]
         self.database_returncode = database_returncode
         self.volume_created_at = volume_created_at
         self.volume_mounts = volume_mounts
+        self.volume_options = volume_options
+        self.container_working_dir = container_working_dir
+        self.namespace_volumes = namespace_volumes
+        self.fail_django_probe = False
         self.calls: list[list[str]] = []
 
     def run(self, cmd, **kwargs):
@@ -1437,6 +1467,15 @@ class _EvidenceDocker:
         if cmd[:2] == ["docker", "info"]:
             return subprocess.CompletedProcess(
                 cmd, 0 if self.daemon_id else 1, stdout=self.daemon_id, stderr=""
+            )
+        if cmd[:3] == ["docker", "volume", "ls"]:
+            names = (
+                self.namespace_volumes
+                if self.namespace_volumes is not None
+                else list(self.volumes)
+            )
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="\n".join(names), stderr=""
             )
         if cmd[:3] == ["docker", "volume", "inspect"]:
             name = cmd[-1]
@@ -1454,22 +1493,51 @@ class _EvidenceDocker:
                         "Labels": labels,
                         "CreatedAt": self.volume_created_at,
                         "Driver": "local",
+                        "Options": self.volume_options,
                     }
                 ),
                 stderr="",
             )
         if cmd[:2] == ["docker", "ps"]:
-            for service, names in self.containers.items():
-                if f"label=com.docker.compose.service={service}" in cmd:
-                    return subprocess.CompletedProcess(
-                        cmd, 0, stdout="\n".join(names), stderr=""
-                    )
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            service_filter = next(
+                (
+                    service
+                    for service in self.containers
+                    if f"label=com.docker.compose.service={service}" in cmd
+                ),
+                None,
+            )
+            names = (
+                self.containers.get(service_filter, [])
+                if service_filter is not None
+                else [
+                    name
+                    for service_names in self.containers.values()
+                    for name in service_names
+                ]
+            )
+            state = (
+                self.container_states.get(service_filter, "running")
+                if service_filter is not None
+                else "running"
+            )
+            if any("{{.State}}" in arg for arg in cmd):
+                stdout = "\n".join(f"{name}\t{state}" for name in names)
+            else:
+                stdout = "\n".join(names)
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
         if cmd[:2] == ["docker", "exec"]:
+            if "psql" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    self.database_returncode,
+                    stdout=self.psql_probe,
+                    stderr="",
+                )
             return subprocess.CompletedProcess(
                 cmd,
-                self.database_returncode,
-                stdout=self.database_probe,
+                1 if self.fail_django_probe else self.database_returncode,
+                stdout="" if self.fail_django_probe else self.database_probe,
                 stderr="",
             )
         if cmd[:3] == ["docker", "inspect", "--type"]:
@@ -1496,6 +1564,26 @@ class _EvidenceDocker:
                         {
                             "Name": f"/{container}",
                             "Id": f"id-{container}",
+                            "Config": {
+                                "Env": self.database_environment
+                                if container == "test87_db"
+                                else [],
+                                "Labels": {
+                                    "com.docker.compose.project": "test87",
+                                    "com.docker.compose.service": (
+                                        "db" if container == "test87_db" else "backend"
+                                    ),
+                                    **(
+                                        {
+                                            "com.docker.compose.project.working_dir": str(
+                                                self.container_working_dir
+                                            )
+                                        }
+                                        if self.container_working_dir is not None
+                                        else {}
+                                    ),
+                                },
+                            },
                             "Mounts": mounts,
                             "NetworkSettings": {
                                 "Networks": {"default": {"IPAddress": "172.18.0.2"}}
@@ -1552,7 +1640,7 @@ class TestDockerEvidenceCapture:
             "user": "postgres",
             "storage_volume": "test87_postgres_data",
             "storage_target": "/var/lib/postgresql",
-            "data_directory": "/var/lib/postgresql/data",
+            "data_directory": "/var/lib/postgresql/18/docker",
         }
         assert evidence["environment"] == {
             "QS_RESOURCE_PREFIX": "run-a",
@@ -1748,7 +1836,7 @@ class TestFirstStartVolumeOwnership:
     def test_absent_volumes_pass(self, monkeypatch):
         from quickscale_cli.utils import _docker_evidence
 
-        docker = _EvidenceDocker(volumes={})
+        docker = _EvidenceDocker(volumes={}, containers={})
         monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
 
         assert _docker_evidence.first_start_volume_conflict(_db_identity()) is None
@@ -1780,7 +1868,7 @@ class TestFirstStartVolumeOwnership:
                 {
                     "type": "bind",
                     "source": "/prior-db",
-                    "target": "/var/lib/postgresql/data",
+                    "target": "/var/lib/postgresql/18/docker",
                 }
             )
         elif storage == "host-backed":
@@ -1790,7 +1878,9 @@ class TestFirstStartVolumeOwnership:
             )
         identity = replace(identity, config_json=json.dumps(model))
         monkeypatch.setattr(
-            _docker_evidence.subprocess, "run", _EvidenceDocker(volumes={}).run
+            _docker_evidence.subprocess,
+            "run",
+            _EvidenceDocker(volumes={}, containers={}).run,
         )
         monkeypatch.setattr(
             _steps_docker,
@@ -1897,6 +1987,327 @@ class TestFirstStartVolumeOwnership:
         assert "daemon" in conflict
 
 
+class TestEstablishedTargetOwnership:
+    """An established project must prove the target it reuses is its own."""
+
+    def _conflict(self, monkeypatch, *, docker=None, identity=None):
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        docker = docker or _EvidenceDocker()
+        identity = identity or _db_identity()
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+        monkeypatch.setattr(_docker_evidence, "_DATABASE_PROBE_DELAY", 0)
+        return _docker_ownership.established_target_conflict(identity)
+
+    def test_owned_volumes_and_matching_database_pass(self, monkeypatch):
+        assert self._conflict(monkeypatch) is None
+
+    def test_absent_volumes_are_safe_to_create(self, monkeypatch):
+        docker = _EvidenceDocker(volumes={}, containers={})
+
+        assert self._conflict(monkeypatch, docker=docker) is None
+        assert not any(cmd[:2] == ["docker", "exec"] for cmd in docker.calls)
+
+    def test_present_volume_from_another_project_is_refused(self, monkeypatch):
+        docker = _EvidenceDocker(
+            volumes={
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "other",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+        )
+
+        conflict = self._conflict(monkeypatch, docker=docker)
+        assert "not created by this Compose project" in (conflict or "")
+
+    def test_external_volume_is_refused(self, monkeypatch):
+        identity = _db_identity(
+            volumes={
+                "postgres_data": ComposeVolumeIdentity("shared_database", external=True)
+            }
+        )
+
+        assert "external" in (self._conflict(monkeypatch, identity=identity) or "")
+
+    def test_indeterminate_volume_is_refused(self, monkeypatch):
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        def _run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "info"]:
+                return subprocess.CompletedProcess(cmd, 0, "daemon-id", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "permission denied")
+
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", _run)
+
+        conflict = _docker_ownership.established_target_conflict(_db_identity())
+        assert "could not be inspected" in (conflict or "")
+
+    def test_running_database_change_is_refused_before_startup(self, monkeypatch):
+        docker = _EvidenceDocker(
+            psql_probe=(
+                "other\tpostgres\t7412345678901234567\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            )
+        )
+
+        conflict = self._conflict(monkeypatch, docker=docker)
+        assert "does not match" in (conflict or "")
+
+    def test_running_database_without_a_backend_still_proves_the_cluster(
+        self, monkeypatch
+    ):
+        docker = _EvidenceDocker(containers={"db": ["test87_db"]})
+
+        assert self._conflict(monkeypatch, docker=docker) is None
+
+    def test_indeterminate_container_query_is_refused(self, monkeypatch):
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        def _run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "info"]:
+                return subprocess.CompletedProcess(cmd, 0, "daemon-id", "")
+            if cmd[:3] == ["docker", "volume", "inspect"]:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "Name": "test87_postgres_data",
+                            "Labels": {
+                                "com.docker.compose.project": "test87",
+                                "com.docker.compose.volume": "postgres_data",
+                            },
+                            "CreatedAt": "2026-11-25T00:00:00Z",
+                            "Driver": "local",
+                        }
+                    ),
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(cmd, 1, "", "permission denied")
+
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", _run)
+
+        conflict = _docker_ownership.established_target_conflict(_db_identity())
+        assert "container state cannot be inspected" in (conflict or "")
+
+    def test_live_host_backed_volume_is_refused(self, monkeypatch):
+        docker = _EvidenceDocker(
+            volume_options={"type": "none", "o": "bind", "device": "/prior-db"}
+        )
+
+        conflict = self._conflict(monkeypatch, docker=docker)
+        assert "not ordinary local storage" in (conflict or "")
+
+    def test_running_database_with_a_different_data_directory_is_refused(
+        self, monkeypatch
+    ):
+        identity = _db_identity(pgdata="/var/lib/postgresql/pgdata")
+
+        conflict = self._conflict(monkeypatch, identity=identity)
+        assert "different PGDATA" in (conflict or "")
+
+    def test_stopped_container_with_a_changed_pgdata_is_refused(self, monkeypatch):
+        docker = _EvidenceDocker(
+            containers={"db": ["test87_db"]},
+            container_states={"db": "exited"},
+            database_environment=[
+                "POSTGRES_DB=test87",
+                "POSTGRES_USER=postgres",
+                "PGDATA=/var/lib/postgresql/old",
+            ],
+        )
+
+        conflict = self._conflict(monkeypatch, docker=docker)
+        assert "different PGDATA" in (conflict or "")
+
+    def test_stopped_stack_proves_structure_without_a_probe(self, monkeypatch):
+        docker = _EvidenceDocker(containers={})
+
+        assert self._conflict(monkeypatch, docker=docker) is None
+
+    def test_pgdata_outside_the_named_volume_is_refused(self, monkeypatch):
+        identity = _db_identity(pgdata="/tmp/pgdata")
+
+        conflict = self._conflict(monkeypatch, identity=identity)
+        assert "outside the named volume" in (conflict or "")
+
+    def test_pgdata_inside_the_named_volume_passes(self, monkeypatch):
+        identity = _db_identity(pgdata="/var/lib/postgresql/pgdata")
+        docker = _EvidenceDocker(containers={})
+
+        assert self._conflict(monkeypatch, identity=identity, docker=docker) is None
+
+    def test_pgdata_relative_path_is_refused(self, monkeypatch):
+        identity = _db_identity(pgdata="pgdata")
+
+        conflict = self._conflict(monkeypatch, identity=identity)
+        assert "not an absolute path" in (conflict or "")
+
+    @pytest.mark.parametrize("state", ["paused", "restarting", "weird"])
+    def test_unsupported_container_states_are_indeterminate(self, monkeypatch, state):
+        docker = _EvidenceDocker(container_states={"db": state})
+
+        conflict = self._conflict(monkeypatch, docker=docker)
+        assert "container state cannot be inspected" in (conflict or "")
+
+    def test_command_data_directory_override_is_refused(self, monkeypatch):
+        from dataclasses import replace
+
+        identity = _db_identity()
+        model = json.loads(identity.config_json)
+        model["services"]["db"]["command"] = [
+            "postgres",
+            "-D",
+            "/var/lib/postgresql/18/other",
+        ]
+        identity = replace(identity, config_json=json.dumps(model))
+
+        conflict = self._conflict(monkeypatch, identity=identity)
+        assert "command overrides the data directory" in (conflict or "")
+
+    def test_command_data_directory_equals_form_is_refused(self, monkeypatch):
+        from dataclasses import replace
+
+        identity = _db_identity()
+        model = json.loads(identity.config_json)
+        model["services"]["db"]["command"] = [
+            "postgres",
+            "--data-directory=/var/lib/postgresql/18/other",
+        ]
+        identity = replace(identity, config_json=json.dumps(model))
+
+        conflict = self._conflict(monkeypatch, identity=identity)
+        assert "command overrides the data directory" in (conflict or "")
+
+    def test_stock_data_directory_follows_the_supported_image(self):
+        from quickscale_cli.utils._docker_storage import stock_data_directory
+
+        assert stock_data_directory("postgres:18.6-alpine") == (
+            "/var/lib/postgresql/18/docker"
+        )
+        assert stock_data_directory("postgres:17-alpine") == "/var/lib/postgresql/data"
+        assert stock_data_directory("myrepo/postgres:18") is None
+        assert stock_data_directory("postgres:latest") is None
+
+
+class TestRecordedDatabaseEvidence:
+    """A recorded database target is compared before startup and replacement."""
+
+    def _recorded(self, monkeypatch, docker, identity, evidence):
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+        monkeypatch.setattr(_docker_evidence, "_DATABASE_PROBE_DELAY", 0)
+        return _docker_ownership.recorded_database_conflict(evidence, identity)
+
+    def test_matching_running_database_passes(self, monkeypatch):
+        assert (
+            self._recorded(
+                monkeypatch, _EvidenceDocker(), _db_identity(), _db_evidence()
+            )
+            is None
+        )
+
+    def test_changed_running_database_is_refused(self, monkeypatch):
+        docker = _EvidenceDocker(
+            psql_probe=(
+                "test87\tpostgres\t9999999999999999999\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            )
+        )
+
+        reason = self._recorded(monkeypatch, docker, _db_identity(), _db_evidence())
+        assert "database target changed" in (reason or "")
+
+    def test_stopped_container_compares_its_stored_identity(self, monkeypatch):
+        docker = _EvidenceDocker(
+            containers={"db": ["test87_db"]},
+            container_states={"db": "exited"},
+        )
+
+        assert (
+            self._recorded(monkeypatch, docker, _db_identity(), _db_evidence()) is None
+        )
+
+    def test_stopped_container_with_a_changed_database_is_refused(self, monkeypatch):
+        docker = _EvidenceDocker(
+            containers={"db": ["test87_db"]},
+            container_states={"db": "exited"},
+            database_environment=[
+                "POSTGRES_DB=other",
+                "POSTGRES_USER=postgres",
+                "PGDATA=/var/lib/postgresql/18/docker",
+            ],
+        )
+
+        reason = self._recorded(monkeypatch, docker, _db_identity(), _db_evidence())
+        assert "database target changed" in (reason or "")
+
+    def test_indeterminate_container_query_is_refused(self, monkeypatch):
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        def _run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "info"]:
+                return subprocess.CompletedProcess(cmd, 0, "daemon-id", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "permission denied")
+
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", _run)
+
+        reason = _docker_ownership.recorded_database_conflict(
+            _db_evidence(), _db_identity()
+        )
+        assert "container state cannot be inspected" in (reason or "")
+
+    def test_stopped_stack_defers_to_the_post_start_capture(self, monkeypatch):
+        docker = _EvidenceDocker(containers={})
+
+        assert (
+            self._recorded(monkeypatch, docker, _db_identity(), _db_evidence()) is None
+        )
+
+    def test_missing_recorded_database_is_refused(self, monkeypatch):
+        evidence = _db_evidence()
+        evidence.pop("database")
+
+        reason = self._recorded(
+            monkeypatch, _EvidenceDocker(), _db_identity(), evidence
+        )
+        assert "no database target is recorded" in (reason or "")
+
+    def test_replacement_ignores_per_restart_containers(self):
+        from quickscale_cli.utils._docker_ownership import database_evidence_conflict
+
+        recorded = _db_evidence()
+        live = _db_evidence()
+        live["database"]["backend_container_id"] = "replacement-backend-id"  # type: ignore[index]
+
+        assert database_evidence_conflict(recorded, live) is None
+
+    def test_replacement_refuses_a_changed_database_identity(self):
+        from quickscale_cli.utils._docker_ownership import database_evidence_conflict
+
+        recorded = _db_evidence()
+        live = _db_evidence()
+        live["database"]["system_identifier"] = "9999999999999999999"  # type: ignore[index]
+
+        assert "database target changed" in (
+            database_evidence_conflict(recorded, live) or ""
+        )
+
+    def test_replacement_refuses_missing_captures(self):
+        from quickscale_cli.utils._docker_ownership import database_evidence_conflict
+
+        recorded = _db_evidence()
+        recorded.pop("database")
+        assert "no database target is recorded" in (
+            database_evidence_conflict(recorded, _db_evidence()) or ""
+        )
+        assert "was not captured" in (
+            database_evidence_conflict(_db_evidence(), {"version": 2}) or ""
+        )
+
+
 class TestDockerEvidenceChildHandoff:
     """The bounded evidence and skip flag cross the child-process boundary."""
 
@@ -1984,6 +2395,145 @@ class TestUpApplyStartupSplit:
         migrate, superuser = self._run(monkeypatch, skip=False)
         migrate.assert_called_once()
         superuser.assert_called_once()
+
+    def _post_start_environment(self, monkeypatch, tmp_path, *, docker):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("_QS_SKIP_STARTUP_MIGRATIONS", raising=False)
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+        return development_commands
+
+    def _run_services(
+        self, development_commands, identity, docker, *, before=None, migrate=None
+    ):
+        from unittest.mock import Mock, patch
+
+        if before is not None:
+            before()
+        migrate = migrate or Mock()
+        with (
+            patch.object(
+                development_commands,
+                "_require_docker_compose_command",
+                lambda: ["docker", "compose"],
+            ),
+            patch.object(development_commands, "_run_docker_compose_up"),
+            patch.object(
+                development_commands,
+                "resolve_compose_identity",
+                lambda *a, **k: identity,
+            ),
+            patch.object(development_commands, "_run_migrations_after_up", migrate),
+            patch.object(development_commands, "_handle_superuser_after_up", Mock()),
+        ):
+            development_commands._run_up_services(None, False, False, {}, identity)
+        return migrate
+
+    def test_standalone_up_refuses_a_changed_post_start_oid(
+        self, tmp_path, monkeypatch
+    ):
+        import pytest
+
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        identity = _db_identity()
+        docker = _EvidenceDocker(
+            psql_probe=(
+                "test87\tpostgres\t9999999999999999999\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            )
+        )
+        development_commands = self._post_start_environment(
+            monkeypatch, tmp_path, docker=docker
+        )
+        claim_namespace_owner("test87", tmp_path, database=_db_evidence()["database"])
+
+        with pytest.raises(SystemExit) as caught:
+            self._run_services(development_commands, identity, docker)
+
+        assert caught.value.code == 1
+
+    def test_standalone_up_accepts_a_matching_post_start_oid(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        identity = _db_identity()
+        docker = _EvidenceDocker()
+        development_commands = self._post_start_environment(
+            monkeypatch, tmp_path, docker=docker
+        )
+        claim_namespace_owner("test87", tmp_path, database=_db_evidence()["database"])
+
+        migrate = self._run_services(development_commands, identity, docker)
+
+        migrate.assert_called_once()
+
+    def test_standalone_up_refuses_an_unrecorded_vacant_start(
+        self, tmp_path, monkeypatch
+    ):
+        import pytest
+        from unittest.mock import Mock
+
+        identity = _db_identity()
+        docker = _EvidenceDocker(volumes={}, containers={}, psql_probe="malformed\n")
+        development_commands = self._post_start_environment(
+            monkeypatch, tmp_path, docker=docker
+        )
+
+        def create_stack(*args, **kwargs):
+            docker.volumes = {
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+
+        migrate = Mock()
+        with pytest.raises(SystemExit):
+            self._run_services(
+                development_commands,
+                identity,
+                docker,
+                before=create_stack,
+                migrate=migrate,
+            )
+
+        migrate.assert_not_called()
+
+    def test_standalone_up_records_a_vacant_start_target(self, tmp_path, monkeypatch):
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_database
+
+        identity = _db_identity()
+        docker = _EvidenceDocker(volumes={}, containers={})
+        development_commands = self._post_start_environment(
+            monkeypatch, tmp_path, docker=docker
+        )
+
+        def create_stack(*args, **kwargs):
+            docker.volumes = {
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+
+        migrate = self._run_services(
+            development_commands, identity, docker, before=create_stack
+        )
+
+        migrate.assert_called_once()
+        assert namespace_owner_database("test87") is not None
 
     def _patch_up(self, monkeypatch, *, identity):
         from quickscale_cli.commands import development_commands
@@ -2081,6 +2631,1178 @@ class TestUpApplyStartupSplit:
 
         assert result.exit_code == 0
         development_commands._run_up_services.assert_called_once()
+
+
+class TestUpEstablishedOwnership:
+    """The up child re-proves established ownership before Compose."""
+
+    def _identity(self) -> ComposeIdentity:
+        return ComposeIdentity(
+            "app",
+            Path("/project"),
+            {"backend": ComposeServiceIdentity("backend", "app_backend")},
+            {},
+            "census-digest",
+            '{"name": "app"}',
+        )
+
+    def _patch_up(
+        self, monkeypatch, *, identity=None, patch_witness=True, patch_services=True
+    ):
+        from quickscale_cli.commands import development_commands
+
+        monkeypatch.setattr(
+            development_commands, "_validate_theme_preflight_for_up", lambda: None
+        )
+        monkeypatch.setattr(
+            development_commands, "_validate_project_and_docker", lambda: True
+        )
+        monkeypatch.setattr(
+            development_commands, "get_project_config", lambda strict=True: None
+        )
+        monkeypatch.setattr(
+            development_commands, "_backend_compose_environment", lambda: {}
+        )
+        monkeypatch.setattr(
+            development_commands, "compose_project_present", lambda *a, **k: True
+        )
+        monkeypatch.setattr(
+            development_commands,
+            "resolve_compose_identity",
+            lambda *a, **k: identity or self._identity(),
+        )
+        monkeypatch.setattr(
+            development_commands,
+            "require_expected_compose_config_digest",
+            lambda *a, **k: None,
+        )
+        if patch_witness:
+            monkeypatch.setattr(
+                development_commands._docker_ownership,
+                "namespace_witness",
+                lambda identity, path: (None, None),
+            )
+        if patch_services:
+            monkeypatch.setattr(development_commands, "_run_up_services", Mock())
+
+    def _project_with_state(self, tmp_path, monkeypatch):
+        project = tmp_path / "project"
+        (project / ".quickscale").mkdir(parents=True)
+        (project / ".quickscale" / "state.yml").write_text("version: '1'\n")
+        monkeypatch.chdir(project)
+
+    def test_up_refuses_unproven_established_target(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch)
+        monkeypatch.setattr(
+            development_commands._docker_ownership,
+            "established_target_conflict",
+            lambda identity, **kwargs: (
+                "volume 'app_postgres_data' was not created by this Compose project"
+            ),
+        )
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "not created by this Compose project" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_starts_after_established_ownership_proof(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch)
+        proof = Mock(return_value=None)
+        monkeypatch.setattr(
+            development_commands._docker_ownership,
+            "established_target_conflict",
+            proof,
+        )
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 0
+        proof.assert_called_once()
+        development_commands._run_up_services.assert_called_once()
+
+    def test_up_without_applied_state_skips_established_proof(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+
+        project = tmp_path / "fresh"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        self._patch_up(monkeypatch)
+        proof = Mock(return_value=None)
+        monkeypatch.setattr(
+            development_commands._docker_ownership,
+            "established_target_conflict",
+            proof,
+        )
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 0
+        proof.assert_not_called()
+        development_commands._run_up_services.assert_called_once()
+
+    def test_up_refuses_an_unclaimed_foreign_witness(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch, identity=_db_identity(), patch_witness=False)
+        docker = _EvidenceDocker(container_working_dir=tmp_path / "other")
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "held by the checkout" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_claims_a_matching_witness_and_records_the_target(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_database
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch, identity=_db_identity(), patch_witness=False)
+        docker = _EvidenceDocker(container_working_dir=Path.cwd())
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 0
+        development_commands._run_up_services.assert_called_once()
+        assert namespace_owner_database("test87") is not None
+
+    def test_up_refuses_a_changed_declared_connection(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        self._project_with_state(tmp_path, monkeypatch)
+        identity = _db_identity(
+            database_url="postgresql://postgres:postgres@db:5432/other"
+        )
+        self._patch_up(monkeypatch, identity=identity, patch_witness=False)
+        claim_namespace_owner("test87", Path.cwd(), database=_db_evidence()["database"])
+        docker = _EvidenceDocker(containers={})
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "database connection changed" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_refuses_a_changed_recorded_pgdata(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "project"
+        (project / ".quickscale").mkdir(parents=True)
+        (project / ".quickscale" / "state.yml").write_text("version: '1'\n")
+        monkeypatch.chdir(project)
+        identity = _db_identity(pgdata="/var/lib/postgresql/18/other")
+        self._patch_up(monkeypatch, identity=identity)
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        from quickscale_cli.utils import _docker_evidence
+
+        docker = _EvidenceDocker()
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "data directory no longer matches" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_refuses_a_changed_database_oid(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "project"
+        (project / ".quickscale").mkdir(parents=True)
+        (project / ".quickscale" / "state.yml").write_text("version: '1'\n")
+        monkeypatch.chdir(project)
+        identity = _db_identity()
+        self._patch_up(monkeypatch, identity=identity)
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(
+            psql_probe=(
+                "test87\tpostgres\t7412345678901234567\t99999\t"
+                "/var/lib/postgresql/18/docker\n"
+            )
+        )
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "database target changed" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_respects_an_existing_owner_without_applied_state(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            claim_namespace_owner,
+        )
+
+        project = tmp_path / "fresh"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        self._patch_up(monkeypatch, identity=_db_identity(), patch_witness=False)
+        other = tmp_path / "other"
+        other.mkdir()
+        claim_namespace_owner("test87", other, database=_db_evidence()["database"])
+        before = _owner_path("test87").read_bytes()
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "claimed by the checkout" in result.output
+        development_commands._run_up_services.assert_not_called()
+        assert _owner_path("test87").read_bytes() == before
+
+    def test_claim_refuses_another_checkout(self, tmp_path):
+        import pytest
+
+        from quickscale_cli.utils._compose_start_lock import (
+            NamespaceOwnerConflict,
+            claim_namespace_owner,
+        )
+
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        claim_namespace_owner("test87", first)
+
+        with pytest.raises(NamespaceOwnerConflict):
+            claim_namespace_owner("test87", second)
+
+    def test_up_admits_a_both_absent_reset(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        self._project_with_state(tmp_path, monkeypatch)
+        identity = _db_identity(volume_name="test87_other_data")
+        self._patch_up(monkeypatch, identity=identity, patch_witness=False)
+        claim_namespace_owner("test87", Path.cwd(), database=_db_evidence()["database"])
+        docker = _EvidenceDocker(volumes={}, containers={})
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 0
+        development_commands._run_up_services.assert_called_once()
+
+    def test_up_refuses_an_unproved_image_before_start(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_recorded
+
+        project = tmp_path / "fresh"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        self._patch_up(
+            monkeypatch,
+            identity=_db_identity(image="postgres:latest"),
+            patch_witness=False,
+        )
+        docker = _EvidenceDocker(volumes={}, containers={})
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "data directory cannot be proved" in result.output
+        assert "PGDATA" in result.output
+        development_commands._run_up_services.assert_not_called()
+        assert namespace_owner_recorded("test87") is False
+
+    def test_up_resets_a_recorded_target_after_the_volume_was_removed(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+        from unittest.mock import Mock, patch
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_database,
+        )
+
+        self._project_with_state(tmp_path, monkeypatch)
+        identity = _db_identity()
+        self._patch_up(
+            monkeypatch,
+            identity=identity,
+            patch_witness=False,
+            patch_services=False,
+        )
+        claim_namespace_owner("test87", Path.cwd(), database=_db_evidence()["database"])
+        docker = _EvidenceDocker(
+            volumes={},
+            containers={},
+            psql_probe=(
+                "test87\tpostgres\t9999999999999999999\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            ),
+            database_probe=(
+                "QSDATABASE=test87\nQSUSER=postgres\n"
+                "QSSYSTEM=9999999999999999999\nQSDBOID=16384\n"
+                "QSSERVER=172.18.0.2\nQSDATADIR=/var/lib/postgresql/18/docker\n"
+            ),
+        )
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        def create_stack(*args, **kwargs):
+            docker.volumes = {
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+
+        migrate = Mock()
+        with (
+            patch.object(
+                development_commands,
+                "_require_docker_compose_command",
+                lambda: ["docker", "compose"],
+            ),
+            patch.object(
+                development_commands, "_run_docker_compose_up", side_effect=create_stack
+            ),
+            patch.object(development_commands, "_run_migrations_after_up", migrate),
+            patch.object(development_commands, "_handle_superuser_after_up", Mock()),
+        ):
+            result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 0, result.output
+        migrate.assert_called_once()
+        recorded = namespace_owner_database("test87")
+        assert recorded is not None
+        assert recorded["system_identifier"] == "9999999999999999999"
+
+    def test_up_refuses_when_the_namespace_is_held(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+        from contextlib import contextmanager
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils._compose_start_lock import NamespaceBusy
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch, identity=_db_identity(), patch_witness=False)
+
+        @contextmanager
+        def _busy(*args, **kwargs):
+            raise NamespaceBusy("Another apply holds the Compose namespace")
+            yield
+
+        monkeypatch.setattr(
+            development_commands._development_identity._compose_start_lock,
+            "first_start_lock",
+            _busy,
+        )
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "Another apply holds" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_records_and_restarts_a_vacant_start(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+        from unittest.mock import Mock, patch
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_database
+
+        self._project_with_state(tmp_path, monkeypatch)
+        identity = _db_identity()
+        self._patch_up(
+            monkeypatch,
+            identity=identity,
+            patch_witness=False,
+            patch_services=False,
+        )
+        docker = _EvidenceDocker(volumes={}, containers={})
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        def create_stack(*args, **kwargs):
+            docker.volumes = {
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+
+        migrate = Mock()
+        with (
+            patch.object(
+                development_commands,
+                "_require_docker_compose_command",
+                lambda: ["docker", "compose"],
+            ),
+            patch.object(
+                development_commands, "_run_docker_compose_up", side_effect=create_stack
+            ),
+            patch.object(development_commands, "_run_migrations_after_up", migrate),
+            patch.object(development_commands, "_handle_superuser_after_up", Mock()),
+        ):
+            first = CliRunner().invoke(development_commands.up, [])
+            assert first.exit_code == 0, first.output
+            assert namespace_owner_database("test87") is not None
+            docker.containers = {}
+            second = CliRunner().invoke(development_commands.up, [])
+
+        assert second.exit_code == 0, second.output
+        assert migrate.call_count == 2
+
+    def test_up_refuses_an_unclaimed_retained_volume_without_a_container(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+
+        project = tmp_path / "project"
+        (project / ".quickscale").mkdir(parents=True)
+        (project / ".quickscale" / "state.yml").write_text("version: '1'\n")
+        monkeypatch.chdir(project)
+        self._patch_up(monkeypatch, identity=_db_identity())
+        monkeypatch.setattr(
+            development_commands._docker_ownership,
+            "namespace_witness",
+            _real_namespace_witness,
+        )
+        docker = _EvidenceDocker()
+        docker.containers = {}
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "no container records the checkout" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+    def test_up_refuses_a_namespace_owned_by_another_checkout(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        self._project_with_state(tmp_path, monkeypatch)
+        self._patch_up(monkeypatch)
+        monkeypatch.setattr(
+            development_commands._docker_ownership,
+            "established_target_conflict",
+            lambda identity, **kwargs: None,
+        )
+        other = tmp_path / "other"
+        other.mkdir()
+        claim_namespace_owner("app", other)
+
+        result = CliRunner().invoke(development_commands.up, [])
+
+        assert result.exit_code == 1
+        assert "claimed by the checkout" in result.output
+        development_commands._run_up_services.assert_not_called()
+
+
+class TestNamespaceOwnerRecord:
+    """The namespace owner record distinguishes checkouts."""
+
+    def test_claim_and_matching_checkout_pass(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_conflict,
+        )
+
+        first = tmp_path / "first"
+        first.mkdir()
+        claim_namespace_owner("test87", first)
+
+        assert namespace_owner_conflict("test87", first) is None
+
+    def test_another_checkout_is_refused(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_conflict,
+        )
+
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        claim_namespace_owner("test87", first)
+
+        conflict = namespace_owner_conflict("test87", second)
+        assert "claimed by the checkout" in (conflict or "")
+
+    def test_missing_record_is_not_a_conflict(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_conflict
+
+        assert namespace_owner_conflict("test87", tmp_path) is None
+
+    def test_empty_record_is_a_conflict(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            namespace_owner_conflict,
+        )
+
+        path = _owner_path("test87")
+        path.write_text("")
+
+        assert "is unreadable" in (namespace_owner_conflict("test87", tmp_path) or "")
+
+    def test_retire_clears_the_recorded_database_for_the_owner(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_database,
+            retire_namespace_database,
+        )
+
+        claim_namespace_owner("test87", tmp_path, database=_db_evidence()["database"])
+        retire_namespace_database("test87", tmp_path, removed_volumes=["other"])
+        assert namespace_owner_database("test87") is not None
+
+        retire_namespace_database(
+            "test87", tmp_path, removed_volumes=["test87_postgres_data"]
+        )
+        assert namespace_owner_database("test87") is None
+
+    def test_database_target_round_trips_and_survives_a_plain_claim(self, tmp_path):
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_database,
+        )
+
+        database = _db_evidence()["database"]
+        claim_namespace_owner("test87", tmp_path, database=database)
+        assert namespace_owner_database("test87") == database
+
+        claim_namespace_owner("test87", tmp_path)
+        assert namespace_owner_database("test87") == database
+
+
+class TestEstablishedRunnerOwnership:
+    """The real runner accepts or refuses an established target from live data."""
+
+    def _state(self):
+        from quickscale_core.schema.state_schema import ProjectState, QuickScaleState
+
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="test87", package="test87", theme="showcase_react"
+            ),
+            modules={},
+        )
+
+    def _config(self):
+        from quickscale_core.schema.config_schema import (
+            DockerConfig,
+            ProjectConfig,
+            QuickScaleConfig,
+        )
+
+        return QuickScaleConfig(
+            version="1",
+            project=ProjectConfig(
+                slug="test87", package="test87", theme="showcase_react"
+            ),
+            modules={},
+            docker=DockerConfig(start=True, build=True),
+        )
+
+    def _ctx(self, project, config, state):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from quickscale_cli.commands._types import ApplyContext
+
+        return ApplyContext(
+            config_path=project / "quickscale.yml",
+            qs_config=config,
+            output_path=project,
+            state_manager=Mock(),
+            existing_state=state,
+            manifests={},
+            delta=SimpleNamespace(has_changes=True, modules_to_add=[]),
+            has_pending_post_embed_recovery=False,
+            had_existing_state=True,
+        )
+
+    @contextmanager
+    def _runner(
+        self, monkeypatch, project, *, docker, identity, on_start=None, on_migrate=None
+    ):
+        from unittest.mock import patch
+
+        import quickscale_cli.commands._steps as steps
+        import quickscale_cli.utils._docker_evidence as evidence_module
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+
+        start_side_effect = on_start or (lambda *args, **kwargs: True)
+        migrate_side_effect = on_migrate or (lambda *args, **kwargs: True)
+        preflight = StaleVolumePreflight(True, identity, identity.config_digest, {})
+        monkeypatch.setattr(evidence_module.subprocess, "run", docker.run)
+        monkeypatch.setattr(
+            evidence_module, "resolve_compose_identity", lambda *a, **k: identity
+        )
+        with (
+            patch.object(steps, "_embed_modules_for_apply"),
+            patch.object(
+                steps,
+                "_resume_post_embed_state",
+                return_value=(self._state(), "abc123"),
+            ),
+            patch.object(steps, "_run_managed_artifact_steps"),
+            patch.object(steps, "_run_env_example_sync_steps"),
+            patch.object(steps, "_run_module_dependency_steps"),
+            patch.object(steps, "_run_dependency_setup_step"),
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+            patch.object(steps, "_run_final_apply_steps"),
+            patch(
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity",
+                return_value=preflight,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._start_docker",
+                side_effect=start_side_effect,
+            ) as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker",
+                side_effect=migrate_side_effect,
+            ) as migrate,
+            patch(
+                "quickscale_cli.commands._steps_docker._development_up._handle_superuser_after_up"
+            ),
+        ):
+            yield start, migrate
+
+    def _run(
+        self,
+        monkeypatch,
+        project,
+        *,
+        docker=None,
+        identity=None,
+        on_start=None,
+        on_migrate=None,
+    ):
+        import quickscale_cli.commands._apply_intent as apply_intent
+        import quickscale_cli.commands._steps as steps
+
+        docker = docker or _EvidenceDocker()
+        identity = identity or _db_identity()
+        config = self._config()
+        state = self._state()
+        ctx = self._ctx(project, config, state)
+        apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+        with self._runner(
+            monkeypatch,
+            project,
+            docker=docker,
+            identity=identity,
+            on_start=on_start,
+            on_migrate=on_migrate,
+        ) as (
+            start,
+            migrate,
+        ):
+            steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+        return start, migrate
+
+    def test_owned_target_reaches_startup_and_migration(self, tmp_path, monkeypatch):
+        from quickscale_core.apply import APPLY_STEPS, LedgerManager
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+        observed = {}
+
+        def check(path, **kwargs):
+            observed["ledger"] = LedgerManager(path).load()
+            return True
+
+        start, migrate = self._run(
+            monkeypatch, project, docker=docker, on_migrate=check
+        )
+
+        start.assert_called_once()
+        assert start.call_args.kwargs["first_start"] is False
+        assert start.call_args.kwargs["docker_evidence"] is None
+        migrate.assert_called_once()
+        ledger = observed["ledger"]
+        assert ledger is not None
+        assert ledger.docker_evidence is not None
+        assert ledger.docker_evidence["database"]["database"] == "test87"
+        assert ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[12].step_id
+        assert ledger.docker_startup_attempted is False
+
+    def test_stale_backend_image_does_not_block_the_rebuild(
+        self, tmp_path, monkeypatch
+    ):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+        docker.fail_django_probe = True
+
+        def rebuild(*args, **kwargs):
+            docker.fail_django_probe = False
+            return True
+
+        start, migrate = self._run(
+            monkeypatch, project, docker=docker, on_start=rebuild
+        )
+
+        start.assert_called_once()
+        migrate.assert_called_once()
+
+    def test_matching_namespace_owner_passes(self, tmp_path, monkeypatch):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project)
+        docker = _EvidenceDocker(container_working_dir=project)
+
+        start, migrate = self._run(monkeypatch, project, docker=docker)
+
+        start.assert_called_once()
+        migrate.assert_called_once()
+
+    def _run_refused(
+        self,
+        monkeypatch,
+        project,
+        *,
+        docker=None,
+        identity=None,
+        reason=None,
+        owner_recorded=None,
+        capsys=None,
+    ):
+        import click
+        import pytest
+
+        import quickscale_cli.commands._apply_intent as apply_intent
+        import quickscale_cli.commands._steps as steps
+        from quickscale_cli.utils._compose_start_lock import namespace_owner_recorded
+
+        docker = docker or _EvidenceDocker()
+        identity = identity or _db_identity()
+        ctx = self._ctx(project, self._config(), self._state())
+        apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+        with self._runner(monkeypatch, project, docker=docker, identity=identity) as (
+            start,
+            migrate,
+        ):
+            with pytest.raises(click.Abort):
+                steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+        start.assert_not_called()
+        migrate.assert_not_called()
+        from quickscale_core.apply import LedgerManager
+
+        ledger = LedgerManager(project).load()
+        assert ledger is not None
+        assert ledger.docker_evidence is None
+        assert ledger.docker_startup_attempted is False
+        if reason is not None and capsys is not None:
+            assert reason in capsys.readouterr().out
+        if owner_recorded is not None:
+            assert namespace_owner_recorded(identity.project_name) is owner_recorded
+
+    def test_another_checkout_refuses_before_startup(self, tmp_path, monkeypatch):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        claim_namespace_owner("test87", first)
+
+        self._run_refused(monkeypatch, second)
+
+    def test_foreign_volume_refuses_before_startup(self, tmp_path, monkeypatch):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(
+            volumes={
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "other",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            },
+            container_working_dir=project,
+        )
+
+        self._run_refused(monkeypatch, project, docker=docker)
+
+    def test_unclaimed_namespace_without_a_container_witness_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(containers={})
+
+        self._run_refused(monkeypatch, project, docker=docker)
+
+    def test_unclaimed_namespace_with_a_foreign_container_witness_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        docker = _EvidenceDocker(container_working_dir=first)
+
+        self._run_refused(monkeypatch, second, docker=docker)
+
+    def test_unclaimed_namespace_with_a_matching_witness_claims(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import (
+            namespace_owner_conflict,
+            namespace_owner_database,
+        )
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+
+        start, migrate = self._run(monkeypatch, project, docker=docker)
+
+        start.assert_called_once()
+        migrate.assert_called_once()
+        assert namespace_owner_conflict("test87", project) is None
+        assert namespace_owner_database("test87") is not None
+
+    def test_changed_declared_pgdata_with_a_witness_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+        identity = _db_identity(pgdata="/var/lib/postgresql/18/other")
+
+        self._run_refused(monkeypatch, project, docker=docker, identity=identity)
+
+    def test_matching_declared_pgdata_with_a_witness_passes(
+        self, tmp_path, monkeypatch
+    ):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+        identity = _db_identity(pgdata="/var/lib/postgresql/18/docker")
+
+        start, migrate = self._run(
+            monkeypatch, project, docker=docker, identity=identity
+        )
+
+        start.assert_called_once()
+        migrate.assert_called_once()
+
+    def test_vacant_reset_accepts_and_records_the_new_cluster(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_database,
+        )
+        from quickscale_core.apply import LedgerManager
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(
+            volumes={},
+            containers={},
+            psql_probe=(
+                "test87\tpostgres\t9999999999999999999\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            ),
+            database_probe=(
+                "QSDATABASE=test87\nQSUSER=postgres\n"
+                "QSSYSTEM=9999999999999999999\nQSDBOID=16384\n"
+                "QSSERVER=172.18.0.2\nQSDATADIR=/var/lib/postgresql/18/docker\n"
+            ),
+        )
+
+        def reset(*args, **kwargs):
+            docker.volumes = {
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            }
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+            return True
+
+        start, migrate = self._run(monkeypatch, project, docker=docker, on_start=reset)
+
+        start.assert_called_once()
+        migrate.assert_called_once()
+        ledger = LedgerManager(project).load()
+        assert ledger is not None
+        assert ledger.docker_evidence is not None
+        assert ledger.docker_evidence["database"]["system_identifier"] == (
+            "9999999999999999999"
+        )
+        recorded = namespace_owner_database("test87")
+        assert recorded is not None
+        assert recorded["system_identifier"] == "9999999999999999999"
+
+    def test_recorded_owner_retained_volume_changed_pgdata_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(containers={})
+        identity = _db_identity(pgdata="/var/lib/postgresql/18/other")
+
+        self._run_refused(monkeypatch, project, docker=docker, identity=identity)
+
+    def test_recorded_owner_retained_volume_matching_pgdata_passes(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(containers={})
+        identity = _db_identity(pgdata="/var/lib/postgresql/18/docker")
+
+        def start(*args, **kwargs):
+            docker.containers = {
+                "db": ["test87_db"],
+                "backend": ["test87_backend"],
+            }
+            return True
+
+        start_mock, migrate = self._run(
+            monkeypatch, project, docker=docker, identity=identity, on_start=start
+        )
+
+        start_mock.assert_called_once()
+        migrate.assert_called_once()
+
+    def test_retained_recorded_volume_with_a_changed_declared_volume_refuses(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            claim_namespace_owner,
+        )
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        before = _owner_path("test87").read_bytes()
+        docker = _EvidenceDocker(
+            volumes={
+                "test87_postgres_data": {
+                    "com.docker.compose.project": "test87",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            },
+            namespace_volumes=["test87_postgres_data"],
+            containers={},
+        )
+        identity = _db_identity(volume_name="test87_other_data")
+
+        self._run_refused(
+            monkeypatch,
+            project,
+            docker=docker,
+            identity=identity,
+            reason="declared database volume changed",
+            owner_recorded=True,
+            capsys=capsys,
+        )
+        assert _owner_path("test87").read_bytes() == before
+
+    def test_retained_incumbent_volume_blocks_a_reset(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(
+            volumes={},
+            namespace_volumes=["test87_other_data"],
+            containers={},
+        )
+        identity = _db_identity(volume_name="test87_other_data")
+
+        self._run_refused(
+            monkeypatch,
+            project,
+            docker=docker,
+            identity=identity,
+            reason="occupied volumes but no container",
+            owner_recorded=True,
+            capsys=capsys,
+        )
+
+    def test_unclaimed_namespace_with_an_incumbent_volume_refuses(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(
+            volumes={},
+            namespace_volumes=["test87_other_data"],
+            containers={},
+        )
+
+        self._run_refused(
+            monkeypatch,
+            project,
+            docker=docker,
+            reason="occupied volumes but no container",
+            owner_recorded=False,
+            capsys=capsys,
+        )
+
+    def test_unclaimed_namespace_with_a_foreign_incumbent_container_refuses(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        docker = _EvidenceDocker(
+            volumes={},
+            namespace_volumes=[],
+            containers={"backend": ["test87_backend"]},
+            container_working_dir=first,
+        )
+
+        self._run_refused(
+            monkeypatch,
+            second,
+            docker=docker,
+            reason="held by the checkout",
+            owner_recorded=False,
+            capsys=capsys,
+        )
+
+    def test_changed_database_with_a_present_volume_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_cli.utils._compose_start_lock import claim_namespace_owner
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner("test87", project, database=_db_evidence()["database"])
+        docker = _EvidenceDocker(
+            psql_probe=(
+                "test87\tpostgres\t9999999999999999999\t16384\t"
+                "/var/lib/postgresql/18/docker\n"
+            )
+        )
+
+        self._run_refused(monkeypatch, project, docker=docker)
+
+    def test_command_data_directory_override_refuses_before_startup(
+        self, tmp_path, monkeypatch
+    ):
+        from dataclasses import replace
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        docker = _EvidenceDocker(container_working_dir=project)
+        identity = _db_identity()
+        model = json.loads(identity.config_json)
+        model["services"]["db"]["command"] = [
+            "postgres",
+            "--data-directory=/var/lib/postgresql/18/other",
+        ]
+        identity = replace(identity, config_json=json.dumps(model))
+
+        self._run_refused(monkeypatch, project, docker=docker, identity=identity)
 
 
 class TestVerifiedChildHandoff:
@@ -2857,7 +4579,7 @@ def test_shadow_bind_at_data_directory_is_refused(monkeypatch):
             {
                 "Type": "bind",
                 "Name": "",
-                "Destination": "/var/lib/postgresql/data",
+                "Destination": "/var/lib/postgresql/18/docker",
             },
         ]
     )
