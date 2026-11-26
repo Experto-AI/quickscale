@@ -28,6 +28,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Client extension registration is idempotent.** The optional example uses a stable signal receiver identity so repeated registration handles a user creation once.
   - **Generated dependency floors include the release patch.** Fresh `pyproject.toml` files require `quickscale-core` and `quickscale-ui` at the generator's full release version or a later patch in the same minor series.
   - **Developer wheel stations share one release preparation.** The E2E wheel build, the global install and the installed-wheel provisioner stage dependency and README metadata through `scripts/prepare_publish.py`, and the E2E trigger paths derive from the wheel-build inputs so a manifest, helper or package README change runs the E2E lane.
+  - **Secret scanning cleans up its download.** `make check-secret-scanning` removes its temporary Gitleaks archive and executable after the scans finish or if acquisition or scanning fails, without touching existing binaries.
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Site migration intake records ownership.** The beta-site migration playbook records local
