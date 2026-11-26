@@ -8575,8 +8575,9 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "apply recovery state persistence",
-            "managed module wiring generation failed and QuickScale "
-            "could not save .quickscale/apply-recovery.yml for rerun recovery.",
+            "managed module wiring generation failed: unable to render managed "
+            "settings, URL, and integration files QuickScale could not save "
+            ".quickscale/apply-recovery.yml for rerun recovery.",
         )
         assert lines == expected, "Byte-identical output mismatch for sentinel literal"
         assert captured.err == ""
@@ -9589,7 +9590,10 @@ class TestApplyFailureSummaryParity:
         expected = _expected_failure_summary_lines(
             "docker startup",
             "Docker auto-start failed. Run 'quickscale logs' to "
-            "inspect the failing service.",
+            "inspect the failing service. Confirm earlier Docker operations "
+            "in this Compose namespace have settled and follow the Docker "
+            "workflow guide's pending-operation procedure before any manual "
+            "change.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: docker startup"
@@ -9742,8 +9746,11 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "database migrations",
-            "Migrations failed or Compose evidence changed. Reconcile prior effects "
-            "first. --discard-recovery starts a fresh apply; it undoes nothing.",
+            "Migrations failed or Compose evidence changed. Confirm earlier "
+            "Docker operations in this Compose namespace have settled and "
+            "follow the Docker workflow guide's pending-operation procedure "
+            "before any manual change. Reconcile prior effects first. "
+            "--discard-recovery starts a fresh apply; it undoes nothing.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: database migrations"

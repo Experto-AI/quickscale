@@ -22,6 +22,8 @@ from contextlib import ExitStack, contextmanager
 import subprocess
 from typing import Any
 
+import click
+
 
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_cli.commands._steps_recovery import (
@@ -32,6 +34,7 @@ from quickscale_cli.commands._steps_recovery import (
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 from quickscale_cli.utils._compose_identity import (
     DOCKER_RECOVERY_GUIDANCE,
+    PENDING_OPERATION_GUIDANCE,
 )
 
 import quickscale_core.apply as _apply
@@ -217,23 +220,30 @@ def _start_and_record(
     if mark_startup_attempted is not None:
         mark_startup_attempted(preflight.identity.project_name)
     with _protect_docker_effect(preflight.identity.project_name):
-        if not _runtime._start_docker(
-            ctx.output_path,
-            ctx.qs_config.docker.build,
-            verbose_docker,
-            compose_fingerprint=preflight.fingerprint,
-            compose_environment=preflight.environment,
-            docker_evidence=saved_evidence,
-            skip_migrations=True,
-            first_start=first_start,
-        ):
-            _finalize._abort_after_post_embed_failure(
-                ctx,
-                checkpoint_tree_id=checkpoint_tree_id,
-                failed_step=_FAILED_STEP["docker startup"],
-                reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
-            )
-            raise RuntimeError("Docker startup refusal returned unexpectedly")
+        try:
+            if not _runtime._start_docker(
+                ctx.output_path,
+                ctx.qs_config.docker.build,
+                verbose_docker,
+                compose_fingerprint=preflight.fingerprint,
+                compose_environment=preflight.environment,
+                docker_evidence=saved_evidence,
+                skip_migrations=True,
+                first_start=first_start,
+            ):
+                _finalize._abort_after_post_embed_failure(
+                    ctx,
+                    checkpoint_tree_id=checkpoint_tree_id,
+                    failed_step=_FAILED_STEP["docker startup"],
+                    reason=(
+                        "Docker auto-start failed. Run 'quickscale logs' to inspect "
+                        f"the failing service. {PENDING_OPERATION_GUIDANCE}"
+                    ),
+                )
+                raise RuntimeError("Docker startup refusal returned unexpectedly")
+        except KeyboardInterrupt:
+            click.echo(f"\n{PENDING_OPERATION_GUIDANCE}", err=True)
+            raise
     evidence = _docker_evidence.build_evidence(
         preflight.identity,
         environment=preflight.environment,
@@ -309,19 +319,26 @@ def _run_migrations(
         )
         raise RuntimeError("Migration refusal returned unexpectedly")
     with _protect_docker_effect(evidence["compose"]["project"]):
-        if not _runtime._run_migrations_in_docker(
-            ctx.output_path,
-            compose_fingerprint=check.identity.config_digest,
-            compose_environment=environment,
-            docker_evidence=evidence,
-        ):
-            raise _StartupRefusal("Migrations failed or Compose evidence changed")
-        _run_superuser_step(
-            ctx,
-            identity=check.identity,
-            environment=environment,
-            checkpoint_tree_id=checkpoint_tree_id,
-        )
+        try:
+            if not _runtime._run_migrations_in_docker(
+                ctx.output_path,
+                compose_fingerprint=check.identity.config_digest,
+                compose_environment=environment,
+                docker_evidence=evidence,
+            ):
+                raise _StartupRefusal(
+                    "Migrations failed or Compose evidence changed. "
+                    + PENDING_OPERATION_GUIDANCE.removesuffix(".")
+                )
+            _run_superuser_step(
+                ctx,
+                identity=check.identity,
+                environment=environment,
+                checkpoint_tree_id=checkpoint_tree_id,
+            )
+        except KeyboardInterrupt:
+            click.echo(f"\n{PENDING_OPERATION_GUIDANCE}", err=True)
+            raise
 
 
 def _run_superuser_step(
@@ -341,6 +358,19 @@ def _run_superuser_step(
             identity=identity,
             project_path=ctx.output_path,
             environment=environment,
+            apply_owned=True,
+        )
+    except _development_up.SuperuserStatusUnverified as error:
+        _finalize._abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step=_FAILED_STEP["database migrations"],
+            reason=(
+                "Database migrations completed, but the superuser status probe "
+                f"could not prove its outcome ({error}). "
+                f"{PENDING_OPERATION_GUIDANCE} Re-run the original apply after "
+                "settlement; do not create the superuser manually first."
+            ),
         )
     except subprocess.CalledProcessError as error:
         _finalize._abort_after_post_embed_failure(
@@ -349,9 +379,9 @@ def _run_superuser_step(
             failed_step=_FAILED_STEP["database migrations"],
             reason=(
                 "Database migrations completed, but Django superuser creation "
-                f"failed (exit code {error.returncode}). Run "
-                "'quickscale manage createsuperuser' after fixing the reported "
-                "error."
+                f"failed (exit code {error.returncode}). "
+                f"{PENDING_OPERATION_GUIDANCE} Then fix the reported error and "
+                "run 'quickscale manage createsuperuser'."
             ),
         )
 

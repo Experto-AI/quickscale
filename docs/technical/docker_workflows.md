@@ -78,16 +78,9 @@ one another during startup and Docker migrations, including migration-only
 retries. The guard does not cover other home directories, standalone commands,
 or direct Docker clients.
 
-<a id="settle-an-interrupted-docker-apply"></a>
-
-If startup or migration did not report success, another apply refuses with the
-path to the pending-operation record. A dead apply process does not prove its
-child commands or their Docker/DB operations ended. Keep the record until an
-operator has excluded new attempts and confirmed the earlier build, startup or
-database operations are no longer in flight. Only then remove the indicated
-`.pending` file (never the `.lock` file) and retry with the original recovery
-evidence. Clearing the record proves neither ownership nor rollback; apply still
-checks the live target. Do not clear the QuickScale lock directory as cache cleanup.
+If startup or migration did not report success, settle the interrupted apply
+before any other Docker command — see
+[Settling an interrupted apply](#settle-an-interrupted-docker-apply).
 
 ### When Services DO NOT Auto-Start
 
@@ -272,6 +265,10 @@ quickscale up    # Manual start required
 
 ### Scenario 6: Debugging with Rebuild
 
+If an apply was interrupted, settle the pending operation first — see
+[Settling an interrupted apply](#settle-an-interrupted-docker-apply). The
+commands below are standalone and do not check the recovery ledger.
+
 ```bash
 # Something not working? Rebuild everything:
 quickscale down
@@ -287,6 +284,25 @@ quickscale manage createsuperuser
 ---
 
 ## Troubleshooting
+
+### Settling an interrupted apply
+
+<a id="settle-an-interrupted-docker-apply"></a>
+
+If startup or migration did not report success, another apply refuses with the
+path to the pending-operation record. A dead apply process does not prove its
+child commands or their Docker/DB operations ended. Keep the record until an
+operator has excluded new attempts and confirmed the earlier build, startup or
+database operations are no longer in flight. Only then remove the indicated
+`.pending` file (never the `.lock` file) and retry with the original recovery
+evidence. Clearing the record proves neither ownership nor rollback; apply still
+checks the live target. Do not clear the QuickScale lock directory as cache cleanup.
+
+A verified apply retry re-runs the original `quickscale apply` invocation and
+re-proves the recorded Compose model, daemon, volume identities and database
+connection before it migrates. A standalone command does not read or verify
+that evidence; wait until the pending record is settled before running
+`quickscale manage`, `quickscale up`, or any direct Docker mutation.
 
 ### "Port 8000 already in use"
 
@@ -414,6 +430,11 @@ quickscale up
 
 **Cause**: Docker image built before module was embedded.
 
+If an apply was interrupted, settle it first — see
+[Settling an interrupted apply](#settle-an-interrupted-docker-apply). The rebuild
+below is standalone and does not check the recovery ledger; an apply retry
+re-proves its saved target instead.
+
 **Solution:**
 ```bash
 # Rebuild images with new module
@@ -425,9 +446,19 @@ quickscale up --build
 
 ### "Migrations not applying"
 
-**Cause**: Database out of sync, or migrations run before module embed.
+**Cause**: An apply-owned migration stopped before its checkpoint, or a
+standalone database is out of sync.
 
-**Solution:**
+**Apply-owned retry**: Re-run the original `quickscale apply` invocation. The
+retry re-proves the persisted Compose, daemon, volume and database evidence
+under the pending-operation admission before it re-runs the idempotent
+migration. Do not run the standalone commands below while a pending-operation
+record exists.
+
+**Standalone troubleshooting**: After the
+[pending-operation procedure](#settle-an-interrupted-docker-apply) confirms no
+apply operation is in flight:
+
 ```bash
 # Re-run migrations inside container
 quickscale manage migrate

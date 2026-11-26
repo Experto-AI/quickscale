@@ -429,9 +429,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
-  - **Docker apply refuses saved checkpoints.** `quickscale apply` with Docker enabled stops before
-    Docker startup or migrations when resuming from a saved checkpoint, and asks the operator to
-    reconcile prior effects before starting a fresh apply with `--discard-recovery`.
+  - **Docker apply verifies a saved checkpoint before it resumes.** `quickscale apply` with Docker
+    enabled re-proves the recorded Compose model, daemon, volume identities and database before a
+    saved checkpoint reaches startup or migration; a matching target resumes only after any pending
+    operation has settled, while legacy or unproved target evidence refuses. A failed startup,
+    migration, or superuser step names the pending-operation settlement procedure before any manual
+    Docker command.
   - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
     selected configuration file beside its destination and publish it with one replacement, so a
     failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens
@@ -517,9 +520,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Admin bulk deletes clear social caches.** Deleting social links or embeds from the Django
     admin clears the affected organization's public cache keys on commit, so the public payload
     never serves deleted entries.
-  - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
-    port already published by this project's own Compose backend and let Compose restart or
-    recreate it; a port held by an unrelated process still fails with the conflict guidance.
+  - **A running stack is reconciled, not refused.** `quickscale up` accepts a port already published
+    by this project's own Compose backend and lets Compose restart or recreate it; `quickscale
+    apply` reconciles a matching saved target but refuses an occupied target without saved evidence.
+    A port held by an unrelated process still fails with the conflict guidance.
   - **Compose teardown and container lookup prove their target.** `quickscale down` resolves the
     effective Compose model once, stops only that model's declared services, removes its managed networks and
     fails closed instead of running a name-only teardown when the model cannot

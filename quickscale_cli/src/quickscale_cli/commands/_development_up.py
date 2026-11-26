@@ -39,6 +39,10 @@ def _run_migrations_after_up(identity: ComposeIdentity | None = None) -> None:
 _SUPERUSER_SENTINEL = "QS_SUPERUSER="
 
 
+class SuperuserStatusUnverified(RuntimeError):
+    """The superuser status probe could not prove whether one exists."""
+
+
 def _superuser_exists_in_backend(container_name: str) -> bool | None:
     """Check whether a Django superuser already exists.
 
@@ -84,18 +88,47 @@ def _superuser_exists_in_backend(container_name: str) -> bool | None:
     return None
 
 
+def _report_changed_dependencies(*, apply_owned: bool) -> None:
+    """Warn that the selected build may be stale.
+
+    An apply-owned startup is inside the pending-operation boundary, so it
+    offers no standalone rebuild command; the apply reports a startup failure
+    with the settlement procedure instead.
+    """
+    click.secho(
+        "⚠️  Warning: Dependencies may have changed since last Docker build",
+        fg="yellow",
+        bold=True,
+    )
+    if apply_owned:
+        click.echo(
+            "   This apply owns the startup; if it fails, settle the pending "
+            "operation before any manual rebuild."
+        )
+        return
+    click.echo(
+        "   This can happen after embedding modules or updating dependencies.\n"
+        "   If you encounter import errors, rebuild the image:\n"
+    )
+    click.secho("   quickscale down && quickscale up --build\n", fg="cyan")
+
+
 def _handle_superuser_after_up(
     config: QuickScaleConfig | None,
     identity: ComposeIdentity | None = None,
     *,
     project_path: Path | None = None,
     environment: Mapping[str, str] | None = None,
+    apply_owned: bool = False,
 ) -> None:
     """Create superuser if configured and one does not already exist.
 
     The apply parent passes its verified project path and Compose environment
     so an out-of-project invocation still addresses the container that the
-    migration child used.
+    migration child used.  *apply_owned* raises
+    :class:`SuperuserStatusUnverified` instead of advising a manual command
+    when the status probe has no proven outcome, so apply can preserve its
+    pending-operation record and stop before a second Docker exec.
     """
     if config is None or config.docker is None:
         return
@@ -110,6 +143,8 @@ def _handle_superuser_after_up(
             environment=environment,
         )
     except ProjectContainerNotFoundError as error:
+        if apply_owned:
+            raise SuperuserStatusUnverified(str(error)) from error
         click.secho(f"⚠️  {error}", fg="yellow")
         click.echo("   Run: quickscale manage createsuperuser")
         return
@@ -121,6 +156,10 @@ def _handle_superuser_after_up(
         return
 
     if superuser_exists is None:
+        if apply_owned:
+            raise SuperuserStatusUnverified(
+                "the Docker status probe did not report an outcome"
+            )
         click.secho("⚠️  Could not verify superuser status.", fg="yellow")
         if not interactive_session:
             click.echo("   Run: quickscale manage createsuperuser")

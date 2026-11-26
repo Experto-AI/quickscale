@@ -294,6 +294,14 @@ class RecoveryLedger:
             Absent in pre-SA347 ledgers; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
+        docker_evidence: Optional versioned evidence identifying the live
+            Docker target: the effective Compose identity, the Docker daemon,
+            the exact Compose volume labels and, once migrations are reached,
+            the PostgreSQL cluster/database identity.  A Docker-enabled resume
+            verifies this evidence against the live target before it attaches
+            volumes or runs migrations; legacy `{fingerprint, environment}`
+            records are readable but never authorize a retry.
+            **Kept as the fifth positional argument.**
         first_provision: Whether this apply is still provisioning the project
             for the first time.  A fresh bind records ``True`` when no
             authoritative state existed; the flag stays durable across
@@ -302,30 +310,25 @@ class RecoveryLedger:
             the post-embed snapshot has already written ``state.yml``.
             ``None`` means an older ledger predates the marker; a plain
             Docker retry from such a ledger is refused rather than guessed.
-        docker_evidence: Optional versioned evidence identifying the live
-            Docker target: the effective Compose identity, the Docker daemon,
-            the exact Compose volume labels and, once migrations are reached,
-            the PostgreSQL cluster/database identity.  A Docker-enabled resume
-            verifies this evidence against the live target before it attaches
-            volumes or runs migrations; legacy `{fingerprint, environment}`
-            records are readable but never authorize a retry.
+        docker_startup_attempted: Whether startup was dispatched before its
+            target evidence was recorded; an unproven attempt refuses a retry.
         docker_namespace: Compose project of the Docker attempt this ledger
             last recorded.  It binds the attempt to the namespace whose
             settlement marker must clear before a retry can rewrite the
             checkout or replace this record, even when the retry resolves a
             different namespace from its own environment.  Absent in older
-            ledgers; those fall back to the evidence's Compose project, or to
-            the checkout's resolved identity when only the attempt marker
-            survives.
+            ledgers; current evidence supplies the project, and an attempt with
+            neither binding nor current evidence refuses retry and discard
+            rather than guessing from the retry's environment.
     """
 
     git_index_checkpoint: str
     resume_checkpoint: ResumeCheckpoint | None = field(default=None)
     step_progress: dict[str, StepProgress] | None = field(default=None)
     intent: ApplyIntentRecord | None = field(default=None)
+    docker_evidence: dict[str, Any] | None = field(default=None)
     first_provision: bool | None = field(default=None)
     docker_startup_attempted: bool = field(default=False)
-    docker_evidence: dict[str, Any] | None = field(default=None)
     docker_namespace: str | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:

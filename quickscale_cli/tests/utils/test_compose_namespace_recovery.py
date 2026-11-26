@@ -11,25 +11,45 @@ import sys
 import time
 from contextlib import ExitStack
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+import click
 import pytest
 from click.testing import CliRunner, Result
 
 from quickscale_cli.commands import (
     _development_identity,
     _development_up_errors,
+    _steps,
     _steps_docker,
     development_commands,
 )
+from quickscale_cli.commands._types import ApplyContext
+from quickscale_cli.utils import _compose_start_lock
 from quickscale_cli.utils._compose_start_lock import (
     NamespaceBusy,
     first_start_lock,
     record_docker_effect,
 )
 from quickscale_cli.utils.project_manager import ProjectContainerNotFoundError
-from quickscale_core.apply import APPLY_STEPS, LedgerManager
+from quickscale_core.apply import (
+    APPLY_STEPS,
+    LedgerManager,
+    RecoveryLedger,
+    ResumeCheckpoint,
+    build_apply_intent,
+)
 from quickscale_core.generator import ProjectGenerator
+from quickscale_core.schema.config_schema import (
+    DockerConfig,
+    ProjectConfig,
+    QuickScaleConfig,
+)
+from quickscale_core.schema.state_schema import (
+    ProjectState,
+    QuickScaleState,
+    StateManager,
+)
 
 
 def test_parent_exit_keeps_namespace_closed_to_another_checkout(tmp_path):
@@ -1148,3 +1168,521 @@ except click.Abort as error:
     assert rebound is not None
     assert rebound.docker_startup_attempted is False
     assert rebound.docker_namespace is None
+
+
+def test_positional_legacy_evidence_round_trips_but_refuses_retry(tmp_path):
+    """The historical evidence slot stays readable; Docker retry refuses it."""
+    from quickscale_cli.commands import _steps_recovery
+
+    project = tmp_path / "project"
+    project.mkdir()
+    legacy = {"fingerprint": "digest", "environment": {}}
+    LedgerManager(project).save(
+        RecoveryLedger(
+            "abc123",
+            ResumeCheckpoint(resume_step_id=APPLY_STEPS[13].step_id),
+            None,
+            None,
+            legacy,
+        )
+    )
+
+    loaded = LedgerManager(project).load()
+
+    assert loaded is not None
+    assert loaded.docker_evidence == legacy
+    assert loaded.first_provision is None
+    with pytest.raises(click.ClickException, match="cannot be proven"):
+        _steps_recovery._resume_first_unsatisfied_step(
+            SimpleNamespace(load_ledger=lambda: loaded), auto_docker=True
+        )
+
+
+def _ledger_evidence() -> dict:
+    """Return one current-format Docker evidence record for the seeded ledger."""
+    return {
+        "version": 2,
+        "captured_at": "2026-11-26T00:00:00+00:00",
+        "compose": {"project": "demo", "digest": "a" * 64},
+        "daemon": {"id": "daemon-id"},
+        "volumes": [
+            {
+                "key": "postgres_data",
+                "name": "demo_postgres_data",
+                "created_at": "2026-11-26T00:00:00Z",
+                "driver": "local",
+            }
+        ],
+        "database": {
+            "service": "db",
+            "container": "demo_db",
+            "backend_container": "demo_backend",
+            "backend_container_id": "backend-id",
+            "database": "demo",
+            "system_identifier": "7412345678901234567",
+            "database_oid": "16384",
+            "user": "postgres",
+            "storage_volume": "demo_postgres_data",
+            "storage_target": "/var/lib/postgresql",
+            "data_directory": "/var/lib/postgresql/data",
+        },
+        "environment": {},
+    }
+
+
+def _seed_pending_migration_ledger(project: Path) -> dict:
+    """Write the checkpoint and evidence a completed startup leaves for migration."""
+    evidence = _ledger_evidence()
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint="abc123",
+            resume_checkpoint=ResumeCheckpoint(resume_step_id=APPLY_STEPS[12].step_id),
+            docker_evidence=evidence,
+            docker_namespace="demo",
+        )
+    )
+    return evidence
+
+
+def _pending_migration_config() -> QuickScaleConfig:
+    return QuickScaleConfig(
+        version="1",
+        project=ProjectConfig(slug="demo", package="demo", theme="showcase_react"),
+        docker=DockerConfig(start=True, build=False, create_superuser=True),
+    )
+
+
+def _run_pending_migration(project: Path, *, checkpoint: Mock) -> None:
+    """Run the migration stage of a pending apply against a stubbed target."""
+    _steps_docker._run_migration_step(
+        SimpleNamespace(output_path=project, qs_config=_pending_migration_config()),
+        post_embed_state=None,
+        checkpoint_tree_id="abc123",
+        should_auto_start_docker=True,
+        docker_started=True,
+        should_run_local_migrations=False,
+        should_run=lambda _: True,
+        checkpoint_step=checkpoint,
+        saved_evidence={"compose": {"project": "demo"}, "database": {}},
+    )
+
+
+def _verify_any_target(monkeypatch) -> None:
+    monkeypatch.setattr(
+        _steps_docker._docker_evidence,
+        "verify_evidence",
+        Mock(
+            return_value=_steps_docker._docker_evidence.EvidenceCheck(
+                True,
+                identity=SimpleNamespace(config_digest="a" * 64),
+                environment={},
+            )
+        ),
+    )
+
+
+def _assert_pending_state(project: Path, evidence: dict) -> None:
+    """The pending marker and the retained recovery record both survive."""
+    persisted = LedgerManager(project).load()
+    assert persisted is not None
+    assert persisted.resume_checkpoint is not None
+    assert persisted.resume_checkpoint.resume_step_id == APPLY_STEPS[12].step_id
+    assert persisted.docker_evidence == evidence
+    assert persisted.docker_namespace == "demo"
+    marker = _compose_start_lock._namespace_path("demo").with_suffix(".pending")
+    assert marker.is_file()
+
+
+def _failed_migration_child(project: Path, original):
+    """Return the production wrapper with a child that exits without stderr."""
+
+    def _run(
+        path,
+        *,
+        compose_fingerprint=None,
+        compose_environment=None,
+        docker_evidence=None,
+    ):
+        with (
+            patch.object(
+                _steps_docker._runtime._docker_utils,
+                "resolve_compose_identity",
+                return_value=SimpleNamespace(config_digest=compose_fingerprint),
+            ),
+            patch.object(
+                _steps_docker._runtime._git_ops,
+                "_run_command",
+                return_value=(False, ""),
+            ),
+        ):
+            return original(
+                path,
+                compose_fingerprint=compose_fingerprint,
+                compose_environment=compose_environment,
+                docker_evidence=docker_evidence,
+            )
+
+    return _run
+
+
+def test_failed_superuser_exec_keeps_pending_marker_and_checkpoint(
+    tmp_path, monkeypatch, capsys
+):
+    """A failed post-migration exec exposes settlement before manual advice."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    monkeypatch.setattr(
+        _steps_docker._runtime, "_run_migrations_in_docker", Mock(return_value=True)
+    )
+    monkeypatch.setattr(
+        _steps_docker._development_up,
+        "_handle_superuser_after_up",
+        Mock(side_effect=subprocess.CalledProcessError(1, ["docker", "exec"])),
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(click.Abort):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    output = capsys.readouterr().out
+    assert "superuser creation failed" in output
+    assert "have settled" in output
+    assert "pending-operation procedure" in output
+    assert output.index("have settled") < output.index(
+        "quickscale manage createsuperuser"
+    )
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_unproven_superuser_probe_keeps_pending_marker_and_checkpoint(
+    tmp_path, monkeypatch, capsys
+):
+    """A Docker status probe without an outcome stops before a second exec."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    monkeypatch.setattr(
+        _steps_docker._runtime, "_run_migrations_in_docker", Mock(return_value=True)
+    )
+    monkeypatch.setattr(
+        _steps_docker._development_up,
+        "get_backend_container_name",
+        lambda **kwargs: "backend",
+    )
+    monkeypatch.setattr(
+        _steps_docker._development_up,
+        "_superuser_exists_in_backend",
+        lambda container: None,
+    )
+    monkeypatch.setattr(_steps_docker._development_up, "is_interactive", lambda: False)
+    checkpoint = Mock()
+
+    with pytest.raises(click.Abort):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    output = capsys.readouterr().out
+    assert "superuser status probe" in output
+    assert "pending-operation procedure" in output
+    assert "quickscale manage createsuperuser" not in output
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_unproven_superuser_lookup_keeps_pending_marker_and_checkpoint(
+    tmp_path, monkeypatch, capsys
+):
+    """A failed backend lookup during apply stops before manual advice."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    monkeypatch.setattr(
+        _steps_docker._runtime, "_run_migrations_in_docker", Mock(return_value=True)
+    )
+    monkeypatch.setattr(
+        _steps_docker._development_up,
+        "get_backend_container_name",
+        Mock(side_effect=ProjectContainerNotFoundError("backend container not found")),
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(click.Abort):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    output = capsys.readouterr().out
+    assert "superuser status probe" in output
+    assert "pending-operation procedure" in output
+    assert "quickscale manage createsuperuser" not in output
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_standalone_superuser_lookup_keeps_manual_advice(monkeypatch, capsys):
+    """A standalone up keeps the historical lookup advice."""
+    monkeypatch.setattr(
+        _steps_docker._development_up,
+        "get_backend_container_name",
+        Mock(side_effect=ProjectContainerNotFoundError("backend container not found")),
+    )
+
+    _steps_docker._development_up._handle_superuser_after_up(
+        _pending_migration_config()
+    )
+
+    captured = capsys.readouterr()
+    assert "quickscale manage createsuperuser" in captured.out
+    assert "pending-operation procedure" not in captured.out + captured.err
+
+
+def test_interrupted_migration_wait_keeps_pending_marker_and_checkpoint(
+    tmp_path, monkeypatch, capsys
+):
+    """An interrupted parent wait exposes settlement without advancing."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    monkeypatch.setattr(
+        _steps_docker._runtime,
+        "_run_migrations_in_docker",
+        Mock(side_effect=KeyboardInterrupt),
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(KeyboardInterrupt):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    error = capsys.readouterr().err
+    assert "have settled" in error
+    assert "pending-operation procedure" in error
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_failed_migration_child_without_stderr_keeps_pending_state(
+    tmp_path, monkeypatch, capsys
+):
+    """A child that exits without stderr still exposes the settlement procedure."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    original = _steps_docker._runtime._run_migrations_in_docker
+    monkeypatch.setattr(
+        _steps_docker._runtime,
+        "_run_migrations_in_docker",
+        _failed_migration_child(project, original),
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(click.Abort):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    output = capsys.readouterr().out
+    assert "Migrations failed or Compose evidence changed" in output
+    assert "have settled" in output
+    assert "pending-operation procedure" in output
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_interrupted_startup_wait_keeps_pending_marker(tmp_path, monkeypatch, capsys):
+    """An interrupt during the guarded startup exposes settlement."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    preflight = SimpleNamespace(
+        identity=SimpleNamespace(project_name="demo", config_digest="a" * 64),
+        fingerprint="a" * 64,
+        environment={},
+    )
+    monkeypatch.setattr(
+        _steps_docker, "_resolve_startup_identity", lambda ctx: preflight
+    )
+    monkeypatch.setattr(
+        _steps_docker._docker_evidence,
+        "first_start_volume_conflict",
+        lambda identity: None,
+    )
+    monkeypatch.setattr(
+        _steps_docker._runtime, "_start_docker", Mock(side_effect=KeyboardInterrupt)
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(KeyboardInterrupt):
+        _steps_docker._run_docker_startup_step(
+            SimpleNamespace(
+                output_path=project,
+                qs_config=SimpleNamespace(docker=SimpleNamespace(build=False)),
+            ),
+            post_embed_state=None,
+            checkpoint_tree_id="abc123",
+            should_auto_start_docker=True,
+            verbose_docker=False,
+            should_run=lambda _: True,
+            checkpoint_step=checkpoint,
+        )
+
+    assert "pending-operation procedure" in capsys.readouterr().err
+    checkpoint.assert_not_called()
+    marker = _compose_start_lock._namespace_path("demo").with_suffix(".pending")
+    assert marker.is_file()
+
+
+def test_apply_owned_startup_warning_omits_standalone_rebuild(monkeypatch, capsys):
+    """An apply-owned startup never prints a standalone rebuild command."""
+    monkeypatch.setenv(
+        _steps_docker._docker_evidence.SKIP_STARTUP_MIGRATIONS_ENV_VAR, "1"
+    )
+    monkeypatch.setattr(
+        development_commands, "_dependencies_changed_since_last_build", lambda: True
+    )
+
+    development_commands._warn_about_changed_dependencies(False)
+
+    output = capsys.readouterr().out
+    assert "Dependencies may have changed" in output
+    assert "settle the pending operation" in output
+    assert "quickscale down && quickscale up --build" not in output
+
+
+def test_standalone_startup_warning_keeps_rebuild(monkeypatch, capsys):
+    """A standalone up keeps its historical rebuild guidance."""
+    monkeypatch.delenv(
+        _steps_docker._docker_evidence.SKIP_STARTUP_MIGRATIONS_ENV_VAR,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        development_commands, "_dependencies_changed_since_last_build", lambda: True
+    )
+
+    development_commands._warn_about_changed_dependencies(False)
+
+    assert "quickscale down && quickscale up --build" in capsys.readouterr().out
+
+
+def test_failure_summary_keeps_guidance_when_recovery_save_fails(
+    tmp_path, monkeypatch, capsys
+):
+    """A failed recovery rewrite does not hide the settlement procedure."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = _seed_pending_migration_ledger(project)
+    _verify_any_target(monkeypatch)
+    original = _steps_docker._runtime._run_migrations_in_docker
+    monkeypatch.setattr(
+        _steps_docker._runtime,
+        "_run_migrations_in_docker",
+        _failed_migration_child(project, original),
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands._state._save_apply_recovery_state",
+        Mock(return_value=False),
+    )
+    checkpoint = Mock()
+
+    with pytest.raises(click.Abort):
+        _run_pending_migration(project, checkpoint=checkpoint)
+
+    output = capsys.readouterr().out
+    assert "Migrations failed or Compose evidence changed" in output
+    assert "pending-operation procedure" in output
+    assert "could not save" in output
+    checkpoint.assert_not_called()
+    _assert_pending_state(project, evidence)
+
+
+def test_failed_migration_abort_stops_the_apply_runner(tmp_path, monkeypatch):
+    """The production runner stops before deploy or finalization."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    project.mkdir()
+    config = QuickScaleConfig(
+        version="1",
+        project=ProjectConfig(slug="demo", package="demo", theme="showcase_react"),
+        docker=DockerConfig(start=True, build=False),
+    )
+    evidence = _ledger_evidence()
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+        modules={},
+    )
+    StateManager(project).save(state)
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint="abc123",
+            resume_checkpoint=ResumeCheckpoint(resume_step_id=APPLY_STEPS[12].step_id),
+            intent=build_apply_intent(config).to_record(),
+            docker_evidence=evidence,
+            docker_namespace="demo",
+        )
+    )
+    ctx = ApplyContext(
+        config_path=project / "quickscale.yml",
+        qs_config=config,
+        output_path=project,
+        state_manager=Mock(),
+        existing_state=state,
+        manifests={},
+        delta=SimpleNamespace(has_changes=True, modules_to_add=[]),
+        has_pending_post_embed_recovery=True,
+        had_existing_state=True,
+        discard_recovery=False,
+    )
+    final_phase = Mock()
+
+    with (
+        patch.object(_steps, "_embed_modules_for_apply"),
+        patch.object(
+            _steps, "_resume_post_embed_state", return_value=(state, "abc123")
+        ),
+        patch.object(_steps, "_run_managed_artifact_steps"),
+        patch.object(_steps, "_run_env_example_sync_steps"),
+        patch.object(_steps, "_run_module_dependency_steps"),
+        patch.object(_steps, "_run_dependency_setup_step"),
+        patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+        patch("quickscale_cli.commands._finalize._confirm_destructive_remote_phase"),
+        patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+        patch.object(_steps, "_run_final_apply_steps", final_phase),
+        patch.object(_steps_docker, "_resolve_startup_identity"),
+        patch.object(
+            _steps_docker._docker_evidence,
+            "verify_evidence",
+            Mock(
+                return_value=_steps_docker._docker_evidence.EvidenceCheck(
+                    True,
+                    identity=SimpleNamespace(config_digest="a" * 64),
+                    environment={},
+                )
+            ),
+        ),
+        patch.object(
+            _steps_docker._runtime,
+            "_run_migrations_in_docker",
+            _failed_migration_child(
+                project, _steps_docker._runtime._run_migrations_in_docker
+            ),
+        ),
+    ):
+        with pytest.raises(click.Abort):
+            _steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                has_pending_post_embed_recovery=True,
+            )
+
+    final_phase.assert_not_called()
+    _assert_pending_state(project, evidence)

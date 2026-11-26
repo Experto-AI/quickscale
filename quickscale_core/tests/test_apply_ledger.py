@@ -840,6 +840,27 @@ class TestDockerEvidenceSchema:
             LedgerManager(tmp_path).load()
 
 
+class TestDockerEvidencePositionalCompatibility:
+    """The historical docker_evidence slot stays loadable for positional callers."""
+
+    def test_legacy_evidence_keeps_the_historical_positional_slot(
+        self, tmp_path: Path
+    ) -> None:
+        """The fifth positional argument still binds docker_evidence."""
+        legacy = {"fingerprint": "digest", "environment": {}}
+        manager = LedgerManager(tmp_path)
+        manager.save(RecoveryLedger(_GIT_INDEX_CHECKPOINT, None, None, None, legacy))
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.docker_evidence == legacy
+        assert loaded.first_provision is None
+        assert loaded.docker_startup_attempted is False
+        assert loaded.docker_namespace is None
+        assert loaded.to_dict()["docker_evidence"] == legacy
+
+
 class TestDockerStartupAttemptMarker:
     """The pre-start marker round-trips and stays absent when false."""
 

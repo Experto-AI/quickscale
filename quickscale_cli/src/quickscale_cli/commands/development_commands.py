@@ -62,6 +62,7 @@ from quickscale_cli.commands._development_identity import (
 from quickscale_cli.commands._development_up import (
     _SUPERUSER_SENTINEL as _SUPERUSER_SENTINEL,
     _handle_superuser_after_up as _handle_superuser_after_up,
+    _report_changed_dependencies as _report_changed_dependencies,
     _run_docker_exec_command as _run_docker_exec_command,
     _run_migrations_after_up as _run_migrations_after_up,
     _superuser_exists_in_backend as _superuser_exists_in_backend,
@@ -209,16 +210,9 @@ def _load_up_config(build: bool) -> tuple[QuickScaleConfig | None, bool]:
 def _warn_about_changed_dependencies(should_build: bool) -> None:
     """Warn when dependencies changed and the selected mode will not rebuild."""
     if not should_build and _dependencies_changed_since_last_build():
-        click.secho(
-            "⚠️  Warning: Dependencies may have changed since last Docker build",
-            fg="yellow",
-            bold=True,
+        _report_changed_dependencies(
+            apply_owned=_docker_evidence.startup_migrations_skipped()
         )
-        click.echo(
-            "   This can happen after embedding modules or updating dependencies.\n"
-            "   If you encounter import errors, rebuild the image:\n"
-        )
-        click.secho("   quickscale down && quickscale up --build\n", fg="cyan")
 
 
 def _run_up_services(
