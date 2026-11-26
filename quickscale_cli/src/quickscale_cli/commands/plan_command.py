@@ -110,8 +110,9 @@ def plan(
     """
     Create or update a project configuration via the interactive wizard.
 
-    Creates a quickscale.yml file with your project configuration.
-    Run 'quickscale apply' afterwards to generate or update the project.
+    Follow the printed apply command to generate or update the project.
+    Bare 'quickscale apply' uses quickscale.yml in the current directory;
+    pass the saved path explicitly for a custom output file.
     Pass --yes/--non-interactive to accept every prompt's declared default
     without asking.
 

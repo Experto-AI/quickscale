@@ -235,7 +235,8 @@ def _handle_reconfigure(
 
     # Next steps
     click.echo("\n📋 Next steps:")
-    click.echo("  quickscale apply     # Apply configuration changes")
+    command = _plan_shared._format_apply_command(config_path)
+    click.echo(f"  {command}     # Apply configuration changes")
 
 
 def _handle_existing_project_mode(

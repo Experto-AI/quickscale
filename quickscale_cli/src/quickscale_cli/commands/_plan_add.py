@@ -295,7 +295,8 @@ def _preview_and_save_added_config(
     click.secho(f"\n✅ Configuration updated: {config_path}", fg="green", bold=True)
 
     click.echo("\n📋 Next steps:")
-    click.echo("  quickscale apply     # Apply configuration to add modules")
+    command = _plan_shared._format_apply_command(config_path)
+    click.echo(f"  {command}     # Apply configuration to add modules")
 
 
 def _handle_add_modules(
