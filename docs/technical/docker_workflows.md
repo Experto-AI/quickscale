@@ -73,8 +73,21 @@ Controls whether to rebuild Docker images during auto-start.
 
 These options request startup; they do not authorize an occupied target. Apply
 without saved target evidence requires a vacant namespace and vacant named
-volumes. Inspection and startup are serialized across checkouts sharing the
-same home directory while the apply parent lives.
+volumes. Applies sharing a home directory and a Compose project name exclude
+one another during startup and Docker migrations, including migration-only
+retries. The guard does not cover other home directories, standalone commands,
+or direct Docker clients.
+
+<a id="settle-an-interrupted-docker-apply"></a>
+
+If startup or migration did not report success, another apply refuses with the
+path to the pending-operation record. A dead apply process does not prove its
+child commands or their Docker/DB operations ended. Keep the record until an
+operator has excluded new attempts and confirmed the earlier build, startup or
+database operations are no longer in flight. Only then remove the indicated
+`.pending` file (never the `.lock` file) and retry with the original recovery
+evidence. Clearing the record proves neither ownership nor rollback; apply still
+checks the live target. Do not clear the QuickScale lock directory as cache cleanup.
 
 ### When Services DO NOT Auto-Start
 
@@ -282,6 +295,11 @@ already runs is not a port conflict for standalone `quickscale up`, which lets D
 reconcile it by restarting or recreating the container without a manual stop.
 
 **Solution:**
+Before stopping, starting, or otherwise changing either Compose project, follow
+the [pending-operation procedure](#settle-an-interrupted-docker-apply) for any
+interrupted apply, including one in the namespace that holds the port. Do not
+run manual Docker mutations until its prior effects have settled.
+
 ```bash
 # Check what's using port 8000
 lsof -i :8000
@@ -290,9 +308,10 @@ lsof -i :8000
 # Otherwise stop the process, or set a different PORT in .env.
 ```
 
-Retry standalone `quickscale up` after fixing the conflict. For a Docker-enabled
-`quickscale apply` that left a checkpoint, follow the
-[Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven).
+Retry standalone `quickscale up` after fixing the conflict only when no earlier
+apply operation is still in flight. For a Docker-enabled `quickscale apply` that
+left a checkpoint, confirm quiescence before any manual Docker mutation and
+follow the [Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven).
 
 ### "Compose inputs changed after the volume check"
 
@@ -339,7 +358,10 @@ checks the recorded Compose model, daemon, volumes and PostgreSQL connection
 before migration. The pre-start storage check covers the stock mount layout;
 custom PostgreSQL data-directory overrides are not proved by the mount check.
 
-When the recorded target is stopped, start the existing stopped containers
+Before manually changing Docker state, follow the
+[pending-operation procedure](#settle-an-interrupted-docker-apply) and confirm
+that no earlier operation is in flight. When the recorded target is stopped,
+start the existing stopped containers
 without recreating them (for example `docker compose start` in the generated
 project) and re-run apply; the retry verifies them before it migrates and
 performs no attachment of its own. Inspect the named Compose project, volumes and database,

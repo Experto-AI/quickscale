@@ -18,17 +18,58 @@ from pathlib import Path
 from collections.abc import Iterator
 
 
-@contextmanager
-def first_start_lock(project_name: str) -> Iterator[None]:
-    """Hold an exclusive cross-checkout lock for one Compose project name."""
+def _namespace_path(project_name: str) -> Path:
     digest = hashlib.sha256(project_name.encode("utf-8")).hexdigest()[:16]
     base = Path.home() / ".cache" / "quickscale" / "locks"
     base.mkdir(parents=True, exist_ok=True)
-    path = base / f"quickscale-compose-{digest}.lock"
+    return base / f"quickscale-compose-{digest}.lock"
+
+
+class NamespaceBusy(OSError):
+    """Another apply holds the namespace or its Docker outcome is uncertain."""
+
+
+@contextmanager
+def first_start_lock(project_name: str, *, blocking: bool = True) -> Iterator[None]:
+    """Serialize apply operations under the same local namespace."""
+    path = _namespace_path(project_name)
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        try:
+            flags = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
+            fcntl.flock(descriptor, flags)
+        except BlockingIOError as error:
+            raise NamespaceBusy("Another apply holds the Compose namespace") from error
+        marker = path.with_suffix(".pending")
+        try:
+            marker.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise NamespaceBusy(
+                f"An earlier apply may still be changing Docker. Keep {marker} "
+                "until an operator confirms the earlier Docker operations have stopped"
+            )
         yield
     finally:
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
+
+
+@contextmanager
+def record_docker_effect(project_name: str) -> Iterator[None]:
+    """Under the namespace lock, leave evidence if a Docker effect is uncertain.
+
+    A dead client is not proof that its daemon request has finished. Clear
+    only on normal return, once the caller has observed successful completion.
+    """
+    marker = _namespace_path(project_name).with_suffix(".pending")
+    descriptor = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+    directory = os.open(marker.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+        yield
+        marker.unlink()
+        os.fsync(directory)
+    finally:
+        os.close(directory)

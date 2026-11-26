@@ -13,6 +13,7 @@ from pathlib import Path
 
 import click
 
+from quickscale_cli.commands._development_up_errors import _show_port_recovery_guidance
 from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
     validate_theme_preflight,
@@ -70,18 +71,7 @@ def _prove_compose_identity(
 def _show_port_conflict_error(port: int | str) -> None:
     """Display user-friendly error message for port conflicts."""
     click.secho(f"❌ Error: Port {port} is already in use", fg="red", err=True)
-    click.echo(
-        f"\n💡 To resolve this issue, try one of the following:\n"
-        f"   1. If you just ran 'quickscale down': Wait 5-10 seconds for docker-proxy to release the port\n"
-        f"   2. Stop and cleanup: quickscale down && sleep 5 && quickscale up\n"
-        f"   3. Check for other containers: docker ps -a | grep {port}\n"
-        f"   4. Find and kill the process using the port:\n"
-        f"      • Check what's using it: sudo netstat -tulpn | grep :{port}\n"
-        f"      • If it's docker-proxy: wait a few seconds and try again\n"
-        f"      • If it's another process: sudo lsof -ti:{port} | xargs kill -9\n"
-        f"   5. Change the port in .env file: PORT=8001",
-        err=True,
-    )
+    _show_port_recovery_guidance(port)
 
 
 def _show_compose_v2_required_error() -> None:

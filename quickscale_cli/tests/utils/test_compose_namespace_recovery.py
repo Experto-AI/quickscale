@@ -1,0 +1,512 @@
+"""Process-level controls for the same-home Compose admission guard."""
+
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from click.testing import CliRunner
+
+from quickscale_cli.commands import (
+    _development_identity,
+    _development_up_errors,
+    _steps_docker,
+    development_commands,
+)
+from quickscale_cli.utils._compose_start_lock import (
+    NamespaceBusy,
+    first_start_lock,
+    record_docker_effect,
+)
+from quickscale_core.apply import APPLY_STEPS, LedgerManager
+from quickscale_core.generator import ProjectGenerator
+
+
+def test_parent_exit_keeps_namespace_closed_to_another_checkout(tmp_path):
+    """A contender refuses even after the owning process loses its flock."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    env = {**os.environ, "HOME": str(tmp_path)}
+    effect = (
+        "import sys; print('ready', flush=True); "
+        "sys.stdin.readline(); print('settled', flush=True)"
+    )
+    owner = f"""
+import subprocess, sys
+from quickscale_cli.utils._compose_start_lock import first_start_lock, record_docker_effect
+with first_start_lock('shared'):
+    with record_docker_effect('shared'):
+        subprocess.run([sys.executable, '-c', {effect!r}], check=True)
+"""
+    contender = """
+from quickscale_cli.utils._compose_start_lock import NamespaceBusy, first_start_lock
+try:
+    with first_start_lock('shared', blocking=False):
+        print('admitted')
+except NamespaceBusy as error:
+    print(error)
+    raise SystemExit(3)
+"""
+
+    def contend() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", contender],
+            cwd=second,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+
+    with subprocess.Popen(  # noqa: S603 - fixed test command
+        [sys.executable, "-c", owner],
+        cwd=first,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as parent:
+        assert parent.stdout is not None and parent.stdin is not None
+        try:
+            assert select.select([parent.stdout], [], [], 10)[0]
+            assert parent.stdout.readline().strip() == "ready"
+            parent.kill()
+            parent.wait(timeout=10)
+            denied = contend()
+            assert denied.returncode == 3
+            assert "earlier apply may still be changing Docker" in denied.stdout
+            parent.stdin.write("release\n")
+            parent.stdin.flush()
+            assert select.select([parent.stdout], [], [], 10)[0]
+            assert parent.stdout.readline().strip() == "settled"
+        finally:
+            parent.stdin.close()
+            if parent.poll() is None:
+                parent.kill()
+    # Only an operator who has confirmed the effect finished clears the marker.
+    assert contend().returncode == 3
+    (marker,) = (tmp_path / ".cache/quickscale/locks").glob("*.pending")
+    marker.unlink()
+    admitted = contend()
+    assert (admitted.returncode, admitted.stdout.strip()) == (0, "admitted")
+
+
+def test_successful_effect_releases_namespace(tmp_path: Path, monkeypatch):
+    """Normal completion permits another apply without operator intervention."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with first_start_lock("shared"):
+        with record_docker_effect("shared"), pytest.raises(NamespaceBusy):
+            with first_start_lock("shared", blocking=False):
+                pytest.fail("Contender acquired the incumbent namespace")
+    with first_start_lock("shared", blocking=False):
+        assert not tuple(tmp_path.rglob("*.pending"))
+
+
+def test_port_conflict_guidance_preserves_both_namespaces(capsys):
+    """Preflight and Compose failure both offer inspection, not mutation."""
+    _development_identity._show_port_conflict_error(8000)
+    preflight = capsys.readouterr().err
+    _development_up_errors._handle_up_error(
+        subprocess.CalledProcessError(
+            1,
+            ["docker", "compose", "up"],
+            stderr="Bind for 0.0.0.0:8000 failed: port is already allocated",
+        )
+    )
+    assert capsys.readouterr().err == preflight
+    assert "check for an interrupted apply in both namespaces" in preflight
+    assert "Docker operations have settled" in preflight
+    assert not any(command in preflight for command in ("kill", "down", "fuser"))
+
+
+def test_apply_migration_child_failure_does_not_recommend_startup(monkeypatch):
+    """An unsuccessful Docker exec can leave work in flight after child exit."""
+    monkeypatch.setattr(
+        development_commands, "_validate_project_and_docker", lambda: True
+    )
+    monkeypatch.setattr(
+        development_commands, "_manage_backend_container", lambda: "backend"
+    )
+    monkeypatch.setattr(
+        development_commands,
+        "_run_docker_exec_command",
+        Mock(
+            side_effect=subprocess.CalledProcessError(1, ["docker", "exec"]),
+        ),
+    )
+    result = CliRunner().invoke(
+        development_commands.manage,
+        ["migrate"],
+        env={_steps_docker._docker_evidence.DOCKER_EVIDENCE_ENV_VAR: "{}"},
+    )
+    assert result.exit_code == 1
+    assert (
+        "have settled" in result.stderr
+        and "pending-operation procedure" in result.stderr
+    )
+    assert "quickscale up" not in result.stderr
+
+
+def test_migration_only_retry_refuses_pending_effect_before_verification(
+    tmp_path, monkeypatch
+):
+    """A saved migration step participates in the same namespace admission."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        _steps_docker._docker_evidence, "is_current_evidence", Mock(return_value=True)
+    )
+    verify = Mock()
+    monkeypatch.setattr(_steps_docker._docker_evidence, "verify_evidence", verify)
+    abort = Mock(side_effect=InterruptedError)
+    monkeypatch.setattr(
+        _steps_docker._finalize, "_abort_after_post_embed_failure", abort
+    )
+    with first_start_lock("shared"), pytest.raises(InterruptedError):
+        with record_docker_effect("shared"):
+            raise InterruptedError
+    checkpoint = Mock()
+    with pytest.raises(InterruptedError):
+        _steps_docker._run_migration_step(
+            SimpleNamespace(output_path=tmp_path),
+            post_embed_state=None,
+            checkpoint_tree_id=None,
+            should_auto_start_docker=True,
+            docker_started=None,
+            should_run_local_migrations=False,
+            should_run=lambda step: step == 13,
+            checkpoint_step=checkpoint,
+            saved_evidence={"compose": {"project": "shared"}, "database": {}},
+        )
+    verify.assert_not_called()
+    checkpoint.assert_not_called()
+    assert ".pending" in abort.call_args.kwargs["reason"]
+
+
+def test_interrupted_startup_reports_marker_without_authorizing_attachment(
+    tmp_path, monkeypatch
+):
+    """A plain retry reports the shared refusal before the checkout's own refusal."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        _steps_docker,
+        "_resolve_startup_identity",
+        lambda ctx: SimpleNamespace(identity=SimpleNamespace(project_name="shared")),
+    )
+    with first_start_lock("shared"), pytest.raises(InterruptedError):
+        with record_docker_effect("shared"):
+            raise InterruptedError
+
+    def retry():
+        with ExitStack() as lock:
+            _steps_docker._startup_preflight(
+                None, lock=lock, saved_evidence=None, startup_attempted=True
+            )
+
+    with pytest.raises(_steps_docker._StartupRefusal, match=r"Keep .*\.pending"):
+        retry()
+    (marker,) = tmp_path.rglob("*.pending")
+    marker.unlink()
+    with pytest.raises(
+        _steps_docker._StartupRefusal, match="without saved target evidence"
+    ):
+        retry()
+
+
+@pytest.mark.parametrize("mode", ["quiet-up", "verbose-up", "migration"])
+def test_rendered_compose_child_preserves_refusal_after_parent_exit(tmp_path, mode):
+    """Exercise the nested startup and migration commands without daemon effects."""
+    migration = mode == "migration"
+    docker = shutil.which("docker")
+    if (
+        not docker
+        or subprocess.run(  # noqa: S603 - read-only Compose capability probe
+            [docker, "compose", "version"], capture_output=True, timeout=10
+        ).returncode
+    ):
+        pytest.skip("Docker Compose v2 is needed to render the stock model")
+    first, second = tmp_path / "first", tmp_path / "second"
+    ProjectGenerator(theme="showcase_react").generate("recovery", first)
+    (first / "quickscale.yml").write_text(
+        'version: "1"\nproject:\n  slug: recovery\n  package: recovery\n'
+        "  theme: showcase_react\nmodules: {}\ndocker:\n  build: false\n"
+    )
+    shutil.copyfile(first / ".env.example", first / ".env")
+    shutil.copytree(first, second)
+    shim = tmp_path / "docker"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        + f"""
+import json, os, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+root = Path({str(tmp_path)!r})
+database_probe = {_steps_docker._docker_evidence._DJANGO_DATABASE_SCRIPT!r}
+database_exists = {migration!r}
+def hold_effect():
+    (root / (Path.cwd().name + '.effect')).touch()
+    for _ in range(1000):
+        if (root / 'release').exists():
+            (root / (Path.cwd().name + '.settled')).touch()
+            return
+        time.sleep(0.02)
+    raise SystemExit('test did not release Docker effect')
+
+compose_read = args in (['compose', 'version'], ['compose', 'config', '--format', 'json'])
+db_probe = (args[:7] == ['exec', '-e', 'QS_RUNTIME_DB_URL=', '-e',
+            'QS_PRIVILEGED_COMMAND=migrate', 'test_backend', 'python']
+            and len(args) == 11 and args[7:10] == ['manage.py', 'shell', '-c']
+            and args[10] == database_probe)
+if compose_read:
+    os.execv({docker!r}, [{docker!r}, *args])
+project_filter = 'label=com.docker.compose.project=shared-recovery'
+startup_ps = ['ps', '--all', '--quiet', '--filter', project_filter]
+service_probes = [
+    ['ps', '--filter', project_filter, '--filter', 'label=com.docker.compose.service=' + service,
+     '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{{{.Names}}}}']
+    for service in ('backend', 'db')
+]
+volume_probes = [
+    ['volume', 'inspect', '--format', '{{{{json .}}}}', 'shared-recovery_' + volume]
+    for volume in ('postgres_data', 'static_volume', 'media_volume')
+]
+container_probes = [['inspect', '--type', 'container', name] for name in ('test_db', 'test_backend')]
+read_only = (args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps)
+    or args in service_probes or args in volume_probes or args in container_probes
+    or (database_exists and db_probe))
+if not read_only:
+    with (root / (Path.cwd().name + '.mutations')).open('a') as log:
+        log.write(json.dumps(args) + '\\n')
+if args[:1] == ['info']:
+    print('replacement-daemon' if (root / 'replace-daemon').exists() else 'isolated-daemon')
+elif args[:1] == ['ps']:
+    if database_exists:
+        service = next(arg.split('=')[-1] for arg in args if arg.startswith('label=com.docker.compose.service='))
+        print('test_' + service)
+elif args[:2] == ['volume', 'inspect']:
+    if not database_exists:
+        print('no such volume', file=sys.stderr)
+        raise SystemExit(1)
+    name = args[-1]
+    print(json.dumps(dict(Name=name, Driver='local', CreatedAt='2026-01-01T00:00:00Z', Labels={{
+        'com.docker.compose.project': 'shared-recovery',
+        'com.docker.compose.volume': name.removeprefix('shared-recovery_'),
+    }})))
+elif database_exists and args[:1] == ['inspect']:
+    name = args[-1]
+    print(json.dumps([dict(Name='/' + name, Id=name + '-id',
+        Mounts=[dict(Type='volume', Name='shared-recovery_postgres_data', Destination='/var/lib/postgresql')],
+        NetworkSettings={{'Networks': {{'default': {{'IPAddress': '192.0.2.2'}}}}}},
+    )]))
+elif database_exists and db_probe:
+    print('QSDATABASE=recovery', 'QSUSER=postgres', 'QSSYSTEM=123456789',
+          ('QSDBOID=16385' if (root / 'replace-database').exists() else 'QSDBOID=16384'),
+          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/data', sep='\\n')
+elif database_exists and args[:1] == ['exec'] and args[-2:] == ['manage.py', 'migrate']:
+    assert 'test_backend-id' in args
+    hold_effect()
+elif args[:1] == ['compose'] and 'up' in args:
+    (root / (Path.cwd().name + '.startup')).touch()
+    assert not database_exists
+    assert args[args.index('--project-name') + 1] == 'shared-recovery'
+    assert args[args.index('-f') + 1] == '-'
+    assert os.environ['COMPOSE_DISABLE_ENV_FILE'] == '1'
+    model = json.load(sys.stdin)
+    assert {{'backend', 'db'}} <= model['services'].keys()
+    hold_effect()
+else:
+    raise SystemExit(f'unexpected Docker command: {{args}}')
+"""
+    )
+    shim.chmod(0o700)
+    with socket.socket() as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        port = port_probe.getsockname()[1]
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "COMPOSE_PROJECT_NAME": "shared-recovery",
+        "PORT": str(port),
+    }
+    adapter = f"""
+from contextlib import ExitStack
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import click
+from quickscale_cli.commands import _steps, _steps_docker as steps
+from quickscale_core.apply import APPLY_STEPS, LedgerManager, RecoveryLedger, ResumeCheckpoint, StepProgress, build_apply_intent
+from quickscale_core.schema.config_schema import DockerConfig, ProjectConfig, QuickScaleConfig
+from quickscale_core.schema.state_schema import ProjectState, QuickScaleState, StateManager
+ctx = SimpleNamespace(output_path=Path.cwd(), qs_config=SimpleNamespace(docker=SimpleNamespace(build=False)))
+try:
+    if {migration!r}:
+        config = QuickScaleConfig(version='1', project=ProjectConfig(
+            slug='recovery', package='recovery', theme='showcase_react',
+        ), docker=DockerConfig(start=True, build=False))
+        states = StateManager(Path.cwd())
+        if sys.argv[1:] == ['capture']:
+            preflight = steps._resolve_startup_identity(ctx)
+            evidence = steps._docker_evidence.build_evidence(
+                preflight.identity, environment=preflight.environment, include_database=True,
+            )
+            assert steps._docker_evidence.is_current_evidence(evidence)
+            states.save(QuickScaleState(version='1', project=ProjectState(
+                slug='recovery', package='recovery', theme='showcase_react',
+            )))
+            LedgerManager(Path.cwd()).save(RecoveryLedger(
+                git_index_checkpoint='abc123',
+                resume_checkpoint=ResumeCheckpoint(checkpoint_tree_id='abc123', resume_step_id=APPLY_STEPS[12].step_id),
+                step_progress={{step.step_id: StepProgress(step_id=step.step_id, status='completed') for step in APPLY_STEPS[:12]}},
+                intent=build_apply_intent(config).to_record(), first_provision=False, docker_evidence=evidence,
+            ))
+            raise SystemExit(0)
+        ctx.qs_config = config
+        ctx.existing_state = states.load()
+        ctx.delta = SimpleNamespace(modules_to_add=[])
+        ctx.has_pending_post_embed_recovery = True
+        # Stop at the next phase so the real checkpoint remains observable.
+        _steps._run_final_apply_steps = lambda *args, **kwargs: None
+        _steps._context._enforce_post_write_adoption = lambda ctx: None
+        _steps._finalize._confirm_destructive_remote_phase = lambda **kwargs: None
+        _steps._execute_apply_steps_locked(
+            ctx, force=False, no_docker=False, no_modules=False, has_pending_post_embed_recovery=True,
+        )
+    else:
+        steps._docker_evidence.build_evidence = lambda *args, **kwargs: {{}}
+        with ExitStack() as lock:
+            steps._start_under_namespace(
+                ctx, lock=lock, saved_evidence=None,
+                startup_attempted=False, verbose_docker={mode == "verbose-up"!r}, checkpoint_tree_id=None,
+                checkpoint_step=lambda *args, **kwargs: None, mark_startup_attempted=None,
+            )
+except (steps._StartupRefusal, click.Abort) as error:
+    print(error, end='')
+    raise SystemExit(3)
+"""
+
+    def await_path(path, parent=None):
+        for _ in range(400):
+            if path.exists():
+                return
+            if parent is not None and parent.poll() is not None:
+                pytest.fail(
+                    f"Startup exited before the Docker effect: {log.read_text()}"
+                )
+            time.sleep(0.025)
+        pytest.fail(f"Missing {path.name}: {log.read_text()}")
+
+    def run_from(checkout, *args):
+        return subprocess.run(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", adapter, *args],
+            cwd=checkout,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    if migration:
+        for checkout in (first, second):
+            captured = run_from(checkout, "capture")
+            assert captured.returncode == 0, captured.stdout + captured.stderr
+
+    def assert_resume_step(checkout, step):
+        if migration:
+            ledger = LedgerManager(checkout).load()
+            assert ledger is not None and ledger.resume_checkpoint is not None
+            assert (
+                ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[step - 1].step_id
+            )
+
+    def assert_refusal_has_no_effect():
+        assert not (tmp_path / "second.mutations").exists()
+        assert not (tmp_path / "second.effect").exists()
+        assert not (tmp_path / "second.startup").exists()
+        assert_resume_step(second, 13)
+
+    log = tmp_path / "owner.log"
+    with (
+        log.open("w") as output,
+        subprocess.Popen(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", adapter],
+            cwd=first,
+            env=env,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        ) as parent,
+    ):
+        try:
+            await_path(tmp_path / "first.effect", parent)
+            parent.kill()
+            parent.wait(timeout=10)
+            denied = run_from(second)
+            assert denied.returncode == 3, denied.stderr
+            assert "earlier apply may still be changing Docker" in denied.stdout
+            assert_refusal_has_no_effect()
+            assert_resume_step(first, 13)
+        finally:
+            (tmp_path / "release").touch()
+            if parent.poll() is None:
+                parent.kill()
+    await_path(tmp_path / "first.settled")
+    assert run_from(second).returncode == 3
+    assert_refusal_has_no_effect()
+    (marker,) = tmp_path.rglob("*.pending")
+    marker.unlink()
+    if migration:
+        replacement = tmp_path / "replace-daemon"
+        replacement.touch()
+        mismatched = run_from(second)
+        replacement.unlink()
+        assert mismatched.returncode == 3, mismatched.stderr
+        assert "Docker daemon changed" in mismatched.stdout
+        assert_refusal_has_no_effect()
+        replacement = tmp_path / "replace-database"
+        replacement.touch()
+        mismatched = run_from(second)
+        replacement.unlink()
+        assert mismatched.returncode == 3, mismatched.stderr
+        assert "database target changed" in mismatched.stdout
+        assert "pending-operation procedure" in mismatched.stdout
+        assert "docker compose start" not in mismatched.stdout
+        assert_refusal_has_no_effect()
+    admitted = run_from(second)
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert (tmp_path / "second.settled").is_file()
+    assert (tmp_path / "second.startup").exists() is not migration
+    assert_resume_step(second, 14)
+    (mutation,) = (tmp_path / "second.mutations").read_text().splitlines()
+    args = json.loads(mutation)
+    if migration:
+        assert args == [
+            "exec",
+            "-e",
+            "QS_RUNTIME_DB_URL=",
+            "-e",
+            "QS_PRIVILEGED_COMMAND=migrate",
+            "test_backend-id",
+            "python",
+            "manage.py",
+            "migrate",
+        ]
+    else:
+        assert args == [
+            "compose",
+            "--project-name",
+            "shared-recovery",
+            "-f",
+            "-",
+            "up",
+            "-d",
+        ]

@@ -13,8 +13,8 @@ and remains the only apply schema owner.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 import subprocess
 from typing import Any
 
@@ -100,6 +100,9 @@ def _startup_preflight(
         # The verifier requires the resolved Compose project to match this key.
         _hold_startup_namespace(lock, saved_evidence["compose"]["project"])
         return _verify_saved_startup_target(ctx, saved_evidence)
+    preflight = _resolve_startup_identity(ctx)
+    assert preflight.identity is not None  # noqa: S101 - successfully resolved
+    _hold_startup_namespace(lock, preflight.identity.project_name)
     if startup_attempted:
         raise _StartupRefusal(
             "Docker startup was already attempted without saved target evidence, "
@@ -107,9 +110,6 @@ def _startup_preflight(
             "project and its volumes, then use 'quickscale apply "
             "--discard-recovery' to start a fresh plan."
         )
-    preflight = _resolve_startup_identity(ctx)
-    assert preflight.identity is not None  # noqa: S101 - successfully resolved
-    _hold_startup_namespace(lock, preflight.identity.project_name)
     conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
     if conflict is not None:
         raise _StartupRefusal(
@@ -123,9 +123,23 @@ def _startup_preflight(
 def _hold_startup_namespace(lock: ExitStack, project_name: str) -> None:
     """Acquire exclusion for this startup and its following migration."""
     try:
-        lock.enter_context(_compose_start_lock.first_start_lock(project_name))
+        lock.enter_context(
+            _compose_start_lock.first_start_lock(project_name, blocking=False)
+        )
+    except _compose_start_lock.NamespaceBusy as error:
+        raise _StartupRefusal(str(error)) from error
     except OSError as error:
         raise _StartupRefusal("Cannot lock the effective Compose namespace") from error
+
+
+@contextmanager
+def _protect_docker_effect(project_name: str) -> Iterator[None]:
+    """Record an uncertain outcome before sending a Docker mutation."""
+    try:
+        with _compose_start_lock.record_docker_effect(project_name):
+            yield
+    except OSError as error:
+        raise _StartupRefusal("Cannot record or settle the Docker operation") from error
 
 
 def _run_docker_startup_step(
@@ -219,24 +233,25 @@ def _start_and_record(
     """Mark the attempt, start Docker, record the target and checkpoint it."""
     if mark_startup_attempted is not None:
         mark_startup_attempted()
-    if not _runtime._start_docker(
-        ctx.output_path,
-        ctx.qs_config.docker.build,
-        verbose_docker,
-        compose_fingerprint=preflight.fingerprint,
-        compose_environment=preflight.environment,
-        docker_evidence=saved_evidence,
-        skip_migrations=True,
-        first_start=first_start,
-    ):
-        _finalize._abort_after_post_embed_failure(
-            ctx,
-            checkpoint_tree_id=checkpoint_tree_id,
-            failed_step=_FAILED_STEP["docker startup"],
-            reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
-        )
-        raise RuntimeError("Docker startup refusal returned unexpectedly")
     assert preflight.identity is not None  # noqa: S101 - resolved above
+    with _protect_docker_effect(preflight.identity.project_name):
+        if not _runtime._start_docker(
+            ctx.output_path,
+            ctx.qs_config.docker.build,
+            verbose_docker,
+            compose_fingerprint=preflight.fingerprint,
+            compose_environment=preflight.environment,
+            docker_evidence=saved_evidence,
+            skip_migrations=True,
+            first_start=first_start,
+        ):
+            _finalize._abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step=_FAILED_STEP["docker startup"],
+                reason="Docker auto-start failed. Run 'quickscale logs' to inspect the failing service.",
+            )
+            raise RuntimeError("Docker startup refusal returned unexpectedly")
     evidence = _docker_evidence.build_evidence(
         preflight.identity,
         environment=preflight.environment,
@@ -311,24 +326,20 @@ def _run_migrations(
             ),
         )
         raise RuntimeError("Migration refusal returned unexpectedly")
-    if not _runtime._run_migrations_in_docker(
-        ctx.output_path,
-        compose_fingerprint=check.identity.config_digest,
-        compose_environment=environment,
-        docker_evidence=evidence,
-    ):
-        _finalize._abort_after_post_embed_failure(
+    with _protect_docker_effect(evidence["compose"]["project"]):
+        if not _runtime._run_migrations_in_docker(
+            ctx.output_path,
+            compose_fingerprint=check.identity.config_digest,
+            compose_environment=environment,
+            docker_evidence=evidence,
+        ):
+            raise _StartupRefusal("Migrations failed or Compose evidence changed")
+        _run_superuser_step(
             ctx,
+            identity=check.identity,
+            environment=environment,
             checkpoint_tree_id=checkpoint_tree_id,
-            failed_step=_FAILED_STEP["database migrations"],
-            reason=f"Migrations failed or Compose evidence changed. {DOCKER_RECOVERY_GUIDANCE}",
         )
-    _run_superuser_step(
-        ctx,
-        identity=check.identity,
-        environment=environment,
-        checkpoint_tree_id=checkpoint_tree_id,
-    )
 
 
 def _run_superuser_step(
@@ -418,9 +429,9 @@ def _run_docker_migration(
                 failed_step=_FAILED_STEP["database migrations"],
                 reason=(
                     f"The live Docker target is unproved: {live_target.reason}. "
-                    "Start the existing stopped containers without recreating them "
-                    "(for example 'docker compose start' in the generated project) "
-                    f"and re-run apply; no attachment was performed. {DOCKER_RECOVERY_GUIDANCE}"
+                    "No attachment was performed. Confirm earlier Docker operations "
+                    "have settled and follow the Docker workflow guide's pending-operation "
+                    f"procedure before any manual change. {DOCKER_RECOVERY_GUIDANCE}"
                 ),
             )
             raise RuntimeError("Migration refusal returned unexpectedly")
@@ -464,13 +475,31 @@ def _run_migration_step(
         return
     if should_auto_start_docker:
         evidence, environment = _migration_evidence(compose_preflight, saved_evidence)
-        _run_docker_migration(
-            ctx,
-            evidence=evidence,
-            environment=environment,
-            docker_started=docker_started,
-            checkpoint_tree_id=checkpoint_tree_id,
-        )
+        try:
+            with ExitStack() as lock:
+                if docker_started is None and evidence is not None:
+                    if not _docker_evidence.is_current_evidence(evidence):
+                        raise _StartupRefusal(
+                            "No current Docker target evidence is recorded"
+                        )
+                    _hold_startup_namespace(lock, evidence["compose"]["project"])
+                _run_docker_migration(
+                    ctx,
+                    evidence=evidence,
+                    environment=environment,
+                    docker_started=docker_started,
+                    checkpoint_tree_id=checkpoint_tree_id,
+                )
+                checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
+            return
+        except _StartupRefusal as refusal:
+            _finalize._abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step=_FAILED_STEP["database migrations"],
+                reason=f"{refusal}. {DOCKER_RECOVERY_GUIDANCE}",
+            )
+            raise RuntimeError("Migration refusal returned unexpectedly")
     elif should_run_local_migrations:
         if not _runtime._run_local_migrations(ctx.output_path):
             _finalize._abort_after_post_embed_failure(

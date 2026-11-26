@@ -73,6 +73,7 @@ from quickscale_cli.commands._development_up_errors import (
     _handle_up_process_error as _handle_up_process_error,
     _is_inconsistent_migration_history as _is_inconsistent_migration_history,
     _show_inconsistent_migration_history_help as _show_inconsistent_migration_history_help,
+    _show_manage_recovery_hint,
 )
 
 
@@ -262,7 +263,6 @@ def _run_up_services(
                 config_json=identity.config_json or None,
             )
 
-        # Update build timestamp if build was performed
         if should_build:
             _update_last_build_timestamp()
 
@@ -646,7 +646,7 @@ def manage(args: tuple) -> None:
             container_name = _manage_backend_container()
         except ProjectContainerNotFoundError as error:
             click.secho(f"❌ Error: {error}", fg="red", err=True)
-            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+            _show_manage_recovery_hint()
             sys.exit(1)
         cmd_args = ["python", "manage.py"] + list(args)
         _run_docker_exec_command(
@@ -661,7 +661,7 @@ def manage(args: tuple) -> None:
             click.secho(
                 "❌ Error: Container not running or command failed", fg="red", err=True
             )
-            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+            _show_manage_recovery_hint()
         sys.exit(e.returncode)
     except KeyboardInterrupt:
         click.echo("\n⚠️  Interrupted by user")

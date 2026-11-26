@@ -3,15 +3,41 @@
 from __future__ import annotations
 
 import re
+import os
 import subprocess
 from pathlib import Path
 
 import click
 
+from quickscale_cli.utils._docker_evidence import DOCKER_EVIDENCE_ENV_VAR
 from quickscale_cli.utils.docker_utils import (
     ComposeIdentity,
     find_stale_project_volumes,
 )
+
+
+def _show_port_recovery_guidance(port: int | str) -> None:
+    """Offer inspection without presuming authority over the port holder."""
+    click.echo(
+        f"Inspect the port holder with 'lsof -i :{port}'. Before changing either "
+        "Compose project, check for an interrupted apply in both namespaces "
+        "and confirm its Docker operations have settled. Follow the Docker "
+        "workflow guide's pending-operation procedure.",
+        err=True,
+    )
+
+
+def _show_manage_recovery_hint() -> None:
+    """Keep apply-owned failures from suggesting a separate Docker mutation."""
+    if DOCKER_EVIDENCE_ENV_VAR in os.environ:
+        click.echo(
+            "Confirm Docker operations in this Compose namespace have settled "
+            "and follow the Docker workflow guide's pending-operation procedure "
+            "before making any manual change.",
+            err=True,
+        )
+    else:
+        click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
 
 
 def _handle_up_error(error: subprocess.CalledProcessError) -> None:
@@ -33,15 +59,7 @@ def _handle_up_error(error: subprocess.CalledProcessError) -> None:
             fg="red",
             err=True,
         )
-        click.echo(
-            f"\n💡 To resolve this issue, try one of the following:\n"
-            f"   1. Stop existing containers: quickscale down\n"
-            f"   2. Remove orphaned containers: docker compose down --remove-orphans\n"
-            f"   3. Find and kill the process: lsof -ti:{conflict_port} | xargs kill -9\n"
-            f"   4. Find process details: sudo lsof -i:{conflict_port}\n"
-            f"   5. Or use: sudo fuser -k {conflict_port}/tcp",
-            err=True,
-        )
+        _show_port_recovery_guidance(conflict_port)
     else:
         click.secho(
             f"❌ Error: Failed to start services (exit code: {error.returncode})",

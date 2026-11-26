@@ -2449,4 +2449,10 @@ class TestStartupAttemptMarker:
                     )
         start.assert_not_called()
         migrate.assert_not_called()
-        assert "Docker startup was already attempted" in capsys.readouterr().out
+        output = capsys.readouterr().out
+        if start_ok and failure != "interrupt":
+            assert "Docker startup was already attempted" in output
+        else:
+            assert "An earlier apply may still be changing Docker" in output
+            assert ".pending" in output
+        assert LedgerManager(tmp_path).load() == persisted
