@@ -51,13 +51,13 @@ There is currently exactly one theme, `showcase_react`.
 | `themes/showcase_react/<root files>` | `frontend/` |
 
 This routing is authoritative in `_THEME_DEST_MAP` and `_THEME_SUBDIR_MAP`
-(`quickscale_core/src/quickscale_core/generator/emission_mapping.py`) and is consumed by the SA66
+(`quickscale_core/src/quickscale_core/generator/emission_mapping.py`) and is consumed by the
 conformance gate. The theme's `templates/` subdirectory is deliberately re-homed to the
 project template root — the Django template loader must find `base.html`, `dashboard.html`,
 `profile.html` and `settings.html` as top-level templates.
 
 Theme files are emitted whether or not the theme is "selected"; frontend-source emission is not
-gated by theme selection (SA105).
+gated by theme selection.
 
 ---
 
@@ -98,7 +98,7 @@ There are no host-rendered shell reservations and no manifest-declared SPA route
 server-rendered index keeps its own path; an undelivered path reaches Django's real 404
 (`handler404` in production). The Vite dev proxy follows the same manifest: the managed
 `frontend/src/quickscaleRoutes.ts` lists every installed module's declared mount, so a new
-server-rendered module prefix works under `pnpm dev` without a proxy edit (SA487).
+server-rendered module prefix works under `pnpm dev` without a proxy edit.
 
 ---
 
@@ -256,6 +256,6 @@ project's install, type-check and build, and the tag gate invokes the same targe
   `qs-blog-reading-progress` is the documented example.
 - **Website migration still carries legacy donor SPA pages.** The migration tool copies a legacy
   donor's `App.tsx` and custom pages when it finds them, because there is no automatic React-to-
-  template conversion. The site migrations (SA395/SA396) must move those pages onto templates.
+  template conversion. The site migrations must move those pages onto templates.
 - **`manifest: true` is emitted but unused**, leaving the unhashed-filename convention as the
   only thing keeping `{% static %}` references valid.

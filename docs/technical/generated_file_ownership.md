@@ -237,7 +237,7 @@ that rendered it.  The theme's user-owned ``frontend/src/index.css`` imports
 it once after the managed ``@source`` list so Tailwind compiles the classes;
 the generated ``templates/base.html`` renders its header, main region, flash
 messages and footer through the ``qs_ui`` partials, so the kit classes reach
-the server-rendered shell without a hand-written stylesheet block (SA376).
+the server-rendered shell without a hand-written stylesheet block.
 It is classified as a recipient-managed protected root file
 (``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
 recipient's copy and never writes donor content over it, and
@@ -394,7 +394,7 @@ is not in this category: it is part of the fresh-first identity seam and is
 classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead. The generated
 ``frontend/vite.config.ts`` imports the managed
 ``frontend/src/quickscaleRoutes.ts`` for its module proxy prefixes; only the
-core prefixes stay in the user-owned config (SA487).
+core prefixes stay in the user-owned config.
 
 ### Category U7 — Frontend user-owned source files
  ``frontend/src/index.css``,
@@ -422,7 +422,7 @@ mapping, and the ``oklch()`` design-token stylesheet the stylesheet entry import
 imported by components or the stylesheet).
 Rationale: One folder the project owns outright. No QuickScale upgrade or
 ``quickscale apply`` run replaces or merges its files; the website-migration tool
-copies the donor's design into it once during migration (SA214 slice d) when the
+copies the donor's design into it once during migration when the
 donor carries a Tailwind 4 entry, refusing a pre-Tailwind-4 design with the
 ``sa365-tailwind4-theme`` adoption step, and every edit afterwards belongs to
 the project. ``frontend/src/index.css``
@@ -433,10 +433,10 @@ served favicon stays at ``frontend/public/favicon.svg`` instead of moving into
 working.
 
 ### Category U6/U7 update (design consumer files)
-``frontend/src/index.css`` (U7) stays user-owned, but since SA214 slice (d) it
+``frontend/src/index.css`` (U7) stays user-owned, but it
 is also the design layer's consumer: the entry imports ``design/tokens.css``
 and the managed ``quickscaleSources.css`` source list. It remains a
 non-migration target; the layer above is where design values live. Since the
 UI kit emission it also imports the managed ``quickscaleUi.css`` component
-classes (SA367); a project that predates that emission adds the import as the
+classes; a project that predates that emission adds the import as the
 ``sa367-kit-component-classes`` adoption step.

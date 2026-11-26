@@ -32,6 +32,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CLI helper prose avoids internal ticket references.** Module management, status, disaster recovery and Railway helpers describe their behavior without internal citations.
   - **CLI apply and migration-tool prose avoids internal ticket references.** Contract-vintage, apply context and website-migration helpers describe their behavior without internal citations.
   - **Test modules use purpose-based names and behavior prose.** Test module names, fixtures and assertions describe the behavior they verify without internal ticket citations; contract identities remain unchanged.
+  - **Technical documentation avoids internal ticket references.** The technical guides under `docs/technical/` and the `.gitignore` comments describe behavior and adoption without ticket numbers; contract identities remain unchanged.
   - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
     undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
     `showcase_react` project reports no known vulnerabilities from `pnpm audit`.

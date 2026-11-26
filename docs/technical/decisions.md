@@ -138,16 +138,15 @@ Branch and generated-project layouts:
   user-owned files
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
-- Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241))
-  is in progress: the SPA is retired (SA390), the island convention and dark mode landed (SA391,
-  SA392), and the drift guard follows; the naming release then renames `showcase_react` to
-  `standard` ("QuickScale UI").
+- Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions))
+  is in progress: the SPA is retired, the island convention and dark mode landed, and the drift
+  guard follows; the naming release then renames `showcase_react` to `standard` ("QuickScale UI").
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);
 existing projects adopt equivalents manually; social transport stays theme-agnostic.
 
-The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241)):
+The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions)):
 Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js (CSP build), django-vite, Vite, pnpm,
 TypeScript, React 19+ and shadcn/ui inside islands only, Vitest, Playwright, ESLint + Prettier.
 React Router, TanStack Query, Zustand, and React Hook Form + Zod left with the SPA. Shipped pins are in
@@ -213,12 +212,13 @@ its private siblings one way and re-exports public names only.
 
 ---
 
-### Frontend Rendering Decisions {#frontend-rendering-decisions-sa241}
+<a id="frontend-rendering-decisions"></a>
+### Frontend Rendering Decisions
 
-Rewritten 2026-11-07: replaces the SA241 React-first split. Rationale and the options weighed:
+Rewritten 2026-11-07: replaces the React-first split. Rationale and the options weighed:
 [shared-design-system.md](../planning/shared-design-system.md). Component and island rules:
 [design_system.md](design_system.md) (round 10: accessibility, scanning, island data, nav).
-The retired React SPA pages were known gaps; SA390 removed them.
+The retired React SPA pages were known gaps; the retirement removed them.
 
 **Decision 1 — Templates first.** Every page, public and logged-in, is a Django template built
 on the `quickscale_ui` kit. Interactivity climbs a ladder and stops at the first step that fits:
@@ -254,7 +254,7 @@ widget fallback. JavaScript failures are detected in CI and production instead. 
 
 | Option | Why not chosen |
 |---|---|
-| React SPA with a Django-filled head and crawler summary (the 2026 SA241 decision) | The body is empty until JavaScript runs; Django and React pages drift apart in look |
+| React SPA with a Django-filled head and crawler summary (the 2026 React-first decision) | The body is empty until JavaScript runs; Django and React pages drift apart in look |
 | Prerender the React pages at build time | No database at build, so content is stale until a rebuild and redeploy |
 | Runtime React SSR in a Node renderer | Adds a Node runtime to a Python-only deployment |
 | Headless-browser or bot prerendering | A browser runtime or external service in production; serves crawlers a different document |
@@ -326,7 +326,7 @@ around an existing blogging package.
 
 **SEO (2026-11-07):** the blog's public pages provide their title, description, canonical
 link, Open Graph tags, and `BlogPosting` JSON-LD through the shared head partial, as
-§[Frontend Rendering Decisions](#frontend-rendering-decisions-sa241) Decision 2 requires.
+§[Frontend Rendering Decisions](#frontend-rendering-decisions) Decision 2 requires.
 
 **Scope boundary:** comments, related-posts algorithms, and scheduled publishing are
 deliberately **out of scope** — users
@@ -596,7 +596,7 @@ and the structured-logging helpers.
 - ❌ No generated settings module re-declares the contract inline.
 
 **Adoption:** existing projects adopt the facade through the declared
-generated-project contract step (SA207).
+generated-project contract step.
 
 ---
 
@@ -662,7 +662,7 @@ alias.
 - ❌ A plain-`View` + `@csrf_exempt` + manual `_enforce_csrf()` idiom is not a third sanctioned option and is not grandfathered as legacy — this project removes workarounds rather than permanently tolerating them alongside the sanctioned shape.
 - ✅ **Signature-verified webhooks** (Stripe, etc.) are a different trust class, exempt from this rule's authentication and CSRF requirements — the calling party cannot present a CSRF token. They are DRF `APIView`s without authentication, permission, or throttle classes (Module Conventions rule 26), which DRF does not CSRF-check; the signature is their authentication, rule 9's handler renders their errors, and the pairing gate (`scripts/check_csrf_exempt_gate.py`) carries no webhook helper.
 
-**SA215's change to this section has landed** (§[Module Conventions](module_conventions.md#module-conventions) rule 9):
+**The back-office authorization change to this section has landed** (§[Module Conventions](module_conventions.md#module-conventions) rule 9):
 `OrgApiBaseView` is a DRF `APIView`, so both bases are DRF views and the plain-`View` idiom is
 gone from modules. The blog module's function-view exception below is retired: both blog API
 endpoints are DRF views with session authentication only, and `BLOG_API_TOKENS` is removed.
@@ -930,7 +930,8 @@ than duplicated across module conftests.
 
 ---
 
-### Rendered-Link Sanitization Ownership {#rendered-link-sanitization-ownership-sa98}
+<a id="rendered-link-sanitization-ownership"></a>
+### Rendered-Link Sanitization Ownership
 
 **Decision:** The orgs module owns the narrow shared rendered-link sanitization
 seam used by the blog and listings modules. The public API is
@@ -955,7 +956,7 @@ surface.
 
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
 
-Applies to the build-time asset layer after SA390 retired the SPA. The extension model is
+Applies to the build-time asset layer after the SPA retirement. The extension model is
 `base.html` named blocks (`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal
 template overriding, a project-owned nav template, and island `data-qs-props`
 ([design_system.md](design_system.md#templates)).
@@ -977,7 +978,6 @@ the per-file migration merge and a second hand-synced list.
 
 ---
 
-<a id="af7-installed-wheel-module-discovery"></a>
 ## Prohibitions (Critical - DO NOT)
 
 Prohibitions stated in their owning section (database, packaging, tools, fail-hard, wiring,

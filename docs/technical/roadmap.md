@@ -259,8 +259,7 @@ operation or failed release proof that requires early delivery.
 | SA578 | Integrate the proven writer fence for isolated maintenance | 3 | SA518, SA397 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
-| QST8 | Remove ticket IDs from technical docs | 2 | — | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 2 | QST7, QST8, SA397 | Optional |
+| QST9 | Enforce ticket-ID placement across the tree | 2 | QST7, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -754,11 +753,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   and CI generation checks. **Dependencies** SA397. **Gate** Release tier (shared CI and build
   infrastructure).
 
-- [ ] **QST8 — Remove ticket IDs from technical docs. Tier 2-fast, Track 2.**
-  **Scope** `docs/technical/*.md` except this roadmap, `docs/index.md`, and comments in `.gitignore`
-  and `conftest.py`. **Acceptance** No ticket ID in the assigned files except the
-  compatibility cases in Rules. QST9 owns the tree-wide check. **Dependencies** —.
-  **Gate** Task tier (docs checks).
+- [x] **QST8 — Remove ticket IDs from technical docs. Tier 2-fast, Track 2.**
 
 - [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
   After release. **Scope** Sweep the files QST4–QST8 skipped. Add
@@ -770,7 +765,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`;
   emitted template and renderer text stays unchanged until N11. **Acceptance** The check passes on the tree and rejects an added
   uppercase, lowercase, or underscore-embedded ID. Accept a preserved adoption identity and
-  reject the same spelling in unrelated prose. **Dependencies** QST7, QST8, SA397. **Gate** Task tier.
+  reject the same spelling in unrelated prose. **Dependencies** QST7, SA397. **Gate** Task tier.
    **Compatibility identities** (line numbers are lookup anchors, not allowlist keys): `qs-sa117b-` stays in `quickscale_cli/src/quickscale_cli/utils/_compose_identity.py:33` and `scripts/verify_public_module_apply.py:81–82` so cleanup still recognizes previously created verification resources.
    Keep `# F-EXCEPTION: F12.2` in `quickscale_core/src/quickscale_core/project_state_manager.py`, in `_read_through_import_legacy` and `materialize_authoritative_state`: the fail-hard policy requires these labels while the legacy state consolidation exception applies.
    Keep `# F-EXCEPTION: F12.2` in `quickscale_cli/src/quickscale_cli/commands/remove_command.py`, in `_load_legacy_tracking` and `_record_mutation_snapshots`: the fail-hard policy requires both labels for legacy tracking reads and rollback snapshots.
@@ -1295,6 +1290,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 - `make typecheck` fails on `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` ("Yield value expected") and reproduces on the base before the SA486 delta; repair it in the owning Track 3 delivery. (found in SA486)
 - The pre-existing SA575 WIP checkpoint `7169b974` fails the per-commit contract identity rule when a vintage check walks a range that includes it; the delivered commit passes the staged and one-commit gates, and clearing the range needs an authorized history rewrite or a documented range exception. (found in SA575)
+- QST9's tree-wide ticket-ID check must keep the live contract step IDs retained in `docs/technical` as identity exceptions by location and value: `sa320c-project-blocks` (user_manual.md, project-blocks step), `sa365-tailwind4-theme` (generated_file_ownership.md, Tailwind 4 adoption), `sa367-kit-component-classes` (generated_file_ownership.md, kit-class adoption), `sa376b-kit-base-shell-form-renderer` (user_manual.md, shell adoption), `sa390-spa-retirement` (generated_project_structure.md, SPA-retirement adoption), `sa486-tenant-isolation-lane-v3` (user_manual.md, tenant-lane adoption), and `sa493-gunicorn-access-log-policy` (generated_file_ownership.md, access-log adoption), plus the standing container name `pg18-af10` (validation_policy.md). (found in QST8)
 
 **Additional activation watches.** Promote automated restore fencing only with successful SA491,
 SA518 and SA578 drills and separate production approval. D5 selects exclusive maintenance.
