@@ -1,4 +1,4 @@
-"""Contract tests for the ``qs_island`` custom-element tag (SA391)."""
+"""Contract tests for the ``qs_island`` custom-element tag."""
 
 from __future__ import annotations
 

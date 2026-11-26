@@ -272,13 +272,13 @@ class TestRegenerateManagedWiringManifestPath:
         # The resolver normalises "Twitter" -> "x"; check for either form.
         assert "x" in views_content or "youtube" in views_content.lower()
 
-        # SA13.1 regeneration evidence (CR-SA13.1-003): verify the generated
+        # regeneration evidence: verify the generated
         # views use org_scope and avoid tenant_context/manual transaction
         # patterns — this confirms the template change propagates through the
         # full regenerate_managed_wiring pipeline to the on-disk file.
         assert "org_scope(resolved_org)" in views_content, (
             "Generated social_views.py must use org_scope() for unified "
-            "tenant-context activation (SA13.1)."
+            "tenant-context activation."
         )
         assert (
             "from quickscale_modules_orgs.current_org import get_current_org, org_scope"
@@ -309,7 +309,7 @@ class TestRegenerateManagedWiringManifestPath:
         """The managed operations page regenerates from the installed modules.
 
         The page must be byte-identical to the generation-time rendering, or
-        the managed-file hash guard reports drift on every apply (SA286).
+        the managed-file hash guard reports drift on every apply.
         """
         from quickscale_core.generator.operations_page import (
             OPERATIONS_PAGE_RELATIVE_PATH,
@@ -720,7 +720,7 @@ class TestManifestAdapterRegistryCompleteness:
 
     Uses an autouse fixture to refresh managed adapters so the test is
     self-contained and does not depend on prior tests priming the registry
-    via regenerate_managed_wiring (CR-SA44-REV-001).
+    via regenerate_managed_wiring.
     """
 
     @pytest.fixture(autouse=True)
@@ -955,9 +955,8 @@ class TestRegenerateManagedWiringAdapterFailure:
 
 
 class TestRegenerateManagedWiringFailHard:
-    """SA18.2 fail-hard: invalid analytics configuration must propagate
-    through regenerate_managed_wiring instead of being silently swallowed
-    (CR-SA18.2-001)."""
+    """Fail-hard: invalid analytics configuration must propagate
+    through regenerate_managed_wiring instead of being silently swallowed."""
 
     def test_invalid_analytics_config_fails_through_regenerate(
         self, tmp_path: Path
@@ -1224,7 +1223,7 @@ class TestRegenerateManagedWiringPriorBasePath:
     """regenerate_managed_wiring refreshes managed adapters when a prior base
     path exists but no embedded module manifests are present.
 
-    Regression coverage for CR-SA44-REV-001: before the fix,
+    Regression coverage: before the fix,
     refresh_managed_adapters() was only called on the embedded-manifests
     branch.  When a prior base path was active (e.g. maintainer monorepo)
     and the project had no embedded module manifests, managed-module specs
@@ -1365,7 +1364,7 @@ class TestRegenerateManagedWiringPriorBasePath:
 
 
 class TestRegenerateManagedWiringVersionMismatch:
-    """SA117: version mismatch enforcement in regenerate_managed_wiring.
+    """Version mismatch enforcement in regenerate_managed_wiring.
 
     When a loaded module manifest has a version older than the current core
     version, ``regenerate_managed_wiring`` must return ``(False, message)``
@@ -1492,7 +1491,7 @@ class TestRegenerateManagedWiringVersionMismatch:
         assert "regenerated" in message.lower()
 
     # ------------------------------------------------------------------
-    # SA117a: non-canonical manifest version blocks regeneration
+    # non-canonical manifest version blocks regeneration
     # ------------------------------------------------------------------
 
     def test_embedded_module_with_noncanonical_version_blocks_regeneration(
@@ -1558,12 +1557,12 @@ class TestRegenerateManagedWiringVersionMismatch:
 
 
 class TestRegenerateManagedWiringEmptySelection:
-    """SA127: empty module selection bypasses base-path preparation and adapter
+    """Empty module selection bypasses base-path preparation and adapter
     refresh. Empty selection succeeds in unconfigured contexts; non-empty
     selection still fails hard with the established error message."""
 
     # ------------------------------------------------------------------
-    # SA127a: empty selection succeeds without base path
+    # empty selection succeeds without base path
     # ------------------------------------------------------------------
 
     def test_empty_selection_succeeds_without_base_path(
@@ -1623,7 +1622,7 @@ class TestRegenerateManagedWiringEmptySelection:
                 in urls_content
             )
 
-            # The retired theme seam files are never recreated (SA390).
+            # The retired theme seam files are never recreated.
             assert not (project / "frontend" / "src" / "quickscaleSeam.d.ts").exists()
             assert not (
                 project / "frontend" / "src" / "quickscaleSeam.keys.ts"
@@ -1632,7 +1631,7 @@ class TestRegenerateManagedWiringEmptySelection:
                 project / "frontend" / "src" / "quickscaleSeam.hooks.ts"
             ).exists()
 
-            # The managed CI environment file is regenerated too (SA286);
+            # The managed CI environment file is regenerated too;
             # an empty selection declares no module CI value.
             from quickscale_core.generator.ci_environment import (
                 CI_ENVIRONMENT_RELATIVE_PATH,
@@ -1642,7 +1641,7 @@ class TestRegenerateManagedWiringEmptySelection:
             assert ci_env_file.exists()
             assert ci_env_file.read_text() == ""
 
-            # The managed operations page is regenerated too (SA286); an
+            # The managed operations page is regenerated too; an
             # empty selection declares no module section.
             from quickscale_core.generator.operations_page import (
                 OPERATIONS_PAGE_RELATIVE_PATH,
@@ -1654,7 +1653,7 @@ class TestRegenerateManagedWiringEmptySelection:
             assert operations_page.read_text() == render_operations_page([])
 
             # The managed Tailwind source list and UI kit stylesheet are
-            # regenerated too (SA365, SA367).
+            # regenerated too.
             from quickscale_core.generator.kit_styles import (
                 KIT_STYLES_RELATIVE_PATH,
                 render_kit_styles,
@@ -1679,7 +1678,7 @@ class TestRegenerateManagedWiringEmptySelection:
             _md._modules_base_path = original_override
 
     # ------------------------------------------------------------------
-    # SA127b: non-empty selection still fails with exact message
+    # non-empty selection still fails with exact message
     # ------------------------------------------------------------------
 
     def test_non_empty_selection_fails_without_base_path(
@@ -1745,7 +1744,7 @@ def test_seed_local_environment_fills_dotenv_only_when_present(tmp_path) -> None
 
 
 def test_apply_refreshes_module_project_regions(tmp_path: Path) -> None:
-    """Apply writes each module's declared blocks into the managed regions (SA320)."""
+    """Apply writes each module's declared blocks into the managed regions."""
     project = tmp_path / "myapp"
     _write_minimal_project(
         project,

@@ -1,4 +1,4 @@
-"""Tests for the shared runtime convention helpers (SA218).
+"""Tests for the shared runtime convention helpers.
 
 Covers Module Conventions rules 4 (``AppConfig`` capabilities), 9 (the one
 DRF error shape), and 10 (startup checks run from ``ready()`` and registered

@@ -10,7 +10,7 @@ module list resolves from settings; a single module reference — a gate, a card
 entry, a navigation key — is rule 37's allowed theme surface and is not
 flagged.
 
-The same closed world covers module resource contracts (SA320): no user-owned
+The same closed world covers module resource contracts: no user-owned
 emitted TypeScript file may name a module's manifest-declared API resource
 subpath (``stats/``), hand-write the shape a ``{parameter}`` path builder
 produces (``members/${id}/role/``), or declare its payload type (``interface
@@ -23,7 +23,7 @@ template URLs) reaches a project only through the versioned
 ``settings/modules.py`` files that ``apply`` regenerates, so a module release
 changes no user-owned file.
 
-The same closed world covers module CI environment values (SA286): an emitted
+The same closed world covers module CI environment values: an emitted
 user-owned CI workflow (``.github/workflows/*.yml``) may not name a module's
 declared CI environment variable or a declared placeholder value.  Those
 values live in the managed ``.github/quickscale-ci-env`` file the workflow
@@ -32,7 +32,7 @@ the names and values are derived from the shipped manifests' ``ci_env``
 declarations, so a module that adds or renames a credential is covered
 without editing this test.
 
-The closed world also covers module-owned operations text (SA286): the
+The closed world also covers module-owned operations text: the
 emitted user-owned operations guide (``OPERATIONS.md``) may not name a
 module's declared operations value — a version, an event list, an endpoint,
 or a declared option's name — nor a module CI value.  Those live in the
@@ -89,23 +89,23 @@ _MODULE_FLAG_KEYS = frozenset(
 )
 
 #: The generated managed CI environment file: the module-owned CI values
-#: live there by design (SA286).
+#: live there by design.
 _MANAGED_CI_PATH = frozenset({CI_ENVIRONMENT_RELATIVE_PATH})
 
 #: The generated managed island registry: it lists the declared island tags
-#: and their managed Vite shims, so it is not user-owned theme source (SA391).
+#: and their managed Vite shims, so it is not user-owned theme source.
 _MANAGED_ISLAND_PATH = frozenset({ISLAND_ENTRIES_RELATIVE_PATH})
 
 #: The generated managed dev-proxy route list: it names the declared module
-#: mounts by design, so it is not user-owned theme source (SA487).
+#: mounts by design, so it is not user-owned theme source.
 _MANAGED_DEV_PROXY_PATH = frozenset({DEV_PROXY_ROUTES_RELATIVE_PATH})
 
 #: The generated managed operations page: the module-owned operations text
-#: lives there by design (SA286).
+#: lives there by design.
 _MANAGED_OPERATIONS_PATH = frozenset({OPERATIONS_PAGE_RELATIVE_PATH})
 
 #: The user-owned operations guide: it links the managed page once and names
-#: no module value (SA286).
+#: no module value.
 _USER_OWNED_OPERATIONS_GUIDE = "OPERATIONS.md"
 
 
@@ -248,16 +248,16 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     scaffold all count.      Django-side templates are the emitted HTML under
     ``templates/``.  Emitted CI workflows are the YAML files under
     ``.github/workflows/``; the module CI values they reference live in the
-    managed ``.github/quickscale-ci-env`` file (SA286).  The emitted
+    managed ``.github/quickscale-ci-env`` file. The emitted
     user-owned operations guide is ``OPERATIONS.md``; the module-owned
     operations values it references live in the managed
-    ``quickscale-operations.md`` page (SA286).  User-owned TypeScript is
+    ``quickscale-operations.md`` page. User-owned TypeScript is
     every emitted ``.ts``/``.tsx`` file under ``frontend/`` except the
     generated managed seam files, which carry the module set and each
-    module's frontend resource contract by design (SA276, SA320), and the
+    module's frontend resource contract by design, and the
     managed island registry, which lists the declared island tags and their
-    shims by design (SA391), and the managed dev-proxy route list, which names
-    the declared module mounts by design (SA487).
+    shims by design, and the managed dev-proxy route list, which names
+    the declared module mounts by design.
     """
     if (
         emitted_path in _MANAGED_CI_PATH
@@ -503,7 +503,7 @@ def _ci_environment_violations(text: str) -> list[str]:
 
     The names and placeholder values come from the shipped manifests'
     ``ci_env`` declarations: no user-owned CI workflow may name them, because
-    the managed ``.github/quickscale-ci-env`` file is their one home (SA286).
+    the managed ``.github/quickscale-ci-env`` file is their one home.
     A single managed-file reference — the load step's
     ``.github/quickscale-ci-env`` path — names no module value and is not
     flagged.
@@ -535,7 +535,7 @@ def _operations_guide_violations(text: str) -> list[str]:
     declared value of either kind in the guide fails.  The one legitimate
     reference — the managed page's link — names the path, not a value, and
     is not flagged; module URL names and module-stemmed flat names are
-    covered by the shared shape checks (SA286).
+    covered by the shared shape checks.
     """
     violations: list[str] = []
     for match in _MODULE_URL_NAME.finditer(text):
@@ -810,7 +810,7 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
     assert kinds.get(f"{_PROJECT_NAME}/urls_modules.py") is None
     assert kinds.get(f"{_PROJECT_NAME}/settings/modules.py") is None
     # The managed CI environment file is excluded; the user-owned workflow
-    # that loads it is scanned (SA286).
+    # that loads it is scanned.
     assert kinds.get(CI_ENVIRONMENT_RELATIVE_PATH) is None
     assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
     assert kinds.get(".github/workflows/ci.yml") == "ci_workflow"
@@ -827,7 +827,7 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
         == "typescript"
     )
     # The managed operations page is excluded; the user-owned guide that
-    # links it is scanned (SA286).
+    # links it is scanned.
     assert kinds.get(OPERATIONS_PAGE_RELATIVE_PATH) is None
     assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
     assert kinds.get("OPERATIONS.md") == "operations_guide"

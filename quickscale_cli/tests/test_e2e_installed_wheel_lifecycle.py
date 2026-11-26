@@ -1,4 +1,4 @@
-"""Installed-wheel ``plan -> apply -> up`` lifecycle acceptance (SA112d)."""
+"""Installed-wheel ``plan -> apply -> up`` lifecycle acceptance."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def _require_success(result: subprocess.CompletedProcess[str], phase: str) -> No
         output=result.stdout,
         stderr=result.stderr,
     )
-    error.add_note(f"SA112d phase failed: {phase}")
+    error.add_note(f"Installed-wheel lifecycle phase failed: {phase}")
     if result.stdout:
         error.add_note(f"stdout:\n{result.stdout[-20_000:]}")
     if result.stderr:
@@ -146,7 +146,7 @@ def _run_with_teardown(operation: Callable[[], _T], teardown: Callable[[], None]
         if primary_error is None:
             raise
         primary_error.add_note(
-            "SA112d teardown also failed without replacing the primary failure: "
+            "Teardown also failed without replacing the primary failure: "
             f"{cleanup_error!r}"
         )
 
@@ -161,7 +161,7 @@ def _scoped_name() -> str:
     assert lane == "cli", (
         f"installed-wheel lifecycle belongs to the CLI lane, got {lane!r}"
     )
-    return "sa112d_cli"
+    return "installed_wheel_cli"
 
 
 def _free_port() -> int:
@@ -586,7 +586,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
     _run_with_teardown(lifecycle, teardown)
 
 
-def test_sa142_installed_fixture_retention_toggle(
+def test_installed_fixture_retention_toggle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No-cleanup skips both fixture down and exact final destruction."""
@@ -596,13 +596,13 @@ def test_sa142_installed_fixture_retention_toggle(
     assert not _diagnostic_retention_enabled()
 
 
-def test_sa142_worker_resources_do_not_change_project_inputs(
+def test_worker_resources_do_not_change_project_inputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Worker resource suffixes isolate Docker without changing the slug."""
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
-    assert _scoped_name() == "sa112d_cli"
+    assert _scoped_name() == "installed_wheel_cli"
     environment = _installed_environment(
         Path("/venv"), Path("/wheels"), _scoped_name(), 8123
     )
@@ -701,7 +701,7 @@ def test_exact_cleanup_includes_compose_network(
     labels = {
         OWNER_LABEL: "quickscale",
         LIFECYCLE_LABEL: "e2e",
-        SCOPE_LABEL: "sa112d_scope",
+        SCOPE_LABEL: "installed_wheel_scope",
     }
 
     def fake_run_bounded(
@@ -741,14 +741,14 @@ def test_exact_cleanup_includes_compose_network(
 
     monkeypatch.setattr(sys.modules[__name__], "_run_bounded", fake_run_bounded)
 
-    _exact_docker_cleanup("sa112d_scope", tmp_path, os.environ.copy())
+    _exact_docker_cleanup("installed_wheel_scope", tmp_path, os.environ.copy())
 
     assert ["docker", "rm", "-f", "c1"] in calls
     assert ["docker", "volume", "rm", "-f", "v1"] in calls
     assert ["docker", "network", "rm", "n1"] in calls
 
 
-def test_sa142_label_cleanup_collision_survives(
+def test_label_cleanup_collision_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A same-name/unlabelled collision is never selected for removal."""

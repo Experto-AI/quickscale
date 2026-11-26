@@ -112,7 +112,7 @@ def _make_config(modules: tuple[str, ...]) -> QuickScaleConfig:
 @pytest.fixture(scope="module")
 def generated_env_example(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Generate a real project once and sync the managed blocks into it."""
-    output_root = tmp_path_factory.mktemp("sa193")
+    output_root = tmp_path_factory.mktemp("env-example")
     output_path = output_root / "testproject"
     ProjectGenerator(theme="showcase_react").generate("testproject", output_path)
     result = sync_env_example_blocks(output_path, _make_config(_DECLARING_MODULES))

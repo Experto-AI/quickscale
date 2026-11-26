@@ -465,7 +465,7 @@ class TestValidateConfigValid:
 
 
 # ---------------------------------------------------------------------------
-# SA109 Phase 2 — lazy import-time/empty-config discovery guards
+# lazy import-time/empty-config discovery guards
 # ---------------------------------------------------------------------------
 
 

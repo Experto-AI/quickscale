@@ -52,7 +52,7 @@ def template_dir() -> Path:
 def jinja_env(template_dir: Path) -> Environment:
     """Create a Jinja2 environment that mirrors the generator's strict contract.
 
-    SA196 made the generator fail closed on undefined context keys, so the test
+    Made the generator fail closed on undefined context keys, so the test
     double renders under the same ``StrictUndefined`` contract instead of
     silently substituting empty text.
     """
@@ -439,7 +439,7 @@ class TestRuntimeDatabaseProvisioningContract:
             "database name from `DATABASE_URL` before running the block" in operations
         )
 
-    def test_sa485_adoption_checks_match_the_rendered_templates(
+    def test_adoption_checks_match_the_rendered_templates(
         self,
         jinja_env: Environment,
         test_context: dict[str, object],
@@ -901,7 +901,7 @@ class TestTemplateLoading:
         template = jinja_env.get_template("project_name/asgi.py.j2")
         assert template is not None
 
-    # SA94: retired showcase_html removed base.html.j2, index.html.j2, style.css.j2.
+    # retired showcase_html removed base.html.j2, index.html.j2, style.css.j2.
     # These templates were part of the retired showcase_html theme.
 
 
@@ -1013,7 +1013,7 @@ class TestTemplateRendering:
         assert output is not None
         assert "testproject" in output
 
-    # SA94: retired showcase_html removed base.html.j2, index.html.j2, style.css.j2.
+    # retired showcase_html removed base.html.j2, index.html.j2, style.css.j2.
 
 
 class TestPythonSyntaxValidity:
@@ -1131,7 +1131,7 @@ class TestRuntimeDatabaseUrlComments:
 
 
 class TestRuntimeDatabaseUrlOperatorContract:
-    """Verify operator-facing templates no longer document QS_RUNTIME_DB_URL as optional (CR-SA22-002)."""
+    """Verify operator-facing templates no longer document QS_RUNTIME_DB_URL as optional."""
 
     def test_env_example_runtime_url_uncommented(
         self, jinja_env: Environment, test_context: dict[str, str]
@@ -1226,7 +1226,7 @@ class TestRuntimeDatabaseUrlOperatorContract:
     ) -> None:
         """.env.example should qualify non-Docker local-dev runtime-role guidance.
 
-        CR-SA22-002 regression: a plain local setup without the orgs module may
+        Regression: a plain local setup without the orgs module may
         remove QS_RUNTIME_DB_URL and use DATABASE_URL, but an orgs project keeps
         the restricted role for serving; the bypass is a non-serving
         development and test allowance only.
@@ -1677,9 +1677,9 @@ class TestProductionReadyFeatures:
 class TestDrfPermissionBaseline:
     """Verify generated base settings compose DRF through the runtime facade.
 
-    SA11.5: the composed ``REST_FRAMEWORK`` must default to
+    The composed ``REST_FRAMEWORK`` must default to
     ``IsAuthenticated`` so module APIs fail closed unless a view explicitly
-    opts into public access.  Since SA258 slice (b) the composition contract
+    opts into public access. Since that change, the composition contract
     itself lives in ``quickscale_core.runtime.settings.compose_rest_framework``;
     these tests pin the generated file's call and the facade's behavior is
     pinned in ``test_runtime_settings_facade.py``.
@@ -1947,7 +1947,7 @@ class TestDrfPermissionBaseline:
 
 
 class TestClientIpAndSharedCache:
-    """Verify SA21.1 proxy settings and shared cache backend in generated settings."""
+    """Verify proxy settings and shared cache backend in generated settings."""
 
     # ── Trusted-proxy settings (base.py) ───────────────────────────────
 
@@ -2213,7 +2213,7 @@ class TestClientIpAndSharedCache:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """SA200: X-Forwarded-Proto is trusted only while XFF trust is enabled."""
+        """X-Forwarded-Proto is trusted only while XFF trust is enabled."""
         base_output = _render_template(
             jinja_env, "project_name/settings/base.py.j2", test_context
         )
@@ -2573,7 +2573,7 @@ class TestCorrelationIdFilterRuntime:
 
 
 class TestCorrelationIdClientInputBounds:
-    """SA200: a client-supplied X-Request-ID is bounded before it is used."""
+    """A client-supplied X-Request-ID is bounded before it is used."""
 
     def _middleware_factory(
         self,
@@ -2766,9 +2766,9 @@ class TestGeneratedSecretKeyGuards:
 
 
 class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
-    """Verify production settings requires QS_RUNTIME_DB_URL for serving (SA2.2).
+    """Verify production settings requires QS_RUNTIME_DB_URL for serving.
 
-    After SA2.2, production.py raises a clear error when QS_RUNTIME_DB_URL
+    After the change, production.py raises a clear error when QS_RUNTIME_DB_URL
     is unset during runtime serving, instead of silently falling back to the
     privileged superuser DATABASE_URL.  Migrations remain the named exception.
     """
@@ -2816,7 +2816,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """When QS_PRIVILEGED_COMMAND=migrate and QS_RUNTIME_DB_URL=\"\"
-        are set, DATABASE_URL must be used (SA68 Phase 1)."""
+        are set, DATABASE_URL must be used."""
         monkeypatch.setenv("QS_PRIVILEGED_COMMAND", "migrate")
 
         base_output = _render_template(
@@ -2853,7 +2853,7 @@ class TestProductionSettingsRuntimeDatabaseUrlFailClosed:
 
 
 class TestProductionSettingsServingBypassRefusal:
-    """Verify production serving refuses the BYPASSRLS escape hatch (SA318).
+    """Verify production serving refuses the BYPASSRLS escape hatch.
 
     ``QS_ALLOW_BYPASSRLS=1`` remains a non-serving development and
     test allowance; a serving process must provide the restricted
@@ -3062,7 +3062,7 @@ class TestProductionSettingsServingBypassRefusal:
 
 
 class TestNonDbCommandExecution:
-    """Verify production settings non-DB command path (SA68 Phase 3).
+    """Verify production settings non-DB command path.
 
     ``QS_NON_DB_COMMAND`` must allow DB-free bootstrap commands
     (``collectstatic``, ``compilemessages``) to run without
@@ -3228,7 +3228,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
 
     The Docker Compose environment provides QS_RUNTIME_DB_URL for the
     restricted runtime role.  When set, local.py must use that URL instead
-    of DATABASE_URL — regardless of ``sys.argv`` (SA63 removed the argv
+    of DATABASE_URL — regardless of ``sys.argv`` (the change removed the argv
     sniffing branch).  When unset, it must fall back to DATABASE_URL for
     backward compatibility.
     """
@@ -3238,18 +3238,14 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         jinja_env: Environment,
         test_context: dict[str, str],
     ) -> None:
-        """SA63: local.py.j2 must not contain any argv/sys.argv inspection."""
+        """Local.py.j2 must not contain any argv/sys.argv inspection."""
         output = _render_template(
             jinja_env, "project_name/settings/local.py.j2", test_context
         )
-        assert "import sys" not in output, (
-            "local.py should not import sys after SA63 removal"
-        )
-        assert "sys.argv" not in output, (
-            "local.py should not inspect sys.argv after SA63 removal"
-        )
+        assert "import sys" not in output, "local.py should not import sys"
+        assert "sys.argv" not in output, "local.py should not inspect sys.argv"
         assert "migrate not in sys.argv" not in output, (
-            "local.py should not have argv-sniffing branch after SA63 removal"
+            "local.py should not have argv-sniffing branch"
         )
 
     def test_rendered_local_py_uses_pure_env_selection(
@@ -3257,7 +3253,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         jinja_env: Environment,
         test_context: dict[str, str],
     ) -> None:
-        """SA63/SA485: local.py selects through one runtime call, no argv."""
+        """local.py selects through one runtime call, no argv."""
         output = _render_template(
             jinja_env, "project_name/settings/local.py.j2", test_context
         )
@@ -3311,13 +3307,13 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         test_context: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """SA63: QS_RUNTIME_DB_URL must be used even when ``migrate`` is in argv.
+        """QS_RUNTIME_DB_URL must be used even when ``migrate`` is in argv.
 
-        Before SA63, local.py skipped QS_RUNTIME_DB_URL when
+        Before the change, local.py skipped QS_RUNTIME_DB_URL when
         ``"migrate" in sys.argv`` — users had to clear it manually for
         the wrapper ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry
         run python manage.py migrate``.
-        After SA63, the selection is purely env-var based, so the launcher
+        After the change, the selection is purely env-var based, so the launcher
         wrapper is the documented approach.  When QS_RUNTIME_DB_URL is
         set, local.py must use it unconditionally — ``migrate`` in argv
         must not bypass it.
@@ -3351,8 +3347,7 @@ class TestLocalSettingsRuntimeDatabaseUrl:
         databases = namespace["DATABASES"]
         assert isinstance(databases, dict)
         assert databases["default"]["URL"] == runtime_url, (
-            "local.py must use QS_RUNTIME_DB_URL even when "
-            "'migrate' is in argv after SA63"
+            "local.py must use QS_RUNTIME_DB_URL even when 'migrate' is in argv"
         )
 
     def test_falls_back_to_database_url_when_runtime_unset(
@@ -3411,13 +3406,13 @@ class TestLocalSettingsRuntimeDatabaseUrl:
             )
 
 
-# SA94: TestHTMLTemplateStructure and TestCSSTemplateStructure removed.
+# TestHTMLTemplateStructure and TestCSSTemplateStructure removed.
 # These classes tested templates from the retired showcase_html theme
 # (base.html.j2, index.html.j2, style.css.j2).
 
 
 class TestMissingVariableErrors:
-    """Verify the generator fails closed on undefined context keys (SA196)."""
+    """Verify the generator fails closed on undefined context keys."""
 
     def test_generator_environment_uses_strict_undefined(self) -> None:
         """The generator's Jinja environment rejects undefined keys."""
@@ -3472,7 +3467,7 @@ class TestDevOpsTemplateLoading:
     def test_ci_environment_template_renders_its_context_value(
         self, jinja_env: Environment
     ) -> None:
-        """The managed CI env template emits exactly the rendered entries (SA286).
+        """The managed CI env template emits exactly the rendered entries.
 
         Generation and ``apply``/``update`` must agree on one content, so the
         template adds no whitespace of its own around the value.
@@ -3568,7 +3563,7 @@ class TestDevOpsTemplateRendering:
     def test_ci_workflow_postgres_service_present(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """CI workflow should include a PostgreSQL service container (SA1.5)."""
+        """CI workflow should include a PostgreSQL service container."""
         template = jinja_env.get_template("github/workflows/ci.yml.j2")
         output = template.render(test_context)
 
@@ -3582,7 +3577,7 @@ class TestDevOpsTemplateRendering:
     def test_ci_workflow_contains_tenant_isolation_check(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """CI workflow should include a check_tenant_isolation step when orgs is selected or required (SA1.5)."""
+        """CI workflow should include a check_tenant_isolation step when orgs is selected or required."""
         # Default (selected_modules=None) — legacy behavior: render the step
         output = _render_template(jinja_env, "github/workflows/ci.yml.j2", test_context)
         assert "quickscale_orgs_check_tenant_isolation" in output
@@ -3608,7 +3603,7 @@ class TestDevOpsTemplateRendering:
         )
         assert "quickscale_orgs_check_tenant_isolation" not in output_without_orgs
 
-        # Empty selected_modules — step absent (CR-SA15-002: [] must not render dead orgs-only entrypoints)
+        # Empty selected_modules — step absent (an empty list must not render dead orgs-only entrypoints)
         output_empty = _render_template(
             jinja_env,
             "github/workflows/ci.yml.j2",
@@ -3619,7 +3614,7 @@ class TestDevOpsTemplateRendering:
     def test_makefile_contains_check_tenant_isolation_target(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Makefile should include a check-tenant-isolation target when orgs is selected or required (SA1.5)."""
+        """Makefile should include a check-tenant-isolation target when orgs is selected or required."""
         # Default (selected_modules=None) — legacy behavior: render target
         output = _render_template(jinja_env, "Makefile.j2", test_context)
         assert "check-tenant-isolation:" in output
@@ -3649,7 +3644,7 @@ class TestDevOpsTemplateRendering:
         )
         assert "check-tenant-isolation:" not in output_without_orgs
 
-        # Empty selected_modules — target absent (CR-SA15-002: [] must not render dead orgs-only entrypoints)
+        # Empty selected_modules — target absent (an empty list must not render dead orgs-only entrypoints)
         output_empty = _render_template(
             jinja_env, "Makefile.j2", {**test_context, "selected_modules": []}
         )
@@ -3658,29 +3653,29 @@ class TestDevOpsTemplateRendering:
     def test_ci_workflow_caller_parity_exercises_classification_contract(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Generated CI workflow must exercise the SA15.1 widened classification
+        """Generated CI workflow must exercise the widened classification
         contract via check_tenant_isolation --postgres-only --json.
 
         The management command internally runs get_unclassified_concrete_models()
-        which uses the SA15.1 widened scope (all non-contrib, non-third-party
+        which uses the widened scope (all non-contrib, non-third-party
         apps) and implicit M2M through-model inference.  This caller-parity test
         proves the generated project's CI pipeline triggers that path.
 
         The step runs after migrations so the DB schema is available for
-        detection (CR-SA15.1-002).
+        detection.
         """
         template = jinja_env.get_template("github/workflows/ci.yml.j2")
 
         # Default (all modules) — step present with classification flags.
         output = template.render(test_context)
         assert "quickscale_orgs_check_tenant_isolation" in output, (
-            "CI must invoke check_tenant_isolation (SA1.5)"
+            "CI must invoke check_tenant_isolation"
         )
         assert "--postgres-only" in output, (
             "CI must pass --postgres-only (required for FORCE-RLS checks)"
         )
         assert "--json" in output, "CI must use JSON output for structured parsing"
-        # Classification runs before --postgres-only skip (CR-SA14-002).
+        # Classification runs before --postgres-only skip.
         assert "migrate" in output, (
             "Migrations must run before check_tenant_isolation so the "
             "DB schema is available for classification detection"
@@ -3698,20 +3693,19 @@ class TestDevOpsTemplateRendering:
     def test_makefile_caller_parity_exercises_classification_contract(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:
-        """Generated Makefile must exercise the SA15.1 widened classification
+        """Generated Makefile must exercise the widened classification
         contract via the check-tenant-isolation target.
 
         The target runs both migrations and the classification check with
         --postgres-only --json, proving that the generated project's
-        local workflow triggers the same widened contract as CI
-        (CR-SA15.1-002).
+        local workflow triggers the same widened contract as CI.
         """
         template = jinja_env.get_template("Makefile.j2")
 
         # Default (all modules) — target present with classification flags.
         output = template.render(test_context)
         assert "check-tenant-isolation:" in output, (
-            "Makefile must have a check-tenant-isolation target (SA1.5)"
+            "Makefile must have a check-tenant-isolation target"
         )
         assert "quickscale_orgs_check_tenant_isolation" in output, (
             "Makefile target must invoke check_tenant_isolation"
@@ -4420,7 +4414,7 @@ class TestDockerfileContent:
         collectstatic_line = " ".join(line.strip() for line in collectstatic_block)
 
         assert "QS_NON_DB_COMMAND=collectstatic" in collectstatic_line, (
-            "Dockerfile collectstatic must include QS_NON_DB_COMMAND (SA68 Phase 1)"
+            "Dockerfile collectstatic must include QS_NON_DB_COMMAND"
         )
         assert 'SECRET_KEY="$(python -c' in collectstatic_line
         assert "token_urlsafe(50)" in collectstatic_line
@@ -4480,7 +4474,7 @@ class TestDockerfileContent:
         POETRY_REQUESTS_TIMEOUT and must not contain the legacy
         POETRY_HTTP_TIMEOUT identifier.
 
-        SA130-CR-001 regression: exercises the actual service-free
+        Regression: exercises the actual service-free
         ProjectGenerator emission path (file on disk) rather than
         the direct Jinja2 render path, proving the identifier is
         wired end-to-end through the generator.
@@ -4826,7 +4820,7 @@ class TestEditorconfigContent:
 
 
 class TestLauncherOneShotCommandContract:
-    """Verify the SA68 one-shot command-mode env var contract in generated artifacts.
+    """Verify the one-shot command-mode env var contract in generated artifacts.
 
     Phase 2 validation: both QS_PRIVILEGED_COMMAND and
     QS_NON_DB_COMMAND are one-shot inline prefixes only — never

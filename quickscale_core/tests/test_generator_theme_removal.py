@@ -1,4 +1,4 @@
-"""SA94 Phase 3/4: showcase_html theme removal verification.
+"""showcase_html theme removal verification.
 
 This test file validates:
 - React generation with no modules emits correct frontend output and no HTML-only artifacts.
@@ -9,7 +9,7 @@ This test file validates:
 - The runtime URLconf uses ``TemplateView`` (not function views) for social routes, and the
   generated urls.py includes that managed URLconf.
 - Retired-theme sentinel fails before tempfile creation, file writes/copies,
-  cleanup deletion, or Poetry subprocess execution (SA94 Phase 4).
+  cleanup deletion, or Poetry subprocess execution.
 """
 
 from pathlib import Path
@@ -49,7 +49,7 @@ class TestShowcaseHtmlRemoval:
         assert not theme_dir.exists()
 
     # ------------------------------------------------------------------
-    # SA94 Phase 4: Retired-theme sentinel — failure BEFORE side effects
+    # Retired-theme sentinel — failure BEFORE side effects
     # ------------------------------------------------------------------
 
     def test_rejected_theme_fails_before_tempfile_creation(self) -> None:

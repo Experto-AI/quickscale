@@ -1,4 +1,4 @@
-"""Contract tests for terminal CLI cancellation (SA350 a).
+"""Contract tests for terminal CLI cancellation.
 
 Every terminal operator decline of a proceed gate leaves the process with the
 shared aborted exit code (1).  Completed idempotent no-ops stay 0 and usage

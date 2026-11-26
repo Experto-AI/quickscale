@@ -1,4 +1,4 @@
-"""Sealed-tag verification and lockfile refresh for module updates (SA319 a)."""
+"""Sealed-tag verification and lockfile refresh for module updates."""
 
 from __future__ import annotations
 

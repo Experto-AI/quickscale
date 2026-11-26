@@ -1,6 +1,6 @@
 """Regression tests for the generated project's release artifacts.
 
-These hold the defect classes closed by SA312: the rendered README must not
+These hold the defect classes closed by the change: the rendered README must not
 present the development Compose stack as production, its YAML examples must
 parse, its commands must not overwrite a generated file, the rendered Docker
 build must not carry local backups, the rendered dependencies must declare the
@@ -325,7 +325,7 @@ def test_rendered_compose_builds_from_the_root_dockerignore() -> None:
     assert build["dockerfile"] == "Dockerfile"
 
 
-def test_sa494_adoption_witness_accepts_the_emitted_ignore_files(
+def test_adoption_witness_accepts_the_emitted_ignore_files(
     tmp_path: Path,
 ) -> None:
     """The packaged manual step verifies against the fresh emitted files."""

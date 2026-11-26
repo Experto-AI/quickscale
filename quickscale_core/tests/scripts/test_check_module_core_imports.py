@@ -6,7 +6,7 @@ The script lives under ``scripts/`` because it is a CI/build-time tool,
 not a runtime dependency, but the Python API it exposes is unit-testable
 in isolation.
 
-SA89b review-driven additions:
+review-driven additions:
   - CR-005: Ensure ``_is_quickscale_modules`` matches actual underscore-
     prefixed module packages (``quickscale_modules_backups`` etc.).
   - CR-006: Verify ``main()`` exits nonzero when a required scan root

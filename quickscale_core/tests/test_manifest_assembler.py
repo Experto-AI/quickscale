@@ -405,12 +405,12 @@ class TestAssembleManagedFiles:
 
 
 # ---------------------------------------------------------------------------
-# Validation issues enforcement (SA27)
+# Validation issues enforcement
 # ---------------------------------------------------------------------------
 
 
 class TestAssembleValidationIssues:
-    """Tests for the SA27 validation_issues enforcement in assemble_wiring_spec."""
+    """Tests for the validation_issues enforcement in assemble_wiring_spec."""
 
     def test_no_validation_issues_passes(self) -> None:
         """Empty validation_issues list assembles without error."""

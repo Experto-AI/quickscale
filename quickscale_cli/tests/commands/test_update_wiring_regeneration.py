@@ -51,7 +51,7 @@ MODULE_MANIFEST_ROOT = REPO_ROOT / "quickscale_modules"
 
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep these update-mechanics tests independent of SA305 provenance.
+    """Keep these update-mechanics tests independent of adoption provenance.
 
     Their fixtures embed modules without a real subtree history, so the
     hand-edit guard would refuse every update; the guard has dedicated
@@ -146,7 +146,7 @@ def _write_project(
     # this template rendered with the generator's local-settings list) exclude
     # local secret files.  The managed CI environment file must not match
     # them, or the update flow's explicit staging of the managed paths is
-    # refused (SA286).
+    # refused.
     (tmp_path / ".gitignore").write_text(_rendered_gitignore())
     quickscale_dir = tmp_path / ".quickscale"
     quickscale_dir.mkdir()
@@ -334,7 +334,7 @@ def test_update_regenerates_wiring_once_every_module_is_pulled(
     assert "quickscale-operations.md" in committed_paths
 
     # The managed CI environment file renders from the freshly pulled
-    # embedded manifests' ci_env declarations (SA286).
+    # embedded manifests' ci_env declarations.
     ci_environment = (project / ".github" / "quickscale-ci-env").read_text()
     assert "POSTHOG_API_KEY=ph_test_ci" in ci_environment
     assert "STRIPE_SECRET_KEY=sk_test_ci" in ci_environment
@@ -342,7 +342,7 @@ def test_update_regenerates_wiring_once_every_module_is_pulled(
     assert "RESEND_API_KEY=re_test_ci" in ci_environment
 
     # The managed operations page renders from the freshly pulled embedded
-    # manifests' operations declarations (SA286), with the core contract
+    # manifests' operations declarations, with the core contract
     # token resolved.
     operations_page = (project / "quickscale-operations.md").read_text()
     assert "## Stripe Billing" in operations_page

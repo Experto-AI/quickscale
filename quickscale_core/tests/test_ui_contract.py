@@ -1,4 +1,4 @@
-"""The module kit-contract declaration (SA389).
+"""The module kit-contract declaration.
 
 Every shipped module declares the kit compatibility contract it renders
 against, and generation refuses a module whose declaration is missing or names
@@ -150,7 +150,7 @@ def test_generation_refuses_an_unsupported_contract(
 
 
 def test_an_embedded_historical_copy_stays_readable(tmp_path: Path) -> None:
-    """A project generated before SA389 keeps status/upgrade access."""
+    """A project generated before the change keeps status/upgrade access."""
     module_dir = tmp_path / "modules" / "demo"
     module_dir.mkdir(parents=True)
     (module_dir / "module.yml").write_text(

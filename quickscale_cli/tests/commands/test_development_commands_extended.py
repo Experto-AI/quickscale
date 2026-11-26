@@ -428,7 +428,7 @@ class TestSuperuserExistsInBackend:
 
         assert _superuser_exists_in_backend("myproject-backend-1") is None
 
-    # --- SA129-TEST-001: producer argv / script / subprocess inspection ---
+    # --- producer argv / script / subprocess inspection ---
 
     # Independent expected probe script — matches the literal inline script in
     # _superuser_exists_in_backend but is NOT derived from observed argv.
@@ -533,7 +533,7 @@ class TestSuperuserExistsInBackend:
         assert mock_run.call_args.kwargs.get("capture_output") is True
         assert mock_run.call_args.kwargs.get("text") is True
 
-    # --- SA129-TEST-001: reverse-scan proof ---
+    # --- reverse-scan proof ---
 
     @patch("subprocess.run")
     def test_reverse_scan_finds_last_sentinel_not_first(self, mock_run):
@@ -566,7 +566,7 @@ class TestSuperuserExistsInBackend:
 class TestHandleSuperuserAfterUp:
     """Tests for _handle_superuser_after_up tri-state branching and messages.
 
-    SA129-TEST-001 requires proof that the handler exercises every branch of
+    Requires proof that the handler exercises every branch of
     the ``_superuser_exists_in_backend`` tri-state (True / False / None) and
     that each user-facing message is byte-unchanged.
 

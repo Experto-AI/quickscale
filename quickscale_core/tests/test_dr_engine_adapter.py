@@ -58,7 +58,7 @@ def _mock_orch_and_backups() -> MagicMock:
     Adapter functions lazily import from
     ``quickscale_core.dr_engine.orchestration`` (which at module level
     used to import ``quickscale_modules_backups.models``, requiring Django).
-    SA89b Phase 1: orchestration no longer imports models at module level;
+    Orchestration no longer imports models at module level;
     adapter functions import ``get_backup_artifact`` from the Django-free
     ``quickscale_core.dr_engine.persistence``, so we mock persistence too.
     """
