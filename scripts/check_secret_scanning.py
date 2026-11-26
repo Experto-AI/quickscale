@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Blocking secret-scanning gate for committed credentials (SA202, SA326).
+Blocking secret-scanning gate for committed credentials.
 
 Acquires a checksum-pinned ``gitleaks`` release and scans two surfaces:
 
 * the repository working tree (``gitleaks dir``), and
 * the full commit history reachable from ``HEAD`` (``gitleaks git``), so a
   credential deleted from the tree stays visible.
+
+The gate keeps the download only until the scans finish or fail.
 
 ``scripts/gitleaks.toml`` extends the default ruleset with structural
 exclusions only (generated scratch trees and non-source directories).  Every
@@ -34,6 +36,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -155,10 +159,32 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
         raise GateError(f"could not run {command[0]}: {exc}") from exc
 
 
-def acquire_gitleaks() -> Path:
-    """Download, verify, and extract the pinned gitleaks executable."""
+@contextmanager
+def acquire_gitleaks() -> Iterator[Path]:
+    """Keep the verified scanner available only inside the acquisition scope."""
     archive_name, expected_sha256 = _asset()
-    run_dir = Path(tempfile.mkdtemp(prefix="quickscale-gitleaks-"))
+    try:
+        directory = tempfile.TemporaryDirectory(prefix="quickscale-gitleaks-")
+    except OSError as exc:
+        raise GateError(f"could not create scanner temporary directory: {exc}") from exc
+    failure: BaseException | None = None
+    try:
+        yield _install_gitleaks(Path(directory.name), archive_name, expected_sha256)
+    except BaseException as exc:
+        failure = exc
+        raise
+    finally:
+        try:
+            directory.cleanup()
+        except OSError as exc:
+            detail = f"scanner temporary directory cleanup failed: {exc}"
+            if failure is not None:
+                detail = f"{failure}; {detail}"
+            raise GateError(detail) from exc
+
+
+def _install_gitleaks(run_dir: Path, archive_name: str, expected_sha256: str) -> Path:
+    """Download, verify and extract into the caller-owned temporary directory."""
     archive_path = run_dir / archive_name
     _download(f"{GITLEAKS_RELEASE_URL}/{archive_name}", archive_path)
     digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
@@ -404,9 +430,9 @@ def main(argv: list[str] | None = None) -> int:
     target = Path(args[0]) if args else ROOT
     if not target.is_dir():
         raise GateError(f"scan target not found: {target}")
-    executable = acquire_gitleaks()
-    tree_findings = scan(executable, target, CONFIG_PATH)
-    history_findings = scan_history(executable, ROOT, CONFIG_PATH)
+    with acquire_gitleaks() as executable:
+        tree_findings = scan(executable, target, CONFIG_PATH)
+        history_findings = scan_history(executable, ROOT, CONFIG_PATH)
     suppressions = _load_suppressions(SUPPRESSIONS_PATH)
     unsuppressed, stale = adjudicate(
         {"tree": tree_findings, "history": history_findings}, suppressions
