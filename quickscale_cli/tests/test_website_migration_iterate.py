@@ -6510,6 +6510,7 @@ def test_iterate_recovers_an_interruption_inside_real_generation_scratch(
     journal = recipient_promotion._iterate_promotion_journal(recipient)
     run_dir = _iterate_stage_dir(recipient) / "run"
     original_mkdtemp = tempfile.mkdtemp
+    allocated: list[Path] = []
 
     def fake_run(argv: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)  # type: ignore[arg-type]
@@ -6524,7 +6525,7 @@ def test_iterate_recovers_an_interruption_inside_real_generation_scratch(
             tempfile.tempdir = None
 
             def stop_mkdtemp(*args: object, **kwargs: object) -> str:
-                original_mkdtemp(*args, **kwargs)
+                allocated.append(Path(original_mkdtemp(*args, **kwargs)))
                 raise SystemExit("simulated real generation scratch interruption")
 
             monkeypatch.setattr(tempfile, "mkdtemp", stop_mkdtemp)
@@ -6554,6 +6555,8 @@ def test_iterate_recovers_an_interruption_inside_real_generation_scratch(
     token = json.loads(journal.read_text())["token"]
     scratch_root = run_dir / f".scratch-{token}"
     assert scratch_root.is_dir()
+    assert allocated
+    assert allocated[0].parent == scratch_root
     assert any(scratch_root.iterdir())
     assert json.loads(journal.read_text())["phase"] == "applying"
 
@@ -8730,3 +8733,189 @@ def test_iterate_existing_recipient_refuses_an_under_lock_journal_eio(
     ), report.blockers
     assert not (recipient / "MIGRATION_PROMPT.md").exists()
     assert journal.read_text() == "{}\n"
+
+
+def test_ordinary_apply_keeps_sibling_staging_under_a_nested_tmpdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A TMPDIR inside the destination cannot select the iterate scratch root."""
+    donor = _write_donor(tmp_path)
+    config = regeneration._read_donor_config(donor)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "quickscale.yml").write_text((donor / "quickscale.yml").read_text())
+    nested = project / "tmp"
+    nested.mkdir()
+    cache = tmp_path / ".scratch-cache"
+    cache.mkdir()
+    stale = tmp_path / ".scratch-stale"
+    stale.mkdir()
+    (stale / promotion_filesystem._STAGE_MARKER).write_text("stale\n")
+    empty = tmp_path / ".scratch-empty"
+    empty.mkdir()
+    (empty / promotion_filesystem._STAGE_MARKER).write_text("")
+    wrong = tmp_path / ".scratch-wrong"
+    wrong.mkdir()
+    (wrong / promotion_filesystem._STAGE_MARKER).write_text(
+        "0123456789abcdef0123456789abcdef\n"
+    )
+    malformed = tmp_path / ".scratch-malformed"
+    malformed.mkdir()
+    (malformed / promotion_filesystem._STAGE_MARKER).write_bytes(b"\xff\xfe")
+    original_tempdir = tempfile.tempdir
+    original_mkdtemp = tempfile.mkdtemp
+    original_gettempdir = tempfile.gettempdir
+    staged_parents: list[object] = []
+
+    def stop_mkdtemp(*args: object, **kwargs: object) -> str:
+        staged_parents.append(kwargs.get("dir"))
+        raise SystemExit("stop before generation")
+
+    def no_gettempdir() -> str:
+        raise AssertionError("ordinary apply must not probe the ambient temp dir")
+
+    monkeypatch.setattr(tempfile, "mkdtemp", stop_mkdtemp)
+    monkeypatch.setattr(tempfile, "gettempdir", no_gettempdir)
+    try:
+        for tmpdir in (project, nested, cache, stale, empty, wrong, malformed):
+            monkeypatch.setenv("TMPDIR", str(tmpdir))
+            monkeypatch.setattr(tempfile, "tempdir", None)
+            with pytest.raises(SystemExit):
+                cli_generation._generate_with_existing_config(
+                    config,
+                    project,
+                    project / "quickscale.yml",
+                    False,
+                )
+    finally:
+        monkeypatch.setattr(tempfile, "mkdtemp", original_mkdtemp)
+        monkeypatch.setattr(tempfile, "gettempdir", original_gettempdir)
+        monkeypatch.setattr(tempfile, "tempdir", original_tempdir)
+
+    assert staged_parents == [str(tmp_path)] * 7
+
+
+def test_iterate_refuses_a_non_replaceable_recipient_before_the_lock(
+    tmp_path: Path,
+) -> None:
+    """A refused non-QuickScale recipient leaves no promotion lock behind."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    (recipient / "keep.txt").write_text("keep\n")
+    lock = recipient_promotion._iterate_promotion_lock(recipient)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("non-QuickScale RECIPIENT" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not lock.exists()
+    assert (recipient / "keep.txt").read_text() == "keep\n"
+
+
+def test_iterate_report_publication_does_not_lock_a_rejected_recipient(
+    tmp_path: Path,
+) -> None:
+    """Preflight refusal and dry-run leave no promotion lock inside the donor."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    target = donor / "recipient-target"
+    _write_previous_recipient(target)
+    journal = recipient_promotion._iterate_promotion_journal(target)
+    journal.write_text("{}\n")
+    recipient = tmp_path / "recipient"
+    recipient.symlink_to(target)
+    report_path = tmp_path / "report.json"
+    lock_path = recipient_promotion._iterate_promotion_lock(target)
+
+    for dry_run in (False, True):
+        assert not lock_path.exists()
+        argv = [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ]
+        if dry_run:
+            argv.append("--dry-run")
+        exit_code = run_website_migration_cli(argv, stdout=io.StringIO())
+
+        assert exit_code == 1
+        assert not lock_path.exists()
+        assert not report_path.exists()
+
+
+def test_cli_journal_check_waits_for_a_concurrent_journal_transition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report check serializes with a run that removes the journal."""
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    journal.write_text("{}\n")
+    called = threading.Event()
+    observed: list[bool] = []
+    original = website_migration_cli._promotion_journal_error
+
+    def recording(recipient: Path) -> ValueError | None:
+        called.set()
+        observed.append(journal.exists())
+        return original(recipient)
+
+    monkeypatch.setattr(website_migration_cli, "_promotion_journal_error", recording)
+    started = threading.Event()
+    results: list[ValueError | None] = []
+
+    def check() -> None:
+        started.set()
+        results.append(website_migration_cli._locked_promotion_journal_error(recipient))
+
+    with recipient_promotion._promotion_lock(recipient):
+        thread = threading.Thread(target=check)
+        thread.start()
+        assert started.wait(2)
+        assert not called.wait(0.5)
+        journal.unlink()
+    thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert results == [None]
+    assert observed == [False]
+
+
+def test_iterate_scratch_marker_matches_the_cli_contract() -> None:
+    """The CLI's scratch marker name cannot drift from the promotion writer."""
+    assert cli_generation._ITERATE_SCRATCH_MARKER == promotion_filesystem._STAGE_MARKER
+
+
+def test_iterate_refuses_an_unlistable_recipient_before_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-lock enumeration failure is a structured refusal without a lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    lock = recipient_promotion._iterate_promotion_lock(recipient)
+    original_iterdir = Path.iterdir
+
+    def denied(path: Path) -> object:
+        if path == recipient:
+            raise PermissionError(13, "Permission denied")
+        return original_iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", denied)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("Could not inspect RECIPIENT path" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not lock.exists()

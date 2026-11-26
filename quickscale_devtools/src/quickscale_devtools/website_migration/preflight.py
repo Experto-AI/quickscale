@@ -23,7 +23,10 @@ from .model import (
     _shell_cwd,
 )
 from .project_apps import _project_app_migration_labels
+from .promotion_filesystem import _RETAINED_MARKER
+from .promotion_recovery import _proven_marker_only_recipient
 from pathlib import Path
+import stat
 from quickscale_core.utils.git_errors import GitError
 from quickscale_core.utils.git_repo import (
     has_git_repository,
@@ -303,6 +306,48 @@ def _render_verification_commands(
         )
         commands.append(_shell_cwd(working_dir) + spec.display_command)
     return commands
+
+
+def _validate_replaceable_recipient_shape(
+    report: WebsiteMigrationReport,
+    path: Path,
+    *,
+    require_proven_marker_only: bool,
+) -> bool:
+    """Refuse a non-replaceable recipient before and under the admission lock."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return True
+    try:
+        entries = {entry.name for entry in path.iterdir()}
+    except OSError as exc:
+        detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+    if not entries:
+        return True
+    if (path / "quickscale.yml").is_file():
+        return True
+    if entries == {_RETAINED_MARKER} and (
+        not require_proven_marker_only or _proven_marker_only_recipient(path)
+    ):
+        return True
+    detail = (
+        "Refusing to replace a non-QuickScale RECIPIENT directory: "
+        f"{path} is non-empty and has no quickscale.yml."
+    )
+    _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+    _append_blocker(report, detail)
+    return False
 
 
 def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool:

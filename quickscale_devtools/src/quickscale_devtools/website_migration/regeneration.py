@@ -47,7 +47,10 @@ from .model import (
     _make_report,
     _shell_cwd,
 )
-from .preflight import _validate_project_root
+from .preflight import (
+    _validate_project_root,
+    _validate_replaceable_recipient_shape,
+)
 from .promotion_paths import (
     _validate_iterate_distinct_paths,
     _validate_iterate_path_types,
@@ -62,10 +65,7 @@ from .promotion_filesystem import (
     _write_owner_marker,
 )
 from .promotion_journal import _write_promotion_journal
-from .promotion_recovery import (
-    _proven_marker_only_recipient,
-    _recover_interrupted_promotion,
-)
+from .promotion_recovery import _recover_interrupted_promotion
 from .recipient_promotion import (
     _directory_identity,
     _iterate_promotion_journal,
@@ -143,18 +143,9 @@ def _validate_iterate_recipient_root(
     if not _validate_iterate_recipient_spelling(report, path=path):
         return False
 
-    if (
-        path.exists()
-        and any(path.iterdir())
-        and not (path / "quickscale.yml").is_file()
-        and not _proven_marker_only_recipient(path)
+    if not _validate_replaceable_recipient_shape(
+        report, path, require_proven_marker_only=True
     ):
-        detail = (
-            "Refusing to replace a non-QuickScale RECIPIENT directory: "
-            f"{path} is non-empty and has no quickscale.yml."
-        )
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
         return False
 
     stage_dir = _iterate_stage_dir(path)
@@ -563,6 +554,7 @@ def _execute_regenerate_recipient(
     )
 
     scratch_root = run_dir / f".scratch-{token}"
+    # The apply child recognizes this exact token-owned sibling name.
     try:
         scratch_root.mkdir()
     except OSError as exc:
@@ -649,6 +641,10 @@ def _validate_iterate_path_shapes(
     """Validate immutable path shapes, safe before the admission lock."""
     donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
     recipient_ok = _validate_iterate_recipient_spelling(report, path=inputs.recipient)
+    if recipient_ok:
+        recipient_ok = _validate_replaceable_recipient_shape(
+            report, inputs.recipient, require_proven_marker_only=False
+        )
     if recipient_ok:
         recipient_ok = _validate_iterate_path_types(report, inputs)
     if donor_ok and recipient_ok:

@@ -32,9 +32,11 @@ from quickscale_cli.commands._generation_files import (
     _verify_publication_lock as _verify_publication_lock,
 )
 from quickscale_cli.commands._generation_target import (
+    _ITERATE_SCRATCH_MARKER as _ITERATE_SCRATCH_MARKER,
     _check_output_directory as _check_output_directory,
     _determine_output_path as _determine_output_path,
     _display_config_summary as _display_config_summary,
+    _generation_staging_parent as _generation_staging_parent,
     _refuse_changed_fresh_target as _refuse_changed_fresh_target,
     _require_created_target_identity as _require_created_target_identity,
     _target_is_publishable_empty as _target_is_publishable_empty,
@@ -549,24 +551,7 @@ def _generate_with_existing_config(
         return
 
     preserved_names = _files._preserved_config_paths(output_path, quickscale_yml_path)
-    # The website-migration iterate promotion points the apply child's TMPDIR
-    # at a token-owned scratch root inside its journal-recorded run directory,
-    # so an interrupted generation's temporary tree has a verifiable owner.
-    # Ordinary apply keeps its sibling because its TMPDIR is outside the output
-    # parent.
-    try:
-        system_temp = Path(tempfile.gettempdir()).resolve()
-        output_parent = output_path.parent.resolve()
-        use_scratch_root = system_temp == output_parent or system_temp.is_relative_to(
-            output_parent
-        )
-    except OSError:
-        use_scratch_root = False
-    temp_dir = Path(
-        tempfile.mkdtemp()
-        if use_scratch_root
-        else tempfile.mkdtemp(dir=str(output_path.parent))
-    )
+    temp_dir = Path(tempfile.mkdtemp(dir=str(_generation_staging_parent(output_path))))
     temp_project = temp_dir / qs_config.project.slug
 
     try:

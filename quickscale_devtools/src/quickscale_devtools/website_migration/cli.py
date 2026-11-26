@@ -11,9 +11,11 @@ from .planning import _build_pending_manual_actions
 from .promotion_journal import _read_promotion_journal
 from .promotion_paths import _reserved_promotion_paths
 from .recipient_promotion import (
+    PromotionLockError,
     _iterate_promotion_journal,
     _iterate_retained_dir,
     _iterate_stage_dir,
+    _promotion_lock,
 )
 import argparse
 import stat
@@ -123,6 +125,29 @@ def _promotion_journal_error(recipient: Path) -> ValueError | None:
     return None
 
 
+def _journal_present(recipient: Path) -> bool:
+    """Return whether a journal exists or cannot be inspected."""
+    try:
+        _iterate_promotion_journal(recipient).lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _locked_promotion_journal_error(recipient: Path) -> ValueError | None:
+    """Check the journal under the admission lock so a concurrent run cannot race."""
+    spellings = tuple(dict.fromkeys((recipient, recipient.resolve())))
+    if not any(_journal_present(spelling) for spelling in spellings):
+        return None
+    try:
+        with _promotion_lock(recipient):
+            return _promotion_journal_error(recipient)
+    except PromotionLockError as exc:
+        return ValueError(f"Could not inspect the promotion journal: {exc}")
+
+
 def _journal_spelling_error(recipient: Path) -> ValueError | None:
     """Return the error that makes one recipient spelling's journal unverifiable."""
     journal_path = _iterate_promotion_journal(recipient)
@@ -172,7 +197,16 @@ def run_website_migration_cli(
             if report.admitted_report_path is not None
             else None
         )
-        journal_error = _promotion_journal_error(inputs.recipient)
+        admitted_mutation = not inputs.dry_run and report.phase in {
+            "fresh-first-executed",
+            "fresh-first-partial",
+            "iterate-regeneration-failed",
+        }
+        journal_error = (
+            _locked_promotion_journal_error(inputs.recipient)
+            if admitted_mutation
+            else _promotion_journal_error(inputs.recipient)
+        )
         if journal_error is not None:
             detail = (
                 "Refusing to write the report while the promotion journal cannot "

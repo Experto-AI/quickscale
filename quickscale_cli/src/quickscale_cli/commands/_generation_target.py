@@ -21,6 +21,38 @@ from quickscale_core.schema.state_schema import (
 )
 
 _APPLY_STAGING_PREFIXES = (".qs-probe-", ".qs-publish-", ".qs-discard-", ".qs-fifo-")
+_ITERATE_SCRATCH_MARKER = ".qs-stage-owner"  # iterate-promotion scratch marker
+
+
+def _is_iterate_scratch_marker(directory: Path) -> bool:
+    """Return whether the marker token matches the scratch directory name."""
+    try:
+        token = (
+            (directory / _ITERATE_SCRATCH_MARKER).read_text(encoding="utf-8").strip()
+        )
+    except OSError, UnicodeDecodeError:
+        return False
+    return (
+        len(token) == 32
+        and all(char in "0123456789abcdef" for char in token)
+        and directory.name == f".scratch-{token}"
+    )
+
+
+def _generation_staging_parent(output_path: Path) -> Path:
+    """Return the iterate token scratch root, or the ordinary sibling parent."""
+    output_parent = output_path.parent
+    ambient_tmpdir = os.environ.get("TMPDIR")
+    if not ambient_tmpdir:
+        return output_parent
+    try:
+        candidate = Path(ambient_tmpdir).resolve()
+        parent = output_parent.resolve()
+    except OSError:
+        return output_parent
+    if candidate.parent == parent and _is_iterate_scratch_marker(candidate):
+        return candidate
+    return output_parent
 
 
 def _check_output_directory(
