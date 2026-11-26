@@ -293,7 +293,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA563 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 2 | SA562 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (17 commits ahead) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (18 commits ahead) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
