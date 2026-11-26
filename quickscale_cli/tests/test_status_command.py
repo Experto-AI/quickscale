@@ -470,7 +470,7 @@ class TestStatusFileHashDrift:
             assert "testapp/settings/modules.py" in result.output
 
     def test_status_detects_modified_module_managed_output(self):
-        """A local edit under quickscale_managed/ is managed-file drift (SA316)."""
+        """A local edit under quickscale_managed/ is managed-file drift."""
         runner = CliRunner()
         with runner.isolated_filesystem():
             import os
@@ -885,7 +885,7 @@ class TestStatusM2DriftDiagnostics:
 
 
 class TestStatusRegionDrift:
-    """Status reports managed-region marker and body drift (SA336b)."""
+    """Status reports managed-region marker and body drift."""
 
     @staticmethod
     def _write_state(

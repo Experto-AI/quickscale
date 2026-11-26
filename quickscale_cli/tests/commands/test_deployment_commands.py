@@ -1259,9 +1259,9 @@ class TestRailwayCommand:
                                             mock_deploy.assert_not_called()
 
     def test_railway_batch_variables_failure_hard_stops(self):
-        """Test railway command hard-stops when batch variable set fails (SA31).
+        """Test railway command hard-stops when batch variable set fails.
 
-        CR-SA31-001: env var write failure must abort deployment instead of
+        Env var write failure must abort deployment instead of
         continuing with insecure argv-style fallback.
         """
         runner = CliRunner()

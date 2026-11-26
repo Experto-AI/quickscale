@@ -1,4 +1,4 @@
-"""Tests for the manifest's ``islands`` section (SA391).
+"""Tests for the manifest's ``islands`` section.
 
 The section declares one custom-element island per entry: the tag the module
 defines and the module-relative entry file that registers it.  The loader

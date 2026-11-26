@@ -1,6 +1,6 @@
 """Tests for quickscale_core.apply.steps.wiring — step_capture_hashes.
 
-SA18.9 promotes ``step_capture_hashes`` from best-effort (always returns
+promotes ``step_capture_hashes`` from best-effort (always returns
 ``success=True``) to fail-hard: an ``OSError`` during path resolution or
 hash computation now returns ``success=False`` with
 ``failed_step_label="capture managed file hashes"``.
@@ -54,7 +54,7 @@ def _make_recorded(
 
 
 # ---------------------------------------------------------------------------
-# OSError paths  (SA18.9 — fail hard)
+# OSError paths (fail hard)
 # ---------------------------------------------------------------------------
 
 

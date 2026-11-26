@@ -42,7 +42,7 @@ for _module_entry in sorted((_REPO_ROOT / "quickscale_modules").iterdir()):
 
 
 def _materialize_bundled_manifests() -> None:
-    """Derive the bundled manifests before CLI tests read them (SA280 (b)).
+    """Derive the bundled manifests before CLI tests read them.
 
     A fresh clone does not track ``quickscale_core/data/manifests/``; the CLI
     suites exercise managed-wiring regeneration and wheel builds that read the

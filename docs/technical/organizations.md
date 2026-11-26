@@ -230,7 +230,7 @@ Django's permission groups are global — a user in the "Admin" group is an admi
 
 Django's `is_staff` and `is_superuser` flags continue to control access to the Django admin panel. They have no relationship to org roles.
 
-> **SA215** ([module_conventions.md](module_conventions.md#module-conventions) rule 19): module
+> **Back-office authorization** ([module_conventions.md](module_conventions.md#module-conventions) rule 19): module
 > back offices (blog, listings, crm, forms) stop checking `is_staff` / `IsAdminUser` and check the
 > org role through this module's `permissions`, including a DRF `HasOrgRole(min_role)` that
 > delegates to `user_has_org_role`. The four back offices now do this; Django admin keeps its

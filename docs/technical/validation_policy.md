@@ -36,7 +36,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make check-secret-scanning` - Scan the working tree and every commit reachable from `HEAD` for committed secrets, adjudicating the expiring ledger and structural path exclusions.
 - `make isolation-conformance` - Run the PostgreSQL isolation-conformance suites through the repository-owned runner.
 - `make check-module-conventions` - Run the rule 40 Module Conventions conformance check over every module manifest and source tree, recording the rules whose convention ticket has not landed.
-- `make publish-module MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha>` - Maintainer helper for split-branch publishing with force-with-lease safety (SA117 Phase 4). Each mutable split-branch update requires a freshly observed exact 40-hex remote SHA. The accepted SA145 exact-SHA contract forbids `ABSENT`; it is not a valid input. The ordered release sequence that invokes it, and the pre-publish quality gate, live in [publish_procedure.md](publish_procedure.md).
+- `make publish-module MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha>` - Maintainer helper for split-branch publishing with force-with-lease safety. Each mutable split-branch update requires a freshly observed exact 40-hex remote SHA. The accepted exact-SHA contract forbids `ABSENT`; it is not a valid input. The ordered release sequence that invokes it, and the pre-publish quality gate, live in [publish_procedure.md](publish_procedure.md).
 
 **Assistant guidance:**
 - Use `make lint` and `make format` for repo-wide lint and format guidance.
@@ -60,7 +60,7 @@ run the tier the current work owns and stop there.
 |------|-----------|---------|
 | `change` | one implementation phase, one correction, one edit session | `make lint`, `make typecheck`, then a focused `make test-unit K=<expr>` (or `SECTIONS=<section> K=<expr>`) over the changed behavior; equivalently `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
-| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance-sa151) |
+| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
 
 **Each tier's command already subsumes the narrower ones.** `make check` covers
 lint, typecheck, the unit gate, and the repository gates; `make ci` covers those
@@ -167,7 +167,7 @@ transient tips or working-tree status.
 
 The authorized roadmap simplification supersedes earlier one-run-only, no-retry,
 and fresh-authority restrictions for verification within an already authorized
-delivery. `EV-8` identifies SA165's first replacement verdict; it is not an attempt
+delivery. The recorded first replacement verdict is not an attempt
 limit. Changed reviewed product bytes or validation inputs still require renewed
 review and validation. This change grants no additional product scope or
 deployment/publication authority.
@@ -356,7 +356,7 @@ trigger runs only the E2E specs its change touches.
 
 **Usage:** See [user_manual.md](./development.md#e2e-prerequisites) for operator-facing run instructions.
 
-### Clean-Initial Migration Acceptance (SA151)
+### Clean-Initial Migration Acceptance
 
 The clean-break migration policy is guarded by two source-derived checks. Run
 the topology guard without the package-default full-core coverage addopts:

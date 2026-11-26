@@ -23,7 +23,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts import publish_module  # noqa: E402
 from scripts.publish_module import _has_uncommitted_changes  # noqa: E402
 
-# The SA267(b) split resolves shared seams through the private siblings the
+# The split resolves shared seams through the private siblings the
 # facade re-exports; patches target the defining sibling (decisions.md,
 # Split-Facade Seams).
 import _publish_module_core as core_module  # noqa: E402
@@ -110,7 +110,7 @@ def _add_authoritative_module_contract(repo_dir: Path) -> None:
         (module_dir / "module.yml").write_text(f"name: {module_name}\n")
 
 
-# The git_utils split ships one file per sibling surface (SA231); the
+# The git_utils split ships one file per sibling surface; the
 # hermetic wrapper repo symlinks every one of them, because the facade
 # imports its siblings at module import time.
 _GIT_UTILS_FACADE_MODULES = (
@@ -1894,11 +1894,11 @@ class TestRunGitSubtreeSplit:
 
 
 class TestPushSplitBranch:
-    """Tests for push_split_branch (F2.8 / SA117 Phase 4)."""
+    """Tests for push_split_branch (F2.8)."""
 
     @patch("subprocess.run")
     def test_push_without_force_by_default(self, mock_run: MagicMock) -> None:
-        """push_split_branch does NOT force-push by default (SA117 Phase 4)."""
+        """push_split_branch does NOT force-push by default."""
         mock_run.return_value = MagicMock(returncode=0)
         push_split_branch("splits/auth-module")
         mock_run.assert_called_once()
@@ -1958,12 +1958,12 @@ class TestPushSplitBranch:
 
 
 # ---------------------------------------------------------------------------
-# Phase 4 (SA117): validate_expected_sha
+# Phase 4: validate_expected_sha
 # ---------------------------------------------------------------------------
 
 
 class TestValidateExpectedSha:
-    """Tests for validate_expected_sha (SA117 Phase 4)."""
+    """Tests for validate_expected_sha."""
 
     def test_accepts_40_hex(self) -> None:
         """validate_expected_sha accepts a valid 40-char hex SHA."""
@@ -2016,12 +2016,12 @@ class TestValidateExpectedSha:
 
 
 # ---------------------------------------------------------------------------
-# Phase 4 (SA117): push_split_branch with expected_remote_sha
+# Phase 4: push_split_branch with expected_remote_sha
 # ---------------------------------------------------------------------------
 
 
 class TestPushSplitBranchExpectedSha:
-    """Tests for push_split_branch with expected_remote_sha (SA117 Phase 4)."""
+    """Tests for push_split_branch with expected_remote_sha."""
 
     @patch("subprocess.run")
     def test_expected_sha_uses_force_with_lease_refspec(
@@ -2054,7 +2054,7 @@ class TestPushSplitBranchExpectedSha:
 
     @patch("subprocess.run")
     def test_bare_force_removed(self, mock_run: MagicMock) -> None:
-        """Bare --force is no longer supported (SA117 Phase 4)."""
+        """Bare --force is no longer supported."""
         mock_run.return_value = MagicMock(returncode=0)
         # push without expected_remote_sha must NOT add --force
         push_split_branch("splits/auth-module")
@@ -2628,7 +2628,7 @@ class TestPublishModuleReleaseAuthoritativeGate:
         assert "not release-authoritative" not in combined
 
     def test_publish_outdated_blocked_in_phase4(self, tmp_path: Path) -> None:
-        """--publish-outdated is blocked in SA117 Phase 4 regardless of tag state.
+        """--publish-outdated is blocked by the phase-4 guard regardless of tag state.
 
         Hermetic: creates a temp repo with tagged HEAD, but --publish-outdated
         is still rejected before any split/push.
@@ -2637,7 +2637,7 @@ class TestPublishModuleReleaseAuthoritativeGate:
         result = self._run_wrapper(repo_dir, "--publish-outdated")
         assert result.returncode != 0
         combined = result.stdout + result.stderr
-        assert "disabled in SA117 Phase 4" in combined
+        assert "--publish-outdated is disabled" in combined
         assert "Traceback" not in result.stderr
         assert "Traceback" not in result.stdout
 
@@ -2703,7 +2703,7 @@ class TestPublishModuleReleaseAuthoritativeGate:
     def test_publish_outdated_blocked_regardless_of_version_tag_mismatch(
         self, tmp_path: Path
     ) -> None:
-        """--publish-outdated is blocked in SA117 Phase 4 even with version mismatch.
+        """--publish-outdated is blocked by the phase-4 guard even with version mismatch.
 
         Hermetic: creates a temp repo with VERSION=0.86.0 but tag=v0.85.0.
         The Phase 4 block fires before any release-authoritative gate check.
@@ -2712,7 +2712,7 @@ class TestPublishModuleReleaseAuthoritativeGate:
         result = self._run_wrapper(repo_dir, "--publish-outdated")
         assert result.returncode != 0
         combined = result.stdout + result.stderr
-        assert "disabled in SA117 Phase 4" in combined
+        assert "--publish-outdated is disabled" in combined
         assert "Traceback" not in result.stderr
         assert "Traceback" not in result.stdout
 
@@ -2771,7 +2771,7 @@ class TestPublishModuleReleaseAuthoritativeGate:
 
 
 # ---------------------------------------------------------------------------
-# Phase 4 (SA117): publish_module.py --expected-remote-sha integration
+# Phase 4: publish_module.py --expected-remote-sha integration
 # ---------------------------------------------------------------------------
 
 
@@ -4036,7 +4036,7 @@ class TestPublishModuleExpectedRemoteSha(_PublishModuleExpectedRemoteShaBase):
     def test_publish_outdated_rejected_with_phase4_message(
         self, tmp_path: Path
     ) -> None:
-        """--publish-outdated is blocked in SA117 Phase 4 (even with --expected-remote-sha)."""
+        """--publish-outdated is blocked by the phase-4 guard (even with --expected-remote-sha)."""
         repo_dir = self._setup_hermetic_repo(tmp_path, "0.86.0", tag="0.86.0")
         result = self._run_wrapper(
             repo_dir,
@@ -4047,6 +4047,6 @@ class TestPublishModuleExpectedRemoteSha(_PublishModuleExpectedRemoteShaBase):
         )
         assert result.returncode != 0
         combined = result.stdout + result.stderr
-        assert "disabled in SA117 Phase 4" in combined
+        assert "--publish-outdated is disabled" in combined
         assert "Traceback" not in result.stderr
         assert "Traceback" not in result.stdout

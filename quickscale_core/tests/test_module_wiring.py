@@ -954,7 +954,7 @@ def test_generated_urls_template_includes_the_managed_urlconf() -> None:
 
 
 def test_crm_module_serves_its_django_dashboard() -> None:
-    """SA390: CRM has no React shell route; its Django dashboard is the page.
+    """CRM has no React shell route; its Django dashboard is the page.
 
     The CRM module owns ``/crm/`` through its manifest ``url_includes`` and
     registers the dashboard at ``dashboard/``; the generated template holds no

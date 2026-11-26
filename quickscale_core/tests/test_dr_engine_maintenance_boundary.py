@@ -1,6 +1,6 @@
 """The DR engine refuses maintenance credentials from the serving process.
 
-SA572: the refusal runs before any environment or dotenv read, so an inherited
+the refusal runs before any environment or dotenv read, so an inherited
 ``DATABASE_URL`` cannot turn the web worker into a backup client.  An
 explicitly scoped operator job still resolves the privileged connection.
 """

@@ -1,4 +1,4 @@
-"""Generated production deployment contract (SA321).
+"""Generated production deployment contract.
 
 The generated project's production topology is an artifact, not prose:
 Railway is the supported production path, schema work runs in ``predeploy.sh``

@@ -1,6 +1,6 @@
 """Conformance gate: the split website-migration package keeps its import surface.
 
-SA231 moved the website-migration implementation into
+moved the website-migration implementation into
 ``quickscale_devtools/website_migration/`` sub-modules. Every name the former
 single-file module exposed at import time must remain importable
 from the same package path; ``EXPECTED_MODULE_SURFACE`` records that inventory.
@@ -104,7 +104,7 @@ EXPECTED_MODULE_SURFACE = frozenset(
         "_STATIC_MANAGE_COMMAND",
         "_STATIC_RUNTIME_COMMAND",
         "_UNCONDITIONAL_RUNTIME_COMMANDS",
-        # SA214 slice (c): project-owned apps and frontend dependency merge.
+        # Project-owned apps and frontend dependency merge.
         "FrontendDependencyMerge",
         "INSTALLED_APPS_APPEND_SENTINEL",
         "PROJECT_APP_MARKERS",

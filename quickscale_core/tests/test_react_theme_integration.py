@@ -1,6 +1,6 @@
 """Integration tests for the generated starter theme (``showcase_react``).
 
-SA390 retired the React SPA.  The theme now emits Django templates on the
+retired the React SPA. The theme now emits Django templates on the
 QuickScale UI kit plus a build-time stylesheet, Alpine runtime and dormant
 analytics module; the installed modules own their own server-rendered pages.
 These tests pin the generated surface and keep the SPA from returning.
@@ -213,7 +213,7 @@ class TestStarterThemeGeneration:
         assert "'/social'" not in vite_config
 
     def test_react_theme_tailwind4_design_layer(self, tmp_path):
-        """The design layer is the Tailwind 4 entry with oklch tokens (SA365)."""
+        """The design layer is the Tailwind 4 entry with oklch tokens."""
         generator = ProjectGenerator(
             theme="showcase_react", selected_modules=["blog", "crm"]
         )
@@ -592,7 +592,7 @@ class TestStarterThemeTestingSetup:
     def test_generated_public_page_e2e_checks_cover_the_p10_browser_checks(
         self, tmp_path
     ):
-        """The generated harness carries every P10 browser check (SA379 b, c)."""
+        """The generated harness carries every P10 browser check ( b, c)."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_public_e2e_test"
         generator.generate("react_public_e2e_test", output_path)
@@ -683,7 +683,7 @@ class TestStarterThemeTestingSetup:
         assert "median(runs)" in ttfb
 
     def test_generated_listings_browser_checks_cover_back_and_gallery(self, tmp_path):
-        """The generated listings checks cover Back, axe and keyboard (SA382 c2)."""
+        """The generated listings checks cover Back, axe and keyboard."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_listings_e2e_test"
         generator.generate("react_listings_e2e_test", output_path)
@@ -769,7 +769,7 @@ class TestStarterThemeTestingSetup:
         assert 'include("quickscale_ui.urls")' in urls_py
 
     def test_generated_auth_flow_e2e_checks_cover_both_javascript_modes(self, tmp_path):
-        """The generated harness drives the kit account flows (SA383 c)."""
+        """The generated harness drives the kit account flows."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_auth_flow_e2e_test"
         generator.generate("react_auth_flow_e2e_test", output_path)
@@ -887,7 +887,7 @@ class TestStarterThemeBaseTemplate:
         assert "qs-main" in rendered
 
     def test_react_base_html_renders_the_page_seo_head(self, tmp_path, monkeypatch):
-        """base.html renders the page's seo object through {% qs_head %} (SA380 e)."""
+        """base.html renders the page's seo object through {% qs_head %} ( e)."""
         from django.conf import settings as django_settings
         from django.template import Context, Engine, Library
 

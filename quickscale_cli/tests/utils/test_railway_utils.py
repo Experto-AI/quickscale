@@ -453,7 +453,7 @@ class TestDeployRailwayService:
 
 
 class TestSetRailwayVariable:
-    """Tests for set_railway_variable function (stdin transport — SA31)."""
+    """Tests for set_railway_variable function (stdin transport)."""
 
     def test_successful_variable_set(self):
         """Test successful environment variable setting via stdin."""
@@ -549,11 +549,11 @@ class TestSetRailwayVariable:
 
 
 class TestSetRailwayVariablesBatch:
-    """Tests for set_railway_variables_batch function (per-variable stdin — SA31).
+    """Tests for set_railway_variables_batch function (per-variable stdin).
 
     Railway CLI has no batch-stdin or env-file input, so this function
     decomposes into per-variable stdin calls with ``--skip-deploys``
-    forced on **all** writes (CR-SA31-001) so an auto-deploy is never
+    forced on **all** writes so an auto-deploy is never
     triggered after a partial failure.  Callers deploy after success.
     """
 
@@ -648,7 +648,7 @@ class TestSetRailwayVariablesBatch:
 
             assert success is True
             assert failed == []
-            # Single variable should also have skip_deploy=True (CR-SA31-001)
+            # Single variable should also have skip_deploy=True
             assert mock_set.call_args_list[0] == (
                 ("SECRET_KEY", "my-secret"),
                 {"service": None, "environment": None, "skip_deploy": True},
@@ -1012,7 +1012,7 @@ class TestGetRailwayVariables:
     def test_raises_on_non_empty_unparsable_text_output(self):
         """Test that non-empty text output with no KEY=VALUE pairs raises ValueError.
 
-        CR-SA18.7-002: The text-fallback path must fail hard instead of returning {}
+        The text-fallback path must fail hard instead of returning {}
         when Railway returns success with non-empty output that cannot be parsed.
         """
         with (

@@ -1,6 +1,6 @@
 """Conformance gate: the split git utility surface keeps its imports.
 
-SA231 moved the implementation into sibling ``git_*`` modules. Every name
+moved the implementation into sibling ``git_*`` modules. Every name
 the former ``quickscale_core.utils.git_utils`` module exposed at import time
 must remain importable from the same module path; production callers use
 explicit ``from ... import`` lists and the publication wrapper smoke fixture

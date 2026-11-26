@@ -2,8 +2,8 @@
 
 Every shipped module's ``module.yml`` must remain readable when the maintainer
 monorepo's ``quickscale_modules/`` workspace is absent — the installed-wheel
-context.  Before this suite, only ``notifications`` (SA111a) and the required-
-module resolver (SA113) carried the bundled-manifest fallback; the other twelve call
+context. Before this suite, only ``notifications`` and the required-
+module resolver carried the bundled-manifest fallback; the other twelve call
 sites raised ``ImproperlyConfigured`` and aborted ``quickscale apply`` at config
 validation for every project (``orgs`` is implied by every module set, so
 ``_validate_module_prerequisites`` hit it first).
@@ -111,7 +111,7 @@ class TestInstalledContextManifestFallback:
 class TestNoManifestCallSiteRegresses:
     """Static guard against reintroducing the defect at a new call site.
 
-    The bug recurred four times (SA109, SA113, SA111a, and this fix) because
+    The bug recurred four times before this fix because
     each new manifest reader called ``get_modules_base_path()`` directly.  This
     test fails if any manifest-reading module regains such a call.
     """
@@ -123,7 +123,7 @@ class TestNoManifestCallSiteRegresses:
         "contracts/module_discovery.py",
         # Source-required operation; stays fail-hard per the AF7 contract.
         "manifest/entry_point.py",
-        # SA113: the required-module resolver carries its own audited fallback
+        # the required-module resolver carries its own audited fallback
         # with additional bundled-mode fail-hard semantics (missing snapshot
         # manifest is an error, not a skip), so it cannot collapse onto the
         # shared path-only resolver.

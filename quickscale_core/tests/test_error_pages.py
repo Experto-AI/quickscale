@@ -135,7 +135,7 @@ class TestErrorHandlerConfiguration:
             "Should point to custom_500_view"
         )
 
-    # SA94: retired showcase_html removed the HTML-only debug 404 routes
+    # retired showcase_html removed the HTML-only debug 404 routes
     # (re_path for accounts/billing debug guidance).
 
 

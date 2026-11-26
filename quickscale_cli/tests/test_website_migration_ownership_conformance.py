@@ -1,6 +1,6 @@
 """Conformance gate: every generator-emitted file must be classified by the website-migration taxonomy.
 
-SA66 (Finding 7 first step).  The generator template tree at
+(Finding 7 first step). The generator template tree at
 ``quickscale_core/generator/templates/`` is the authoritative inventory of
 files QuickScale emits into a generated project.  The website-migration file
 taxonomy in ``quickscale_devtools/website_migration/`` classifies those
@@ -76,8 +76,8 @@ def _template_emitted_paths() -> dict[str, str]:
 
     Delegates to the production ``get_generator_emission_mapping()`` function
     in :mod:`quickscale_core.generator` for each supported theme and merges
-    the results.  This is the authoritative source for the SA66 conformance
-    gate and replaces the private routing copy (SA90).
+    the results. This is the authoritative source for the conformance
+    gate and replaces the private routing copy.
 
     Each theme's mapping represents an actual generated project.  The union
     of both themes covers every possible emitted file across all generation
@@ -277,7 +277,7 @@ def test_start_sh_is_fresh_first_identity_reconciled() -> None:
 
 
 def test_production_py_is_donor_owned_by_policy() -> None:
-    """SA66: settings/production.py must be in the fresh-first donor tuples.
+    """Settings/production.py must be in the fresh-first donor tuples.
 
     This is an explicit policy decision documented in decisions.md, not an
     accidental omission from the managed tuples.  The fresh-first path
@@ -427,7 +427,7 @@ def test_operation_derived_structural_paths_match_executor_contract() -> None:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-B-002: Reverse conformance — no stale INTENTIONALLY_UNMANAGED
+# Reverse conformance — no stale INTENTIONALLY_UNMANAGED
 # entries that reference a deleted HTML-only (or otherwise absent) path
 # ---------------------------------------------------------------------------
 

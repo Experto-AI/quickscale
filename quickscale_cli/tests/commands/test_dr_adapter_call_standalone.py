@@ -1,6 +1,6 @@
 """Standalone direct-evidence tests for the quickscale_backups_dr_adapter_call bridge.
 
-Covers both the SA31 stdin transport and the legacy ``--args-json`` path.
+Covers both the stdin transport and the legacy ``--args-json`` path.
 The existing Django-based test suite (``quickscale_modules/backups/tests/
 test_dr_adapter_call.py``) has comprehensive coverage but is blocked by a
 pre-existing circular import (``quickscale_core.runtime`` →
@@ -25,7 +25,7 @@ import pytest
 # ---------------------------------------------------------------------------
 # Safe import of the management Command class
 # ---------------------------------------------------------------------------
-# SA44 Phase 1: ``quickscale_core.manifest.entry_point`` no longer triggers
+# ``quickscale_core.manifest.entry_point`` no longer triggers
 # ``refresh_managed_adapters`` at import time, so the pre-import shim
 # (``_ADAPTERS_INITIALIZED`` / ``_initialize_managed_adapters_at_import``)
 # has been removed.  The DR management command imports safely without
@@ -82,40 +82,40 @@ class TestReadKwargsArgsJson:
 
 
 # ============================================================================
-# _read_kwargs — SA31 stdin transport
+# _read_kwargs — stdin transport
 # ============================================================================
 
 
 class TestReadKwargsStdin:
-    """Tests for _read_kwargs reading from stdin (SA31 transport)."""
+    """Tests for _read_kwargs reading from stdin."""
 
     def test_reads_json_from_stdin(self, command: Command) -> None:
-        """SA31: valid JSON piped via stdin is parsed and returned."""
+        """Valid JSON piped via stdin is parsed and returned."""
         payload = json.dumps({"snapshot_id": "snap-456", "dry_run": False})
         with patch.object(sys, "stdin", StringIO(payload)):
             result = command._read_kwargs(None)
         assert result == {"snapshot_id": "snap-456", "dry_run": False}
 
     def test_stdin_empty_raises(self, command: Command) -> None:
-        """SA31: empty stdin without --args-json raises CommandError."""
+        """Empty stdin without --args-json raises CommandError."""
         with patch.object(sys, "stdin", StringIO("")):
             with pytest.raises(CommandError, match="No JSON input provided"):
                 command._read_kwargs(None)
 
     def test_stdin_whitespace_only_raises(self, command: Command) -> None:
-        """SA31: whitespace-only stdin raises CommandError."""
+        """Whitespace-only stdin raises CommandError."""
         with patch.object(sys, "stdin", StringIO("   \n  \n  ")):
             with pytest.raises(CommandError, match="No JSON input provided"):
                 command._read_kwargs(None)
 
     def test_stdin_invalid_json_raises(self, command: Command) -> None:
-        """SA31: invalid JSON on stdin raises CommandError."""
+        """Invalid JSON on stdin raises CommandError."""
         with patch.object(sys, "stdin", StringIO("not-json")):
             with pytest.raises(CommandError, match="stdin input must be valid JSON"):
                 command._read_kwargs(None)
 
     def test_stdin_non_dict_raises(self, command: Command) -> None:
-        """SA31: non-dict JSON on stdin raises CommandError."""
+        """Non-dict JSON on stdin raises CommandError."""
         with patch.object(sys, "stdin", StringIO("[1, 2, 3]")):
             with pytest.raises(CommandError, match="stdin input must be a JSON object"):
                 command._read_kwargs(None)
@@ -123,7 +123,7 @@ class TestReadKwargsStdin:
     def test_args_json_still_supported_when_both_paths_available(
         self, command: Command
     ) -> None:
-        """SA31: explicit --args-json takes precedence over stdin."""
+        """Explicit --args-json takes precedence over stdin."""
         payload = json.dumps({"from_stdin": True})
         with patch.object(sys, "stdin", StringIO(payload)):
             result = command._read_kwargs('{"from_args": true}')
@@ -190,7 +190,7 @@ class TestHandleDispatch:
         }
 
     def test_dispatches_with_stdin_input(self, command: Command) -> None:
-        """SA31: kwargs piped via stdin reach the adapter function."""
+        """Kwargs piped via stdin reach the adapter function."""
         mock_adapter = MagicMock(
             return_value={"status": "ready", "snapshot_id": "snap-456"}
         )
@@ -269,7 +269,7 @@ class TestHandleDispatch:
         )
 
     def test_args_json_backward_compatible(self, command: Command) -> None:
-        """SA31: --args-json legacy path still works."""
+        """--args-json legacy path still works."""
         mock_adapter = MagicMock(
             return_value={"status": "ok", "snapshot_id": "snap-789"}
         )

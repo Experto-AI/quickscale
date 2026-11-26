@@ -1,4 +1,4 @@
-"""Tests for the manifest's ``project_blocks`` section (SA320).
+"""Tests for the manifest's ``project_blocks`` section.
 
 The section declares what a module contributes to the generated project's
 user-owned root files: Make targets and a test environment, CI steps and jobs,

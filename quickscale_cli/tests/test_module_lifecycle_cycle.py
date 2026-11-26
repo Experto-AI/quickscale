@@ -687,7 +687,7 @@ def test_remove_with_pending_recovery_then_apply_does_not_resurrect_removed_modu
                 "quickscale.yml",
                 "--no-docker",
                 "--acknowledge-contract-vintage",
-                # The seeded ledger is a pre-SA347 cursor: it has no canonical
+                # The seeded ledger is a pre-change cursor: it has no canonical
                 # intent, so the operator must explicitly discard the recovery
                 # before QuickScale migrates its snapshot and resumes.
                 "--discard-recovery",
@@ -1521,7 +1521,7 @@ def test_update_auto_commits_each_module_e2e(tmp_path: Path) -> None:
         (module_dir / "module.yml").write_text(
             (manifest_root / module_name / "module.yml").read_text()
         )
-        # SA204 (j): from the freeze vintage on, the update flow must establish an
+        # from the freeze vintage on, the update flow must establish an
         # applied module's migration content identity and import its adapter, so
         # each embedded module carries the shipped source tree; the pull below
         # leaves every file of it byte-identical.

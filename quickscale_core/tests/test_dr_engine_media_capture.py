@@ -1,4 +1,4 @@
-"""Tests for captured media sets in DR snapshots (SA322 (c))."""
+"""Tests for captured media sets in DR snapshots."""
 
 from __future__ import annotations
 

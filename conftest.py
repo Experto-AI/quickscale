@@ -1,7 +1,7 @@
 """
 Repository-root pytest configuration.
 
-SA280 (b): ``quickscale_core/data/manifests/`` is a build artifact, so a fresh
+``quickscale_core/data/manifests/`` is a build artifact, so a fresh
 clone has no bundled manifests on disk.  Scripts and repository suites that
 read the bundled tree (for example the publish-module and installed-wheel
 suites) materialize it here exactly as a wheel build does.  ``quickscale_core``

@@ -88,7 +88,7 @@ _DECLARED_STEP_IDS = tuple(step.id for step in load_project_contract_vintage().s
 
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep contract-vintage tests independent of SA305 provenance.
+    """Keep contract-vintage tests independent of adoption provenance.
 
     Their fixture state records no real subtree history, so the hand-edit
     guard would refuse every update; the guard has dedicated command-boundary
@@ -113,9 +113,9 @@ def _write_declared_content_checks(
 
     These tests exercise vintage arithmetic and command wiring, not the
     shipped declaration's content.  A confirmation now verifies each manual
-    target (SA336c), so the fixture writes the minimal file each applicable
+    target, so the fixture writes the minimal file each applicable
     check names.  The project's lockstep pin is written at the current release
-    so a package-only step is provable (SA336c2); a test that exercises an
+    so a package-only step is provable; a test that exercises an
     older pin replaces the file.  A future sha256 check cannot be preimaged
     here, so it fails loudly instead of silently skipping the check.
     """
@@ -241,9 +241,9 @@ def _orgs_manifest() -> ModuleManifest:
 
 
 def test_orgs_no_longer_owns_the_runtime_role_contract() -> None:
-    """SA207: the project-wide runtime-role contract lives in the declaration.
+    """The project-wide runtime-role contract lives in the declaration.
 
-    SA211 gives orgs its own provider-ID classification step; that step must
+    Gives orgs its own provider-ID classification step; that step must
     not reintroduce the relocated runtime-role prose.
     """
     manifest_path = Path(__file__).parents[2] / "quickscale_modules/orgs/module.yml"
@@ -258,7 +258,7 @@ def test_orgs_no_longer_owns_the_runtime_role_contract() -> None:
 
 
 def test_orgs_declares_the_provider_id_classification_step() -> None:
-    """SA211: the SA208 conformance boundary is an identified adoption step."""
+    """The conformance boundary is an identified adoption step."""
     manifest_path = Path(__file__).parents[2] / "quickscale_modules/orgs/module.yml"
     manifest = load_manifest_from_path(manifest_path)
 
@@ -275,7 +275,7 @@ def test_orgs_declares_the_provider_id_classification_step() -> None:
 
 @pytest.mark.parametrize("module_name", ["auth", "billing", "blog", "listings", "crm"])
 def test_styled_modules_no_longer_copy_the_design_contract(module_name: str) -> None:
-    """SA207: the shared-design prose lives once, at the project level."""
+    """The shared-design prose lives once, at the project level."""
     manifest_path = (
         Path(__file__).parents[2] / f"quickscale_modules/{module_name}/module.yml"
     )
@@ -327,23 +327,25 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
     assert "settings/local.py" in selection
     assert "allow_database_url_fallback=True" in selection
 
-    sa192 = " ".join(steps["sa192-shared-design"].manual_adoption_steps)
-    assert "templates/base.html" in sa192
-    assert "frontend/vite.config.ts" in sa192
-    assert "QS_FRONTEND_HOST_PORT" in sa192
-    assert "pnpm build" in sa192
+    shared_design = " ".join(steps["sa192-shared-design"].manual_adoption_steps)
+    assert "templates/base.html" in shared_design
+    assert "frontend/vite.config.ts" in shared_design
+    assert "QS_FRONTEND_HOST_PORT" in shared_design
+    assert "pnpm build" in shared_design
 
-    sa200 = " ".join(steps["sa200-proxy-trust"].manual_adoption_steps)
-    assert "SECURE_PROXY_SSL_HEADER" in sa200
-    assert "USE_X_FORWARDED_FOR" in sa200
+    proxy_trust = " ".join(steps["sa200-proxy-trust"].manual_adoption_steps)
+    assert "SECURE_PROXY_SSL_HEADER" in proxy_trust
+    assert "USE_X_FORWARDED_FOR" in proxy_trust
 
-    sa201 = " ".join(steps["sa201-throttling"].manual_adoption_steps)
-    assert "ScopedRateThrottle" in sa201
-    assert "quickscale_billing_checkout" in sa201
-    assert "REST_FRAMEWORK" in sa201
+    throttling = " ".join(steps["sa201-throttling"].manual_adoption_steps)
+    assert "ScopedRateThrottle" in throttling
+    assert "quickscale_billing_checkout" in throttling
+    assert "REST_FRAMEWORK" in throttling
 
-    sa206 = " ".join(steps["sa206-runtime-settings-facade"].manual_adoption_steps)
-    assert "quickscale_core.runtime.settings" in sa206
+    runtime_settings = " ".join(
+        steps["sa206-runtime-settings-facade"].manual_adoption_steps
+    )
+    assert "quickscale_core.runtime.settings" in runtime_settings
 
 
 def test_railway_guide_lists_the_complete_089_adoption_path() -> None:
@@ -370,6 +372,8 @@ def test_railway_guide_lists_the_complete_089_adoption_path() -> None:
     assert "reset the disposable Compose database" in normalized_adoption
 
 
+# Historical shipped adoption IDs: identity-bearing fixtures, not ticket
+# citations, preserved per the roadmap ticket-ID rule.
 def _billing_manifest() -> ModuleManifest:
     return ModuleManifest(
         name="billing",
@@ -396,7 +400,7 @@ def test_shared_enforcement_refuses_old_projects(project_contract: str | None) -
 def test_mid_cycle_generation_is_refused_despite_current_version(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A project sharing the package version has not adopted SA201's step."""
+    """A project sharing the package version has not adopted the step."""
     with pytest.raises(click.Abort):
         enforce_contract_vintage(
             _state("0.89.0"),
@@ -422,6 +426,7 @@ def test_adopted_step_ids_satisfy_the_declaration() -> None:
     )
 
 
+# Same historical-ID convention as the Billing fixture above.
 def _orgs_provider_id_manifest() -> ModuleManifest:
     return ModuleManifest(
         name="orgs",
@@ -437,7 +442,7 @@ def _orgs_provider_id_manifest() -> ModuleManifest:
 def test_provider_id_step_refuses_an_unadopted_project(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """SA211: SA208's conformance boundary is enforced as an identified step."""
+    """The conformance boundary is enforced as an identified step."""
     with pytest.raises(click.Abort):
         enforce_contract_vintage(
             _state("0.89.0", adopted_steps=_DECLARED_STEP_IDS),
@@ -470,7 +475,7 @@ def test_update_records_adoption_after_module_mutations(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: the adoption write never dirties the tree before a subtree pull."""
+    """The adoption write never dirties the tree before a subtree pull."""
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
@@ -680,10 +685,10 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     assert {"sa282-backups-pg18-tooling", "sa282-social-public-pages"} <= recorded
 
 
-def test_update_billing_names_the_sa201_throttling_step(
+def test_update_billing_names_the_throttling_step(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SA207: a project behind SA201 is refused and told which step to adopt."""
+    """A project behind the current contract is refused and told which step to adopt."""
     state = _state("0.87.0", modules=("billing", "orgs"))
     manager = Mock()
     manager.load_state.return_value = state
@@ -776,7 +781,7 @@ def test_executed_apply_records_adoption_under_its_own_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: the execution path records under the lock it already holds."""
+    """The execution path records under the lock it already holds."""
     _write_declared_content_checks(tmp_path, package="example", modules=("orgs",))
     state = _state("0.87.0")
     StateManager(tmp_path).save(state)
@@ -809,7 +814,7 @@ def test_executed_apply_records_adoption_under_its_own_lock(
 def test_record_contract_adoption_never_moves_the_vintage_backwards(
     tmp_path: Path,
 ) -> None:
-    """SA207: a newer recorded contract survives an older CLI's confirmation."""
+    """A newer recorded contract survives an older CLI's confirmation."""
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
@@ -826,7 +831,7 @@ def test_status_treats_empty_modules_marker_as_consolidated(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: the explicit empty modules marker is authoritative for status."""
+    """The explicit empty modules marker is authoritative for status."""
     project = tmp_path / "example"
     project.mkdir()
     StateManager(project).save(_state("0.89.0", modules=()))
@@ -846,18 +851,18 @@ def test_status_treats_empty_modules_marker_as_consolidated(
 def test_record_contract_adoption_preserves_unknown_newer_ids(
     tmp_path: Path,
 ) -> None:
-    """SA207: an older CLI must not discard ids it does not declare."""
+    """An older CLI must not discard ids it does not declare."""
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    state = _state("0.90.0", adopted_steps=("sa210-new-verified-step",))
+    state = _state("0.90.0", adopted_steps=("fixture-new-verified-step",))
 
     recorded = record_contract_adoption(state, project)
 
     assert recorded == "0.90.0"
     assert state.project.project_contract == "0.90.0"
     assert set(state.project.adopted_contract_steps or ()) >= {
-        "sa210-new-verified-step",
+        "fixture-new-verified-step",
         *_DECLARED_STEP_IDS,
     }
 
@@ -866,7 +871,7 @@ def test_status_text_marks_ignored_legacy_hashes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: a stale legacy ledger is reported as ignored, not in use."""
+    """A stale legacy ledger is reported as ignored, not in use."""
     project = tmp_path / "example"
     project.mkdir()
     StateManager(project).save(_state("0.89.0", modules=()))
@@ -921,8 +926,8 @@ def test_confirmation_proceeds_without_recording_an_unchanged_manual_target(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Acceptance: an unchanged manual target stays unrecorded after the flag (SA336c4)."""
-    step = _temporary_step("sa336-manual", "manual", contains="new shape")
+    """Acceptance: an unchanged manual target stays unrecorded after the flag."""
+    step = _temporary_step("fixture-manual", "manual", contains="new shape")
     monkeypatch.setattr(
         _contract_vintage, "load_declared_project_steps", lambda: (step,)
     )
@@ -938,7 +943,7 @@ def test_confirmation_proceeds_without_recording_an_unchanged_manual_target(
     assert recorded == "0.89.0"
     assert state.project.adopted_contract_steps == []
     captured = capsys.readouterr()
-    assert "sa336-manual" in captured.err
+    assert "fixture-manual" in captured.err
     assert "settings.py" in captured.err
     assert "does not contain the declared text" in captured.err
 
@@ -946,7 +951,7 @@ def test_confirmation_proceeds_without_recording_an_unchanged_manual_target(
     recorded = record_contract_adoption(state, project)
 
     assert recorded == "0.89.0"
-    assert state.project.adopted_contract_steps == ["sa336-manual"]
+    assert state.project.adopted_contract_steps == ["fixture-manual"]
 
 
 def test_confirmation_records_only_verified_and_informational_steps(
@@ -955,9 +960,9 @@ def test_confirmation_records_only_verified_and_informational_steps(
 ) -> None:
     """The confirmation stops recording a mechanical step it did not write."""
     steps = (
-        _temporary_step("sa336-managed", "managed"),
-        _temporary_step("sa336-manual", "manual", contains="new shape"),
-        _temporary_step("sa336-informational", "informational"),
+        _temporary_step("fixture-managed", "managed"),
+        _temporary_step("fixture-manual", "manual", contains="new shape"),
+        _temporary_step("fixture-informational", "informational"),
     )
     monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
     project = tmp_path / "example"
@@ -971,10 +976,10 @@ def test_confirmation_records_only_verified_and_informational_steps(
 
     assert first is not None
     assert not first.complete
-    assert first.outstanding_steps == ("sa336-managed",)
+    assert first.outstanding_steps == ("fixture-managed",)
     assert set(state.project.adopted_contract_steps or ()) == {
-        "sa336-manual",
-        "sa336-informational",
+        "fixture-manual",
+        "fixture-informational",
     }
     assert state.project.project_contract == "0.87.0"
 
@@ -983,14 +988,14 @@ def test_confirmation_records_only_verified_and_informational_steps(
     assert second is not None
     assert second.complete
     assert set(state.project.adopted_contract_steps or ()) == {
-        "sa336-managed",
-        "sa336-manual",
-        "sa336-informational",
+        "fixture-managed",
+        "fixture-manual",
+        "fixture-informational",
     }
     assert state.project.project_contract == "0.89.0"
 
 
-def test_confirmation_records_no_sa318_without_the_tenant_lane(
+def test_confirmation_records_no_step_without_the_tenant_lane(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1021,7 +1026,7 @@ def test_confirmation_records_no_sa318_without_the_tenant_lane(
     assert "does not contain the declared text" in captured.err
     assert state.project.adopted_contract_steps == []
 
-    # Every lane target is verified, not just the CI job (SA336c1).
+    # Every lane target is verified, not just the CI job.
     (project / "tests" / "conftest.py").unlink()
     workflow.write_text(
         "jobs:\n  tenant-isolation:\n    runs-on: ubuntu-24.04\n",
@@ -1087,7 +1092,7 @@ def test_recorded_tenant_lane_steps_are_reverified(
     step_id: str,
     tmp_path: Path,
 ) -> None:
-    """F-001: a recorded sa318/sa320c id cannot hide a missing lane."""
+    """A recorded tenant-lane or project-block step id cannot hide a missing lane."""
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
@@ -1129,7 +1134,7 @@ def test_confirmation_flag_proceeds_without_recording_a_failed_target(
     project = tmp_path / "example"
     project.mkdir()
     (project / "settings.py").write_text("old shape\n", encoding="utf-8")
-    step = _temporary_step("sa336-manual", "manual", contains="new shape")
+    step = _temporary_step("fixture-manual", "manual", contains="new shape")
     monkeypatch.setattr(
         _contract_vintage, "load_declared_project_steps", lambda: (step,)
     )
@@ -1154,7 +1159,7 @@ def test_confirmation_flag_proceeds_without_recording_a_failed_target(
 def test_record_contract_adoption_keeps_consolidated_state_authoritative(
     tmp_path: Path,
 ) -> None:
-    """SA207: recording must not re-activate legacy read-through import."""
+    """Recording must not re-activate legacy read-through import."""
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=())
@@ -1178,7 +1183,7 @@ def test_locked_apply_path_records_confirmation_on_no_delta(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: the provenance-repair no-delta path records under the lock."""
+    """The provenance-repair no-delta path records under the lock."""
     _write_declared_content_checks(tmp_path, package="example", modules=("orgs",))
     state = _state("0.87.0")
     StateManager(tmp_path).save(state)
@@ -1221,7 +1226,7 @@ def test_deploy_confirm_contract_adoption_records(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: deploy records the confirmed adoption after its preflight."""
+    """Deploy records the confirmed adoption after its preflight."""
     state = _state("0.87.0", modules=())
     _write_declared_content_checks(tmp_path, package="example", modules=())
     StateManager(tmp_path).save(state)
@@ -1510,7 +1515,7 @@ def test_status_reports_adopted_steps_as_satisfied(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207: status must consult the recorded ids, not just the version."""
+    """Status must consult the recorded ids, not just the version."""
     project = tmp_path / "example"
     project.mkdir()
     StateManager(project).save(
@@ -1530,7 +1535,7 @@ def test_status_reports_a_recorded_step_whose_check_now_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA336c1: status surfaces drift in an already-recorded manual step."""
+    """Status surfaces drift in an already-recorded manual step."""
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
@@ -1611,7 +1616,7 @@ def test_apply_confirm_contract_adoption_regenerates_then_records_without_config
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA207/SA217: an unchanged configuration adopts by regenerating wiring."""
+    """An unchanged configuration adopts by regenerating wiring."""
     context = _adoption_only_apply_context(tmp_path)
     _write_declared_content_checks(tmp_path, package="example", modules=("orgs",))
     execute = _patch_apply_preflight(monkeypatch, tmp_path, context)
@@ -2122,13 +2127,13 @@ def _classified_step(step_id: str, step_class: str) -> ProjectContractStep:
 def test_mechanical_steps_do_not_block_a_deterministic_write(
     step_class: str,
 ) -> None:
-    """SA336b: apply/update may run when only a managed/region step is behind."""
+    """Apply/update may run when only a managed/region step is behind."""
     enforce_contract_vintage(
         _state("0.89.0", modules=()),
         {},
         operation="'quickscale apply'",
         acknowledged=False,
-        project_steps=(_classified_step("sa336-temporary", step_class),),
+        project_steps=(_classified_step("fixture-temporary", step_class),),
         allow_mechanical_steps=True,
     )
 
@@ -2136,18 +2141,18 @@ def test_mechanical_steps_do_not_block_a_deterministic_write(
 def test_failed_manual_step_still_blocks_a_plain_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A manual step whose check fails keeps blocking a plain run (SA336c4)."""
+    """A manual step whose check fails keeps blocking a plain run."""
     with pytest.raises(click.Abort):
         enforce_contract_vintage(
             _state("0.89.0", modules=()),
             {},
             operation="'quickscale apply'",
             acknowledged=False,
-            project_steps=(_classified_step("sa336-temporary", "manual"),),
+            project_steps=(_classified_step("fixture-temporary", "manual"),),
             allow_mechanical_steps=True,
             records_verified_steps=True,
         )
-    assert "sa336-temporary" in capsys.readouterr().err
+    assert "fixture-temporary" in capsys.readouterr().err
 
 
 def test_informational_step_does_not_block_a_plain_run() -> None:
@@ -2157,7 +2162,7 @@ def test_informational_step_does_not_block_a_plain_run() -> None:
         {},
         operation="'quickscale apply'",
         acknowledged=False,
-        project_steps=(_classified_step("sa336-temporary", "informational"),),
+        project_steps=(_classified_step("fixture-temporary", "informational"),),
         allow_mechanical_steps=True,
         records_verified_steps=True,
     )
@@ -2168,10 +2173,10 @@ def test_mechanical_adoption_records_managed_region_and_informational_steps(
 ) -> None:
     """The automatic path records informational but never an unverified manual step."""
     steps = (
-        _classified_step("sa336-managed", "managed"),
-        _classified_step("sa336-region", "region"),
-        _classified_step("sa336-informational", "informational"),
-        _classified_step("sa336-manual", "manual"),
+        _classified_step("fixture-managed", "managed"),
+        _classified_step("fixture-region", "region"),
+        _classified_step("fixture-informational", "informational"),
+        _classified_step("fixture-manual", "manual"),
     )
     monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
     state = _state("0.89.0", modules=())
@@ -2182,15 +2187,15 @@ def test_mechanical_adoption_records_managed_region_and_informational_steps(
 
     assert state.project.project_contract == "0.89.0"
     assert state.project.adopted_contract_steps == [
-        "sa336-managed",
-        "sa336-region",
-        "sa336-informational",
+        "fixture-managed",
+        "fixture-region",
+        "fixture-informational",
     ]
     assert adoption is not None
     assert adoption.recorded_steps == (
-        "sa336-managed",
-        "sa336-region",
-        "sa336-informational",
+        "fixture-managed",
+        "fixture-region",
+        "fixture-informational",
     )
 
 
@@ -2204,7 +2209,7 @@ def _write_core_pin(project: Path, pin: str) -> None:
     )
 
 
-def _package_step(step_id: str = "sa336-package") -> ProjectContractStep:
+def _package_step(step_id: str = "fixture-package") -> ProjectContractStep:
     return ProjectContractStep(
         id=step_id,
         minimum="0.89.0",
@@ -2219,7 +2224,7 @@ def test_package_step_records_from_the_lockstep_pin_without_the_flag(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Acceptance: a package-only fix records from the installed pin (SA336c2)."""
+    """Acceptance: a package-only fix records from the installed pin."""
     steps = (_package_step(),)
     monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
     _write_core_pin(tmp_path, ">=0.90.0,<0.91.0")
@@ -2241,15 +2246,15 @@ def test_package_step_records_from_the_lockstep_pin_without_the_flag(
     )
 
     assert adoption is not None
-    assert adoption.recorded_steps == ("sa336-package",)
-    assert state.project.adopted_contract_steps == ["sa336-package"]
+    assert adoption.recorded_steps == ("fixture-package",)
+    assert state.project.adopted_contract_steps == ["fixture-package"]
     assert state.project.project_contract == "0.89.0"
 
 
 def test_shipped_package_steps_record_from_the_pin(
     tmp_path: Path,
 ) -> None:
-    """Acceptance: the real sa334a/sa334b steps record with no flag."""
+    """Acceptance: the shipped package steps record with no flag."""
     _write_core_pin(tmp_path, ">=0.90.0,<0.91.0")
     state = _state("0.89.0", modules=())
 
@@ -2335,7 +2340,7 @@ def test_informational_step_records_without_the_pin(
     """Informational steps auto-record; the pin proves only a package step."""
     steps = (
         _package_step(),
-        _temporary_step("sa336-informational", "informational"),
+        _temporary_step("fixture-informational", "informational"),
     )
     monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
     _write_core_pin(tmp_path, ">=0.89.0,<0.90.0")
@@ -2349,9 +2354,9 @@ def test_informational_step_records_without_the_pin(
 
     assert adoption is not None
     # The older pin proves nothing for the package step; informational records
-    # regardless because it changes no runtime behavior (SA336c4).
-    assert adoption.recorded_steps == ("sa336-informational",)
-    assert state.project.adopted_contract_steps == ["sa336-informational"]
+    # regardless because it changes no runtime behavior.
+    assert adoption.recorded_steps == ("fixture-informational",)
+    assert state.project.adopted_contract_steps == ["fixture-informational"]
 
 
 def _run_no_delta_apply(
@@ -2403,7 +2408,7 @@ def test_no_delta_apply_repairs_a_stale_kit_stylesheet(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A stale kit stamp reaches the no-delta regeneration and check passes (SA389)."""
+    """A stale kit stamp reaches the no-delta regeneration and check passes."""
     project = tmp_path / "example"
     project.mkdir()
     (project / "quickscale.yml").write_text("version: '1'\n", encoding="utf-8")
@@ -2451,7 +2456,7 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Acceptance: a project whose checks all pass records with no flag (SA336c4)."""
+    """Acceptance: a project whose checks all pass records with no flag."""
     project = tmp_path / "example"
     project.mkdir()
     _write_core_pin(project, ">=0.90.0,<0.91.0")
@@ -2471,8 +2476,8 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
 
 def _manual_pair() -> tuple[ProjectContractStep, ProjectContractStep]:
     return (
-        _temporary_step("sa336-manual-pass", "manual", contains="present"),
-        _temporary_step("sa336-manual-fail", "manual", contains="new shape"),
+        _temporary_step("fixture-manual-pass", "manual", contains="present"),
+        _temporary_step("fixture-manual-fail", "manual", contains="new shape"),
     )
 
 
@@ -2502,8 +2507,8 @@ def test_apply_flag_records_only_passing_steps_and_names_the_failure(
     assert result.exit_code == 0, result.output
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.adopted_contract_steps == ["sa336-manual-pass"]
-    assert "sa336-manual-fail" in result.output
+    assert reloaded.project.adopted_contract_steps == ["fixture-manual-pass"]
+    assert "fixture-manual-fail" in result.output
     assert "settings.py" in result.output
     assert "does not contain the declared text" in result.output
 
@@ -2534,16 +2539,16 @@ def test_acknowledged_apply_proceeds_without_recording_the_failure(
     assert result.exit_code == 0, result.output
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.adopted_contract_steps == ["sa336-manual-pass"]
+    assert reloaded.project.adopted_contract_steps == ["fixture-manual-pass"]
 
 
 def test_automatic_recording_requires_the_check_to_pass_now(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A deferred preflight check is not proof until its write lands (SA336c4)."""
+    """A deferred preflight check is not proof until its write lands."""
     step = ProjectContractStep(
-        id="sa336-module-source",
+        id="fixture-module-source",
         minimum="0.89.0",
         title="Adopt the module source marker",
         step_class="manual",
@@ -2577,7 +2582,7 @@ def test_automatic_recording_requires_the_check_to_pass_now(
     assert adoption.recorded_steps == ()
     assert state.project.adopted_contract_steps == []
     assert {failure.step_id for failure in adoption.failed_checks} == {
-        "sa336-module-source"
+        "fixture-module-source"
     }
 
     source.write_text("fixed marker\n", encoding="utf-8")
@@ -2588,14 +2593,14 @@ def test_automatic_recording_requires_the_check_to_pass_now(
     )
 
     assert adoption is not None
-    assert adoption.recorded_steps == ("sa336-module-source",)
-    assert state.project.adopted_contract_steps == ["sa336-module-source"]
+    assert adoption.recorded_steps == ("fixture-module-source",)
+    assert state.project.adopted_contract_steps == ["fixture-module-source"]
 
 
 def test_adopted_region_check_defers_to_the_pending_region_refresh(
     tmp_path: Path,
 ) -> None:
-    """A checked modified region refreshes with no flag (SA336c4)."""
+    """A checked modified region refreshes with no flag."""
     from quickscale_core.generator.project_blocks import (
         render_project_block_content,
         sync_project_block_regions,
@@ -2661,9 +2666,9 @@ def test_update_automatic_recording_does_not_persist_a_failed_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Update records only the steps its pull actually proves (SA336c4)."""
+    """Update records only the steps its pull actually proves."""
     step = ProjectContractStep(
-        id="sa336-update-manual",
+        id="fixture-update-manual",
         minimum="0.89.0",
         title="Adopt the module source marker",
         step_class="manual",
@@ -2707,7 +2712,9 @@ def test_update_automatic_recording_does_not_persist_a_failed_target(
     assert outcome.failed_modules == []
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert "sa336-update-manual" not in (reloaded.project.adopted_contract_steps or ())
+    assert "fixture-update-manual" not in (
+        reloaded.project.adopted_contract_steps or ()
+    )
 
 
 def test_plain_apply_blocks_on_a_failing_manual_target(
@@ -2728,7 +2735,7 @@ def test_plain_apply_blocks_on_a_failing_manual_target(
     result, _ = _run_no_delta_apply(monkeypatch, tmp_path, project, state)
 
     assert result.exit_code != 0
-    assert "sa336-manual-fail" in result.output
+    assert "fixture-manual-fail" in result.output
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert not reloaded.project.adopted_contract_steps
@@ -2814,7 +2821,7 @@ def test_apply_records_package_only_pending_steps_without_the_flag(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A no-delta apply records a pin-proven package step (SA336c2)."""
+    """A no-delta apply records a pin-proven package step."""
     project = tmp_path / "example"
     project.mkdir()
     _write_core_pin(project, ">=0.90.0,<0.91.0")
@@ -2896,7 +2903,7 @@ def test_update_records_package_steps_without_a_confirmation_flag(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Update finalization records a pin-proven package step (SA336c2)."""
+    """Update finalization records a pin-proven package step."""
     project = tmp_path / "example"
     project.mkdir()
     _write_core_pin(project, ">=0.90.0,<0.91.0")
@@ -2986,7 +2993,7 @@ def test_region_step_without_markers_stays_blocking(tmp_path: Path) -> None:
             {},
             operation="'quickscale apply'",
             acknowledged=False,
-            project_steps=(_classified_step("sa336-region", "region"),),
+            project_steps=(_classified_step("fixture-region", "region"),),
             allow_mechanical_steps=True,
             applied_mechanical_classes=classes,
         )
@@ -3004,13 +3011,13 @@ def test_region_step_applies_when_markers_are_complete(
     monkeypatch.setattr(
         _contract_vintage,
         "load_declared_project_steps",
-        lambda: (_classified_step("sa336-region", "region"),),
+        lambda: (_classified_step("fixture-region", "region"),),
     )
     state = _state("0.89.0", modules=())
 
     _contract_vintage.apply_automatic_contract_adoption(state, tmp_path)
 
-    assert state.project.adopted_contract_steps == ["sa336-region"]
+    assert state.project.adopted_contract_steps == ["fixture-region"]
 
 
 def test_mechanical_adoption_leaves_a_region_step_pending_without_markers(
@@ -3022,7 +3029,7 @@ def test_mechanical_adoption_leaves_a_region_step_pending_without_markers(
     monkeypatch.setattr(
         _contract_vintage,
         "load_declared_project_steps",
-        lambda: (_classified_step("sa336-region", "region"),),
+        lambda: (_classified_step("fixture-region", "region"),),
     )
     state = _state("0.89.0", modules=())
 
@@ -3037,7 +3044,7 @@ def test_status_missing_marker_repair_sequence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Acceptance: a plain apply refreshes a marked region with no flag (SA336c4)."""
+    """Acceptance: a plain apply refreshes a marked region with no flag."""
     from quickscale_core.generator.generator import ProjectGenerator
     from quickscale_core.project_state_hashes import detect_managed_region_drift
 
@@ -3191,7 +3198,7 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
 
 
 def test_email_fallback_check_distinguishes_the_fixed_block() -> None:
-    """F-004: the check rejects the pre-SA334.5 bytes it used to accept."""
+    """F-004: the check rejects the pre-change bytes it used to accept."""
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
@@ -3333,7 +3340,7 @@ def test_confirmed_update_defers_an_embedded_module_check_until_after_the_pull(
 def test_scheduled_enabled_steps_bind_installed_module_evidence(
     tmp_path: Path,
 ) -> None:
-    """Stale, wrong, missing, absent and updated evidence stay distinct (SA463)."""
+    """Stale, wrong, missing, absent and updated evidence stay distinct."""
     declared = {step.id: step for step in load_project_contract_vintage().steps}
     assert declared["sa373b-scheduled-enabled-setting-v2"].step_class == "package"
     steps = [
@@ -3492,7 +3499,7 @@ def test_preflight_defers_only_checks_the_region_sync_can_write(
         )
 
     # The lane's user-owned targets are present; its Makefile and CI job are
-    # the region-owned targets this test defers or refuses (SA336c1).
+    # the region-owned targets this test defers or refuses.
     tests_dir = project / "tests"
     tests_dir.mkdir()
     (tests_dir / "conftest.py").write_text(
@@ -3567,8 +3574,8 @@ def test_post_write_verification_refuses_a_deferred_manual_target(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """SA336c4: a plain apply refuses a deferred check its write did not satisfy."""
-    step = _temporary_step("sa336-manual", "manual", contains="new shape")
+    """A plain apply refuses a deferred check its write did not satisfy."""
+    step = _temporary_step("fixture-manual", "manual", contains="new shape")
     monkeypatch.setattr(
         _contract_vintage, "load_declared_project_steps", lambda: (step,)
     )
@@ -3587,7 +3594,7 @@ def test_post_write_verification_refuses_a_deferred_manual_target(
 def test_managed_urlconf_check_rejects_the_historical_bucket_import(
     tmp_path: Path,
 ) -> None:
-    """The sa258 check distinguishes the old bucket import from the include."""
+    """The managed-URLconf check distinguishes the old bucket import from the include."""
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps
@@ -3615,7 +3622,7 @@ def test_managed_urlconf_check_rejects_the_historical_bucket_import(
 
 
 def test_error_parser_check_rejects_the_historical_parser(tmp_path: Path) -> None:
-    """The sa289 check rejects the parser that still read retired shapes."""
+    """The theme error-parser check rejects the parser that still read retired shapes."""
     step = next(
         declared_step
         for declared_step in load_project_contract_vintage().steps

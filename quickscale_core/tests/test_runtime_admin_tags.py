@@ -1,4 +1,4 @@
-"""Tests for the generic module-owned admin shortcut tag (SA320)."""
+"""Tests for the generic module-owned admin shortcut tag."""
 
 from __future__ import annotations
 

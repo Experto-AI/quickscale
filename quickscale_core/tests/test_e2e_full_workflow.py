@@ -971,7 +971,7 @@ class TestFullE2EWorkflow:
         from quickscale_core.generator import ProjectGenerator
 
         generator = ProjectGenerator(theme="showcase_react")
-        project_name = "sa15_conformance"
+        project_name = "conformance_project"
         project_path = tmp_path / project_name
 
         generator.generate(project_name, project_path)
@@ -2360,20 +2360,20 @@ class TestDockerIntegration:
     """Test Docker-related functionality."""
 
     @pytest.mark.e2e
-    def test_sa142_backend_image_reuse_and_warm_build(self, tmp_path, docker_available):
+    def test_backend_image_reuse_and_warm_build(self, tmp_path, docker_available):
         """Measure one cold/no-cache start against two plain warm starts."""
         from quickscale_core.generator import ProjectGenerator
         from test_generated_project_runtime import _pin_project_core_dependency
 
         helper = TestFullE2EWorkflow()
-        project_name = "sa142_warm_build"
+        project_name = "retention_warm_build"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
 
-        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "sa142-warm-build")
+        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-warm-build")
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,
@@ -2425,19 +2425,19 @@ class TestDockerIntegration:
                 reset()
 
     @pytest.mark.e2e
-    def test_sa142_no_cleanup_diagnostic_probe(self, tmp_path, docker_available):
+    def test_no_cleanup_diagnostic_probe(self, tmp_path, docker_available):
         """Retain labelled resources and readable logs only in no-cleanup mode."""
         from quickscale_core.generator import ProjectGenerator
         from test_generated_project_runtime import _pin_project_core_dependency
 
         helper = TestFullE2EWorkflow()
-        project_name = "sa142_no_cleanup_probe"
+        project_name = "retention_no_cleanup_probe"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
-        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "sa142-no-cleanup")
+        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-no-cleanup")
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,

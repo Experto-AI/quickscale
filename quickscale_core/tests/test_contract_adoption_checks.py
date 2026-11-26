@@ -1,4 +1,4 @@
-"""Verification of manual generated-project contract content checks (SA336c)."""
+"""Verification of manual generated-project contract content checks."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from quickscale_core.manifest.schema import (
 
 def _step(
     *,
-    step_id: str = "sa336-manual",
+    step_id: str = "fixture-manual",
     step_class: str = "manual",
     check: ContractContentCheck | None = None,
 ) -> ProjectContractStep:
@@ -47,7 +47,7 @@ def _step(
 
 def _package_step(
     *,
-    step_id: str = "sa336-package",
+    step_id: str = "fixture-package",
     package_minimum: str | None = "0.90.0",
     step_class: str = "package",
 ) -> ProjectContractStep:
@@ -435,7 +435,7 @@ def test_requires_modules_skips_the_check_when_the_module_is_absent(
 def test_requires_modules_check_fails_when_the_lane_is_missing(
     tmp_path: Path,
 ) -> None:
-    """The finding's acceptance: an adopted sa318 without the lane is rejected."""
+    """The finding's acceptance: an adopted tenant-lane step without the lane is rejected."""
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "workflows").mkdir()
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
@@ -468,24 +468,26 @@ def test_a_manual_step_without_a_check_fails(tmp_path: Path) -> None:
 
 def test_adopted_steps_are_not_rechecked(tmp_path: Path) -> None:
     steps = (
-        _step(step_id="sa336-kept", check=_check("kept.py", contains="kept")),
-        _step(step_id="sa336-adopted", check=_check("missing.py", contains="adopted")),
+        _step(step_id="fixture-kept", check=_check("kept.py", contains="kept")),
+        _step(
+            step_id="fixture-adopted", check=_check("missing.py", contains="adopted")
+        ),
     )
 
     results = check_manual_step_contents(
         steps,
         tmp_path,
         package="example",
-        adopted_steps=("sa336-adopted",),
+        adopted_steps=("fixture-adopted",),
     )
 
-    assert [result.step_id for result in results] == ["sa336-kept"]
+    assert [result.step_id for result in results] == ["fixture-kept"]
     assert (
         failed_content_checks(
             steps,
             tmp_path,
             package="example",
-            adopted_steps=("sa336-adopted",),
+            adopted_steps=("fixture-adopted",),
         )[0].reason
         == "target is missing"
     )
@@ -494,7 +496,7 @@ def test_adopted_steps_are_not_rechecked(tmp_path: Path) -> None:
 def test_informational_steps_are_not_content_checked(tmp_path: Path) -> None:
     steps = (
         _step(
-            step_id="sa336-informational",
+            step_id="fixture-informational",
             step_class="informational",
             check=_check("missing.py", contains="x"),
         ),
@@ -556,7 +558,7 @@ def test_contains_placeholder_resolves_from_project_state(tmp_path: Path) -> Non
 def test_a_multi_target_check_passes_only_when_every_target_verifies(
     tmp_path: Path,
 ) -> None:
-    """A lane check proves each file, not one representative file (SA336c1)."""
+    """A lane check proves each file, not one representative file."""
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "conftest.py").write_text(
         'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
@@ -652,7 +654,7 @@ def test_a_present_optional_target_is_still_checked(tmp_path: Path) -> None:
     ]
 
 
-def test_sa516_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
+def test_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
     """A stale operator guide cannot certify the native cache example."""
     step = next(
         step
@@ -701,7 +703,7 @@ def test_sa516_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
     assert failed_content_checks((step,), tmp_path, package="example") == ()
 
 
-def test_sa373_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
+def test_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
     """Adopting base.html alone cannot certify the current social pages."""
     step = next(
         step
@@ -777,19 +779,19 @@ def test_a_multi_target_check_applies_as_one_module_scope(tmp_path: Path) -> Non
 
 
 def test_recorded_failures_report_only_adopted_manual_steps(tmp_path: Path) -> None:
-    """Status reports a recorded step whose target regressed (SA336c1)."""
+    """Status reports a recorded step whose target regressed."""
     (tmp_path / "recorded.py").write_text("old shape\n", encoding="utf-8")
     (tmp_path / "behind.py").write_text("old shape\n", encoding="utf-8")
     steps = (
-        _step(step_id="sa336-recorded", check=_check("recorded.py", contains="new")),
-        _step(step_id="sa336-behind", check=_check("behind.py", contains="new")),
+        _step(step_id="fixture-recorded", check=_check("recorded.py", contains="new")),
+        _step(step_id="fixture-behind", check=_check("behind.py", contains="new")),
         _step(
-            step_id="sa336-informational",
+            step_id="fixture-informational",
             step_class="informational",
             check=_check("missing.py", contains="x"),
         ),
         _step(
-            step_id="sa336-other-module",
+            step_id="fixture-other-module",
             check=_check("missing.py", contains="x", requires_modules=("billing",)),
         ),
     )
@@ -799,11 +801,15 @@ def test_recorded_failures_report_only_adopted_manual_steps(tmp_path: Path) -> N
         tmp_path,
         package="example",
         installed_modules=("orgs",),
-        adopted_steps=("sa336-recorded", "sa336-informational", "sa336-other-module"),
+        adopted_steps=(
+            "fixture-recorded",
+            "fixture-informational",
+            "fixture-other-module",
+        ),
     )
 
     assert [(failure.step_id, failure.path) for failure in failures] == [
-        ("sa336-recorded", "recorded.py")
+        ("fixture-recorded", "recorded.py")
     ]
 
 
@@ -812,7 +818,7 @@ def test_recorded_failures_are_empty_when_every_target_still_verifies(
 ) -> None:
     (tmp_path / "recorded.py").write_text("new shape\n", encoding="utf-8")
     steps = (
-        _step(step_id="sa336-recorded", check=_check("recorded.py", contains="new")),
+        _step(step_id="fixture-recorded", check=_check("recorded.py", contains="new")),
     )
 
     assert (
@@ -820,7 +826,7 @@ def test_recorded_failures_are_empty_when_every_target_still_verifies(
             steps,
             tmp_path,
             package="example",
-            adopted_steps=("sa336-recorded",),
+            adopted_steps=("fixture-recorded",),
         )
         == ()
     )
@@ -918,12 +924,12 @@ def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> Non
     """The pin proves package steps only; a project-file step stays out."""
     _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
     steps = (
-        _package_step(step_id="sa336-package"),
-        _package_step(step_id="sa336-informational", step_class="informational"),
-        _package_step(step_id="sa336-manual", step_class="manual"),
+        _package_step(step_id="fixture-package"),
+        _package_step(step_id="fixture-informational", step_class="informational"),
+        _package_step(step_id="fixture-manual", step_class="manual"),
     )
 
-    assert satisfied_package_step_ids(steps, tmp_path) == ("sa336-package",)
+    assert satisfied_package_step_ids(steps, tmp_path) == ("fixture-package",)
 
 
 def _write_env_name_targets(
@@ -1019,7 +1025,7 @@ def test_env_name_adoption_requires_the_operator_consumers(tmp_path: Path) -> No
     }
 
 
-def test_sa372b_adoption_requires_the_renamed_backups_wiring(
+def test_adoption_requires_the_renamed_backups_wiring(
     tmp_path: Path,
 ) -> None:
     """A project still on QUICKSCALE_BACKUPS_* cannot record the step."""
@@ -1080,13 +1086,13 @@ def test_gunicorn_access_log_step_requires_the_formatter_binding(
     )
 
 
-def _write_sa494_ignore_files(root: Path, *, dockerignore: str, gitignore: str) -> None:
-    """Write the two user-owned ignore files the sa494 witness inspects."""
+def _write_ignore_files(root: Path, *, dockerignore: str, gitignore: str) -> None:
+    """Write the two user-owned ignore files the adoption witness inspects."""
     (root / ".dockerignore").write_text(dockerignore, encoding="utf-8")
     (root / ".gitignore").write_text(gitignore, encoding="utf-8")
 
 
-def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) -> None:
+def test_adoption_requires_effective_local_settings_rules(tmp_path: Path) -> None:
     """Root-only Docker rules and comment-only Git names cannot record the step."""
     declaration = load_project_contract_vintage()
     step = next(
@@ -1115,7 +1121,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
         ".env.*.local\n"
         "*.env\n"
     )
-    _write_sa494_ignore_files(
+    _write_ignore_files(
         tmp_path, dockerignore=fresh_dockerignore, gitignore=fresh_gitignore
     )
     assert all(
@@ -1124,7 +1130,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
     )
 
     # A CRLF checkout carries the same rules and still verifies.
-    _write_sa494_ignore_files(
+    _write_ignore_files(
         tmp_path,
         dockerignore=fresh_dockerignore.replace("\n", "\r\n"),
         gitignore=fresh_gitignore.replace("\n", "\r\n"),
@@ -1135,7 +1141,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
     )
 
     # A bare-CR file is not a line-separated rules file for Docker or Git.
-    _write_sa494_ignore_files(
+    _write_ignore_files(
         tmp_path,
         dockerignore=fresh_dockerignore.replace("\n", "\r"),
         gitignore=fresh_gitignore.replace("\n", "\r"),
@@ -1147,7 +1153,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
 
     # A root-only Docker .env rule leaves the nested input in the context even
     # when the settings.ini group and the Git witness are correct.
-    _write_sa494_ignore_files(
+    _write_ignore_files(
         tmp_path,
         dockerignore=(
             "# Local configuration and environment variables\n"
@@ -1165,7 +1171,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
 
     # An old root-only Docker rule or a commented-out Git line leaves the
     # supported local inputs in the build context or the source tree.
-    _write_sa494_ignore_files(
+    _write_ignore_files(
         tmp_path,
         dockerignore=(
             "# settings.ini\n"
@@ -1185,7 +1191,7 @@ def test_sa494_adoption_requires_effective_local_settings_rules(tmp_path: Path) 
     assert failed == {".dockerignore", ".gitignore"}
 
 
-def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
+def test_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     """A project that adopts only one social template cannot record the step."""
     from quickscale_core.manifest.loader import load_project_contract_vintage
 
@@ -1223,8 +1229,8 @@ def test_sa367_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     )
 
 
-def _write_sa391b_targets(root: Path, *, tsconfig_paths: str) -> None:
-    """Write every sa391b target with the given tsconfig paths body."""
+def _write_island_targets(root: Path, *, tsconfig_paths: str) -> None:
+    """Write every island target with the given tsconfig paths body."""
     (root / "frontend" / "src" / "islands" / "quickscale").mkdir(
         parents=True, exist_ok=True
     )
@@ -1255,7 +1261,7 @@ def _write_sa391b_targets(root: Path, *, tsconfig_paths: str) -> None:
     )
 
 
-def test_sa391b_adoption_requires_the_island_typescript_paths(
+def test_adoption_requires_the_island_typescript_paths(
     tmp_path: Path,
 ) -> None:
     """A pre-island tsconfig keeps the island step outstanding."""
@@ -1264,7 +1270,7 @@ def test_sa391b_adoption_requires_the_island_typescript_paths(
         step for step in declaration.steps if step.id == "sa391b-island-convention-v2"
     )
 
-    _write_sa391b_targets(
+    _write_island_targets(
         tmp_path,
         tsconfig_paths='{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
     )
@@ -1275,7 +1281,7 @@ def test_sa391b_adoption_requires_the_island_typescript_paths(
     ]
     assert [result.path for result in failed] == ["frontend/tsconfig.json"]
 
-    _write_sa391b_targets(
+    _write_island_targets(
         tmp_path,
         tsconfig_paths=(
             '{"compilerOptions": {"paths": {"@/*": ["./src/*"], '
@@ -1289,14 +1295,14 @@ def test_sa391b_adoption_requires_the_island_typescript_paths(
 
 
 def test_single_target_manifest_enabled_setting_declaration_loads() -> None:
-    """A path plus manifest_enabled_setting is the single-target form (SA463)."""
+    """A path plus manifest_enabled_setting is the single-target form."""
     from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
 
     declaration = _parse_project_contract_vintage(
         {
             "steps": [
                 {
-                    "id": "sa463-single",
+                    "id": "fixture-single-target",
                     "class": "manual",
                     "content_check": {
                         "path": "modules/forms/module.yml",
@@ -1316,7 +1322,7 @@ def test_single_target_manifest_enabled_setting_declaration_loads() -> None:
 
 
 def test_mixed_manifest_enabled_setting_declaration_is_refused() -> None:
-    """The single-target mode cannot sit beside a targets list (SA463)."""
+    """The single-target mode cannot sit beside a targets list."""
     from quickscale_core.manifest import ManifestError
     from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
 
@@ -1325,7 +1331,7 @@ def test_mixed_manifest_enabled_setting_declaration_is_refused() -> None:
             {
                 "steps": [
                     {
-                        "id": "sa463-mixed",
+                        "id": "fixture-mixed-target",
                         "class": "manual",
                         "content_check": {
                             "targets": [

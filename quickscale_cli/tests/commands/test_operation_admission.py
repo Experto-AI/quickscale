@@ -1,4 +1,4 @@
-"""Under-lock admission checks for apply and update recovery records (SA505)."""
+"""Under-lock admission checks for apply and update recovery records."""
 
 from __future__ import annotations
 
@@ -2443,7 +2443,7 @@ def test_public_update_reports_a_broken_apply_recovery_symlink(
 
 
 # ============================================================================
-# SA582 — lock-continuous generation and publication
+# lock-continuous generation and publication
 # ============================================================================
 
 

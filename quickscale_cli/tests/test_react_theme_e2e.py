@@ -246,7 +246,7 @@ class TestReactThemeUserWorkflow:
         # TypeScript configuration
         assert (frontend / "tsconfig.json").exists()
 
-        # Styling: Tailwind 4 compiles through the Vite plugin (SA365)
+        # Styling: Tailwind 4 compiles through the Vite plugin
         assert not (frontend / "tailwind.config.js").exists()
         assert not (frontend / "postcss.config.js").exists()
         assert (frontend / "design" / "tokens.css").exists()
@@ -629,7 +629,7 @@ class TestReactThemePnpmIntegration:
         """
         Verify TypeScript type-check and build succeed with selected_modules=[].
 
-        SA93 Phase 3A: Generated output with no modules selected must pass
+        Generated output with no modules selected must pass
         strict TypeScript compilation. This covers QuickScaleModules.auth
         always being typed with noUnusedLocals/noUnusedParameters flags.
         """
@@ -774,7 +774,7 @@ class TestReactThemeDockerIntegration:
         self, tmp_path, monkeypatch, capsys
     ):
         """A long successful build has no embedded correctness timeout budget."""
-        resource_scope = "sa170-timeout-20260901"
+        resource_scope = "react-e2e-timeout"
         image_ref = f"quickscale-react-e2e:{resource_scope}"
         calls = []
 
@@ -810,7 +810,7 @@ class TestReactThemeDockerIntegration:
 
     def test_postgresql_client_mismatch_rejects_pg_dump(self, monkeypatch):
         """A PostgreSQL 17 pg_dump cannot hide behind a PostgreSQL 18 pg_restore."""
-        image_ref = "quickscale-react-e2e:sa170-postgresql-mismatch"
+        image_ref = "quickscale-react-e2e:react-e2e-postgresql-mismatch"
 
         def fake_run(command, **_kwargs):
             client = command[-2]
@@ -831,7 +831,7 @@ class TestReactThemeDockerIntegration:
         self, tmp_path, monkeypatch
     ):
         """Cleanup failure remains visible when the build path already failed."""
-        resource_scope = "sa170-timeout-cleanup-20260901"
+        resource_scope = "react-e2e-timeout-cleanup"
         repo_root = tmp_path / "repo"
         cleanup = subprocess.CompletedProcess(
             ["test_e2e.sh", "--cleanup-scope", resource_scope],

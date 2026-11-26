@@ -1,6 +1,6 @@
 """Behavioral tests for the donor-file classification preflight.
 
-SA214 slice (b): every donor file must land in exactly one migration class
+slice: every donor file must land in exactly one migration class
 before any mutation, and an unmatched file blocks the run. The recipient is
 the current-release reference scaffold; generated identity text is normalized
 before content comparison.
@@ -155,7 +155,7 @@ _ISLAND_SHIM = "frontend/src/islands/quickscale/qs-blog-reading-progress.ts"
 
 
 def test_generated_island_shim_classifies_as_generated_output(tmp_path):
-    """A generated donor shim is generated output, never project-owned (SA498)."""
+    """A generated donor shim is generated output, never project-owned."""
     donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
     recipient = _generate_project(
         tmp_path / "recipient-root", "beta-site", modules=["blog"]

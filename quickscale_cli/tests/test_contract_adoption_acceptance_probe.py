@@ -1,4 +1,4 @@
-"""Acceptance probe for package-only contract adoption (SA336 d).
+"""Acceptance probe for package-only contract adoption.
 
 The architecture finding ``generated-contract-adoption-unverified`` says the
 per-step mechanism is verified but no end-to-end probe proves a runtime-only
@@ -51,8 +51,8 @@ from quickscale_core.schema.state_schema import StateManager
 _MODULES = ("backups", "notifications")
 _PREFIX = "modules"
 _PACKAGE = "probeapp"
-_SA334A = "sa334a-request-only-shell-routes"
-_SA334_5 = "sa334-5-generated-email-fallback"
+_REQUEST_ONLY_SHELL_ROUTES_STEP = "sa334a-request-only-shell-routes"
+_GENERATED_EMAIL_FALLBACK_STEP = "sa334-5-generated-email-fallback"
 _MODULE_VINTAGES = ("sa282-backups-pg18-tooling",)
 _PRE_FIX_PRODUCTION_SETTINGS = '''\
 """Probe project production settings (pre-0.90 email block)."""
@@ -336,14 +336,20 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
     user_views_before = user_views_path.read_text()
     before = StateManager(project).load()
     assert before is not None
-    assert _SA334A not in (before.project.adopted_contract_steps or ())
+    assert _REQUEST_ONLY_SHELL_ROUTES_STEP not in (
+        before.project.adopted_contract_steps or ()
+    )
 
-    result = _run_update_with_declared_steps(project, monkeypatch, _SA334A)
+    result = _run_update_with_declared_steps(
+        project, monkeypatch, _REQUEST_ONLY_SHELL_ROUTES_STEP
+    )
     assert result.exit_code == 0, result.output
 
     state = StateManager(project).load()
     assert state is not None
-    assert _SA334A in (state.project.adopted_contract_steps or ())
+    assert _REQUEST_ONLY_SHELL_ROUTES_STEP in (
+        state.project.adopted_contract_steps or ()
+    )
 
     # The package step carries no project edit: the managed URLconf and the
     # user-owned views are byte-identical, and the managed file delegates the
@@ -365,7 +371,7 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
 
 def test_retired_capturing_shell_pattern_is_the_control() -> None:
     """Control: the 0.89.0 pattern passes a positional argument and fails."""
-    retired = types.ModuleType("sa336_retired_shell_pattern")
+    retired = types.ModuleType("fixture_retired_shell_pattern")
     retired.urlpatterns = [  # type: ignore[attr-defined]
         re_path(r"^(profile|settings)/?$", _request_only_view)
     ]
@@ -384,17 +390,21 @@ def test_unchanged_manual_target_blocks_a_plain_update_and_stays_unrecorded(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: an unchanged manual file still fails the plain run (SA336 d)."""
+    """Control: an unchanged manual file still fails the plain run."""
     project = _write_existing_project(tmp_path)
     production_path = project / _PACKAGE / "settings" / "production.py"
     unchanged = production_path.read_text()
     assert "noreply@probeapp.com" in unchanged
 
-    result = _run_update_with_declared_steps(project, monkeypatch, _SA334_5)
+    result = _run_update_with_declared_steps(
+        project, monkeypatch, _GENERATED_EMAIL_FALLBACK_STEP
+    )
     assert result.exit_code != 0
-    assert _SA334_5 in result.output
+    assert _GENERATED_EMAIL_FALLBACK_STEP in result.output
 
     state = StateManager(project).load()
     assert state is not None
-    assert _SA334_5 not in (state.project.adopted_contract_steps or ())
+    assert _GENERATED_EMAIL_FALLBACK_STEP not in (
+        state.project.adopted_contract_steps or ()
+    )
     assert production_path.read_text() == unchanged

@@ -1,4 +1,4 @@
-"""Coverage for the update migration-content identity guard (SA204 slices e, g).
+"""Coverage for the update migration-content identity guard.
 
 ``quickscale update`` replaces an embedded module's files with the remote
 content.  When the module's version label does not change, the applied

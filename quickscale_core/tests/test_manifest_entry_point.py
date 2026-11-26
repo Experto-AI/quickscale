@@ -11,7 +11,7 @@ quickscale_core without a quickscale_cli dependency:
   core fallback adapters.
 - Managed-adapter import/factory failure at an active base path.
 
-SA44 Phase 1: managed adapters are NOT registered at
+managed adapters are NOT registered at
 import time.  The session-scoped ``_session_managed_adapters`` fixture below
 registers them explicitly via ``refresh_managed_adapters()`` before any test runs.
 
@@ -66,7 +66,7 @@ from quickscale_modules_storage.adapter import (
     get_manifest_adapter as get_storage_manifest_adapter,
 )
 
-# SA44 Phase 1: managed adapters are NOT registered
+# managed adapters are NOT registered
 # at import time.  ``refresh_managed_adapters()`` is called by the
 # session-scoped autouse fixture below, which only tolerates the
 # genuine "managed package not installed" case outside CI. Broken adapter
@@ -200,7 +200,7 @@ def _session_managed_adapters() -> None:
 
 
 class TestSessionManagedAdaptersFixtureGuard:
-    """Regression coverage for SA75's narrowed session-fixture behavior."""
+    """Regression coverage for the narrowed session-fixture behavior."""
 
     def test_missing_managed_package_is_tolerated_outside_ci(
         self, monkeypatch: pytest.MonkeyPatch
@@ -313,21 +313,21 @@ class TestSessionManagedAdaptersFixtureGuard:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA75-REV-001 regression: one missing managed package coexisting
+# regression: one missing managed package coexisting
 # with a later managed adapter that is broken or available must not
 # suppress failures or prevent the healthy adapter's refresh.
 # ---------------------------------------------------------------------------
 
 
-class TestSA75CoexistenceRegression:
-    """Regression coverage for CR-SA75-REV-001.
+class TestManagedAdapterCoexistenceRegression:
+    """Regression coverage for the missing-package case.
 
     Verifies that a genuinely missing managed module (not shipped at the
     active base path) does not prevent later managed adapters from being
     refreshed, and that a shipped module with a broken adapter still
     surfaces its failure.
 
-    Follow-up (CR-SA75-REV-002): corrected the root-package-missing
+    Follow-up: corrected the root-package-missing
     detection to check the exception itself (direct ModuleNotFoundError)
     in addition to its cause, so a shipped module whose Python package
     root is genuinely absent is tolerated as a nongated skip.
@@ -368,7 +368,7 @@ class TestSA75CoexistenceRegression:
             # Previously this raised ImproperlyConfigured because the
             # handler only checked exc.__cause__ for ModuleNotFoundError;
             # a direct ModuleNotFoundError (missing package root) was
-            # not recognised as the tolerated case.  CR-SA75-REV-002
+            # not recognised as the tolerated case.
             # corrected the check to also inspect exc itself.
             _refresh_session_managed_adapters()
 
@@ -478,7 +478,7 @@ class TestManifestAdapterRegistry:
     def test_social_registered_via_explicit_refresh(self) -> None:
         """Social adapter is registered after explicit refresh_managed_adapters().
 
-        SA44 Phase 1: managed adapters are no longer registered at import time.
+        Managed adapters are no longer registered at import time.
         The session-scoped ``_session_managed_adapters`` fixture in this module
         calls ``refresh_managed_adapters()`` and safely handles
         ``ImproperlyConfigured`` when a module is not importable.
@@ -1559,7 +1559,7 @@ class TestRefreshManagedAdaptersFailure:
                 sys.modules[failing_package] = original_failing_package
 
 
-class TestSA146ManagedAdapterImportRetry:
+class TestManagedAdapterImportRetry:
     """Embedded managed adapters can be imported without weakening fail-hard."""
 
     @staticmethod
@@ -1605,7 +1605,7 @@ class TestSA146ManagedAdapterImportRetry:
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_retry"
+        module_name = "_test_import_scenario_retry"
         adapter_source = """from quickscale_core.module_wiring import ModuleWiringSpec
 
 
@@ -1656,7 +1656,7 @@ def get_manifest_adapter():
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_broken"
+        module_name = "_test_import_scenario_broken"
         original_registry = dict(MANIFEST_ADAPTER_REGISTRY)
         original_origins = set(MANAGED_ADAPTER_ORIGINS)
         original_base = get_modules_base_path()
@@ -1703,7 +1703,7 @@ def get_manifest_adapter():
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_importable"
+        module_name = "_test_import_scenario_importable"
         adapter_source = """from quickscale_core.module_wiring import ModuleWiringSpec
 
 
@@ -1756,7 +1756,7 @@ def get_manifest_adapter():
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_importable_failure"
+        module_name = "_test_import_scenario_importable_failure"
         package_name = f"quickscale_modules_{module_name}"
         adapter_name = f"{package_name}.adapter"
         adapter_source = """from quickscale_core.module_wiring import ModuleWiringSpec
@@ -1845,7 +1845,7 @@ def get_manifest_adapter():
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_distinct_bases"
+        module_name = "_test_import_scenario_distinct_bases"
         package_name = f"quickscale_modules_{module_name}"
         original_registry = dict(MANIFEST_ADAPTER_REGISTRY)
         original_origins = set(MANAGED_ADAPTER_ORIGINS)
@@ -1922,7 +1922,7 @@ def get_manifest_adapter():
             set_modules_base_path,
         )
 
-        module_name = "_test_sa146_sys_modules_failure"
+        module_name = "_test_import_scenario_sys_modules_failure"
         package_name = f"quickscale_modules_{module_name}"
         child_name = f"{package_name}.prior"
         original_registry = dict(MANIFEST_ADAPTER_REGISTRY)
@@ -1969,7 +1969,7 @@ def get_manifest_adapter():
 
 
 # ---------------------------------------------------------------------------
-# SA263: analytics' option checks and secret projections belong to the
+# analytics' option checks and secret projections belong to the
 # manifest boundary.  The former adapter-only nonempty policy is gone; an
 # invalid supplied value is refused by the manifest's own declared rules.
 # ---------------------------------------------------------------------------
@@ -2020,7 +2020,7 @@ class TestAnalyticsManifestBoundary:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA27-001: Org/Storage custom adapter callers must fail closed on
+# Org/Storage custom adapter callers must fail closed on
 # invalid options (silent-coercion removal caller-parity gap).
 # ---------------------------------------------------------------------------
 
@@ -2031,7 +2031,7 @@ class TestOrgsStorageAdapterFailClosed:
 
     The generic boundary refuses the supplied option through the
     option-validation engine before resolution, so an invalid option never
-    reaches a hook or the assembler (CR-SA27-001)."""
+    reaches a hook or the assembler."""
 
     def test_orgs_invalid_mode_raises_manifest_error(self) -> None:
         """build_manifest_wiring_spec('orgs', {'mode': 'invalid'})
@@ -2077,7 +2077,7 @@ class TestOrgsStorageAdapterFailClosed:
 
 
 # ---------------------------------------------------------------------------
-# SA263: module settings boundaries are manifest-owned.  The generic boundary
+# module settings boundaries are manifest-owned. The generic boundary
 # refuses wrong-shaped supplied values before any hook or rendering; the
 # hooks consume canonical values and contribute only composite settings.
 # ---------------------------------------------------------------------------
@@ -2159,7 +2159,7 @@ class TestFormsManifestBoundary:
         assert dict(spec.throttle_scopes) == {"quickscale_forms_submit": "5/hour"}
 
 
-_SA167A_MANIFEST_APPS: dict[str, tuple[str, ...]] = {
+_MANIFEST_APPS: dict[str, tuple[str, ...]] = {
     "auth": (
         "django.contrib.sites",
         "quickscale_modules_auth",
@@ -2177,7 +2177,7 @@ _SA167A_MANIFEST_APPS: dict[str, tuple[str, ...]] = {
 }
 
 
-class _SA167aAppLiteralVisitor(ast.NodeVisitor):
+class _AppLiteralVisitor(ast.NodeVisitor):
     """Collect migrated app literals from executable AST nodes.
 
     This deliberately does not model only one constructor or keyword shape.
@@ -2282,27 +2282,25 @@ class _SA167aAppLiteralVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _find_sa167a_app_literals(source: str) -> list[tuple[int, str]]:
-    """Return every executable exact app member owned by SA167a manifests."""
+def _find_app_literals(source: str) -> list[tuple[int, str]]:
+    """Return every executable exact app member owned by the declared manifests."""
     tree = ast.parse(source)
-    app_literals = frozenset(
-        app for apps in _SA167A_MANIFEST_APPS.values() for app in apps
-    )
-    visitor = _SA167aAppLiteralVisitor(app_literals)
+    app_literals = frozenset(app for apps in _MANIFEST_APPS.values() for app in apps)
+    visitor = _AppLiteralVisitor(app_literals)
     visitor.visit(tree)
     return visitor.matches
 
 
-def _assert_no_sa167a_app_literals(source: str) -> None:
+def _assert_no_app_literals(source: str) -> None:
     """Assert that core source cannot reintroduce a migrated app literal."""
-    matches = _find_sa167a_app_literals(source)
-    assert not matches, f"SA167a app literals remain in entry_point.py: {matches}"
+    matches = _find_app_literals(source)
+    assert not matches, f"app literals remain in entry_point.py: {matches}"
 
 
-class TestSA167aManifestOwnedApps:
-    """SA167a pins manifest ownership without changing resolved app wiring."""
+class TestManifestOwnedApps:
+    """Pins manifest ownership without changing resolved app wiring."""
 
-    @pytest.mark.parametrize("module_name", sorted(_SA167A_MANIFEST_APPS))
+    @pytest.mark.parametrize("module_name", sorted(_MANIFEST_APPS))
     def test_manifest_declares_exact_app_projection(self, module_name: str) -> None:
         """Each migrated module has one complete static apps projection."""
         manifest = load_module_manifest(module_name)
@@ -2317,7 +2315,7 @@ class TestSA167aManifestOwnedApps:
         assert projection.get("derivation_type") == "static"
         expression = projection.get("expression")
         assert isinstance(expression, dict)
-        assert expression.get("value") == list(_SA167A_MANIFEST_APPS[module_name])
+        assert expression.get("value") == list(_MANIFEST_APPS[module_name])
 
     def test_entry_point_has_no_core_owned_app_literals(self) -> None:
         """Core adapters consume manifest app projections rather than literals.
@@ -2327,7 +2325,7 @@ class TestSA167aManifestOwnedApps:
         a direct ``ResolverResult(apps=...)`` would still make core the owner.
         """
         source = Path(inspect.getfile(entry_point_module)).read_text()
-        _assert_no_sa167a_app_literals(source)
+        _assert_no_app_literals(source)
 
     def test_non_wiring_projection_literal_is_an_expected_red_canary(self) -> None:
         """A realistic helper/variable/ModuleWiringSpec form fails closed."""
@@ -2336,7 +2334,7 @@ class TestSA167aManifestOwnedApps:
             source
             + """
 
-def _sa167a_expected_red_canary() -> ModuleWiringSpec:
+def _expected_red_canary() -> ModuleWiringSpec:
     core_owned_apps = ("quickscale_modules_" + "auth",)
 
     def _apps_from_helper() -> tuple[str, ...]:
@@ -2345,8 +2343,8 @@ def _sa167a_expected_red_canary() -> ModuleWiringSpec:
     return ModuleWiringSpec(apps=_apps_from_helper())
 """
         )
-        with pytest.raises(AssertionError, match="SA167a app literals"):
-            _assert_no_sa167a_app_literals(canary_source)
+        with pytest.raises(AssertionError, match="app literals"):
+            _assert_no_app_literals(canary_source)
 
     @pytest.mark.parametrize(
         "source",
@@ -2362,7 +2360,7 @@ def _sa167a_expected_red_canary() -> ModuleWiringSpec:
         self, source: str
     ) -> None:
         """Signature and class-header literals are executable ownership too."""
-        matches = _find_sa167a_app_literals(source)
+        matches = _find_app_literals(source)
 
         assert len(matches) == 1
         assert matches[0][1] == "quickscale_modules_auth"
@@ -2370,8 +2368,8 @@ def _sa167a_expected_red_canary() -> ModuleWiringSpec:
 
 _EXPECTED_CATALOG_APPS: dict[str, tuple[str, ...]] = {
     "analytics": ("quickscale_modules_analytics",),
-    "auth": _SA167A_MANIFEST_APPS["auth"],
-    "backups": _SA167A_MANIFEST_APPS["backups"],
+    "auth": _MANIFEST_APPS["auth"],
+    "backups": _MANIFEST_APPS["backups"],
     "billing": ("rest_framework", "quickscale_modules_billing"),
     "blog": ("rest_framework", "markdownx", "quickscale_modules_blog"),
     "crm": ("rest_framework", "django_filters", "quickscale_modules_crm"),
@@ -2382,21 +2380,21 @@ _EXPECTED_CATALOG_APPS: dict[str, tuple[str, ...]] = {
         "markdownx",
         "quickscale_modules_listings",
     ),
-    "notifications": _SA167A_MANIFEST_APPS["notifications"],
-    "orgs": _SA167A_MANIFEST_APPS["orgs"],
+    "notifications": _MANIFEST_APPS["notifications"],
+    "orgs": _MANIFEST_APPS["orgs"],
     "social": ("quickscale_modules_social",),
-    "storage": _SA167A_MANIFEST_APPS["storage"],
+    "storage": _MANIFEST_APPS["storage"],
 }
 
 
 @pytest.mark.parametrize("module_name", sorted(_EXPECTED_CATALOG_APPS))
-def test_sa167a_all_catalog_app_resolution_is_byte_identical(module_name: str) -> None:
+def test_all_catalog_app_resolution_is_byte_identical(module_name: str) -> None:
     """All twelve resolved app tuples remain the established contract."""
     spec = build_manifest_wiring_spec(module_name, {}, project_package="myapp")
     assert spec.apps == _EXPECTED_CATALOG_APPS[module_name]
 
 
-class TestSA167bRelocationParity:
+class TestRelocationParity:
     """The module-owned auth sentinel remains identical to the core oracle."""
 
     @staticmethod
@@ -2570,7 +2568,7 @@ class TestSA167bRelocationParity:
 
 
 # ---------------------------------------------------------------------------
-# SA263: the generic boundary validates supplied options before resolution,
+# the generic boundary validates supplied options before resolution,
 # projection, or any post-resolution hook.
 # ---------------------------------------------------------------------------
 
@@ -3034,7 +3032,7 @@ class TestGenericMappedEnvVarSecretCollision:
 
 
 # ---------------------------------------------------------------------------
-# SA282: the contract-vintage id requirement is scoped by resolution
+# the contract-vintage id requirement is scoped by resolution
 # provenance — authored sources refuse a missing id, a caller-supplied
 # embedded base tolerates a historical copy.
 # ---------------------------------------------------------------------------

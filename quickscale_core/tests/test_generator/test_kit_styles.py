@@ -1,4 +1,4 @@
-"""Contract tests for the managed UI kit stylesheet (SA367)."""
+"""Contract tests for the managed UI kit stylesheet."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_rendered_stylesheet_starts_with_the_version_stamp() -> None:
 
 
 def test_stamp_parser_reads_the_rendered_stamp() -> None:
-    """The checker parses the one stamp line the renderer emits (SA389)."""
+    """The checker parses the one stamp line the renderer emits."""
     assert parse_kit_styles_stamp(render_kit_styles()) == __version__
     assert parse_kit_styles_stamp(render_kit_styles("9.8.7")) == "9.8.7"
 

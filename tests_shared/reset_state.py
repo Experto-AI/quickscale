@@ -1,7 +1,7 @@
 """
 Shared per-test state reset fixture for cross-module tenant test isolation.
 
-SA97 consolidates three divergent private copies (CRM ``_reset_crm_test_state``,
+consolidates three divergent private copies (CRM ``_reset_crm_test_state``,
 forms ``_reset_test_state``, blog ``_reset_current_org_context``) into one
 conftest-importable autouse fixture that each module can import.
 

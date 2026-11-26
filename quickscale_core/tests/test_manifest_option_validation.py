@@ -1,4 +1,4 @@
-"""Manifest-declared option validation (SA217).
+"""Manifest-declared option validation.
 
 Covers the option-validation engine, the loader's required-field contract for
 the per-option ``validation`` block, the shipped manifests' conformance to the
@@ -714,7 +714,7 @@ class TestRetiredOptionRefusal:
 
 
 class TestShippedManifestConformance:
-    """Every shipped manifest conforms to the schema SA217 makes live."""
+    """Every shipped manifest conforms to the live schema."""
 
     @staticmethod
     def _manifest_paths() -> list[Path]:

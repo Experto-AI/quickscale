@@ -79,7 +79,7 @@ class TestOrgResolution:
         }
 
     def test_invalid_mode_passes_through_resolution(self) -> None:
-        """SA27: resolution does not coerce an invalid mode; validation refuses."""
+        """Resolution does not coerce an invalid mode; validation refuses."""
         assert resolve_manifest_module_options("orgs", {"mode": "team"}) == {
             **_EXPECTED_DEFAULTS,
             "mode": "team",

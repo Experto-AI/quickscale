@@ -26,7 +26,7 @@ from quickscale_core.manifest.loader import load_manifest_from_path
 from quickscale_core.module_wiring import ModuleWiringSpec, collect_wiring
 from quickscale_core.runtime.seam import module_enabled_setting
 
-# SA44 Phase 1: managed adapters require explicit
+# managed adapters require explicit
 # refresh_managed_adapters() before use.
 refresh_managed_adapters()
 
@@ -707,7 +707,7 @@ class TestFormsManifestEntryPoint:
 
 
 # ---------------------------------------------------------------------------
-# SA44 Phase 1: lazy-init caller-parity tests have been removed.
+# lazy-init caller-parity tests have been removed.
 # ``build_manifest_wiring_spec`` no longer calls ``_ensure_adapters_initialized``
 # or references ``_ADAPTERS_INITIALIZED``.  Managed adapters must be explicitly
 # registered via ``refresh_managed_adapters()`` before use.  The module-level

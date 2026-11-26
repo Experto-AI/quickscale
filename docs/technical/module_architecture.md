@@ -237,7 +237,7 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 - ✅ `module.yml` `version` is the canonical installed-version source after embed
 - ✅ Every shipped `module.yml` declares `ui_contract: v1`, the kit compatibility contract this
   release supports; generation refuses a manifest that omits it or names another contract, while an
-  embedded historical copy stays readable so an older project can be inspected and upgraded (SA389)
+  embedded historical copy stays readable so an older project can be inspected and upgraded
 - ✅ Every shipped `module.yml` declares `extension_surfaces` from the closed vocabulary (`settings`
   required, plus `templates`, `base_classes`, `extension_class`, and `signals`); it is declaration
   metadata with no runtime wiring, and the Module Conventions conformance check (rule 52) keeps it
@@ -257,7 +257,7 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   pair: the tag is a `qs-<module>-` custom-element name and the entry is a module-relative
   file. The loader refuses a malformed tag, a non-module-relative entry or a repeated tag;
   `quickscale check` refuses a duplicate tag across installed modules and an entry that does
-  not resolve to a file inside its module (SA391)
+  not resolve to a file inside its module
 - ✅ A module that contributes to the generated project's user-owned root files declares it in
   `project_blocks`: `make_targets` and `make_test_env` render into the `Makefile` region,
   `ci_steps` and `ci_jobs` into the CI workflow's two regions, and `compose_env` names the
@@ -409,7 +409,7 @@ The **adapter** is the machine-readable form of Django's "add this app to
 - ❌ **No compatibility-fallback adapters, and no bundled/installed fallback wiring
   path.** A managed module whose manifest is present but whose adapter is not
   importable raises `ImproperlyConfigured` — see
-  [§Bundled Module Inventory and Source-Required Paths (AF7)](#bundled-module-inventory-and-source-required-paths-af7)
+  [§Bundled Module Inventory and Source-Required Paths](#bundled-module-inventory-and-source-required-paths)
   guard **G4** and the [§Fail-Hard Principle](decisions.md#fail-hard-principle). Bundled manifests
   are inventory metadata, never a second wiring authority
 - ❌ **No parsed-but-unread declarative surface.** A key accepted by the manifest
@@ -497,7 +497,8 @@ templates, registration steps, and the per-component checklist are in
 [module-extension.md § Building a Module](./module-extension.md#building-a-module-authoring-checklist).
 
 
-## Bundled Module Inventory and Source-Required Paths {#bundled-module-inventory-and-source-required-paths-af7}
+<a id="bundled-module-inventory-and-source-required-paths"></a>
+## Bundled Module Inventory and Source-Required Paths
 
 **Rule:** Distinguish authoritative bundled manifest inventory
 from real module source. The installed-wheel context uses synchronized bundled manifests
@@ -535,7 +536,7 @@ behaviour or diagnostics to the current context.
 fallback) work from bundled data alone. ``resolve_required_modules()`` applies a
 fail-hard boundary in the bundled fallback path: missing selected or required module
 manifests raise ``ImproperlyConfigured`` rather than being silently skipped. This preserves
-the AF7 fail-hard intent where it is genuinely load-bearing — generation needs real module
+the fail-hard intent where it is genuinely load-bearing — generation needs real module
 source — while allowing the shipped module universe to be read from the bundled snapshot.
 
 ❌ **No import-time filesystem discovery.** Module discovery must be lazy —
@@ -594,6 +595,6 @@ fallbacks in one path: discovery silently excluding manifest-less directories, t
 silently skipping on a ``"Manifest file not found"`` substring, and
 ``authoritative_module_names`` silently substituting the bundled inventory under an override.
 Reporting the observed state removes all three. It refines, and does not replace,
-`§Bundled Module Inventory and Source-Required Paths (AF7) <#bundled-module-inventory-and-source-required-paths-af7>`_:
+[§Bundled Module Inventory and Source-Required Paths](#bundled-module-inventory-and-source-required-paths):
 the OVERRIDE / MONOREPO / BUNDLED precedence answers *where inventory came from*; these states
 answer *what was found there*.

@@ -1,4 +1,4 @@
-"""Tests for the shared non-interactive CLI contract (SA335).
+"""Tests for the shared non-interactive CLI contract.
 
 The contract has three parts: one shared ``--yes``/``--non-interactive``
 option, one confirmation/valuation helper that returns declared defaults, and

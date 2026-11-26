@@ -233,7 +233,7 @@ class TestBuildSchemaFromManifest:
 
 
 # ---------------------------------------------------------------------------
-# YAML → ModuleDerivationSchema round-trip (SA6.1)
+# YAML → ModuleDerivationSchema round-trip
 # ---------------------------------------------------------------------------
 
 

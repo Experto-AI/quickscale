@@ -8,7 +8,7 @@ code must:
 - Preserve prior ambient context and restore it in a try/finally block,
   exception-safe (CR-T1-9-003)
 
-SA262 stage 3: the generated views are DRF views (Module Conventions rule 9)
+stage 3: the generated views are DRF views (Module Conventions rule 9)
 — they declare their public guard, answer one error shape on failure, and
 never echo exception text.
 """
@@ -66,7 +66,7 @@ def test_generated_views_use_org_scope() -> None:
 def test_generated_views_preserve_and_restore_prior_context() -> None:
     """The generated views delegate context save/restore to org_scope().
 
-    SA13.1 follow-up (CR-SA13.1-001): org_scope() replaces tenant_context
+    Follow-up: org_scope replaces tenant_context
     as the unified context manager.  org_scope() handles prior-context
     capture, ContextVar set, DB SET LOCAL, transaction.atomic() wrapping,
     and prior-context restore internally — no manual try/finally is needed
@@ -106,7 +106,7 @@ def test_generated_views_resolve_system_org_for_anonymous() -> None:
 def test_generated_views_conditionally_resolve_org_context() -> None:
     """The generated views must conditionally resolve org context (auth vs anonymous).
 
-    SA13.1 follow-up (CR-SA13.1-001): resolved_org is the resolved
+    Follow-up: resolved_org is the resolved
     Organization instance (not just the ID) because org_scope() takes
     the model object directly.
     """
@@ -135,7 +135,7 @@ def test_generated_views_import_org_scope() -> None:
 def test_generated_views_use_org_scope_activation() -> None:
     """The generated views must call org_scope(resolved_org) for unified activation.
 
-    SA13.1 follow-up (CR-SA13.1-001): org_scope() replaces the
+    Follow-up: org_scope replaces the
     transaction.atomic() + tenant_context() pairing.  org_scope() wraps
     in atomic internally, sets both the ContextVar and DB app.current_org_id
     (via SET LOCAL), and restores prior context on exit.
@@ -148,7 +148,7 @@ def test_generated_views_no_explicit_transaction_or_tenant_context() -> None:
     """The generated views rely on org_scope() for atomic/context; no explicit
     transaction.atomic() or tenant_context() calls remain.
 
-    SA13.1 follow-up (CR-SA13.1-001): org_scope() is the permanent
+    Follow-up: org_scope is the permanent
     public API that handles transaction.atomic(), ContextVar, DB SET LOCAL,
     and prior-context restore internally.
     """
@@ -173,7 +173,7 @@ def test_generated_views_no_explicit_transaction_or_tenant_context() -> None:
 
 
 # ---------------------------------------------------------------------------
-# SA262 stage 3 — the rendered views follow rule 9
+# stage 3 — the rendered views follow rule 9
 # ---------------------------------------------------------------------------
 
 

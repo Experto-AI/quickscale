@@ -1,4 +1,4 @@
-"""Contract tests for the kit's dark-mode preference and toggle (SA392)."""
+"""Contract tests for the kit's dark-mode preference and toggle."""
 
 from __future__ import annotations
 

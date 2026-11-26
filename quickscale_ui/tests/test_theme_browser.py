@@ -1,4 +1,4 @@
-"""Browser proof for the kit's dark-mode preference (SA392).
+"""Browser proof for the kit's dark-mode preference.
 
 The suite serves the rendered kit fixtures at a real origin so ``localStorage``
 and ``prefers-color-scheme`` behave as they do in a project.  It proves the

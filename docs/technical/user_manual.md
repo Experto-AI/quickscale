@@ -248,11 +248,11 @@ asserts nothing about the ledger: the command still records only the steps its a
 prove. Neither flag records a step the project does not carry. A check may name several targets,
 and the step passes only while every target verifies. A check that declares `requires_modules` applies only
 while every named module is installed and is re-verified even after its step is recorded; the
-`sa318` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
+`sa486-tenant-isolation-lane-v3` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
 lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
 `test-tenant-isolation` target, the `.github/workflows/ci.yml` tenant-isolation job, and the
 production serving contract in `<package>/settings/production.py` — before it is recorded and on
-every later contract check. The `sa320c` step names `orgs` too and requires the generated CI job.
+every later contract check. The `sa320c-project-blocks` step names `orgs` too and requires the generated CI job.
 A manual step that names an embedded module's own source is verified after `quickscale update`
 pulls the module, so the update can install the implementation and records the step only once
 the new source is in place. `quickscale status` lists any recorded step whose declared targets no
@@ -270,7 +270,7 @@ apply` the automatic and confirming paths regenerate the QuickScale-managed file
 `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims,
 `.github/quickscale-ci-env`, and `quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
-deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
+deliverable is managed wiring, such as the generated settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
 then run the command; `quickscale update` updates the embedded modules,
 regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also

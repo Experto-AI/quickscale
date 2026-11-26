@@ -1,4 +1,4 @@
-"""Contract tests for the versioned runtime settings facade (SA206).
+"""Contract tests for the versioned runtime settings facade.
 
 The facade is the single declaration of the executable contracts that
 generated projects used to inline in their settings files.  These tests hold
@@ -513,7 +513,7 @@ class TestProxyTrustDerivation:
 
 
 class TestRestFrameworkComposition:
-    """The generated project's DRF composition ships in the facade (SA258b)."""
+    """The generated project's DRF composition ships in the facade."""
 
     def test_defaults_fail_closed(self) -> None:
         """With no module contribution the composed defaults stay fail-closed."""

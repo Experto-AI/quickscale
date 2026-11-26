@@ -707,7 +707,7 @@ class TestModuleVersionMismatchEnforcement:
         assert success is True
 
     # ------------------------------------------------------------------
-    # SA117a: standalone / apply embed rejects non-canonical versions
+    # standalone / apply embed rejects non-canonical versions
     # ------------------------------------------------------------------
 
     def test_standalone_embed_rejects_noncanonical_manifest_version(
@@ -1429,7 +1429,7 @@ class TestEmbedModule:
         assert mock_perform.call_args.kwargs["source_ref"] == resolved_sha
 
 
-class TestSA136cEmbedRefSelection:
+class TestEmbedRefSelection:
     """Default immutable-tag and explicit override embed regressions."""
 
     def _patch_validations(self) -> tuple[object, ...]:
@@ -1873,11 +1873,11 @@ class TestUpdateSingleModule:
             == "modules:\n  auth:\n    installed_version: 0.71.0\n"
         )
         assert state_path.read_text() == original_state
-        # pyproject.toml should also be restored (SA9.1-REV-002)
+        # pyproject.toml should also be restored
         assert (tmp_path / "pyproject.toml").read_text() == original_pyproject
 
     # ------------------------------------------------------------------
-    # SA117a: update rolls back when the pulled manifest version is
+    # update rolls back when the pulled manifest version is
     # non-canonical.  Uses the REAL _read_embedded_module_version so
     # assert_manifest_version_matches_core sees the non-canonical
     # version and raises ModuleVersionMismatchError, triggering rollback.
@@ -2626,7 +2626,7 @@ class TestUpdateVersionDriftWarning:
 
 
 # ---------------------------------------------------------------------------
-# SA109 Phase 2 — LazyModuleChoice Click type
+# LazyModuleChoice Click type
 # ---------------------------------------------------------------------------
 
 
@@ -2826,7 +2826,7 @@ class TestPushCommand:
 
 
 # ---------------------------------------------------------------------------
-# Phase 2.3b / SA319 (b): update-path provenance persistence and safeguards
+# Phase 2.3b /: update-path provenance persistence and safeguards
 # ---------------------------------------------------------------------------
 
 
@@ -3120,12 +3120,12 @@ class TestUpdatePathProvenancePersistence:
 
 
 # ============================================================================
-# SA9.1-REV-002/003: update-path dependency sync — rollback and option passing
+# update-path dependency sync — rollback and option passing
 # ============================================================================
 
 
 class TestUpdatePathDependencySync:
-    """Set-level dependency sync behavior (SA9.1-REV-001/002/003)."""
+    """Set-level dependency sync behavior."""
 
     @staticmethod
     def _state(modules: dict[str, Mock]) -> Mock:
@@ -3706,7 +3706,7 @@ class TestAF5RecoveryLedgerRegression:
 
 
 # ============================================================================
-# SA117a: hermetic all-12 local-manifest apply-wrapper acceptance test.
+# hermetic all-12 local-manifest apply-wrapper acceptance test.
 # Uses the real regenerate_managed_wiring — not the CLI or apply_command —
 # so there are no network/git/Docker/database mutations.
 # All 12 module manifests in quickscale_modules/ are already canonical
@@ -3715,7 +3715,7 @@ class TestAF5RecoveryLedgerRegression:
 
 
 class TestApplyAllModulesManagedWiringAcceptance:
-    """SA117a hermetic acceptance test: all 12 local module manifests
+    """Hermetic acceptance test: all 12 local module manifests
     reach managed wiring through the real apply wrapper
     (_regenerate_managed_wiring_for_apply -> step_regenerate_wiring ->
     regenerate_managed_wiring) without KeyError or version mismatch."""

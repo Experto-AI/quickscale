@@ -1,6 +1,6 @@
 """Tests for DATABASE_URL validation and QS_RUNTIME_DB_URL override in production settings template.
 
-SA206 moved the command-mode contract into the versioned
+moved the command-mode contract into the versioned
 ``quickscale_core.runtime.settings`` facade.  The production template keeps the
 user configuration and delegates the validation to the facade, so the
 contract-text assertions below read the facade source.

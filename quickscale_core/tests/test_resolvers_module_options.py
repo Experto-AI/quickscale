@@ -1,6 +1,6 @@
 """Tests for the shared manifest resolution surface and its module consumers.
 
-SA217 removed the per-module ``resolve_*``/``default_*``/``validate_*`` option
+removed the per-module ``resolve_*``/``default_*``/``validate_*`` option
 functions.  These tests pin the same behavior through the one generic resolver
 (``resolve_manifest_module_options``), the option-validation engine, and the
 module-owned code that remains (the notifications adapter's runtime backend
@@ -53,9 +53,9 @@ def _make_mock_manifest(
     manifest.managed_files = {}
     manifest.retired_options = {}
     # The declared DRF throttle scopes are part of the loaded manifest contract
-    # (SA291); a manifest with no declaration carries an empty mapping.
+    # A manifest with no declaration carries an empty mapping.
     manifest.throttle_scopes = {}
-    # SA5.1: manifest bridge reads derivation attributes from the manifest.
+    # manifest bridge reads derivation attributes from the manifest.
     manifest.wiring_projections = None
     manifest.derived_settings = None
     manifest.option_derivations = None

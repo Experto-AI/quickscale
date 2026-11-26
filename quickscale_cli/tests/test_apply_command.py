@@ -251,7 +251,7 @@ modules:
         _validate_module_prerequisites(qs_config)  # no raise
 
     # ------------------------------------------------------------------
-    # SA27 — blog, forms, storage, orgs option validation
+    # blog, forms, storage, orgs option validation
     # ------------------------------------------------------------------
 
     @pytest.mark.parametrize(
@@ -453,7 +453,7 @@ modules:
 
 
 # ---------------------------------------------------------------------------
-# SA7.4 — required-module version-floor validation wrapper
+# required-module version-floor validation wrapper
 # ---------------------------------------------------------------------------
 
 
@@ -1068,7 +1068,7 @@ docker:
                 )
 
             # Second apply should show delta.  Adding auth requires orgs, whose
-            # SA208 provider-ID adoption step this fixture has not recorded, so
+            # provider-ID adoption step this fixture has not recorded, so
             # acknowledge the contract-vintage boundary to reach the delta.
             result2 = runner.invoke(
                 apply,
@@ -1712,7 +1712,7 @@ class TestApplyAF5ResumeCheckpointPreserved:
 
 
 def test_capture_prunes_retired_seam_records(tmp_path):
-    """A pre-SA390 ledger loses its seam records on the next capture."""
+    """A pre-change ledger loses its seam records on the next capture."""
     from quickscale_cli.commands._state import _capture_managed_file_hashes_after_apply
     from quickscale_core.project_state_hashes import RETIRED_MANAGED_PROJECT_PATHS
     from quickscale_core.schema.state_schema import (

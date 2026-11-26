@@ -1,4 +1,4 @@
-"""Contract tests for the managed Vite dev-proxy route list (SA487)."""
+"""Contract tests for the managed Vite dev-proxy route list."""
 
 from __future__ import annotations
 

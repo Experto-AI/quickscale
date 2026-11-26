@@ -2194,7 +2194,7 @@ def test_fetch_railway_runtime_variables_format_drift_converts_to_click_exceptio
 
 
 def test_call_adapter_pipes_json_via_stdin_not_argv() -> None:
-    """SA31: _call_adapter pipes JSON via stdin, not --args-json on argv.
+    """_call_adapter pipes JSON via stdin, not --args-json on argv.
 
     Regression: the docker exec command must NOT contain --args-json,
     and the JSON payload must be passed as ``input`` to subprocess.run.
@@ -2274,7 +2274,7 @@ def test_fetch_railway_runtime_variables_unparsable_text_becomes_click_exception
 ):
     """Test that text-fallback ValueError (non-empty unparsable output) becomes ClickException.
 
-    CR-SA18.7-002: Non-empty unparsable text output surfaces as a hard failure
+    Non-empty unparsable text output surfaces as a hard failure
     at the DR caller seam, not silent collapse to {}.
     """
     with patch(

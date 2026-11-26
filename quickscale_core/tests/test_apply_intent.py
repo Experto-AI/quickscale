@@ -1,4 +1,4 @@
-"""Tests for the canonical apply-intent value and its ledger retention (SA347a)."""
+"""Tests for the canonical apply-intent value and its ledger retention."""
 
 from __future__ import annotations
 

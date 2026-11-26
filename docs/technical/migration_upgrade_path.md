@@ -51,21 +51,22 @@ The count is declared adoption steps per release, measured from
 `quickscale_core/src/quickscale_core/data/project_contract.yml`: the top-level `steps` entries and
 their nested `adoption_steps`. It went 58 steps on 2026-10-23 (61 at the 2026-10-29 audit), 68
 steps / 131 sub-steps at the 2026-11-02 architecture audit (`1edc5293`), and **72 steps / 135
-sub-steps** after SA333 and SA334 slices 1, 2 and 5; SA339(a), SA339(b2), SA348(c), SA349, and
-SA339(b1) add the operator-read-scope, purge-writer binding, session-backed org selection,
-org-list pagination, and purge-authority port steps; SA353 adds the blank-optional form-field
-manual step and SA339(c1) adds the restore-purge-preflight package step, bringing the current count
-to **80 steps / 146 sub-steps**.
-SA336(a) adds each step's ownership class and
-the manual content/hash-check rule, SA336(b) makes a managed/region step's deterministic write its
-adoption, SA336(c1) verifies every manual check before recording it and refuses an unchecked
-tenant-isolation lane, and SA336(c3) declares the checks on every manual step; none mints a step, so
-the count is unchanged. SA336(c2) records a pin-proven package-only step with no flag, SA336(c4)
-records every verified manual and informational step automatically and gives a no-delta apply a
-non-bulk region refresh, and SA336(d) closes the acceptance probe: an existing project records the
-request-only shell-route step from its installed pin and serves the routes with no hand edit. The
-current measured count is **165 steps / 309 sub-steps**, including SA493's Gunicorn access-log
-steps; SA444b replaces the retired purge-journal
+sub-steps** after the request-only shell-route, read-only admin-field, generated error-mail, and
+generated React theme dependency-refresh slices; later slices added the operator-read-scope,
+purge-writer binding, session-backed org selection, org-list pagination, and purge-authority port
+steps; the blank-optional form-field manual step and the restore-purge-preflight package step
+raised that count to **80 steps / 146 sub-steps**.
+The ownership-class work adds each step's ownership class and
+the manual content/hash-check rule, the deterministic-write rule makes a managed/region step's
+deterministic write its adoption, the manual-check gate verifies every manual check before recording
+it and refuses an unchecked tenant-isolation lane, and the declaration sweep declares the checks on
+every manual step; none mints a step, so the count is unchanged. The package-only, automatic-record
+and region-refresh slices record a pin-proven package-only step with no flag, record every verified
+manual and informational step automatically, and give a no-delta apply a non-bulk region refresh;
+the acceptance probe closes with an existing project recording the request-only shell-route step
+from its installed pin and serving the routes with no hand edit. The
+current measured count is **178 steps / 334 sub-steps**, including the Gunicorn access-log
+steps; a later purge-journal update replaces the retired purge-journal
 location step with one manual step carrying three adoption entries. The target is zero:
 `website_migration` and the playbook MUST absorb what the port did by hand.
 

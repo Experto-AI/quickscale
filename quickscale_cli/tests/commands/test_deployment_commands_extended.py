@@ -600,7 +600,7 @@ class TestVerifyDeploymentStep:
     def test_unparsable_text_output_exits_nonzero(self, mock_vars):
         """Test that text-fallback ValueError causes non-zero exit.
 
-        CR-SA18.7-002: Non-empty unparsable text output surfaces as a hard
+        Non-empty unparsable text output surfaces as a hard
         failure at the deploy caller seam, not a warning.
         """
         mock_vars.side_effect = ValueError(
@@ -691,7 +691,7 @@ class TestRemainingHelpers:
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
     @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
     def test_configure_env_vars_failure(self, mock_secret, mock_batch):
-        """Test env var configuration with failures hard-stops (SA31)."""
+        """Test env var configuration with failures hard-stops."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (False, ["SECRET_KEY"])
         with pytest.raises(SystemExit):

@@ -1,4 +1,4 @@
-"""Manifest settings schema compilation, checking, and rendering (SA217).
+"""Manifest settings schema compilation, checking, and rendering.
 
 Module Conventions rule 3: ``quickscale apply`` writes every declared setting
 into ``settings/modules.py`` together with a ``MODULE_SETTINGS_SCHEMA``; the

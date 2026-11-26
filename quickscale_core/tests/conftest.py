@@ -14,7 +14,7 @@ if str(SRC_PATH) not in sys.path:
 
 
 def _materialize_bundled_manifests() -> None:
-    """Derive the bundled manifests before any test module reads them (SA280 (b)).
+    """Derive the bundled manifests before any test module reads them.
 
     A fresh clone does not track ``quickscale_core/data/manifests/``; several
     suites read the bundled tree at import or call time (the installed-context
