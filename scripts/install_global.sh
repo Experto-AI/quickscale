@@ -177,63 +177,29 @@ load_release_packages() {
     fi
 }
 
-copy_readme() {
-    local pkg_dir="$1"
-    if [[ -f "$ROOT/README.md" ]] && [[ ! -f "$pkg_dir/README.md" ]]; then
-        cp "$ROOT/README.md" "$pkg_dir/README.md"
-        touch "$pkg_dir/.quickscale_tmp_readme"
-    fi
+# Stage every release package for building through the one shared publish
+# preparation. It copies the root README and rewrites the readme path and every
+# coordinated-sibling path dependency from the workspace roster, keeping a
+# .backup of each pyproject.toml so the source tree can be restored.
+prepare_release_packages() {
+    "$PYTHON_BIN" "$ROOT/scripts/prepare_publish.py" prepare --all \
+        --repo-root "$ROOT" --version "$VERSION"
 }
 
-remove_readme() {
-    local pkg_dir="$1"
-    if [[ -f "$pkg_dir/.quickscale_tmp_readme" ]] && [[ -f "$pkg_dir/README.md" ]]; then
-        rm "$pkg_dir/README.md"
-        rm -f "$pkg_dir/.quickscale_tmp_readme"
-    fi
-}
-
-# Fix readme path in pyproject.toml for build (../README.md -> README.md)
-fix_readme_path() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$pyproject"
-}
-
-backup_pyproject() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    local backup="$pkg_dir/pyproject.toml.backup"
-    local marker="$pkg_dir/.quickscale_tmp_pyproject_backup"
-
-    if [[ -f "$pyproject" ]]; then
-        cp "$pyproject" "$backup"
-        touch "$marker"
-    fi
-}
-
-restore_pyproject() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    local backup="$pkg_dir/pyproject.toml.backup"
-    local marker="$pkg_dir/.quickscale_tmp_pyproject_backup"
-
-    if [[ -f "$backup" ]] && [[ -f "$marker" ]]; then
-        mv "$backup" "$pyproject"
-    fi
-
-    rm -f "$marker"
+# Restore every source pyproject.toml from the shared preparation's backup and
+# remove the helper-created README copies. The safe mode refuses to overwrite a
+# file that matches neither the backed-up original nor its prepared form, so an
+# interrupted install that was edited before a retry keeps both files.
+restore_release_packages() {
+    [[ -n "$PYTHON_BIN" ]] || return 0
+    "$PYTHON_BIN" "$ROOT/scripts/prepare_publish.py" restore --all --if-safe \
+        --repo-root "$ROOT" --version "$VERSION" >/dev/null
 }
 
 cleanup_build_state() {
-    local pkg
-
-    if [[ ${#RELEASE_PACKAGES[@]} -gt 0 ]]; then
-        for pkg in "${RELEASE_PACKAGES[@]}"; do
-            restore_pyproject "$ROOT/$pkg" || true
-            remove_readme "$ROOT/$pkg" || true
-        done
-    fi
+    local status=$?
+    local restore_status=0
+    restore_release_packages || restore_status=$?
 
     if [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
         rm -rf "$INSTALL_PENDING_VENV"
@@ -242,18 +208,13 @@ cleanup_build_state() {
     if [[ -n "${POETRY_BUILD_VENVS_DIR:-}" ]] && [[ -d "$POETRY_BUILD_VENVS_DIR" ]]; then
         rm -rf "$POETRY_BUILD_VENVS_DIR"
     fi
-}
 
-# Replace every repository-local path dependency with its release pin so the
-# wheel builds without the sibling source tree.
-replace_path_dependencies() {
-    local pkg_dir="$1"
-    local version="$2"
-    local pyproject="$pkg_dir/pyproject.toml"
-
-    sed -Ei \
-        "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${version}\"|" \
-        "$pyproject"
+    if [[ "$restore_status" -ne 0 ]]; then
+        echo "⚠️  Could not fully restore staged pyproject metadata; the .backup files are preserved." >&2
+        if [[ "$status" -eq 0 ]]; then
+            exit 1
+        fi
+    fi
 }
 
 pip_install_isolated() {
@@ -332,6 +293,7 @@ POETRY_BUILD_VENVS_DIR="$(mktemp -d)"
 echo "🚀 Installing QuickScale globally (version $VERSION)..."
 
 load_release_packages
+prepare_release_packages
 
 # Build every coordinated-release package from the roster.  quickscale_core
 # routes through the one shared core-build step (SA285 (b)); every other
@@ -341,10 +303,6 @@ for pkg in "${RELEASE_PACKAGES[@]}"; do
 
     echo "📦 Building $pkg..."
     ensure_poetry_uses_compatible_python "$pkg_dir"
-    copy_readme "$pkg_dir"
-    backup_pyproject "$pkg_dir"
-    fix_readme_path "$pkg_dir"
-    replace_path_dependencies "$pkg_dir" "$VERSION"
     rm -rf "$pkg_dir/dist"
     if [[ "$pkg" == "quickscale_core" ]]; then
         build_core_with_shared_step "$pkg_dir"

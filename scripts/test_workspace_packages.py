@@ -546,6 +546,23 @@ def test_migrated_release_stations_read_the_roster() -> None:
         assert "workspace_packages" in text, station
 
 
+def test_developer_wheel_stations_use_the_shared_preparation() -> None:
+    """The E2E and developer wheel stations stage metadata through one owner."""
+    stations = (
+        ".github/workflows/e2e.yml",
+        "scripts/install_global.sh",
+        "scripts/_installed_wheel_venv.sh",
+    )
+    for station in stations:
+        text = (roster.ROOT / station).read_text(encoding="utf-8")
+        assert "prepare_publish.py" in text, station
+        for marker in ('{path = "../', "replace_path_dependencies", "fix_readme_path"):
+            assert marker not in text, (station, marker)
+    for station in (".github/workflows/e2e.yml", "scripts/install_global.sh"):
+        text = (roster.ROOT / station).read_text(encoding="utf-8")
+        assert "restore --all --if-safe" in text, station
+
+
 def test_no_release_station_is_left_pending() -> None:
     """SA430 emptied the pending list; every known station is guarded."""
     assert PENDING_STATIONS == ()

@@ -23,11 +23,12 @@
 #   --build-only         Run only the build phase; the caller has already
 #                        materialized or staged the package tree.
 #
-# Each caller keeps its own staging around the call: a README copy and
-# pyproject rewrite (scripts/publish.sh), a selected compatible-Python Poetry
-# environment (scripts/install_global.sh), or a per-run staged package copy
-# (scripts/_installed_wheel_venv.sh).  The build phase runs `poetry build` in
-# --package-dir with the caller's environment.
+# Each caller keeps its own staging around the call: the shared
+# prepare_publish.py metadata preparation (scripts/publish.sh, the E2E wheel
+# build and scripts/install_global.sh), a selected compatible-Python Poetry
+# environment, or a per-run staged package copy prepared through the same
+# helper (scripts/_installed_wheel_venv.sh).  The build phase runs `poetry
+# build` in --package-dir with the caller's environment.
 #
 # Exit codes:
 #   0 — the requested phases completed

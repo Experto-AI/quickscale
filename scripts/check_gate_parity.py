@@ -27,7 +27,8 @@ Exit codes
     stderr.
 2 — malformed / unreadable / ambiguous input (registry or generated-source
     parse error), or the E2E allowlist no longer covers a wheel-build input
-    (``E2E_TRIGGER_GAP``).  One-line ERROR: prefix message on stderr, no
+    (``E2E_TRIGGER_GAP``), or the inventory names an input absent from the tree
+    (``E2E_TRIGGER_MISSING_INPUT``).  One-line ERROR: prefix message on stderr, no
     traceback.
 
 ``trigger_inputs`` contract
@@ -45,10 +46,10 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import fnmatch
 import json as json
 import re as re
 import sys
+import tomllib
 from collections.abc import Iterator as Iterator
 from pathlib import Path
 from typing import Any
@@ -74,8 +75,12 @@ __all__ = [
     "_DuplicateKeyError",
     "_TRIGGER_INPUTS_CONTRACT",
     "_canonical_input_path",
+    "_e2e_expected_module_manifests",
+    "_e2e_materializer_path",
+    "_e2e_missing_wheel_build_inputs",
     "_e2e_trigger_gaps",
     "_e2e_wheel_build_inputs",
+    "_declared_package_readme",
     "_generated_drift",
     "_is_strict_int",
     "_load_registry",
@@ -157,29 +162,171 @@ _E2E_WHEEL_BUILD_FILES: tuple[str, ...] = (
     "README.md",
     "scripts/workspace_packages.py",
     "scripts/gate_registry.json",
+    "scripts/build_core_wheel.sh",
+    "scripts/prepare_publish.py",
+)
+
+#: Every module manifest is materialized into the built core wheel.
+_E2E_WHEEL_MODULE_MANIFEST_GLOB: str = "quickscale_modules/*/module.yml"
+
+#: The core build owns the materializer path; this reads its declaration.
+_E2E_MATERIALIZER_DECLARATION_RE: re.Pattern[str] = re.compile(
+    r'materializer="\$ROOT/(?P<path>[^"]+)"'
 )
 
 
-def _e2e_wheel_build_inputs(registry_path: Path) -> tuple[str, ...]:
+def _e2e_materializer_path(repo_root: Path = _REPO_ROOT) -> str:
+    """
+    Return the bundled-manifest materializer path the core build declares.
+
+    ``build_core_wheel.sh`` owns the only core build, so its declaration is the
+    authoritative source for the materializer the E2E build consumes. A
+    missing declaration is a configuration error, not a silently empty input.
+    """
+    build_script = repo_root / "scripts" / "build_core_wheel.sh"
+    try:
+        text = build_script.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ValueError(f"cannot read {build_script}: {error}") from error
+    match = _E2E_MATERIALIZER_DECLARATION_RE.search(text)
+    if match is None:
+        raise ValueError(
+            "scripts/build_core_wheel.sh does not declare the bundled-manifest materializer"
+        )
+    return match.group("path")
+
+
+def _declared_package_readme(package: Any, repo_root: Path) -> str | None:
+    """Return the README path the package's own pyproject declares."""
+    pyproject = repo_root / package.name / "pyproject.toml"
+    try:
+        with pyproject.open("rb") as handle:
+            data = tomllib.load(handle)
+    except OSError, tomllib.TOMLDecodeError:
+        return None
+    readme: object = None
+    project = data.get("project")
+    if isinstance(project, dict):
+        readme = project.get("readme")
+    tool = data.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    if not isinstance(readme, str) and isinstance(poetry, dict):
+        readme = poetry.get("readme")
+    if not isinstance(readme, str):
+        return None
+    try:
+        return (pyproject.parent / readme).resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _e2e_wheel_build_inputs(registry_path: Path, repo_root: Path = _REPO_ROOT) -> tuple[str, ...]:
     """
     Return every file the E2E wheel build reads from the repository.
 
     ``e2e.yml`` reads ``VERSION``, copies ``README.md``, copies its package
-    list from ``workspace_packages.py`` and reads each release package's
-    ``pyproject.toml``; the roster module reads ``gate_registry.json`` beside
-    it.  A package with no ``release_order`` is not built, so it contributes
-    no input.
+    list from ``workspace_packages.py``, and stages metadata through
+    ``prepare_publish.py``, which reads the roster in ``gate_registry.json``.
+    The core wheel routes through ``build_core_wheel.sh``, whose declared
+    materializer step reads every ``quickscale_modules/*/module.yml``; each
+    release package contributes its source tree, its declared README and its
+    ``pyproject.toml``.  A package with no ``release_order`` is not built, so
+    it contributes no input.
     """
     import workspace_packages
 
     packages = workspace_packages.release_packages(workspace_packages.load_packages(registry_path))
+    sources = tuple(f"{package.source}/**" for package in packages)
+    readmes = tuple(
+        readme
+        for package in packages
+        if (readme := _declared_package_readme(package, repo_root)) is not None
+    )
     return (
         *_E2E_WHEEL_BUILD_FILES,
+        _e2e_materializer_path(repo_root),
+        _E2E_WHEEL_MODULE_MANIFEST_GLOB,
+        *sources,
+        *readmes,
         *(f"{package.name}/pyproject.toml" for package in packages),
     )
 
 
-def _e2e_trigger_gaps(registry_path: Path, gates: list[dict[str, Any]]) -> list[str]:
+def _e2e_expected_module_manifests(repo_root: Path = _REPO_ROOT) -> tuple[str, ...]:
+    """Return the manifest every shipped module directory must provide."""
+    modules_root = repo_root / "quickscale_modules"
+    return tuple(
+        sorted(
+            f"quickscale_modules/{path.name}/module.yml"
+            for path in modules_root.iterdir()
+            if path.is_dir()
+        )
+    )
+
+
+def _e2e_missing_wheel_build_inputs(registry_path: Path, repo_root: Path = _REPO_ROOT) -> list[str]:
+    """
+    Return derived wheel-build inputs that are absent from *repo_root*.
+
+    The inventory is a declaration, not a filesystem fact: a renamed or removed
+    helper, a missing package ``pyproject.toml``, a module directory without its
+    manifest or an empty module tree must be reported here so the parity check
+    fails instead of silently watching a path nothing builds from.
+    """
+    data = json.loads(registry_path.read_text(encoding="utf-8"))
+    packages = data.get("packages")
+    if not isinstance(packages, dict) or not isinstance(packages.get("roots"), list):
+        return []
+    missing: list[str] = []
+    for path in _e2e_wheel_build_inputs(registry_path, repo_root):
+        if path == _E2E_WHEEL_MODULE_MANIFEST_GLOB:
+            manifests = _e2e_expected_module_manifests(repo_root)
+            if not manifests:
+                missing.append(path)
+            missing.extend(
+                manifest for manifest in manifests if not (repo_root / manifest).is_file()
+            )
+            continue
+        if path.endswith("/**"):
+            if not (repo_root / path[:-3]).is_dir():
+                missing.append(path)
+            continue
+        if not (repo_root / path).is_file():
+            missing.append(path)
+    return missing
+
+
+def _github_paths_match(path: str, pattern: str) -> bool:
+    """Match one path against a GitHub Actions path-filter pattern."""
+    parts: list[str] = ["^"]
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "*":
+            if pattern.startswith("**", index):
+                parts.append(".*")
+                index += 2
+                continue
+            parts.append("[^/]*")
+        elif char == "?":
+            parts.append("[^/]")
+        else:
+            parts.append(re.escape(char))
+        index += 1
+    parts.append("$")
+    return re.match("".join(parts), path) is not None
+
+
+def _e2e_coverage_sample(path: str) -> str:
+    """Return a concrete path a source glob must cover under GitHub semantics."""
+    if path.endswith("/**"):
+        return f"{path[:-3]}/nested/sample.py"
+    return path
+
+
+def _e2e_trigger_gaps(
+    registry_path: Path, gates: list[dict[str, Any]], repo_root: Path = _REPO_ROOT
+) -> list[str]:
     """
     Return wheel-build inputs the E2E path allowlist does not cover.
 
@@ -195,8 +342,10 @@ def _e2e_trigger_gaps(registry_path: Path, gates: list[dict[str, Any]]) -> list[
     allowlist = generator._expected_e2e_paths(gates)
     return [
         path
-        for path in _e2e_wheel_build_inputs(registry_path)
-        if not any(fnmatch.fnmatchcase(path, pattern) for pattern in allowlist)
+        for path in _e2e_wheel_build_inputs(registry_path, repo_root)
+        if not any(
+            _github_paths_match(_e2e_coverage_sample(path), pattern) for pattern in allowlist
+        )
     ]
 
 
@@ -232,7 +381,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         gates = _load_registry(registry_path)
         drifted = _generated_drift(registry_path)
-        gaps = _e2e_trigger_gaps(registry_path, gates)
+        missing = _e2e_missing_wheel_build_inputs(registry_path, _REPO_ROOT)
+        gaps = _e2e_trigger_gaps(registry_path, gates, _REPO_ROOT)
     except SchemaValidationError as exc:
         _print_error(f"{exc.source}:{exc.path}: {exc.message}", code="SCHEMA_ERROR")
         return 2
@@ -250,6 +400,14 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         msg = str(exc) if str(exc) else f"{type(exc).__name__}"
         _print_error(f"Unexpected error: {msg}", code="UNEXPECTED_ERROR")
+        return 2
+
+    if missing:
+        for path in missing:
+            _print_error(
+                f"the E2E wheel-build inventory names a missing input {path}",
+                code="E2E_TRIGGER_MISSING_INPUT",
+            )
         return 2
 
     if gaps:

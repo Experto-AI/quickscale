@@ -365,33 +365,49 @@ _qs_iv_stage_package() {
     echo "  📦 Staging $pkg_name..." >&2
 
     # Copy the full package directory (excluding heavy build artifacts).
-    # Using cp -a preserves symlinks and metadata.
-    mkdir -p "$dst_dir"
-    cp -a "$src_dir/." "$dst_dir/"
+    # Using cp -a preserves symlinks and metadata. The explicit result checks
+    # keep a partial copy from reaching the build when the caller runs in a
+    # context that suppresses errexit (a command substitution).
+    if ! mkdir -p "$dst_dir"; then
+        echo "ERROR: could not create the staging directory for $pkg_name" >&2
+        return 1
+    fi
+    if ! cp -a "$src_dir/." "$dst_dir/"; then
+        echo "ERROR: could not copy $pkg_name into the staging area" >&2
+        return 1
+    fi
 
     # Remove artifacts that would bloat the stage and are not needed for build.
     rm -rf "$dst_dir/dist" "$dst_dir/__pycache__" "$dst_dir/.venv"
     find "$dst_dir" -name '*.pyc' -delete 2>/dev/null || true
     rm -f "$dst_dir/.quickscale_tmp_readme" "$dst_dir/.quickscale_tmp_pyproject_backup"
-    rm -f "$dst_dir/pyproject.toml.backup"
 
-    # Fix readme path so poetry can find README.md in the package dir.
-    if [[ -f "$dst_dir/pyproject.toml" ]]; then
-        sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$dst_dir/pyproject.toml"
+    # Copy the root README to the stage root so the shared preparation can
+    # place it in the copied package when the package has no README.
+    if [[ -f "$repo_root/README.md" ]] && [[ ! -f "$_QS_IV_STAGE_DIR/README.md" ]]; then
+        local readme_status=0
+        cp "$repo_root/README.md" "$_QS_IV_STAGE_DIR/README.md" || readme_status=$?
+        if [[ "$readme_status" -ne 0 ]]; then
+            echo "ERROR: could not stage the root README for $pkg_name" >&2
+            return "$readme_status"
+        fi
     fi
 
-    # Replace a sibling quickscale-core path dependency with the release pin
-    # for clean wheel builds.  A package without that dependency keeps its
-    # metadata untouched, and an unknown path dependency is left alone.
-    if grep -qE 'quickscale-core[[:space:]]*=[[:space:]]*\{path[[:space:]]*=[[:space:]]*"\.\./quickscale_core"' "$dst_dir/pyproject.toml"; then
-        sed -Ei \
-            "s|quickscale-core = \{path = \"\.\./quickscale_core\"(, develop = true)?\}|quickscale-core = \"^${version}\"|" \
-            "$dst_dir/pyproject.toml"
+    # Apply the one roster-derived readme and coordinated-dependency
+    # preparation every wheel station uses. The staged copy is disposable, so
+    # it needs no restore. Progress goes to stderr so this function's stdout
+    # contract (the staged path only) is preserved.
+    local prepare_helper="$repo_root/scripts/prepare_publish.py"
+    if [[ ! -f "$prepare_helper" ]]; then
+        prepare_helper="$_QS_IV_HELPER_DIR/prepare_publish.py"
     fi
-
-    # Copy root README if the package does not have its own.
-    if [[ -f "$repo_root/README.md" ]] && [[ ! -f "$dst_dir/README.md" ]]; then
-        cp "$repo_root/README.md" "$dst_dir/README.md"
+    local prepare_status=0
+    "$_QS_IV_PYTHON_BIN" "$prepare_helper" prepare \
+        --repo-root "$_QS_IV_STAGE_DIR" --package "$pkg_name" --version "$version" >&2 \
+        || prepare_status=$?
+    if [[ "$prepare_status" -ne 0 ]]; then
+        echo "ERROR: shared release preparation failed for $pkg_name" >&2
+        return "$prepare_status"
     fi
 
     printf '%s' "$dst_dir"
@@ -519,6 +535,7 @@ quickscale_provision_installed_venv() {
     local wheel_dir=""
     local work_dir=""
     local pkg=""
+    local stage_status=0
     local -a packages=()
     local -a wheel_paths=()
 
@@ -735,6 +752,11 @@ quickscale_provision_installed_venv() {
     fi
     for pkg in "${packages[@]}"; do
         _qs_iv_stage_package "$pkg" "$version" "$repo_root" >/dev/null
+        stage_status=$?
+        if [[ "$stage_status" -ne 0 ]]; then
+            echo "ERROR: failed to stage $pkg for the installed-wheel build" >&2
+            exit "$stage_status"
+        fi
     done
 
     # ---- Build all release packages in roster order ----

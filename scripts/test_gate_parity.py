@@ -2255,6 +2255,42 @@ class TestHostedCiGateGeneration:
 class TestE2eWorkflowGeneration:
     """The E2E allowlist is projected from registry order and owned markers."""
 
+    @staticmethod
+    def _wheel_input_root(
+        tmp_path: Path, materializer: str = "scripts/sync_module_manifests.py"
+    ) -> Path:
+        """Build a repository tree containing every derived wheel input."""
+        root = tmp_path / "repo"
+        for path in (
+            "VERSION",
+            "README.md",
+            "scripts/workspace_packages.py",
+            "scripts/gate_registry.json",
+            "scripts/prepare_publish.py",
+            "quickscale_modules/backups/module.yml",
+            "quickscale_modules/auth/module.yml",
+        ):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("", encoding="utf-8")
+        build_script = root / "scripts" / "build_core_wheel.sh"
+        build_script.parent.mkdir(parents=True, exist_ok=True)
+        build_script.write_text(
+            f'    local materializer="$ROOT/{materializer}"\n', encoding="utf-8"
+        )
+        materializer_path = root / materializer
+        materializer_path.parent.mkdir(parents=True, exist_ok=True)
+        materializer_path.write_text("", encoding="utf-8")
+        for package in ("quickscale", "quickscale_cli", "quickscale_core", "quickscale_ui"):
+            package_dir = root / package
+            package_dir.mkdir(parents=True)
+            (package_dir / "src").mkdir()
+            (package_dir / "pyproject.toml").write_text(
+                '[project]\nreadme = "README.md"\n', encoding="utf-8"
+            )
+            (package_dir / "README.md").write_text("", encoding="utf-8")
+        return root
+
     def test_duplicate_e2e_path_ownership_fails_closed(self) -> None:
         """Two gates may not claim the same E2E trigger path."""
         gate_a = {
@@ -2303,8 +2339,22 @@ class TestE2eWorkflowGeneration:
             "README.md",
             "scripts/workspace_packages.py",
             "scripts/gate_registry.json",
+            "scripts/build_core_wheel.sh",
+            "scripts/sync_module_manifests.py",
+            "scripts/prepare_publish.py",
+            "quickscale_modules/*/module.yml",
+            "quickscale/README.md",
+            "quickscale_cli/README.md",
+            "quickscale_core/README.md",
+            "quickscale_ui/README.md",
+            "quickscale/src/**",
+            "quickscale_cli/src/**",
+            "quickscale_core/src/**",
+            "quickscale_ui/src/**",
             "quickscale_cli/pyproject.toml",
             "quickscale/pyproject.toml",
+            "quickscale_core/pyproject.toml",
+            "quickscale_ui/pyproject.toml",
         ):
             assert paths.count(path) == 1, path
 
@@ -2324,6 +2374,18 @@ class TestE2eWorkflowGeneration:
             "README.md",
             "scripts/workspace_packages.py",
             "scripts/gate_registry.json",
+            "scripts/build_core_wheel.sh",
+            "scripts/sync_module_manifests.py",
+            "scripts/prepare_publish.py",
+            "quickscale_modules/*/module.yml",
+            "quickscale/README.md",
+            "quickscale_cli/README.md",
+            "quickscale_core/README.md",
+            "quickscale_ui/README.md",
+            "quickscale/src/**",
+            "quickscale_cli/src/**",
+            "quickscale_core/src/**",
+            "quickscale_ui/src/**",
             "quickscale_cli/pyproject.toml",
             "quickscale/pyproject.toml",
             "quickscale_core/pyproject.toml",
@@ -2347,6 +2409,139 @@ class TestE2eWorkflowGeneration:
 
         assert removed not in _expected_e2e_paths(gates)
         assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [removed]
+
+    def test_renamed_wheel_build_input_trigger_is_reported(self, tmp_path: Path) -> None:
+        """A renamed trigger entry is reported while the build input keeps its name."""
+        renamed_from = "scripts/sync_module_manifests.py"
+        renamed_to = "scripts/sync_module_manifests_v2.py"
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            inputs = gate.get("trigger_inputs", [])
+            if renamed_from in inputs:
+                inputs[inputs.index(renamed_from)] = renamed_to
+                break
+        else:  # pragma: no cover - the real registry carries every input
+            raise AssertionError(f"{renamed_from} is not a registry trigger path")
+        registry_path = _repo_fixture_file(tmp_path, "renamed-wheel-trigger.json")
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+        gates = _parse_registry(registry_path)
+
+        assert renamed_to in _expected_e2e_paths(gates)
+        assert renamed_from not in _expected_e2e_paths(gates)
+        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [renamed_from]
+
+        result = _run_checker(["--registry", str(registry_path)])
+        assert result.returncode == 2, result.stderr
+        assert "E2E_TRIGGER_GAP" in result.stderr
+        assert renamed_from in result.stderr
+
+    def test_renamed_materializer_call_site_is_reported(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A renamed helper with the caller updated and the allowlist stale fails."""
+        root = self._wheel_input_root(tmp_path, "scripts/sync_module_manifests_v2.py")
+        gates = _parse_registry(DEFAULT_REGISTRY)
+
+        assert (
+            check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == []
+        )
+        assert check_gate_parity_module._e2e_trigger_gaps(DEFAULT_REGISTRY, gates, root) == [
+            "scripts/sync_module_manifests_v2.py"
+        ]
+
+        monkeypatch.setattr(check_gate_parity_module, "_REPO_ROOT", root)
+        assert check_gate_parity_module.main([]) == 2
+        assert "E2E_TRIGGER_GAP" in capsys.readouterr().err
+
+    def test_missing_materializer_is_reported(self, tmp_path: Path) -> None:
+        """A removed helper named by the build declaration is reported."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "scripts" / "sync_module_manifests.py").unlink()
+
+        assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
+            "scripts/sync_module_manifests.py"
+        ]
+
+    def test_missing_roster_pyproject_is_reported(self, tmp_path: Path) -> None:
+        """A missing release-package pyproject is a missing wheel input."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "quickscale_cli" / "pyproject.toml").unlink()
+
+        assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
+            "quickscale_cli/pyproject.toml"
+        ]
+
+    def test_missing_module_manifest_is_reported(self, tmp_path: Path) -> None:
+        """A shipped module directory without its manifest is a missing input."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "quickscale_modules" / "backups" / "module.yml").unlink()
+
+        assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
+            "quickscale_modules/backups/module.yml"
+        ]
+
+    def test_single_module_manifest_loss_fails_the_checker(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A one-module manifest loss is reported while another manifest remains."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "quickscale_modules" / "auth" / "module.yml").unlink()
+
+        monkeypatch.setattr(check_gate_parity_module, "_REPO_ROOT", root)
+        assert check_gate_parity_module.main([]) == 2
+        stderr = capsys.readouterr().err
+        assert "E2E_TRIGGER_MISSING_INPUT" in stderr
+        assert "quickscale_modules/auth/module.yml" in stderr
+
+    def test_missing_declared_package_readme_is_reported(self, tmp_path: Path) -> None:
+        """A package README its pyproject declares is required even when absent."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "quickscale_core" / "README.md").unlink()
+
+        assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
+            "quickscale_core/README.md"
+        ]
+
+    def test_removed_source_trigger_is_reported(self, tmp_path: Path) -> None:
+        """A release package's source tree must remain an E2E trigger."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            if "quickscale_core/src/**" in gate.get("trigger_inputs", []):
+                gate["trigger_inputs"].remove("quickscale_core/src/**")
+                break
+        else:  # pragma: no cover - the real registry carries every input
+            raise AssertionError("quickscale_core/src/** is not a registry trigger path")
+        registry_path = tmp_path / "registry.json"
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+        gates = _parse_registry(registry_path)
+
+        assert check_gate_parity_module._e2e_trigger_gaps(
+            registry_path, gates, check_gate_parity_module._REPO_ROOT
+        ) == ["quickscale_core/src/**"]
+
+    def test_narrowed_source_trigger_is_reported(self, tmp_path: Path) -> None:
+        """A single-level source glob does not cover nested source changes."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            inputs = gate.get("trigger_inputs", [])
+            if "quickscale_core/src/**" in inputs:
+                inputs[inputs.index("quickscale_core/src/**")] = "quickscale_core/src/*"
+                break
+        else:  # pragma: no cover - the real registry carries every input
+            raise AssertionError("quickscale_core/src/** is not a registry trigger path")
+        registry_path = tmp_path / "registry.json"
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+        gates = _parse_registry(registry_path)
+
+        assert check_gate_parity_module._e2e_trigger_gaps(
+            registry_path, gates, check_gate_parity_module._REPO_ROOT
+        ) == ["quickscale_core/src/**"]
 
     def test_checker_fails_when_a_wheel_build_input_is_not_a_trigger_path(
         self, tmp_path: Path

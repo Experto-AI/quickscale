@@ -1,9 +1,9 @@
 """
-Repo-local helper for safely preparing ``pyproject.toml`` files for publish.
+Repo-local helper for safely staging pyproject metadata for a release build.
 
 This module replaces the unsafe ``sed``-based pyproject rewriting that
-historically lived inline in ``scripts/publish.sh``. It performs the same
-preparation that the legacy script attempted, but it:
+historically lived inline in ``scripts/publish.sh`` and the developer wheel
+stations. It performs the same preparation those scripts attempted, but it:
 
 * Reads ``pyproject.toml`` using the stdlib :mod:`tomllib` parser and
   validates that the original file is well-formed before editing.
@@ -17,8 +17,12 @@ preparation that the legacy script attempted, but it:
   overwrites an outstanding backup: a retried prepare either reuses it or
   refuses a file that no longer matches the backed-up original.
 
-The helper only relies on the Python standard library. The publish script
-is expected to invoke it as ``python scripts/prepare_publish.py ...``.
+The helper only relies on the Python standard library. The publish script,
+the E2E wheel build, the global-install station and the installed-wheel
+provisioner are expected to invoke it as
+``python scripts/prepare_publish.py ...``; a roster change therefore reaches
+every wheel consumer through this one policy rather than a per-station
+selector.
 
 Maintainer-only publishing contract
 -----------------------------------
@@ -40,6 +44,7 @@ here.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import shutil
 import sys
@@ -548,72 +553,66 @@ def copy_readme(repo_root: Path, package: str) -> bool:
     """
     Copy the root ``README.md`` into ``<package>/README.md`` if missing.
 
-    The legacy bash helper created a per-package ``README.md`` next to the
-    rewritten ``pyproject.toml`` so poetry could find it. The copy is
-    skipped when the file already exists to avoid clobbering any
-    package-owned content. Returns ``True`` when a copy was performed.
-
-    A marker file (:data:`README_COPY_MARKER`) is written alongside the
-    copy so :func:`remove_readme` can later tell helper-created copies
-    apart from pre-existing package READMEs.
+    A marker file (:data:`README_COPY_MARKER`) is written first and the copy
+    is published with one atomic replace, so an interrupted copy never leaves
+    a partial helper README. A pre-existing readme is treated as package-owned
+    and preserved. Returns ``True`` when a copy was performed.
     """
     source = repo_root / "README.md"
     target = repo_root / package / "README.md"
-    if not source.is_file():
+    marker = repo_root / package / README_COPY_MARKER
+    temporary = target.with_name(f".{target.name}.tmp")
+    if not source.is_file() or target.is_file():
         return False
-    if target.is_file():
-        return False
-    shutil.copyfile(source, target)
-    # Mark the copy as helper-created so restore can preserve pre-existing
-    # package READMEs that were not written by this helper.
-    (repo_root / package / README_COPY_MARKER).write_text("", encoding="utf-8")
+    if temporary.is_symlink() or (temporary.exists() and not marker.is_file()):
+        raise PreparePublishError(
+            f"Refusing to overwrite unexplained temporary README: {temporary}"
+        )
+    marker.write_text(hashlib.sha256(source.read_bytes()).hexdigest(), encoding="utf-8")
+    try:
+        shutil.copyfile(source, temporary)
+        temporary.replace(target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return True
 
 
 def remove_readme(package_dir: Path, *, root_readme: Path | None = None) -> bool:
     """
-    Remove a temporary package-level ``README.md`` copy if present.
+    Remove a helper-created package ``README.md`` copy if present.
 
-    The function uses two complementary safety checks to decide whether a
-    package ``README.md`` was created by :func:`copy_readme` and is safe to
-    delete:
-
-    1. **Marker check** — if the :data:`README_COPY_MARKER` sidecar file
-       exists alongside the README, the copy is definitively helper-created
-       and is removed.
-    2. **Content check** — when *root_readme* is provided and exists on
-       disk, the package README is deleted **only** when its content is
-       byte-identical to the root README.  Real package READMEs (different
-       content) are preserved.
-
-    When neither check confirms the README is a temporary copy, the file
-    is left untouched.  Callers that care about preserving real package
-    READMEs should always pass *root_readme*.
-
-    Returns ``True`` when a file was removed.
+    The marker records the SHA-256 of the published copy. A marked README is
+    removed only while its bytes still match that record; a replaced file is
+    preserved and the stale marker retired. A marker without a published README
+    identifies an unfinished copy, so its evidence is cleared without deleting
+    anything. Without a marker, *root_readme* selects the legacy byte-equality
+    fallback; otherwise the file is preserved.
     """
     readme = package_dir / "README.md"
+    marker = package_dir / README_COPY_MARKER
+    temporary = package_dir / f".{readme.name}.tmp"
+    if marker.is_file():
+        recorded = marker.read_text(encoding="utf-8").strip()
+        removed = readme.is_file()
+        valid = len(recorded) == 64 and all(char in "0123456789abcdef" for char in recorded)
+        if removed and valid and hashlib.sha256(readme.read_bytes()).hexdigest() == recorded:
+            readme.unlink()
+            temporary.unlink(missing_ok=True)
+            marker.unlink()
+            return True
+        # Without valid evidence that this helper published the file, preserve
+        # it and retire the stale marker.
+        temporary.unlink(missing_ok=True)
+        marker.unlink()
+        return False
     if not readme.is_file():
         return False
-    marker = package_dir / README_COPY_MARKER
-    if marker.is_file():
-        # Primary signal: the marker sidecar proves this README was
-        # created by copy_readme.  Remove both.
-        readme.unlink()
-        marker.unlink()
-        return True
     if root_readme is not None and root_readme.is_file():
         if readme.read_bytes() != root_readme.read_bytes():
-            # Content differs from the root README — this is a real
-            # package-owned README, not a temporary copy.  Preserve it.
             return False
-        # Content matches the root README — safe to remove even without
-        # the marker (e.g. marker was lost or the copy was made by an
-        # older helper version).
         readme.unlink()
         return True
-    # No marker and no root_readme to compare against — preserve the
-    # README rather than risk deleting a real package file.
     return False
 
 
@@ -720,7 +719,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Restore only when the current file is the backed-up original or "
-            "its prepared form; otherwise refuse and preserve the backup."
+            "its prepared form; otherwise refuse and preserve the backup. Only "
+            "README copies positively marked by this helper are removed."
         ),
     )
     restore.add_argument(
@@ -779,6 +779,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 state = "restored" if restored else "no backup"
                 print(f"prepare_publish: {package}: {state}")
+            # The safe path removes only a copy this helper positively marked;
+            # byte equality with the root README is not ownership evidence here.
+            remove_readme(repo_root / package)
         return 1 if failed else 0
     else:  # args.command == "restore"
         restore_results = restore_all(repo_root, packages)

@@ -5,7 +5,7 @@ SA280 (b) — materialize the bundled module manifests for a build.
 The bundled copies under
 ``quickscale_core/src/quickscale_core/data/manifests/<name>/module.yml`` are
 build artifacts, not tracked sources.  Since SA285 (b) every build entrypoint
-(``make build``, ``scripts/publish.sh``, the publish workflow,
+(``make build``, ``scripts/publish.sh``, the publish and E2E workflows,
 ``scripts/install_global.sh``, and the installed-wheel provisioner) runs this
 through the one shared core-build step, ``scripts/build_core_wheel.sh``,
 before each ``quickscale-core`` wheel build; the test conftests run it
