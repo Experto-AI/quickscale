@@ -40,7 +40,7 @@ REACT_TEMPLATES_DIR = (
 BASE_RUNTIME_DEPENDENCY_NAMES = {"django", "python"}
 FIRST_PARTY_MODULE_PACKAGE_PREFIX = "quickscale-module-"
 # A manifest dependency lists the bare package name; the Poetry spec lives in
-# the module pyproject.toml (SA260).
+# the module pyproject.toml.
 MANIFEST_DEPENDENCY_NAME_PATTERN = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$"
 )
@@ -289,7 +289,7 @@ def test_ready_packaged_module_dependency_names_match_pyproject_runtime_dependen
 
 
 def test_ready_packaged_module_manifests_are_closed_world() -> None:
-    """SA260: both list keys are present, bare, and declare quickscale-core."""
+    """Both list keys are present, bare, and declare quickscale-core."""
     for entry in get_discovered_module_entries():
         module_name = entry.name
         raw = yaml.safe_load(_manifest_path(module_name).read_text())
@@ -307,7 +307,7 @@ def test_ready_packaged_module_manifests_are_closed_world() -> None:
 def test_ready_packaged_module_has_no_sibling_pyproject_dependencies() -> None:
     """No module pyproject.toml should declare sibling `quickscale-module-*` dependencies.
 
-    SA81 removed the seven standalone version-range constraints that could never resolve.
+    Removed the seven standalone version-range constraints that could never resolve.
     Sibling module relationships are expressed only via module.yml `required_modules`
     (apply-time wiring) and the root pyproject.toml path deps (runtime installation).
     Module-level pyproject.toml must not carry `quickscale-module-*` in
@@ -320,7 +320,7 @@ def test_ready_packaged_module_has_no_sibling_pyproject_dependencies() -> None:
             violations.append(f"{entry.name}: {sorted(runtime_module_dependencies)}")
     assert not violations, (
         "Modules must not declare quickscale-module-* in [tool.poetry.dependencies] "
-        "(SA81 policy). Remove these declarations from the listed modules' "
+        "Remove these declarations from the listed modules' "
         "pyproject.toml:\n" + "\n".join(violations)
     )
 
@@ -488,7 +488,7 @@ def test_no_manifest_declares_a_version_specifier_or_implies() -> None:
 def test_root_lock_has_no_sibling_module_dependency_edges() -> None:
     """Root poetry.lock path entries must not retain quickscale-module-* deps.
 
-    SA81 removed the seven sibling-version constraints from the module
+    Removed the seven sibling-version constraints from the module
     pyproject.toml files.  The lock file must not carry stale inter-module
     dependency edges inside path-package entries.
     """
@@ -511,7 +511,7 @@ def test_root_lock_has_no_sibling_module_dependency_edges() -> None:
 
     assert not violations, (
         "Root poetry.lock must not contain quickscale-module-* dependency "
-        "edges.  These were removed by SA81 from pyproject.toml but still "
+        "edges. These were removed from pyproject.toml but still "
         "appear in the lock file:\n" + "\n".join(violations)
     )
 

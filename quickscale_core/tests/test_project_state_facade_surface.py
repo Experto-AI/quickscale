@@ -1,6 +1,6 @@
 """Conformance gate: the split project-state owner keeps its import surface.
 
-SA231 moved the implementation into sibling ``project_state_*`` modules.
+moved the implementation into sibling ``project_state_*`` modules.
 Every name the former ``quickscale_core.project_state`` module exposed at
 import time must remain importable from the same module path, and the lazy
 re-export maps in ``quickscale_core.config`` and ``quickscale_core.schema``

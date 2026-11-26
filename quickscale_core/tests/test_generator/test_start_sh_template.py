@@ -177,7 +177,7 @@ def test_predeploy_reads_the_runtime_url_name_from_the_package() -> None:
 
 
 def test_start_sh_strips_the_superuser_urls_before_the_server_starts() -> None:
-    """The launcher leaves no superuser URL in the serving environment (SA485)."""
+    """The launcher leaves no superuser URL in the serving environment."""
     output = _render_start_sh()
     lines = output.splitlines()
     strip_index = next(

@@ -1,4 +1,4 @@
-"""Coverage for the journaled module-set update transaction (SA319 (b))."""
+"""Coverage for the journaled module-set update transaction."""
 
 from __future__ import annotations
 
@@ -1371,7 +1371,7 @@ def test_noop_transaction_is_not_mistaken_for_an_already_committed_set(
         "load_declared_project_steps",
         lambda: (
             ProjectContractStep(
-                id="sa336-test-informational",
+                id="fixture-test-informational",
                 minimum="0.89.0",
                 title="Temporary informational step",
                 step_class="informational",

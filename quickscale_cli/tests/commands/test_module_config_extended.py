@@ -66,7 +66,7 @@ def _build_specs(
 
     Refreshes the managed-adapter registry on every call so that
     each invocation is self-contained regardless of prior suite
-    mutations to ``MANIFEST_ADAPTER_REGISTRY``.  Resolves CR-SA44-REV-001.
+    mutations to ``MANIFEST_ADAPTER_REGISTRY``.
     """
     refresh_managed_adapters()
     return {
@@ -1015,7 +1015,7 @@ class TestModuleWiringSpecs:
         assert settings["AWS_QUERYSTRING_AUTH"] is False
 
     def test_storage_wiring_invalid_backend_raises_manifest_error(self):
-        """Storage wiring must fail closed on invalid backends (CR-SA27-001)."""
+        """Storage wiring must fail closed on invalid backends."""
         from quickscale_core.manifest.loader import ManifestError
 
         with pytest.raises(ManifestError, match="modules.storage.backend"):
@@ -1234,10 +1234,9 @@ class TestModuleWiringSpecs:
 
     def test_build_specs_recovers_from_cleared_registry(self):
         """_build_specs() must recover when MANIFEST_ADAPTER_REGISTRY is
-        cleared by a prior test (regression for CR-SA44-REV-001).
+        cleared by a prior test.
 
-        The internal ``refresh_managed_adapters()`` call (inserted in
-        the SA44 continuation) should re-populate the *managed* adapter
+        The internal ``refresh_managed_adapters()`` call should re-populate the *managed* adapter
         entries for all twelve module-owned adapters so that every ``_build_specs()``
         invocation using a managed module is self-contained regardless
         of prior suite mutations.
@@ -1918,7 +1917,7 @@ class TestCRMModuleConfig:
         assert "api_enabled" in config
 
 
-# SA9.1-REV-001: repin_existing mode and _update_dependency_entries
+# repin_existing mode and _update_dependency_entries
 # ============================================================================
 
 
@@ -2012,7 +2011,7 @@ class TestRepinExistingMode:
         declared package spec when repin_existing=True."""
         project = _make_project(tmp_path)
         # Pre-populate pyproject.toml with a path-style quickscale-core entry
-        # similar to what pre-SA9.1 applies would have produced.
+        # similar to what pre-change applies would have produced.
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'
@@ -2358,7 +2357,7 @@ class TestRepinExistingMode:
     def test_repin_with_options_skips_cloud_deps_for_local_storage(self, tmp_path):
         """Repin mode should respect module options (e.g., storage backend)."""
         project = _make_project(tmp_path)
-        # Already has django-storages and boto3 from pre-SA9.1
+        # Already has django-storages and boto3 from prior releases
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'
@@ -2451,10 +2450,10 @@ class TestRepinExistingMode:
     ):
         """When multiple installed modules share a dependency, update-time
         repinning must use the highest compatible version floor across all
-        modules, not just the last one processed (SA9.1-REV-004)."""
+        modules, not just the last one processed."""
         project = _make_project(tmp_path)
         # Pre-populate project with path-style entries for the shared deps,
-        # simulating pre-SA9.1 applies.
+        # simulating applies from before the change.
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'

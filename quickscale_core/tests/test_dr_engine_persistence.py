@@ -1,6 +1,6 @@
-"""Tests for quickscale_core.dr_engine.persistence — SA89a Phase 1 + SA89b Phase 1.
+"""Tests for quickscale_core.dr_engine.persistence.
 
-SA89a Phase 1 covers:
+covers:
 * ``register_backup_persistence`` — idempotent re-registration, different
   provider rejection.
 * ``resolve_admin_uploaded_restore_artifact`` — delegation to registered
@@ -11,7 +11,7 @@ SA89a Phase 1 covers:
   ``BackupConfigurationError``.
 * ``_reset_backup_persistence_for_tests`` — correctly resets module state.
 
-SA89b Phase 1 covers:
+covers:
 * New delegator wrappers (get_backup_artifact, create_artifact, save_artifact,
   update_artifact_after_restore, iter_expired_unlinked_artifacts,
   get_authoritative_snapshot_for_artifact, get_backup_snapshot, create_snapshot,
@@ -246,12 +246,12 @@ class TestRegisterBackupPersistence:
 
 
 # ===================================================================
-# SA89b Phase 1 — delegator wrappers and provider edge coverage
+# delegator wrappers and provider edge coverage
 # ===================================================================
 
 
 class TestSharedFixture:
-    """Shared fixture for SA89b Phase 1 tests — registered mock providers."""
+    """Shared fixture for the persistence tests — registered mock providers."""
 
     @pytest.fixture
     def registered_providers(self) -> tuple[MagicMock, MagicMock]:
@@ -261,8 +261,8 @@ class TestSharedFixture:
         return (artifact_prov, policy_prov)
 
 
-class TestSa89bUnregisteredFailHard(TestSharedFixture):
-    """All SA89b Phase 1 methods raise BackupConfigurationError before registration."""
+class TestUnregisteredProviderFailHard(TestSharedFixture):
+    """All methods raise BackupConfigurationError before registration."""
 
     def test_get_backup_artifact_unregistered(self) -> None:
         with pytest.raises(BackupConfigurationError, match="not configured"):
@@ -333,7 +333,7 @@ class TestSa89bUnregisteredFailHard(TestSharedFixture):
             settings_policy_snapshot()
 
 
-class TestSa89bDelegation(TestSharedFixture):
+class TestProviderDelegation(TestSharedFixture):
     """Delegate identity — each wrapper forwards exact arguments to the provider."""
 
     def test_get_backup_artifact_delegates(
@@ -496,7 +496,7 @@ class TestSa89bDelegation(TestSharedFixture):
         policy_prov.settings_policy_snapshot.assert_called_once_with()
 
 
-class TestSa89bEdgeCases(TestSharedFixture):
+class TestProviderEdgeCases(TestSharedFixture):
     """Edge-case coverage for provider argument identity, iteration, and reset."""
 
     def test_registration_identity_re_register_same_is_idempotent(

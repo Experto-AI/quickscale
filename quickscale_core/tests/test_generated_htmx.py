@@ -1,4 +1,4 @@
-"""Contract tests for the generated project's htmx rulebook wiring (SA378 (b)).
+"""Contract tests for the generated project's htmx rulebook wiring.
 
 The kit's rule tests live in ``quickscale_ui/tests/test_htmx.py``.  This file
 proves the other half of the rulebook: a freshly generated ``showcase_react``
@@ -519,7 +519,7 @@ def test_rule_7_fragment_url_opened_directly_returns_the_parent_page(
     assert facts["htmx_body"] == "<p>fragment</p>"
 
 
-def _sa378b_step():
+def _htmx_middleware_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -539,7 +539,7 @@ def test_contract_step_rejects_a_missing_middleware_entry(
 
     project = tmp_path / "contract_project"
     shutil.copytree(generated_project, project)
-    step = _sa378b_step()
+    step = _htmx_middleware_step()
 
     assert failed_content_checks((step,), project, package="htmx_project") == ()
 

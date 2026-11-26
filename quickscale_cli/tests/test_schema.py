@@ -248,7 +248,7 @@ modules:
         }
 
     def test_all_valid_themes(self):
-        """Test that all valid themes are accepted (SA94: only showcase_react)."""
+        """Test that all valid themes are accepted (only showcase_react)."""
         for theme in ["showcase_react"]:
             yaml_content = f"""
 version: "1"

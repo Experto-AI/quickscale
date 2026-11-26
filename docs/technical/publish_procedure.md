@@ -48,7 +48,7 @@ lives in the module `pyproject.toml` — so `make check-core-compat` covers that
 `contract_vintage.minimum` is **not** a lockstep field. It is the adoption boundary for
 module-specific contracts; leave it alone, and give a genuinely new manual adoption step its own
 id instead. Contract changes are declared once in
-`quickscale_core/src/quickscale_core/data/project_contract.yml` (SA207, SA316): every change to a
+`quickscale_core/src/quickscale_core/data/project_contract.yml`: every change to a
 template the generator emits, every generator change that alters the emitted file set — the gate
 derives its watched set from the generator's emission mapping and evaluates a generator-touching
 revision with its own code — every change to a public module of `quickscale_core.runtime`, and,
@@ -90,7 +90,7 @@ restricted aggregate with the dedicated `make test-bypassrls` lane exactly once;
 reruns do not acquire the privileged profile.
 
 Then the closeout lanes from
-[validation_policy.md §Clean-Initial Migration Acceptance](validation_policy.md#clean-initial-migration-acceptance-sa151):
+[validation_policy.md §Clean-Initial Migration Acceptance](validation_policy.md#clean-initial-migration-acceptance):
 
 ```bash
 make release-gate
@@ -206,7 +206,7 @@ dedicated unprivileged job reconciles every candidate filename and SHA-256 again
 the PyPI job may start. The PyPI job requires both that verification and the isolated install
 smoke. The release job verifies the same artifact before attaching it, and the post-publish job
 reconciles every candidate filename, version and SHA-256 with the index before that attachment.
-The SA202 supply-chain gates join that set: `check-workflow-security` fails
+The supply-chain gates join that set: `check-workflow-security` fails
 on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` block, and
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural

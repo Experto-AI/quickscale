@@ -720,7 +720,7 @@ class TestDevelopmentCommandsE2E:
     @pytest.fixture(autouse=True)
     def cleanup_before_test(self, request: pytest.FixtureRequest):
         """Ensure this lane's containers are stopped before each test."""
-        if request.node.name.startswith("test_sa142"):
+        if request.node.name == "test_stable_project_inputs_and_retention_mode":
             return
         container_prefix = self._container_prefix()
         try:
@@ -791,8 +791,8 @@ class TestDevelopmentCommandsE2E:
             "_QS_E2E_PROJECT_SLUG": _stable_test_project_slug(),
         }
 
-    def test_sa142_stable_project_inputs_and_retention_mode(self, monkeypatch):
-        """Synthetic SA142 proof separates project inputs from retained resources."""
+    def test_stable_project_inputs_and_retention_mode(self, monkeypatch):
+        """Synthetic proof separates project inputs from retained resources."""
         monkeypatch.setenv("_QS_E2E_PROJECT_SLUG", "stable-e2e-project")
         monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
         monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")

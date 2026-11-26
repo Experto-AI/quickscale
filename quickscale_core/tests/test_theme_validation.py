@@ -113,7 +113,7 @@ def test_config_theme_absent_with_default_passes(tmp_path: Path) -> None:
     validate_theme_preflight(tmp_path)
 
 
-# CR-SA94-RESYNC-001: explicit null must be rejected.
+# explicit null must be rejected.
 def test_config_theme_explicit_null_raises(tmp_path: Path) -> None:
     """Explicit 'project.theme: null' must be rejected (not silently defaulted)."""
     _write_yml(
@@ -346,7 +346,7 @@ def test_error_source_label_is_present(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-A-001: Missing / non-mapping project section fails closed
+# Missing / non-mapping project section fails closed
 # ---------------------------------------------------------------------------
 
 

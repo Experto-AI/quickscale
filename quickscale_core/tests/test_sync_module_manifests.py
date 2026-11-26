@@ -1,6 +1,6 @@
 """Regression tests for ``scripts/sync_module_manifests.py``.
 
-SA280 (b): the bundled manifests under
+the bundled manifests under
 ``quickscale_core/src/quickscale_core/data/manifests/`` are build artifacts
 materialized from the module manifests.  These tests cover the materializer's
 contract:

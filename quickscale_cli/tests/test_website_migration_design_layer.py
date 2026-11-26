@@ -1,4 +1,4 @@
-"""Behavioral tests for the donor design port (SA214 slice d).
+"""Behavioral tests for the donor design port.
 
 The fresh-first workflow must copy the donor's design into the recipient's
 never-overwritten ``frontend/design/`` layer: every file of a donor that has

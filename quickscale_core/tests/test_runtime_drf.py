@@ -1,4 +1,4 @@
-"""Contract tests for the shared DRF helper classes (SA262).
+"""Contract tests for the shared DRF helper classes.
 
 The one session authentication class keeps a 401 challenge for anonymous
 callers, so every module session API and the generated settings share the

@@ -1,4 +1,4 @@
-"""Contract tests for the kit-owned page-shell fragments (SA415)."""
+"""Contract tests for the kit-owned page-shell fragments."""
 
 from __future__ import annotations
 

@@ -126,7 +126,7 @@ Each interaction uses the mechanism that fits it:
 | A module asks one it may depend on (rule 5) to do something or answer something | call the lower module's `services.py`, guarded by `apps.is_installed(...)` and that module's `services.is_enabled()` when it is optional |
 | A module builds on a foundation (tenant models, admin, org context) | import the foundation's published extension bases |
 | A module announces an event and does not care who reacts | a Django signal defined in the sender |
-| A module needs every installed module that depends on it to act | a capability declared on the dependent module's `AppConfig` and collected by one core helper (generalizing the SA213 removal obligations) |
+| A module needs every installed module that depends on it to act | a capability declared on the dependent module's `AppConfig` and collected by one core helper (generalizing the module removal obligations) |
 
 - ❌ Importing anything of another module outside its public surface (migrations referencing
   another module's models excepted), including importing a `_`-prefixed name from another module
@@ -253,8 +253,8 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   and a default ordering ends on `pk` or on a key a constraint makes unique in that scope.
   Throttles are DRF throttles fed by the module's `_RATE_LIMIT` setting (rule 32).
 - ❌ `JsonResponse` APIs, error bodies built in module code, a third-party error-format library, hand-written rate
-  parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme is
-  SA154 inventory), a module-defined `SessionAuthentication` subclass,
+  parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme
+  needs its own inventory), a module-defined `SessionAuthentication` subclass,
   `authentication_classes` naming DRF's class directly on a non-webhook view, a
   `PageNumberPagination` subclass outside core, a raw `OrderingFilter` on a paged collection, a
   literal `page_size`, or a per-view
@@ -617,7 +617,7 @@ public surface is `services.py` (rule 4).
   § [Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
   adding one is a decision edit and an edit of the gate's allowlist.
 - ❌ `PROTECT` on `User`: it makes account deletion fail because of one module. A module that must
-  keep a record past its user handles it in its SA213 removal obligation, visibly.
+  keep a record past its user handles it in its module removal obligation, visibly.
 - The user-FK conformance gate (`orgs/tests/test_user_fk_conformance.py`) enforces this; rule 40 does not repeat it.
   It runs in orgs' test suite, so it sees the modules installed there and orgs' project-style test
   apps; nothing checks a generated project's own apps, where the rule is a review rule.
@@ -706,7 +706,7 @@ obligation remains.
   (rule 4). Migrations referencing another module's models are excepted.
 - ✅ Applied: orgs' `require_org_feature` (it reads billing's plan features) moves to billing's
   published surface; the purge command's billing steps become billing's `removal_obligations`
-  declaration with its boundary-guarded fields and hooks (the SA213 pattern), and its blog and crm
+  declaration with its boundary-guarded fields and hooks (the module-obligation pattern), and its blog and crm
    label prefixes come from those modules' own declarations; orgs'
    `checks.py` boundary table is declared by each boundary's owner (auth declares
    the anonymize boundary); `TENANT_TABLE_REGISTRY`, a CI parity oracle only
@@ -772,12 +772,12 @@ obligation remains.
   prefix (`QS_<MODULE>_`); the literal arguments of `getattr`, `os.getenv`/`os.environ.get`,
   `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
   new module joins the scan without an edit. The remaining sites are recorded with their reason,
-  revisit trigger and conforming fix: storage's `dr_engine` imports (SA445); backups' connection
+  revisit trigger and conforming fix: storage's `dr_engine` imports; backups' connection
   environment names (`dr_engine/_connection.py` and `dr_engine/_cross_database.py`), its ENV
-  rename-map replacement (`runtime/_env_retirement.py`) and its restore-gate classifier (SA446);
-  the orgs tombstone probe (`dr_engine/_purge_barrier.py`, SA457); social's generated views
+  rename-map replacement (`runtime/_env_retirement.py`) and its restore-gate classifier;
+  the orgs tombstone probe (`dr_engine/_purge_barrier.py`); social's generated views
   (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
-  orgs banner (`quickscale_ui`, SA447); and three core `.quickscale/backups/` sites (`dr_engine/_lock.py`, `_purge_authority_journal.py`, `purge_records.py`) that preserve the existing layout until SA478 moves it with a compatible adoption step. The harness fails an entry missing its reason, trigger, or fix.
+  orgs banner (`quickscale_ui`); and three core `.quickscale/backups/` sites (`dr_engine/_lock.py`, `_purge_authority_journal.py`, `purge_records.py`) that preserve the existing layout until a compatible adoption step moves it. The harness fails an entry missing its reason, trigger, or fix.
 - ✅ The CLI reaches module-specific behaviour through a manifest field or a generic adapter
   hook: option values are judged by each module's manifest-declared checks, and a module's
   adapter may implement the generic `option_validation_guidance` hook to carry its own

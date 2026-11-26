@@ -1,4 +1,4 @@
-"""Ownership checks for a resumed module update (SA411)."""
+"""Ownership checks for a resumed module update."""
 
 from __future__ import annotations
 

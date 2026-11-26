@@ -503,7 +503,7 @@ def test_only_the_hashed_bootstrap_uses_an_inline_script(
     )
 
 
-def _sa377b_step():
+def _csp_report_only_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -513,7 +513,7 @@ def _sa377b_step():
     )
 
 
-def _sa377c_step():
+def _csp_enforcing_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -523,7 +523,7 @@ def _sa377c_step():
     )
 
 
-def _sa377c1_step():
+def _csp_enforcing_step_v2():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -533,7 +533,7 @@ def _sa377c1_step():
     )
 
 
-def _sa392b_step():
+def _dark_mode_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -543,7 +543,7 @@ def _sa392b_step():
     )
 
 
-def _sa496_step():
+def _media_csp_step():
     from quickscale_core.manifest import load_project_contract_vintage
 
     return next(
@@ -559,7 +559,7 @@ def test_media_origin_step_witnesses_the_img_src_use(
     """The adoption proof covers both the helper call and its img-src use."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa496_step()
+    step = _media_csp_step()
     project = tmp_path / "media_csp_project"
     shutil.copytree(generated_project, project)
 
@@ -583,7 +583,7 @@ def test_media_origin_step_requires_the_neutral_binding(
     """The adoption proof rejects a helper call without the neutral input."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa496_step()
+    step = _media_csp_step()
     project = tmp_path / "media_binding_project"
     shutil.copytree(generated_project, project)
     assert failed_content_checks((step,), project, package="csp_project") == ()
@@ -605,7 +605,7 @@ def test_contract_step_witnesses_the_csp_shell(
     """The adoption proof covers the enforcing policy and the shell script."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa377b_step()
+    step = _csp_report_only_step()
     project = tmp_path / "contract_project"
     shutil.copytree(generated_project, project)
 
@@ -632,7 +632,9 @@ def test_contract_step_rejects_the_pre_change_shell(tmp_path: Path) -> None:
         "<html><body>pre-change shell</body></html>\n", encoding="utf-8"
     )
 
-    failures = failed_content_checks((_sa377b_step(),), project, package="csp_project")
+    failures = failed_content_checks(
+        (_csp_report_only_step(),), project, package="csp_project"
+    )
 
     assert [failure.path for failure in failures] == ["templates/base.html"]
 
@@ -643,7 +645,7 @@ def test_enforcing_step_requires_the_enforcing_policy_and_dev_downgrade(
     """A project that keeps report-only base settings cannot record enforcement."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa377c_step()
+    step = _csp_enforcing_step()
     project = tmp_path / "enforcing_project"
     shutil.copytree(generated_project, project)
     base_path = project / "csp_project" / "settings" / "base.py"
@@ -677,7 +679,7 @@ def test_alias_step_requires_the_captured_policy(
     """A project that reassigns SECURE_CSP without the alias cannot record."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa377c1_step()
+    step = _csp_enforcing_step_v2()
     project = tmp_path / "alias_project"
     shutil.copytree(generated_project, project)
     base_path = project / "csp_project" / "settings" / "base.py"
@@ -706,7 +708,7 @@ def test_dark_mode_step_witnesses_the_shell(
     """The adoption step covers the toggle and the single kit bootstrap."""
     from quickscale_core.contracts.adoption_checks import failed_content_checks
 
-    step = _sa392b_step()
+    step = _dark_mode_step()
     project = tmp_path / "dark_mode_project"
     shutil.copytree(generated_project, project)
 

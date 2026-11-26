@@ -567,7 +567,7 @@ class TestDefaultManagedProjectPaths:
     def test_resolve_managed_file_paths_includes_module_outputs(
         self, tmp_path: Path
     ) -> None:
-        """Every module output under quickscale_managed/ is hash-tracked (SA316)."""
+        """Every module output under quickscale_managed/ is hash-tracked."""
         managed_root = tmp_path / "myapp" / "quickscale_managed"
         managed_root.mkdir(parents=True)
         (managed_root / "__init__.py").write_text("")
@@ -598,7 +598,7 @@ class TestDefaultManagedProjectPaths:
         assert not any("__pycache__" in path for path in paths)
 
     def test_every_manifest_output_falls_under_the_managed_root(self) -> None:
-        """A module's declared outputs are all inside the hashed directory (SA316)."""
+        """A module's declared outputs are all inside the hashed directory."""
         from quickscale_core.contracts.module_discovery import (
             discover_shipped_module_names,
         )
@@ -930,7 +930,7 @@ class TestProjectStateManagerReadThroughImport:
         manager = ProjectStateManager(tmp_path)
 
         # Write a legacy state.yml by hand: a save from the current CLI always
-        # writes the consolidated ``modules`` marker (SA207).
+        # writes the consolidated ``modules`` marker.
         quickscale_dir = tmp_path / ".quickscale"
         quickscale_dir.mkdir()
         (quickscale_dir / "state.yml").write_text(
@@ -963,7 +963,7 @@ class TestProjectStateManagerReadThroughImport:
         manager = ProjectStateManager(tmp_path)
 
         # Write a legacy state.yml by hand: a save from the current CLI always
-        # writes the consolidated ``modules`` marker (SA207).
+        # writes the consolidated ``modules`` marker.
         quickscale_dir = tmp_path / ".quickscale"
         quickscale_dir.mkdir()
         (quickscale_dir / "state.yml").write_text(
@@ -1573,7 +1573,7 @@ class TestResolveAuthoritativeProjectMetadata:
     def test_raises_when_quickscale_yml_is_invalid(self, tmp_path: Path) -> None:
         """Raises ConfigValidationError when quickscale.yml is malformed.
 
-        SA18.6: validation errors propagate instead of returning None,
+        Validation errors propagate instead of returning None,
         making invalid config distinguishable from "no project here."
         """
         (tmp_path / "quickscale.yml").write_text("- invalid\n- list\n")
@@ -1618,7 +1618,7 @@ class TestMaterializeAuthoritativeState:
     def test_materialization_preserves_contract_and_adopted_steps(
         self, tmp_path: Path
     ) -> None:
-        """SA207: materialization must carry the recorded contract forward."""
+        """Materialization must carry the recorded contract forward."""
         (tmp_path / "quickscale.yml").write_text(
             "version: '1'\n"
             "project:\n"
