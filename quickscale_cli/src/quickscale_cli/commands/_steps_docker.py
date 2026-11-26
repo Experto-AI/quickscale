@@ -14,6 +14,7 @@ and remains the only apply schema owner.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 import subprocess
 from typing import Any
 
@@ -91,7 +92,6 @@ def _startup_preflight(
     saved_evidence: Mapping[str, Any] | None,
     first_provision: bool | None,
     resumed: bool,
-    non_interactive: bool,
     discarded: bool,
     startup_attempted: bool,
 ) -> tuple[_runtime.StaleVolumePreflight, bool]:
@@ -105,51 +105,12 @@ def _startup_preflight(
             "project and its volumes, then use 'quickscale apply "
             "--discard-recovery' to start a fresh plan."
         )
-    if (resumed or discarded) and first_provision is not False:
-        restarted = _resolve_startup_identity(ctx)
-        assert restarted.identity is not None  # noqa: S101 - resolved above
-        conflict = _docker_evidence.first_start_volume_conflict(restarted.identity)
-        if conflict is not None:
-            if discarded:
-                raise _StartupRefusal(
-                    "Discarding a recovery record does not prove volume ownership. "
-                    f"The volumes were left untouched ({conflict}). Review the "
-                    "Compose project and reconcile existing resources separately."
-                )
-            raise _StartupRefusal(
-                "This interrupted first start has no recorded Docker target "
-                "evidence, so its volumes cannot be proven to belong to it. "
-                f"The volumes were left untouched ({conflict}). Inspect them, "
-                "then use 'quickscale apply --discard-recovery' only after "
-                "reconciling any prior effects."
-            )
-        return restarted, True
     needs_first_start_guard = (
-        _runtime._should_check_stale_volumes(ctx) or first_provision is True
+        _runtime._should_check_stale_volumes(ctx)
+        or first_provision is True
+        or ((resumed or discarded) and first_provision is None)
     )
-    preflight = _runtime.StaleVolumePreflight(True)
-    if needs_first_start_guard:
-        preflight = _runtime._preflight_stale_docker_volumes(
-            ctx.output_path,
-            non_interactive=non_interactive,
-        )
-        if not preflight.safe:
-            raise _StartupRefusal(
-                "Leftover Docker volumes from an earlier project of the same "
-                "name would corrupt this project's migration history."
-            )
-    if preflight.fingerprint is None:
-        preflight = _resolve_startup_identity(ctx)
-    if needs_first_start_guard:
-        assert preflight.identity is not None  # noqa: S101 - resolved above
-        conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
-        if conflict is not None:
-            raise _StartupRefusal(
-                f"This first start cannot prove volume ownership: {conflict}. "
-                "Remove the conflicting volume only after confirming it is not "
-                "needed."
-            )
-    return preflight, needs_first_start_guard
+    return _resolve_startup_identity(ctx), needs_first_start_guard
 
 
 def _run_docker_startup_step(
@@ -161,7 +122,7 @@ def _run_docker_startup_step(
     verbose_docker: bool,
     should_run: Callable[[int], bool],
     checkpoint_step: Callable[..., None],
-    non_interactive: bool = False,
+    namespace_lock: ExitStack | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
     first_provision: bool | None = None,
     resumed: bool = False,
@@ -181,47 +142,20 @@ def _run_docker_startup_step(
         checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
         return None, _runtime.StaleVolumePreflight(True)
     try:
-        preflight, first_start = _startup_preflight(
-            ctx,
-            saved_evidence=saved_evidence,
-            first_provision=first_provision,
-            resumed=resumed,
-            non_interactive=non_interactive,
-            discarded=discarded,
-            startup_attempted=startup_attempted,
-        )
-        if first_start:
-            assert preflight.identity is not None  # noqa: S101 - resolved above
-            with _compose_start_lock.first_start_lock(preflight.identity.project_name):
-                conflict = _docker_evidence.first_start_volume_conflict(
-                    preflight.identity
-                )
-                if conflict is not None:
-                    raise _StartupRefusal(
-                        "This first start cannot prove volume ownership: "
-                        f"{conflict}. Remove the conflicting volume only after "
-                        "confirming it is not needed."
-                    )
-                return _start_and_record(
-                    ctx,
-                    preflight=preflight,
-                    saved_evidence=saved_evidence,
-                    first_start=True,
-                    verbose_docker=verbose_docker,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                    checkpoint_step=checkpoint_step,
-                    mark_startup_attempted=mark_startup_attempted,
-                )
-        return _start_and_record(
-            ctx,
-            preflight=preflight,
-            saved_evidence=saved_evidence,
-            first_start=False,
-            verbose_docker=verbose_docker,
-            checkpoint_tree_id=checkpoint_tree_id,
-            checkpoint_step=checkpoint_step,
-            mark_startup_attempted=mark_startup_attempted,
-        )
+        with ExitStack() as local_lock:
+            return _start_under_namespace(
+                ctx,
+                lock=namespace_lock if namespace_lock is not None else local_lock,
+                saved_evidence=saved_evidence,
+                first_provision=first_provision,
+                resumed=resumed,
+                discarded=discarded,
+                startup_attempted=startup_attempted,
+                verbose_docker=verbose_docker,
+                checkpoint_tree_id=checkpoint_tree_id,
+                checkpoint_step=checkpoint_step,
+                mark_startup_attempted=mark_startup_attempted,
+            )
     except _StartupRefusal as refusal:
         _finalize._abort_after_post_embed_failure(
             ctx,
@@ -230,6 +164,58 @@ def _run_docker_startup_step(
             reason=f"{refusal}. {DOCKER_RECOVERY_GUIDANCE}",
         )
         raise RuntimeError("Docker startup refusal returned unexpectedly")
+
+
+def _start_under_namespace(
+    ctx: ApplyContext,
+    *,
+    lock: ExitStack,
+    saved_evidence: Mapping[str, Any] | None,
+    first_provision: bool | None,
+    resumed: bool,
+    discarded: bool,
+    startup_attempted: bool,
+    verbose_docker: bool,
+    checkpoint_tree_id: Any,
+    checkpoint_step: Callable[..., None],
+    mark_startup_attempted: Callable[[], None] | None,
+) -> tuple[bool, _runtime.StaleVolumePreflight]:
+    """Prove absence and attach under the grant the runner holds through migration."""
+    preflight, first_start = _startup_preflight(
+        ctx,
+        saved_evidence=saved_evidence,
+        first_provision=first_provision,
+        resumed=resumed,
+        discarded=discarded,
+        startup_attempted=startup_attempted,
+    )
+    if first_start:
+        assert preflight.identity is not None  # noqa: S101 - resolved above
+        try:
+            lock.enter_context(
+                _compose_start_lock.first_start_lock(preflight.identity.project_name)
+            )
+        except OSError as error:
+            raise _StartupRefusal(
+                "Cannot lock the effective Compose namespace"
+            ) from error
+        conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
+        if conflict is not None:
+            raise _StartupRefusal(
+                f"This first start cannot prove volume ownership: {conflict}. "
+                "The volumes were left untouched; inspect the existing Compose "
+                "project or choose a separate namespace"
+            )
+    return _start_and_record(
+        ctx,
+        preflight=preflight,
+        saved_evidence=saved_evidence,
+        first_start=first_start,
+        verbose_docker=verbose_docker,
+        checkpoint_tree_id=checkpoint_tree_id,
+        checkpoint_step=checkpoint_step,
+        mark_startup_attempted=mark_startup_attempted,
+    )
 
 
 def _start_and_record(

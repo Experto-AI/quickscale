@@ -287,9 +287,8 @@ lsof -i :8000
 # Otherwise stop the process, or set a different PORT in .env.
 ```
 
-Retry standalone `quickscale up` after fixing the conflict. A Docker-enabled
-`quickscale apply` that left a saved checkpoint retries only while its recorded
-target evidence still matches the live target; when it refuses, follow the
+Retry standalone `quickscale up` after fixing the conflict. For a Docker-enabled
+`quickscale apply` that left a checkpoint, follow the
 [Docker apply recovery guidance](#the-live-docker-migration-target-cannot-be-proven).
 
 ### "Compose inputs changed after the volume check"
@@ -302,13 +301,14 @@ and database evidence before it migrates. Editing the Compose file, the project 
 includes so that the effective Compose model changes between the check and
 startup produces this refusal.
 
-**Solution**: Reconcile any prior Docker and database effects, then start a
-fresh apply as described below without changing Compose inputs during the run. An
-established project's stack re-uses its existing volumes and skips the census.
-The stale-volume cleanup releases containers from the same resolved model
-before removing the proven volumes; it never runs a name-only teardown. See
-[Starting Services Manually](#starting-services-manually) for the same
-frozen-launch rule on a manual `quickscale up`.
+**Solution**: Reconcile any prior Docker and database effects, then retry without
+changing Compose inputs during the run. When first-start ownership cannot be
+proved, apply refuses without stopping containers or removing volumes, even in
+non-interactive mode. Inspect the existing resources or choose a separate
+Compose namespace. A discarded recovery pointer does not prove ownership or
+mean earlier Docker operations have stopped. Manual teardown is separate and
+requires its own ownership check and explicit operator action. See [Starting
+Services Manually](#starting-services-manually) for the frozen-launch rule.
 
 The frozen startup disables the project `.env` so a late edit cannot change the
 launched model. A launch-only setting Compose does not serialize in its
@@ -329,10 +329,12 @@ reported input error, then retry `quickscale down`.
 
 ### "The live Docker migration target cannot be proven"
 
-A resumed Docker-enabled `quickscale apply` matches the recorded Compose model,
-daemon and exact volume identities before it attaches volumes, and the recorded
-PostgreSQL connection before it runs the idempotent migration. It refuses when
-that evidence is missing, changed, external or unrelated.
+An untouched first-provision checkpoint can retry with the same intent if the
+namespace and named volumes are still vacant. If Docker startup was attempted
+but its target was not recorded, a plain retry refuses. After startup, apply
+checks the recorded Compose model, daemon, volumes and PostgreSQL connection
+before migration. The pre-start storage check covers the stock mount layout;
+custom PostgreSQL data-directory overrides are not proved by the mount check.
 
 When the recorded target is stopped, start the existing stopped containers
 without recreating them (for example `docker compose start` in the generated

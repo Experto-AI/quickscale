@@ -14,9 +14,7 @@ name the model's PostgreSQL service and database, the backend probe must
 report the same database, user and cluster identity, and the database
 container must still mount the recorded volume.
 
-The helpers are also used by the child ``up`` and ``manage`` processes: the
-parent hands the verified evidence through ``_QS_DOCKER_EVIDENCE`` and those
-children re-verify it before they address the Docker target.
+The child ``up`` and ``manage`` processes also verify the handed-off evidence.
 """
 
 from __future__ import annotations
@@ -51,6 +49,7 @@ from quickscale_cli.utils._docker_containers import (
     _running_service_container,
     backend_container,
 )
+from quickscale_cli.utils._docker_storage import database_storage_conflict
 from quickscale_cli.utils.docker_utils import (
     GENERATED_RESOURCE_PREFIX_ENV_VAR,
     IMAGE_DIGEST_ENV_VAR,
@@ -76,7 +75,6 @@ EVIDENCE_ENVIRONMENT_KEYS = (
     RESOURCE_PREFIX_ENV_VAR,
 )
 
-_DOCKER_TIMEOUT = 15
 _DATABASE_PROBE_TIMEOUT = 30
 _DATABASE_PROBE_ATTEMPTS = 120
 _DATABASE_PROBE_DELAY = 0.5
@@ -267,13 +265,7 @@ def _volume_observation(volume_name: str) -> VolumeObservation:
 def capture_volumes(
     identity: ComposeIdentity,
 ) -> list[dict[str, str]] | None:
-    """Return the owned volume identities, or ``None`` when unproven.
-
-    Every effective non-external volume must exist, carry this project's exact
-    ``com.docker.compose.project`` and ``com.docker.compose.volume`` labels,
-    and keep the identity (driver and creation time) observed here.  An
-    external volume is never an owned apply target.
-    """
+    """Read driver and creation time for every exactly labelled owned volume."""
     entries: list[dict[str, str]] = []
     for key, volume in sorted(identity.volumes.items()):
         if volume.external:
@@ -307,13 +299,7 @@ def capture_volumes(
 
 
 def first_start_volume_conflict(identity: ComposeIdentity) -> str | None:
-    """Return why a first start cannot prove its volumes, or ``None``.
-
-    Before a fresh project attaches volumes, every effective non-external
-    volume must be *positively* absent.  An existing volume cannot be proven
-    to belong to this run, an external volume is somebody else's target, and
-    an inconclusive inspection refuses instead of guessing.
-    """
+    """Require absent, non-external volumes and no incumbent Compose containers."""
     if daemon_identity() is None:
         return "the Docker daemon cannot be queried"
     for key, volume in sorted(identity.volumes.items()):
@@ -330,7 +316,31 @@ def first_start_volume_conflict(identity: ComposeIdentity) -> str | None:
                 f"volume {volume.name!r} (Compose key {key!r}) could not be "
                 "inspected, so its absence is unproven"
             )
-    return None
+    containers = _run_docker(
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--quiet",
+            "--filter",
+            f"label=com.docker.compose.project={identity.project_name}",
+        ]
+    )
+    if containers is None or containers.returncode != 0:
+        return "the Compose namespace could not be inspected"
+    if containers.stdout.strip():
+        return "the Compose namespace already contains containers"
+    url = _database_url(identity)
+    service = _postgres_service(identity, url["host"]) if url else None
+    storage = _database_storage_volume(identity, service) if service else None
+    if not service or not storage:
+        return "the declared PostgreSQL storage target is unproved"
+    return database_storage_conflict(
+        identity.config_json,
+        (_compose_services(identity) or {})[service],
+        storage[1],
+        storage[0],
+    )
 
 
 def _compose_services(identity: ComposeIdentity) -> dict[str, Any] | None:

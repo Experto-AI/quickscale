@@ -32,7 +32,6 @@ from quickscale_cli.commands._types import (
     _UNSAFE_GITIGNORE_LEADING_CHARACTERS,
 )
 
-import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
 import quickscale_cli.utils.docker_utils as _docker_utils
@@ -40,7 +39,6 @@ import quickscale_cli.utils._docker_evidence as _docker_evidence
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
-import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -223,164 +221,6 @@ class StaleVolumePreflight:
     fingerprint: str | None = None
     environment: Mapping[str, str] | None = None
     evidence: dict[str, Any] | None = None
-
-
-def _preflight_stale_docker_volumes(
-    project_path: Path,
-    *,
-    non_interactive: bool = False,
-    default_remove: bool = True,
-) -> StaleVolumePreflight:
-    """Handle leftover Compose volumes before a new project starts Docker.
-
-    Compose names volumes after its effective project name, so a freshly
-    generated project whose resolved namespace matches an earlier project
-    reuses that project's volumes.  The stale database still carries its
-    migration history, and Django then aborts with
-    ``InconsistentMigrationHistory`` — an error that says nothing about the
-    real cause.  Detect it first and let the operator remove the leftovers;
-    non-interactive mode takes the prompt's declared default, which removes
-    them.
-
-    Returns:
-        A result whose ``safe`` flag is True when it is safe to continue and
-        False when the operator declined, the census failed, or the model
-        cannot be resolved.
-    """
-    try:
-        environment = _docker_utils.build_backend_compose_environment(
-            project_path,
-            base_environment=_apply_support._build_quickscale_env(),
-        )
-    except (_docker_utils.BackendImageIdentityError, ValueError) as error:
-        click.secho(
-            f"❌ Error: Could not build this project's Docker identity: {error}",
-            fg="red",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-
-    identity = _docker_utils.resolve_compose_identity(
-        project_path,
-        environment=environment,
-    )
-    if identity is None:
-        if _docker_utils.compose_project_present(project_path):
-            click.secho(
-                "❌ Error: Could not resolve this project's effective Compose "
-                "configuration.",
-                fg="red",
-                err=True,
-            )
-            click.echo(
-                "💡 Run 'docker compose config' in the project directory, fix "
-                f"the reported error. {DOCKER_RECOVERY_GUIDANCE}",
-                err=True,
-            )
-            return StaleVolumePreflight(False)
-        return StaleVolumePreflight(True)
-
-    fingerprint = identity.config_digest
-    stale_volumes = _docker_utils.find_stale_project_volumes(
-        project_path,
-        identity=identity,
-    )
-    if stale_volumes is None:
-        click.secho(
-            "❌ Error: Could not inspect this project's Docker volumes.",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            f"💡 Make sure Docker is running. {DOCKER_RECOVERY_GUIDANCE}",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-    if not stale_volumes:
-        return StaleVolumePreflight(True, identity, fingerprint, environment)
-
-    click.echo("")
-    click.secho(
-        "⚠️  Leftover Docker volumes found for this Compose project",
-        fg="yellow",
-        bold=True,
-    )
-    for _logical_key, physical_name in stale_volumes:
-        click.echo(f"  • {physical_name}")
-    click.echo(
-        "\nThis project was just generated, so these volumes predate its "
-        "first\nstart.  Compose names volumes after the project namespace "
-        "(the directory\nname by default), so an earlier project with the "
-        "same namespace left\nthem behind.  Starting on top of that old "
-        "database makes migrations fail\nwith 'InconsistentMigrationHistory'."
-    )
-
-    if _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS:
-        return StaleVolumePreflight(True, identity, fingerprint, environment)
-
-    click.echo("")
-    if not _interaction.confirm(
-        "Remove these volumes and start from a clean database?",
-        default=default_remove,
-        non_interactive=non_interactive,
-    ):
-        click.secho(
-            "\n❌ Keeping the existing volumes. Docker startup would fail on "
-            "the stale database.",
-            fg="yellow",
-        )
-        click.echo(
-            "💡 Keep Docker available and run 'quickscale down --volumes'; it\n"
-            "   removes only volumes whose Compose project, logical key and\n"
-            f"   physical name are proven. {DOCKER_RECOVERY_GUIDANCE}"
-        )
-        return StaleVolumePreflight(False)
-
-    current_identity = _docker_utils.resolve_compose_identity(
-        project_path,
-        environment=environment,
-    )
-    if current_identity is None or current_identity.config_digest != fingerprint:
-        click.secho(
-            "❌ Error: Compose inputs changed while the volume prompt was open.",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            DOCKER_RECOVERY_GUIDANCE,
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-
-    # Containers left over from the earlier project keep its volumes
-    # attached; release them first so removal can succeed.  Both steps use
-    # the identity and environment resolved above.
-    _docker_utils.compose_down(
-        project_path,
-        identity=identity,
-        environment=environment,
-    )
-
-    removed, failed = _docker_utils.remove_volumes(
-        identity.project_name,
-        stale_volumes,
-    )
-    for volume in removed:
-        click.secho(f"✅ Removed volume: {volume}", fg="green")
-    if failed:
-        click.secho(
-            "❌ Could not remove: " + ", ".join(failed),
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 A volume still in use, or one no longer labelled for this "
-            "Compose\n   project, cannot be removed.  Release its containers "
-            "first:\n   quickscale down  # or: docker compose down",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-    return StaleVolumePreflight(True, identity, fingerprint, environment)
 
 
 def _start_docker_impl(

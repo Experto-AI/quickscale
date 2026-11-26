@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -32,6 +32,7 @@ from quickscale_core.schema.config_schema import (
     ProjectConfig,
     QuickScaleConfig,
 )
+from quickscale_core.schema.delta import compute_delta
 from quickscale_core.schema.state_schema import (
     ManagedFileRecord,
     ModuleState,
@@ -1215,7 +1216,7 @@ class TestSameIntentLateConfirmation:
         with (
             patch("quickscale_cli.commands._runtime._start_docker") as start,
             patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes"
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity"
             ) as census,
             patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
             patch("quickscale_cli.commands._embedding._embed_modules_step") as embed,
@@ -1505,9 +1506,6 @@ class TestVerifiedDockerRetry:
                 "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
                 return_value="volume 'demo_postgres_data' already exists",
             ),
-            patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes"
-            ) as census,
             patch("quickscale_cli.commands._runtime._start_docker") as start,
         ):
             with pytest.raises(click.Abort):
@@ -1522,7 +1520,6 @@ class TestVerifiedDockerRetry:
                     first_provision=True,
                     resumed=True,
                 )
-        census.assert_not_called()
         start.assert_not_called()
 
     def test_resumed_first_provision_with_absent_volumes_starts(
@@ -1587,7 +1584,7 @@ class TestVerifiedDockerRetry:
         )
         with (
             patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity",
                 return_value=preflight,
             ),
             patch(
@@ -1751,9 +1748,9 @@ class TestVerifiedDockerRetry:
         )
         with (
             patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity",
                 return_value=preflight,
-            ) as census,
+            ) as resolve,
             patch(
                 "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
                 return_value=None,
@@ -1778,8 +1775,8 @@ class TestVerifiedDockerRetry:
             )
 
         assert started is True
-        census.assert_called_once()
-        assert conflict.call_count == 2
+        resolve.assert_called_once_with(ctx)
+        conflict.assert_called_once_with(preflight.identity)
         assert start.call_args.kwargs["skip_migrations"] is True
         assert start.call_args.kwargs["first_start"] is True
         assert carried.evidence == _evidence()
@@ -1797,7 +1794,7 @@ class TestVerifiedDockerRetry:
         )
         with (
             patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
+                "quickscale_cli.commands._steps_docker._resolve_startup_identity",
                 return_value=preflight,
             ),
             patch(
@@ -1891,8 +1888,6 @@ class TestRealRunnerRestarts:
         discard: bool,
         first_provision: bool | None,
     ) -> None:
-        from quickscale_cli.commands._runtime import StaleVolumePreflight
-
         config = _config(docker_start=True)
         _seed_ledger(
             tmp_path,
@@ -1912,9 +1907,9 @@ class TestRealRunnerRestarts:
                 return_value="an existing volume was found",
             ) as conflict,
             patch(
-                "quickscale_cli.commands._runtime._preflight_stale_docker_volumes",
-                return_value=StaleVolumePreflight(False),
-            ) as cleanup,
+                "quickscale_cli.utils.docker_utils.compose_down",
+            ) as down,
+            patch("quickscale_cli.utils.docker_utils.remove_volumes") as remove,
             patch("quickscale_cli.commands._runtime._start_docker") as start,
             patch.object(_steps, "_run_migration_step") as migrate,
             pytest.raises(click.Abort),
@@ -1929,37 +1924,169 @@ class TestRealRunnerRestarts:
             )
 
         conflict.assert_called_once()
-        cleanup.assert_not_called()
+        down.assert_not_called()
+        remove.assert_not_called()
         assert "volumes were left untouched" in capsys.readouterr().out
         start.assert_not_called()
         migrate.assert_not_called()
 
-    @pytest.mark.parametrize("docker_start", [True, False])
+    @pytest.mark.parametrize(
+        ("docker_start", "no_docker"), [(True, False), (False, False), (True, True)]
+    )
     def test_partial_embed_failure_keeps_first_provision_pending(
-        self, tmp_path: Path, docker_start: bool
+        self, tmp_path: Path, docker_start: bool, no_docker: bool
     ) -> None:
-        config = _config(docker_start=docker_start, modules=_analytics())
+        modules = {**_analytics(), "blog": ModuleConfig(name="blog", options={})}
+        config = _config(docker_start=docker_start, modules=modules)
         ctx = _ctx(tmp_path, config, pending=False)
-        _enforce(ctx)
+        ctx.delta = compute_delta(config, None)
+        _enforce(ctx, no_docker=no_docker)
         with (
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(
-                    success=False, embedded_modules=[], failed_module="analytics"
+                    success=False, embedded_modules=["analytics"], failed_module="blog"
                 ),
-            ),
-            patch(
-                "quickscale_cli.commands._state._save_project_state", return_value=True
             ),
             pytest.raises(click.Abort),
         ):
-            _steps._embed_modules_for_apply(
-                ctx, no_modules=False, split_ref_overrides=None
+            _steps._execute_apply_steps_locked(
+                ctx, force=False, no_docker=no_docker, no_modules=False
             )
         ledger = LedgerManager(tmp_path).load()
         assert ledger is not None
         assert ledger.first_provision is True
         assert ledger.resume_checkpoint is None
+        saved = StateManager(tmp_path).load()
+        assert saved is not None and set(saved.modules) == {"analytics"}
+
+        retry = _ctx(tmp_path, config, existing_state=saved)
+        retry.delta = compute_delta(config, saved)
+        _enforce(retry, no_docker=no_docker)
+        assert LedgerManager(tmp_path).load() == ledger
+        embed_for_apply = _steps._embed_modules_for_apply
+        snapshot = _steps._state._build_project_state_snapshot(
+            tmp_path, config, saved, ["blog"], retry.delta
+        )
+        with (
+            self._runner_environment(tmp_path, evidence=None),
+            patch.object(_steps, "_embed_modules_for_apply", embed_for_apply),
+            patch.object(
+                _steps, "_resume_post_embed_state", return_value=(snapshot, "tree")
+            ),
+            patch.object(_steps._git_ops, "_commit_pending_config_changes"),
+            patch.object(
+                _steps._embedding,
+                "_embed_modules_step",
+                return_value=EmbedModulesResult(
+                    success=True, embedded_modules=["blog"]
+                ),
+            ) as embed,
+            patch("quickscale_cli.commands._runtime._start_docker") as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ) as local_migrate,
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
+                return_value="an existing volume was found",
+            ) as conflict,
+        ):
+            auto_start = docker_start and not no_docker
+            with pytest.raises(click.Abort) if auto_start else nullcontext():
+                _steps._execute_apply_steps_locked(
+                    retry,
+                    force=False,
+                    no_docker=no_docker,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+        embed.assert_called_once_with(tmp_path, ["blog"], False, saved)
+        assert conflict.call_count == int(auto_start)
+        start.assert_not_called()
+        local_migrate.assert_not_called()
+        saved = StateManager(tmp_path).load()
+        assert saved is not None and set(saved.modules) == {"analytics", "blog"}
+
+    def test_first_start_excludes_another_checkout_through_migration(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import fcntl
+
+        first, second = tmp_path / "first", tmp_path / "second"
+        first.mkdir()
+        second.mkdir()
+        monkeypatch.setenv("HOME", str(tmp_path))
+        config = _config(docker_start=True)
+        evidence = _evidence(database=_database_evidence())
+        state = self._state()
+        for checkout in (first, second):
+            _seed_ledger(
+                checkout,
+                config=config,
+                resume_step=APPLY_STEPS[11].step_id,
+                first_provision=True,
+            )
+            StateManager(checkout).save(state)
+
+        occupied = False
+
+        def expect_lock_held():
+            (lock_file,) = (tmp_path / ".cache/quickscale/locks").glob("*.lock")
+            with lock_file.open("rb") as contender:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def census(identity):
+            assert identity.project_name == "demo"
+            expect_lock_held()
+            return "an existing volume was found" if occupied else None
+
+        def start_stack(path, *args, **kwargs):
+            nonlocal occupied
+            assert path == first and kwargs["first_start"]
+            expect_lock_held()
+            occupied = True
+            return True
+
+        def migrate_database(path, **kwargs):
+            assert path == first and occupied
+            expect_lock_held()
+            return True
+
+        with (
+            self._runner_environment(first, evidence=evidence),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
+                side_effect=census,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._start_docker",
+                side_effect=start_stack,
+            ) as start,
+            patch(
+                "quickscale_cli.commands._runtime._run_migrations_in_docker",
+                side_effect=migrate_database,
+            ) as migrate,
+            patch("quickscale_cli.utils.docker_utils.compose_down") as down,
+            patch("quickscale_cli.utils.docker_utils.remove_volumes") as remove,
+        ):
+            for checkout in (first, second):
+                with (
+                    pytest.raises(click.Abort) if checkout == second else nullcontext()
+                ):
+                    _steps._execute_apply_steps_locked(
+                        _ctx(checkout, config, existing_state=state),
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                        has_pending_post_embed_recovery=True,
+                        non_interactive=True,
+                    )
+        start.assert_called_once()
+        migrate.assert_called_once()
+        down.assert_not_called()
+        remove.assert_not_called()
 
     def test_restart_before_migration_uses_the_persisted_evidence(
         self, tmp_path: Path

@@ -6,11 +6,10 @@ Implementation detail of :mod:`quickscale_cli.commands.apply_command`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from typing import Any
 
 import click
-
-
 from quickscale_core.apply import (
     ApplyStep,
 )
@@ -565,6 +564,8 @@ def _execute_apply_steps_locked(
             is True,
             auto_docker=auto_docker,
         )
+        if local_migrations and (ledger := executor.load_ledger()) is not None:
+            local_migrations = ledger.first_provision is not True
 
     def _should_run(step_order: int) -> bool:
         """Return ``True`` when the step at *step_order* should execute
@@ -720,17 +721,12 @@ def _execute_apply_steps_locked(
     # again after the run.
     _context._enforce_post_write_adoption(ctx)
 
-    # ------------------------------------------------------------------
     # Late confirmation gate — destructive/remote phase (steps 11-16)
-    # ------------------------------------------------------------------
     # AF5 Phase 4: All destructive and remote operations — Docker startup,
     # database migrations (local and Docker), Railway deploy — are grouped
     # into this separately-confirmable phase so the operator can inspect
     # the non-destructive results of steps 1-10 before committing to
     # operations that touch the database, Docker, or external services.
-    #
-    # When ``_AF5_DESTRUCTIVE_CONFIRM_BYPASS`` is ``True`` (test mode),
-    # the gate is silently skipped without printing or prompting.
     _finalize._confirm_destructive_remote_phase(
         should_auto_start_docker=auto_docker,
         should_run_local_migrations=local_migrations,
@@ -759,34 +755,35 @@ def _execute_apply_steps_locked(
         docker_ledger.docker_startup_attempted if docker_ledger is not None else False
     )
     discarded = getattr(ctx, "discard_recovery", False) is True
-    docker_started, docker_preflight = _run_docker_startup_step(
-        ctx,
-        post_embed_state=post_embed_state,
-        checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=auto_docker,
-        verbose_docker=verbose_docker,
-        should_run=_should_run,
-        checkpoint_step=_checkpoint_step,
-        non_interactive=non_interactive,
-        saved_evidence=saved_evidence,
-        first_provision=first_provision,
-        startup_attempted=startup_attempted,
-        mark_startup_attempted=_mark_startup_attempted,
-        resumed=has_pending_post_embed_recovery is True and not discarded,
-        discarded=discarded,
-    )
-    _run_migration_step(
-        ctx,
-        post_embed_state=post_embed_state,
-        checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=auto_docker,
-        docker_started=docker_started,
-        should_run_local_migrations=local_migrations,
-        should_run=_should_run,
-        checkpoint_step=_checkpoint_step,
-        compose_preflight=docker_preflight,
-        saved_evidence=saved_evidence,
-    )
+    with ExitStack() as namespace_lock:
+        docker_started, docker_preflight = _run_docker_startup_step(
+            ctx,
+            post_embed_state=post_embed_state,
+            checkpoint_tree_id=checkpoint_tree_id,
+            should_auto_start_docker=auto_docker,
+            verbose_docker=verbose_docker,
+            should_run=_should_run,
+            checkpoint_step=_checkpoint_step,
+            namespace_lock=namespace_lock,
+            saved_evidence=saved_evidence,
+            first_provision=first_provision,
+            startup_attempted=startup_attempted,
+            mark_startup_attempted=_mark_startup_attempted,
+            resumed=has_pending_post_embed_recovery is True and not discarded,
+            discarded=discarded,
+        )
+        _run_migration_step(
+            ctx,
+            post_embed_state=post_embed_state,
+            checkpoint_tree_id=checkpoint_tree_id,
+            should_auto_start_docker=auto_docker,
+            docker_started=docker_started,
+            should_run_local_migrations=local_migrations,
+            should_run=_should_run,
+            checkpoint_step=_checkpoint_step,
+            compose_preflight=docker_preflight,
+            saved_evidence=saved_evidence,
+        )
     _run_final_apply_steps(
         ctx,
         post_embed_state=post_embed_state,

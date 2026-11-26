@@ -396,9 +396,9 @@ def verify_up_target(
         conflict_reason = conflict(identity)
         if conflict_reason is not None:
             click.secho(
-                "❌ Error: This first start cannot prove volume ownership: "
-                f"{conflict_reason}. Remove the conflicting volume only after "
-                "confirming it is not needed before retrying.",
+                "❌ Error: This first start cannot prove Compose target ownership: "
+                f"{conflict_reason}. Docker resources were left untouched; "
+                "inspect the configuration and namespace before retrying.",
                 fg="red",
                 err=True,
             )
