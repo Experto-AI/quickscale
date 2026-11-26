@@ -1,14 +1,18 @@
 """Docker startup and migration step adapters for apply.
 
-Implementation detail of :mod:`quickscale_cli.commands.apply_command`.  The
-startup and migration steps live beside the orchestration that calls them but
-in their own module, so the orchestrator stays below the source-size gate.
+Implementation detail of :mod:`quickscale_cli.commands.apply_command`; the
+steps live beside their orchestrator so it stays below the source-size gate.
 
 The startup step proves the live target before attachment: a fresh project must
 own no existing volume, and a retry must match the persisted Compose, daemon,
 volume and database evidence.  It then starts Docker without migrations and
 records the full evidence.  The migration step re-verifies the same evidence
 and remains the only apply schema owner.
+
+A pending recovery also admits its recorded Compose namespace before any step
+can rewrite the checkout a surviving Docker child mounts or replace its target
+evidence; a checkpoint that completed the Docker stages re-proves that target
+under the admission before deploy or finalization.
 """
 
 from __future__ import annotations
@@ -18,13 +22,17 @@ from contextlib import ExitStack, contextmanager
 import subprocess
 from typing import Any
 
+
 from quickscale_core.schema.config_schema import QuickScaleConfig
+from quickscale_cli.commands._steps_recovery import (
+    _StartupRefusal as _StartupRefusal,
+    _hold_startup_namespace as _hold_startup_namespace,
+    _resolve_startup_identity as _resolve_startup_identity,
+)
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 from quickscale_cli.utils._compose_identity import (
     DOCKER_RECOVERY_GUIDANCE,
-    resolve_compose_identity,
 )
-from quickscale_cli.utils.docker_utils import build_backend_compose_environment
 
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
@@ -33,32 +41,6 @@ import quickscale_cli.commands._runtime as _runtime
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.utils._compose_start_lock as _compose_start_lock
 import quickscale_cli.utils._docker_evidence as _docker_evidence
-
-
-def _resolve_startup_identity(ctx: ApplyContext) -> _runtime.StaleVolumePreflight:
-    """Resolve the Compose target, aborting when it cannot be proven."""
-    resolution_failure = (
-        "Cannot resolve the Compose target. Fix Docker configuration first."
-    )
-    try:
-        environment = build_backend_compose_environment(
-            ctx.output_path,
-            base_environment=_apply_support._build_quickscale_env(),
-        )
-        _docker_evidence.mark_generated_prefix(environment)
-        identity = resolve_compose_identity(ctx.output_path, environment=environment)
-    except ValueError as error:
-        resolution_failure = f"Could not build this project's Docker identity: {error}"
-        identity = None
-    if identity is None:
-        raise _StartupRefusal(resolution_failure)
-    return _runtime.StaleVolumePreflight(
-        True, identity, identity.config_digest, environment
-    )
-
-
-class _StartupRefusal(RuntimeError):
-    """Internal signal carrying the startup refusal reason."""
 
 
 def _verify_saved_startup_target(
@@ -92,17 +74,25 @@ def _startup_preflight(
     lock: ExitStack,
     saved_evidence: Mapping[str, Any] | None,
     startup_attempted: bool,
+    admitted_namespace: str | None = None,
 ) -> _runtime.StaleVolumePreflight:
-    """Verify saved ownership or prove vacancy under the namespace lock."""
+    """Verify saved ownership or prove vacancy under the namespace lock.
+
+    *admitted_namespace* names a Compose project the caller already holds the
+    namespace lock for; a matching target is not acquired twice.
+    """
     if saved_evidence is not None:
         if not _docker_evidence.is_current_evidence(saved_evidence):
             raise _StartupRefusal("No current Docker target evidence is recorded")
+        project_name = saved_evidence["compose"]["project"]
         # The verifier requires the resolved Compose project to match this key.
-        _hold_startup_namespace(lock, saved_evidence["compose"]["project"])
+        if admitted_namespace != project_name:
+            _hold_startup_namespace(lock, project_name)
         return _verify_saved_startup_target(ctx, saved_evidence)
     preflight = _resolve_startup_identity(ctx)
     assert preflight.identity is not None  # noqa: S101 - successfully resolved
-    _hold_startup_namespace(lock, preflight.identity.project_name)
+    if admitted_namespace != preflight.identity.project_name:
+        _hold_startup_namespace(lock, preflight.identity.project_name)
     if startup_attempted:
         raise _StartupRefusal(
             "Docker startup was already attempted without saved target evidence, "
@@ -118,18 +108,6 @@ def _startup_preflight(
             "project or choose a separate namespace"
         )
     return preflight
-
-
-def _hold_startup_namespace(lock: ExitStack, project_name: str) -> None:
-    """Acquire exclusion for this startup and its following migration."""
-    try:
-        lock.enter_context(
-            _compose_start_lock.first_start_lock(project_name, blocking=False)
-        )
-    except _compose_start_lock.NamespaceBusy as error:
-        raise _StartupRefusal(str(error)) from error
-    except OSError as error:
-        raise _StartupRefusal("Cannot lock the effective Compose namespace") from error
 
 
 @contextmanager
@@ -154,7 +132,8 @@ def _run_docker_startup_step(
     namespace_lock: ExitStack | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
     startup_attempted: bool = False,
-    mark_startup_attempted: Callable[[], None] | None = None,
+    mark_startup_attempted: Callable[[str], None] | None = None,
+    admitted_namespace: str | None = None,
 ) -> tuple[bool | None, _runtime.StaleVolumePreflight]:
     """Run step 12: optional Docker startup; return whether Docker started.
 
@@ -178,6 +157,7 @@ def _run_docker_startup_step(
                 checkpoint_tree_id=checkpoint_tree_id,
                 checkpoint_step=checkpoint_step,
                 mark_startup_attempted=mark_startup_attempted,
+                admitted_namespace=admitted_namespace,
             )
     except _StartupRefusal as refusal:
         _finalize._abort_after_post_embed_failure(
@@ -198,7 +178,8 @@ def _start_under_namespace(
     verbose_docker: bool,
     checkpoint_tree_id: Any,
     checkpoint_step: Callable[..., None],
-    mark_startup_attempted: Callable[[], None] | None,
+    mark_startup_attempted: Callable[[str], None] | None,
+    admitted_namespace: str | None = None,
 ) -> tuple[bool, _runtime.StaleVolumePreflight]:
     """Prove admission and attach under the lock the runner holds through migration."""
     preflight = _startup_preflight(
@@ -206,6 +187,7 @@ def _start_under_namespace(
         lock=lock,
         saved_evidence=saved_evidence,
         startup_attempted=startup_attempted,
+        admitted_namespace=admitted_namespace,
     )
     return _start_and_record(
         ctx,
@@ -228,12 +210,12 @@ def _start_and_record(
     verbose_docker: bool,
     checkpoint_tree_id: Any,
     checkpoint_step: Callable[..., None],
-    mark_startup_attempted: Callable[[], None] | None,
+    mark_startup_attempted: Callable[[str], None] | None,
 ) -> tuple[bool, _runtime.StaleVolumePreflight]:
     """Mark the attempt, start Docker, record the target and checkpoint it."""
-    if mark_startup_attempted is not None:
-        mark_startup_attempted()
     assert preflight.identity is not None  # noqa: S101 - resolved above
+    if mark_startup_attempted is not None:
+        mark_startup_attempted(preflight.identity.project_name)
     with _protect_docker_effect(preflight.identity.project_name):
         if not _runtime._start_docker(
             ctx.output_path,
@@ -463,34 +445,40 @@ def _run_migration_step(
     checkpoint_step: Callable[..., None],
     compose_preflight: _runtime.StaleVolumePreflight | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
+    namespace_lock: ExitStack | None = None,
+    admitted_namespace: str | None = None,
 ) -> None:
     """Run step 13: database migrations in Docker or locally.
 
     A Docker migration runs only after the persisted evidence matches the live
     Compose target, daemon, volume identities and PostgreSQL connection.  The
     identity is carried to the migration child, which re-verifies it before it
-    addresses a container.
+    addresses a container.  *admitted_namespace* names a project the caller
+    already holds the namespace lock for; the same target is not acquired
+    twice.
     """
     if not should_run(13):
         return
     if should_auto_start_docker:
         evidence, environment = _migration_evidence(compose_preflight, saved_evidence)
+        scope = namespace_lock if namespace_lock is not None else ExitStack()
         try:
-            with ExitStack() as lock:
-                if docker_started is None and evidence is not None:
-                    if not _docker_evidence.is_current_evidence(evidence):
-                        raise _StartupRefusal(
-                            "No current Docker target evidence is recorded"
-                        )
-                    _hold_startup_namespace(lock, evidence["compose"]["project"])
-                _run_docker_migration(
-                    ctx,
-                    evidence=evidence,
-                    environment=environment,
-                    docker_started=docker_started,
-                    checkpoint_tree_id=checkpoint_tree_id,
-                )
-                checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
+            if docker_started is None and evidence is not None:
+                if not _docker_evidence.is_current_evidence(evidence):
+                    raise _StartupRefusal(
+                        "No current Docker target evidence is recorded"
+                    )
+                project_name = evidence["compose"]["project"]
+                if admitted_namespace != project_name:
+                    _hold_startup_namespace(scope, project_name)
+            _run_docker_migration(
+                ctx,
+                evidence=evidence,
+                environment=environment,
+                docker_started=docker_started,
+                checkpoint_tree_id=checkpoint_tree_id,
+            )
+            checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
             return
         except _StartupRefusal as refusal:
             _finalize._abort_after_post_embed_failure(
@@ -500,6 +488,9 @@ def _run_migration_step(
                 reason=f"{refusal}. {DOCKER_RECOVERY_GUIDANCE}",
             )
             raise RuntimeError("Migration refusal returned unexpectedly")
+        finally:
+            if namespace_lock is None:
+                scope.close()
     elif should_run_local_migrations:
         if not _runtime._run_local_migrations(ctx.output_path):
             _finalize._abort_after_post_embed_failure(

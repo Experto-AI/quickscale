@@ -870,3 +870,92 @@ class TestDockerStartupAttemptMarker:
 
         with pytest.raises(LedgerError, match="docker_startup_attempted"):
             LedgerManager(tmp_path).load()
+
+
+class TestDockerNamespaceBinding:
+    """The attempt's Compose namespace is durable and consistent."""
+
+    def test_namespace_round_trips(self, tmp_path: Path) -> None:
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                docker_namespace="demo",
+            )
+        )
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.docker_namespace == "demo"
+        assert loaded.to_dict()["docker_namespace"] == "demo"
+
+    def test_namespace_matches_current_evidence(self, tmp_path: Path) -> None:
+        evidence = _docker_evidence_record()
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                docker_evidence=evidence,
+                docker_namespace="demo",
+            )
+        )
+
+        loaded = manager.load()
+
+        assert loaded is not None
+        assert loaded.docker_namespace == "demo"
+
+    def test_namespace_evidence_mismatch_is_refused(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["docker_evidence"] = _docker_evidence_record()
+        data["docker_namespace"] = "replacement"
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="docker_namespace disagrees"):
+            LedgerManager(tmp_path).load()
+
+    def test_namespace_requires_a_nonempty_string(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["docker_namespace"] = ""
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="docker_namespace"):
+            LedgerManager(tmp_path).load()
+
+    def test_current_evidence_without_a_namespace_still_loads(
+        self, tmp_path: Path
+    ) -> None:
+        data = _minimal_ledger_dict()
+        data["docker_evidence"] = _docker_evidence_record()
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        loaded = LedgerManager(tmp_path).load()
+
+        assert loaded is not None
+        assert loaded.docker_namespace is None
+
+    def test_executor_binds_and_carries_the_namespace(self, tmp_path: Path) -> None:
+        from quickscale_core.apply import ApplyExecutor, APPLY_STEPS
+
+        manager = LedgerManager(tmp_path)
+        manager.save(
+            RecoveryLedger(
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+                first_provision=True,
+            )
+        )
+        executor = ApplyExecutor(tmp_path)
+
+        executor.mark_docker_startup_attempted("demo")
+        executor.checkpoint_step(
+            APPLY_STEPS[11],
+            docker_evidence=_docker_evidence_record(),
+            first_provision=False,
+            docker_startup_attempted=False,
+        )
+
+        loaded = manager.load()
+        assert loaded is not None
+        assert loaded.docker_namespace == "demo"
+        assert loaded.docker_startup_attempted is False

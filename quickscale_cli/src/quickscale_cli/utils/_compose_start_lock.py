@@ -16,6 +16,7 @@ import hashlib
 import os
 from pathlib import Path
 from collections.abc import Iterator
+import signal
 
 
 def _namespace_path(project_name: str) -> Path:
@@ -27,6 +28,53 @@ def _namespace_path(project_name: str) -> Path:
 
 class NamespaceBusy(OSError):
     """Another apply holds the namespace or its Docker outcome is uncertain."""
+
+
+class VerificationTimeout(RuntimeError):
+    """A live-target verification exceeded its elapsed-time budget."""
+
+
+#: Whole-verification budget for a completed-migration resume.
+VERIFICATION_BUDGET_SECONDS = 30.0
+
+
+@contextmanager
+def verification_deadline(seconds: float) -> Iterator[None]:
+    """Bound one live-target verification while the namespace admission is held.
+
+    The evidence checks run several separately timed Docker and database
+    queries.  A short whole-verification budget keeps a slow daemon and an
+    unavailable database witness from holding both locks through their
+    individual timeouts.  The apply CLI runs on the main thread.
+    """
+
+    def _expire(_signum: int, _frame: object) -> None:
+        raise VerificationTimeout()
+
+    previous = signal.signal(signal.SIGALRM, _expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def pending_settlement(project_name: str) -> Path | None:
+    """Return the namespace's settlement marker while a Docker effect is unproven.
+
+    :func:`record_docker_effect` creates the marker under the namespace lock
+    before a Docker mutation and removes it only after the caller observes
+    completion.  A retry that finds it must not rewrite the checkout's mounted
+    inputs or replace the recovery evidence that identifies the target until
+    an operator confirms the earlier Docker operations have stopped.
+    """
+    marker = _namespace_path(project_name).with_suffix(".pending")
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return None
+    return marker
 
 
 @contextmanager

@@ -308,19 +308,27 @@ class ApplyExecutor:
             docker_evidence=docker_evidence
             if docker_evidence is not None
             else (existing.docker_evidence if existing is not None else None),
+            docker_namespace=(
+                existing.docker_namespace if existing is not None else None
+            ),
             git_index_checkpoint=gic,
         )
 
         self._ledger_manager.save(ledger)
         return ledger
 
-    def mark_docker_startup_attempted(self) -> RecoveryLedger:
+    def mark_docker_startup_attempted(
+        self, docker_namespace: str | None = None
+    ) -> RecoveryLedger:
         """Record that Docker startup is about to be called.
 
         The marker survives a crash before the startup-evidence checkpoint, so
         a resume can distinguish an untouched pre-start checkpoint from a
-        possibly executed startup.  It refuses when the recovery ledger is
-        absent.
+        possibly executed startup.  *docker_namespace* binds that attempt to
+        the Compose project whose settlement marker gates a retry, even when
+        the retry resolves a different namespace from its own environment; a
+        missing value carries the existing binding forward.  It refuses when
+        the recovery ledger is absent.
         """
         existing = self._ledger_manager.load()
         if existing is None:
@@ -334,6 +342,7 @@ class ApplyExecutor:
             first_provision=existing.first_provision,
             docker_startup_attempted=True,
             docker_evidence=existing.docker_evidence,
+            docker_namespace=docker_namespace or existing.docker_namespace,
             git_index_checkpoint=existing.git_index_checkpoint,
         )
         self._ledger_manager.save(ledger)

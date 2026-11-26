@@ -576,3 +576,575 @@ except (steps._StartupRefusal, click.Abort) as error:
             "up",
             "-d",
         ]
+
+
+def test_completed_migration_checkpoint_reproves_the_live_target(tmp_path):
+    """Production migration writes the step-14 ledger the restart must prove."""
+    docker = shutil.which("docker")
+    if (
+        not docker
+        or subprocess.run(  # noqa: S603 - read-only Compose capability probe
+            [docker, "compose", "version"], capture_output=True, timeout=10
+        ).returncode
+    ):
+        pytest.skip("Docker Compose v2 is needed to render the stock model")
+    project = tmp_path / "recovery"
+    ProjectGenerator(theme="showcase_react").generate("recovery", project)
+    (project / "quickscale.yml").write_text(
+        'version: "1"\nproject:\n  slug: recovery\n  package: recovery\n'
+        "  theme: showcase_react\nmodules: {}\ndocker:\n  build: false\n"
+    )
+    shutil.copyfile(project / ".env.example", project / ".env")
+    shim = tmp_path / "docker"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        + f"""
+import fcntl, hashlib, json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+root = Path({str(tmp_path)!r})
+database_probe = {_steps_docker._docker_evidence._DJANGO_DATABASE_SCRIPT!r}
+if args in (['compose', 'version'], ['compose', 'config', '--format', 'json']):
+    os.execv({docker!r}, [{docker!r}, *args])
+project_filter = 'label=com.docker.compose.project=shared-recovery'
+startup_ps = ['ps', '--all', '--quiet', '--filter', project_filter]
+service_probes = [
+    ['ps', '--filter', project_filter, '--filter', 'label=com.docker.compose.service=' + service,
+     '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{{{.Names}}}}']
+    for service in ('backend', 'db')
+]
+volume_probes = [
+    ['volume', 'inspect', '--format', '{{{{json .}}}}', 'shared-recovery_' + volume]
+    for volume in ('postgres_data', 'static_volume', 'media_volume')
+]
+container_probes = [['inspect', '--type', 'container', name] for name in ('test_db', 'test_backend')]
+db_probe = (args[:7] == ['exec', '-e', 'QS_RUNTIME_DB_URL=', '-e',
+            'QS_PRIVILEGED_COMMAND=migrate', 'test_backend', 'python']
+            and len(args) == 11 and args[7:10] == ['manage.py', 'shell', '-c']
+            and args[10] == database_probe)
+migration = args[:1] == ['exec'] and args[-2:] == ['manage.py', 'migrate']
+read_only = (args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps)
+    or args in service_probes or args in volume_probes or args in container_probes
+    or db_probe)
+if not read_only:
+    with (root / 'mutations').open('a') as log:
+        log.write(json.dumps(args) + '\\n')
+if args[:1] == ['info']:
+    if (root / 'require-lock').exists():
+        digest = hashlib.sha256(b'shared-recovery').hexdigest()[:16]
+        lock_file = root / '.cache' / 'quickscale' / 'locks' / f'quickscale-compose-{{digest}}.lock'
+        if not lock_file.is_file():
+            raise SystemExit(91)
+        try:
+            fcntl.flock(lock_file.open('rb'), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass
+        else:
+            raise SystemExit(91)
+    print('replacement-daemon' if (root / 'replace-daemon').exists() else 'isolated-daemon')
+elif args[:1] == ['ps']:
+    service = next(arg.split('=')[-1] for arg in args if arg.startswith('label=com.docker.compose.service='))
+    print('test_' + service)
+elif args[:2] == ['volume', 'inspect']:
+    name = args[-1]
+    print(json.dumps(dict(Name=name, Driver='local', CreatedAt='2026-01-01T00:00:00Z', Labels={{
+        'com.docker.compose.project': 'shared-recovery',
+        'com.docker.compose.volume': name.removeprefix('shared-recovery_'),
+    }})))
+elif args[:1] == ['inspect']:
+    name = args[-1]
+    print(json.dumps([dict(Name='/' + name, Id=name + '-id',
+        Mounts=[dict(Type='volume', Name='shared-recovery_postgres_data', Destination='/var/lib/postgresql')],
+        NetworkSettings={{'Networks': {{'default': {{'IPAddress': '192.0.2.2'}}}}}},
+    )]))
+elif migration:
+    raise SystemExit(0)
+elif db_probe:
+    print('QSDATABASE=recovery', 'QSUSER=postgres', 'QSSYSTEM=123456789',
+          ('QSDBOID=16385' if (root / 'replace-database').exists() else 'QSDBOID=16384'),
+          'QSSERVER=192.0.2.2', 'QSDATADIR=/var/lib/postgresql/data', sep='\\n')
+else:
+    raise SystemExit(f'unexpected Docker command: {{args}}')
+"""
+    )
+    shim.chmod(0o700)
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "COMPOSE_PROJECT_NAME": "shared-recovery",
+    }
+    adapter = """
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import click
+from quickscale_cli.commands import _context, _steps, _steps_docker as steps
+from quickscale_core.apply import (
+    APPLY_STEPS, ApplyExecutor, LedgerManager, RecoveryLedger, ResumeCheckpoint,
+    StepProgress, build_apply_intent,
+)
+from quickscale_core.schema.config_schema import DockerConfig, ProjectConfig, QuickScaleConfig
+from quickscale_core.schema.state_schema import ProjectState, QuickScaleState, StateManager
+root = Path.cwd()
+config = QuickScaleConfig(version='1', project=ProjectConfig(
+    slug='recovery', package='recovery', theme='showcase_react',
+), docker=DockerConfig(start=True, build=False))
+states = StateManager(root)
+if sys.argv[1:] == ['capture']:
+    preflight = steps._resolve_startup_identity(SimpleNamespace(output_path=root))
+    evidence = steps._docker_evidence.build_evidence(
+        preflight.identity, environment=preflight.environment, include_database=True,
+    )
+    assert steps._docker_evidence.is_current_evidence(evidence)
+    states.save(QuickScaleState(version='1', project=ProjectState(
+        slug='recovery', package='recovery', theme='showcase_react',
+    )))
+    LedgerManager(root).save(RecoveryLedger(
+        git_index_checkpoint='abc123',
+        intent=build_apply_intent(config).to_record(),
+        first_provision=True,
+    ))
+    executor = ApplyExecutor(root)
+    executor.mark_docker_startup_attempted('shared-recovery')
+    executor.checkpoint_step(
+        APPLY_STEPS[11], docker_evidence=evidence,
+        first_provision=False, docker_startup_attempted=False,
+    )
+    raise SystemExit(0)
+if sys.argv[1:] == ['migrate']:
+    ctx = SimpleNamespace(
+        output_path=root, qs_config=config, existing_state=states.load(),
+        delta=SimpleNamespace(modules_to_add=[]), has_pending_post_embed_recovery=True,
+    )
+    _steps._run_final_apply_steps = (
+        lambda *args, **kwargs: (root.parent / (root.name + '.stopped')).touch()
+    )
+    _steps._context._enforce_post_write_adoption = lambda ctx: None
+    _steps._finalize._confirm_destructive_remote_phase = lambda **kwargs: None
+    try:
+        _steps._execute_apply_steps_locked(
+            ctx, force=False, no_docker=False, no_modules=False,
+            has_pending_post_embed_recovery=True,
+        )
+    except click.Abort as error:
+        print('ABORT', error, end='')
+        raise SystemExit(3)
+    raise SystemExit(0)
+# The production checkpoint-to-resume path: real gates, admission and runner.
+_steps._finalize._exec_step_railway_deploy = (
+    lambda *args, **kwargs: (root.parent / (root.name + '.deploy')).touch()
+)
+_steps._finalize._display_next_steps = lambda *args, **kwargs: None
+ctx = _context._prepare_apply_context(root / 'quickscale.yml')
+try:
+    _steps._execute_apply_steps(ctx, False, False, False, non_interactive=True)
+except click.Abort as error:
+    print('ABORT', error, end='')
+    raise SystemExit(3)
+"""
+
+    def run(action: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", adapter, action],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+
+    captured = run("capture")
+    assert captured.returncode == 0, captured.stdout + captured.stderr
+    (tmp_path / "require-lock").touch()
+    migrated = run("migrate")
+    assert migrated.returncode == 0, migrated.stdout + migrated.stderr
+    assert (tmp_path / "recovery.stopped").exists()
+
+    from quickscale_core.apply import LedgerManager
+
+    persisted = LedgerManager(project).load()
+    assert persisted is not None
+    assert persisted.resume_checkpoint is not None
+    assert persisted.resume_checkpoint.resume_step_id == APPLY_STEPS[13].step_id
+    assert persisted.docker_namespace == "shared-recovery"
+    assert isinstance(persisted.docker_evidence, dict)
+    assert "database" in persisted.docker_evidence
+    ledger_path = project / ".quickscale" / "apply-recovery.yml"
+    compose_path = project / "docker-compose.yml"
+    ledger_before = ledger_path.read_bytes()
+    compose_before = compose_path.read_bytes()
+    assert (tmp_path / "mutations").read_text().strip()
+    (tmp_path / "mutations").unlink()
+
+    (tmp_path / "replace-daemon").touch()
+    mismatched = run("resume")
+    (tmp_path / "replace-daemon").unlink()
+    assert mismatched.returncode == 3, mismatched.stdout + mismatched.stderr
+    assert "Docker daemon changed" in mismatched.stdout
+    assert ledger_path.read_bytes() == ledger_before
+    assert compose_path.read_bytes() == compose_before
+    assert not (tmp_path / "recovery.deploy").exists()
+    assert not (tmp_path / "mutations").exists()
+
+    (tmp_path / "replace-database").touch()
+    mismatched = run("resume")
+    (tmp_path / "replace-database").unlink()
+    assert mismatched.returncode == 3, mismatched.stdout + mismatched.stderr
+    assert "database target changed" in mismatched.stdout
+    assert ledger_path.read_bytes() == ledger_before
+    assert not (tmp_path / "recovery.deploy").exists()
+    assert not (tmp_path / "mutations").exists()
+
+    admitted = run("resume")
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert (tmp_path / "recovery.deploy").exists()
+    assert not ledger_path.exists()
+    assert not (tmp_path / "mutations").exists()
+
+
+def test_attempt_binding_blocks_discard_under_a_changed_namespace(tmp_path):
+    """A recorded attempt namespace rejects discard while its child may run."""
+    project = tmp_path / "recovery"
+    ProjectGenerator(theme="showcase_react").generate("recovery", project)
+    (project / "quickscale.yml").write_text(
+        'version: "1"\nproject:\n  slug: recovery\n  package: recovery\n'
+        "  theme: showcase_react\nmodules: {}\ndocker:\n  build: false\n"
+    )
+    shutil.copyfile(project / ".env.example", project / ".env")
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "COMPOSE_PROJECT_NAME": "replacement",
+    }
+    adapter = """
+from pathlib import Path
+import sys
+import time
+import click
+from quickscale_cli.commands import _context, _steps
+from quickscale_cli.utils import _compose_start_lock
+from quickscale_core.apply import (
+    APPLY_STEPS, ApplyExecutor, LedgerManager, RecoveryLedger, ResumeCheckpoint,
+    StepProgress, build_apply_intent,
+)
+from quickscale_core.schema.config_schema import DockerConfig, ProjectConfig, QuickScaleConfig
+from quickscale_core.schema.state_schema import ProjectState, QuickScaleState, StateManager
+root = Path.cwd()
+config = QuickScaleConfig(version='1', project=ProjectConfig(
+    slug='recovery', package='recovery', theme='showcase_react',
+), docker=DockerConfig(start=True, build=False))
+states = StateManager(root)
+if sys.argv[1:] == ['capture']:
+    states.save(QuickScaleState(version='1', project=ProjectState(
+        slug='recovery', package='recovery', theme='showcase_react',
+    )))
+    LedgerManager(root).save(RecoveryLedger(
+        git_index_checkpoint='abc123',
+        resume_checkpoint=ResumeCheckpoint(
+            checkpoint_tree_id='abc123', resume_step_id=APPLY_STEPS[11].step_id,
+        ),
+        step_progress={step.step_id: StepProgress(step_id=step.step_id, status='completed') for step in APPLY_STEPS[:11]},
+        intent=build_apply_intent(config).to_record(),
+        first_provision=True,
+    ))
+    # The production callback binds the startup attempt to its namespace.
+    ApplyExecutor(root).mark_docker_startup_attempted('shared-recovery')
+    raise SystemExit(0)
+if sys.argv[1:] == ['hold']:
+    with _compose_start_lock.first_start_lock('shared-recovery'):
+        with _compose_start_lock.record_docker_effect('shared-recovery'):
+            (root.parent / ('hold-' + root.name)).touch()
+            while not (root.parent / 'release').exists():
+                time.sleep(0.02)
+    raise SystemExit(0)
+_steps._execute_apply_steps_locked = (
+    lambda *args, **kwargs: (root.parent / (root.name + '.runner')).touch()
+)
+ctx = _context._prepare_apply_context(root / 'quickscale.yml')
+ctx.discard_recovery = sys.argv[1:] == ['discard']
+try:
+    _steps._execute_apply_steps(ctx, False, False, False, non_interactive=True)
+except click.Abort as error:
+    print('ABORT', error, end='')
+    raise SystemExit(3)
+"""
+
+    def run(action: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", adapter, action],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    captured = run("capture")
+    assert captured.returncode == 0, captured.stdout + captured.stderr
+    ledger_path = project / ".quickscale" / "apply-recovery.yml"
+    compose_path = project / "docker-compose.yml"
+    ledger_before = ledger_path.read_bytes()
+    compose_before = compose_path.read_bytes()
+
+    with subprocess.Popen(  # noqa: S603 - fixed test command
+        [sys.executable, "-c", adapter, "hold"],
+        cwd=project,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as parent:
+        try:
+            deadline = time.time() + 10
+            while not (tmp_path / "hold-recovery").exists():
+                if parent.poll() is not None:
+                    raise AssertionError(parent.stdout.read() or "holder exited")
+                if time.time() > deadline:
+                    raise AssertionError("holder did not start")
+                time.sleep(0.02)
+            for action in ("resume", "discard"):
+                denied = run(action)
+                assert denied.returncode == 3, denied.stdout + denied.stderr
+                assert "may still be changing Docker" in denied.stdout
+                assert ledger_path.read_bytes() == ledger_before
+                assert compose_path.read_bytes() == compose_before
+                assert not (tmp_path / "recovery.runner").exists()
+        finally:
+            parent.kill()
+            parent.wait(timeout=10)
+
+    # After the parent exits its settlement marker still blocks both paths.
+    for action in ("resume", "discard"):
+        denied = run(action)
+        assert denied.returncode == 3, denied.stdout + denied.stderr
+        assert "may still be changing Docker" in denied.stdout
+        assert ledger_path.read_bytes() == ledger_before
+        assert compose_path.read_bytes() == compose_before
+        assert not (tmp_path / "recovery.runner").exists()
+
+    (marker,) = tmp_path.rglob("*.pending")
+    marker.unlink()
+
+    # After settlement the discard admits the recorded namespace and rebinds
+    # the recovery pointer; only the stubbed runner is dispatched.
+    admitted = run("discard")
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert (tmp_path / "recovery.runner").exists()
+    from quickscale_core.apply import LedgerManager
+
+    rebound = LedgerManager(project).load()
+    assert rebound is not None
+    assert rebound.resume_checkpoint is None
+    assert rebound.docker_startup_attempted is False
+
+
+def test_startup_binding_survives_parent_exit_under_a_changed_namespace(tmp_path):
+    """The real startup callback binds the attempt; a changed retry still waits."""
+    docker = shutil.which("docker")
+    if (
+        not docker
+        or subprocess.run(  # noqa: S603 - read-only Compose capability probe
+            [docker, "compose", "version"], capture_output=True, timeout=10
+        ).returncode
+    ):
+        pytest.skip("Docker Compose v2 is needed to render the stock model")
+    project = tmp_path / "recovery"
+    ProjectGenerator(theme="showcase_react").generate("recovery", project)
+    (project / "quickscale.yml").write_text(
+        'version: "1"\nproject:\n  slug: recovery\n  package: recovery\n'
+        "  theme: showcase_react\nmodules: {}\ndocker:\n  build: false\n"
+    )
+    shutil.copyfile(project / ".env.example", project / ".env")
+    shim = tmp_path / "docker"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        + f"""
+import json, os, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+root = Path({str(tmp_path)!r})
+if args in (['compose', 'version'], ['compose', 'config', '--format', 'json']):
+    os.execv({docker!r}, [{docker!r}, *args])
+project_filter = 'label=com.docker.compose.project=shared-recovery'
+startup_ps = ['ps', '--all', '--quiet', '--filter', project_filter]
+service_probes = [
+    ['ps', '--filter', project_filter, '--filter', 'label=com.docker.compose.service=' + service,
+     '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{{{.Names}}}}']
+    for service in ('backend', 'db')
+]
+volume_probes = [
+    ['volume', 'inspect', '--format', '{{{{json .}}}}', 'shared-recovery_' + volume]
+    for volume in ('postgres_data', 'static_volume', 'media_volume')
+]
+if args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps) or args in service_probes:
+    pass
+elif args in volume_probes:
+    print('no such volume', file=sys.stderr)
+    raise SystemExit(1)
+elif args[:1] == ['compose'] and 'up' in args:
+    (root / (Path.cwd().name + '.startup')).touch()
+    assert args[args.index('--project-name') + 1] == 'shared-recovery'
+    assert args[args.index('-f') + 1] == '-'
+    assert os.environ['COMPOSE_DISABLE_ENV_FILE'] == '1'
+    for _ in range(1000):
+        if (root / 'release').exists():
+            (root / (Path.cwd().name + '.settled')).touch()
+            raise SystemExit(0)
+        time.sleep(0.02)
+    raise SystemExit('test did not release Docker effect')
+else:
+    raise SystemExit(f'unexpected Docker command: {{args}}')
+if args[:1] == ['info']:
+    print('isolated-daemon')
+else:
+    print('')
+"""
+    )
+    shim.chmod(0o700)
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "COMPOSE_PROJECT_NAME": "shared-recovery",
+    }
+    adapter = """
+from contextlib import ExitStack
+from pathlib import Path
+import sys
+import click
+from quickscale_cli.commands import _context, _steps, _steps_docker as steps
+from quickscale_core.apply import (
+    APPLY_STEPS, LedgerManager, RecoveryLedger, ResumeCheckpoint, StepProgress,
+    build_apply_intent,
+)
+from quickscale_core.schema.config_schema import DockerConfig, ProjectConfig, QuickScaleConfig
+from quickscale_core.schema.state_schema import ProjectState, QuickScaleState, StateManager
+root = Path.cwd()
+config = QuickScaleConfig(version='1', project=ProjectConfig(
+    slug='recovery', package='recovery', theme='showcase_react',
+), docker=DockerConfig(start=True, build=False))
+states = StateManager(root)
+if sys.argv[1:] == ['capture']:
+    states.save(QuickScaleState(version='1', project=ProjectState(
+        slug='recovery', package='recovery', theme='showcase_react',
+    )))
+    LedgerManager(root).save(RecoveryLedger(
+        git_index_checkpoint='abc123',
+        resume_checkpoint=ResumeCheckpoint(
+            checkpoint_tree_id='abc123', resume_step_id=APPLY_STEPS[11].step_id,
+        ),
+        step_progress={step.step_id: StepProgress(step_id=step.step_id, status='completed') for step in APPLY_STEPS[:11]},
+        intent=build_apply_intent(config).to_record(),
+        first_provision=True,
+    ))
+    raise SystemExit(0)
+if sys.argv[1:] == ['startup']:
+    # The production runner owns the attempt callback wiring.
+    ctx = SimpleNamespace(
+        output_path=root, qs_config=config, existing_state=states.load(),
+        delta=SimpleNamespace(modules_to_add=[]), has_pending_post_embed_recovery=True,
+    )
+    _steps._context._enforce_post_write_adoption = lambda ctx: None
+    _steps._finalize._confirm_destructive_remote_phase = lambda **kwargs: None
+    _steps._execute_apply_steps_locked(
+        ctx, force=False, no_docker=False, no_modules=False,
+        has_pending_post_embed_recovery=True, non_interactive=True,
+    )
+    raise SystemExit(0)
+_steps._execute_apply_steps_locked = (
+    lambda *args, **kwargs: (root.parent / (root.name + '.runner')).touch()
+)
+ctx = _context._prepare_apply_context(root / 'quickscale.yml')
+ctx.discard_recovery = sys.argv[1:] == ['discard']
+try:
+    _steps._execute_apply_steps(ctx, False, False, False, non_interactive=True)
+except click.Abort as error:
+    print('ABORT', error, end='')
+    raise SystemExit(3)
+"""
+    adapter = adapter.replace(
+        "from contextlib import ExitStack\n",
+        "from contextlib import ExitStack\nfrom types import SimpleNamespace\n",
+    )
+
+    def run(action: str, *, env_override=None):
+        run_env = dict(env)
+        if env_override:
+            run_env.update(env_override)
+        return subprocess.run(  # noqa: S603 - fixed test command
+            [sys.executable, "-c", adapter, action],
+            cwd=project,
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    captured = run("capture")
+    assert captured.returncode == 0, captured.stdout + captured.stderr
+    ledger_path = project / ".quickscale" / "apply-recovery.yml"
+
+    with subprocess.Popen(  # noqa: S603 - fixed test command
+        [sys.executable, "-c", adapter, "startup"],
+        cwd=project,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as parent:
+        try:
+            deadline = time.time() + 10
+            while not (tmp_path / "recovery.startup").exists():
+                if parent.poll() is not None:
+                    raise AssertionError(parent.stdout.read() or "startup exited")
+                if time.time() > deadline:
+                    raise AssertionError("startup did not reach the shim")
+                time.sleep(0.02)
+            from quickscale_core.apply import LedgerManager
+
+            attempted = LedgerManager(project).load()
+            assert attempted is not None
+            assert attempted.docker_startup_attempted is True
+            assert attempted.docker_namespace == "shared-recovery"
+            ledger_before = ledger_path.read_bytes()
+            mounted_before = {
+                name: (project / name).read_bytes()
+                for name in ("db/init.sql", "manage.py", "docker-compose.yml")
+            }
+            parent.kill()
+            parent.wait(timeout=10)
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+
+    changed = {"COMPOSE_PROJECT_NAME": "replacement"}
+    for action in ("resume", "discard"):
+        denied = run(action, env_override=changed)
+        assert denied.returncode == 3, denied.stdout + denied.stderr
+        assert "may still be changing Docker" in denied.stdout
+        assert ledger_path.read_bytes() == ledger_before
+        for name, content in mounted_before.items():
+            assert (project / name).read_bytes() == content
+        assert not (tmp_path / "recovery.runner").exists()
+
+    # The shim child is still alive; only operator-confirmed settlement clears
+    # the marker.  Release the effect and keep the marker until the test does.
+    (tmp_path / "release").touch()
+    deadline = time.time() + 10
+    while not (tmp_path / "recovery.settled").exists():
+        if time.time() > deadline:
+            raise AssertionError("Docker effect did not settle")
+        time.sleep(0.02)
+    (marker,) = tmp_path.rglob("*.pending")
+    marker.unlink()
+
+    admitted = run("discard", env_override=changed)
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert (tmp_path / "recovery.runner").exists()
+    from quickscale_core.apply import LedgerManager
+
+    rebound = LedgerManager(project).load()
+    assert rebound is not None
+    assert rebound.docker_startup_attempted is False
+    assert rebound.docker_namespace is None

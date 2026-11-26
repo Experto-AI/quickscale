@@ -1003,14 +1003,14 @@ class TestSameIntentLateConfirmation:
             ),
             patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
             patch(
-                "quickscale_cli.commands._steps_docker.build_backend_compose_environment",
+                "quickscale_cli.commands._steps_recovery.build_backend_compose_environment",
                 side_effect=ValueError("invalid resource prefix")
                 if failure == "invalid-input"
                 else None,
                 return_value={},
             ),
             patch(
-                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
                 return_value=(
                     None
                     if failure == "unresolved"
@@ -1060,7 +1060,7 @@ class TestSameIntentLateConfirmation:
     def test_fresh_start_resolves_with_nested_cli_environment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from quickscale_cli.commands import _steps_docker
+        from quickscale_cli.commands import _steps_docker, _steps_recovery
 
         monkeypatch.delenv("PYTHONPATH", raising=False)
 
@@ -1086,7 +1086,7 @@ class TestSameIntentLateConfirmation:
                 return_value=_evidence(),
             ),
             patch.object(
-                _steps_docker, "resolve_compose_identity", side_effect=resolve_model
+                _steps_recovery, "resolve_compose_identity", side_effect=resolve_model
             ),
             patch(
                 "quickscale_cli.utils.docker_utils.resolve_compose_identity",
@@ -1821,6 +1821,619 @@ class TestVerifiedDockerRetry:
                     checkpoint_step=Mock(),
                 )
         start.assert_not_called()
+
+
+class TestCompletedMigrationResume:
+    """A checkpoint past migration re-proves the live target before trust."""
+
+    def _state(self) -> QuickScaleState:
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+
+    def _seed(self, tmp_path: Path, config: QuickScaleConfig):
+        evidence = _evidence(database=_database_evidence())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[13].step_id,
+            docker_evidence=evidence,
+        )
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        return evidence, _ctx(tmp_path, config, existing_state=state)
+
+    @contextmanager
+    def _patches(self, finalize):
+        with (
+            patch.object(_steps, "_embed_modules_for_apply"),
+            patch.object(
+                _steps,
+                "_resume_post_embed_state",
+                return_value=(self._state(), "abc123"),
+            ),
+            patch.object(_steps, "_run_managed_artifact_steps"),
+            patch.object(_steps, "_run_env_example_sync_steps"),
+            patch.object(_steps, "_run_module_dependency_steps"),
+            patch.object(_steps, "_run_dependency_setup_step"),
+            patch("quickscale_cli.commands._context._enforce_post_write_adoption"),
+            patch(
+                "quickscale_cli.commands._finalize._confirm_destructive_remote_phase"
+            ),
+            patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
+            patch.object(_steps, "_run_final_apply_steps", finalize),
+        ):
+            yield
+
+    def test_matching_target_is_verified_under_namespace_admission(
+        self, tmp_path: Path
+    ) -> None:
+        import fcntl
+
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        config = _config(docker_start=True)
+        evidence, ctx = self._seed(tmp_path, config)
+        identity = Mock(config_digest="a" * 64)
+        seen: dict[str, object] = {}
+
+        def _verify(
+            candidate,
+            path,
+            *,
+            base_environment=None,
+            require_database,
+            database_attempts=None,
+        ):
+            assert require_database is True
+            assert database_attempts == 1
+            (lock_file,) = (tmp_path / ".cache/quickscale/locks").glob("*.lock")
+            with lock_file.open("rb") as contender:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seen["evidence"] = candidate
+            return EvidenceCheck(True, identity=identity, environment={})
+
+        finalize = Mock()
+        with (
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                side_effect=_verify,
+            ) as verify,
+            self._patches(finalize),
+        ):
+            _steps._execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                has_pending_post_embed_recovery=True,
+            )
+
+        assert seen["evidence"] == evidence
+        assert verify.call_count == 1
+        finalize.assert_called_once()
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[13].step_id
+
+    def test_changed_target_blocks_finalization_and_preserves_the_ledger(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        config = _config(docker_start=True)
+        _evidence_value, ctx = self._seed(tmp_path, config)
+        ledger_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        before = ledger_path.read_bytes()
+        finalize = Mock()
+
+        with (
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    False, "the database target changed since this apply started"
+                ),
+            ),
+            self._patches(finalize),
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        finalize.assert_not_called()
+        assert ledger_path.read_bytes() == before
+        output = capsys.readouterr().out
+        assert "Finalization and deploy did not run" in output
+        assert "database target changed" in output
+
+    def test_verification_deadline_expiry_aborts_and_releases_admission(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import time
+
+        from quickscale_cli.utils._compose_start_lock import first_start_lock
+
+        config = _config(docker_start=True)
+        _evidence_value, ctx = self._seed(tmp_path, config)
+        ledger_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        before = ledger_path.read_bytes()
+        finalize = Mock()
+
+        def _slow_daemon():
+            time.sleep(1)
+            raise AssertionError("the verification deadline did not interrupt")
+
+        with (
+            patch(
+                "quickscale_cli.utils._compose_start_lock.VERIFICATION_BUDGET_SECONDS",
+                0.05,
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.resolve_compose_identity",
+                return_value=Mock(
+                    project_name="demo", config_digest="a" * 64, volumes={}
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.daemon_identity",
+                side_effect=_slow_daemon,
+            ),
+            self._patches(finalize),
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        finalize.assert_not_called()
+        assert ledger_path.read_bytes() == before
+        assert "verification budget expired" in capsys.readouterr().out
+        with first_start_lock("demo", blocking=False):
+            pass
+
+    def test_unavailable_witness_aborts_and_releases_admission(
+        self, tmp_path: Path
+    ) -> None:
+        from quickscale_cli.utils._compose_start_lock import first_start_lock
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        config = _config(docker_start=True)
+        _evidence_value, ctx = self._seed(tmp_path, config)
+        ledger_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        before = ledger_path.read_bytes()
+        finalize = Mock()
+
+        with (
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    False, "the database target cannot be queried"
+                ),
+            ) as verify,
+            self._patches(finalize),
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        assert verify.call_args.kwargs["database_attempts"] == 1
+        finalize.assert_not_called()
+        assert ledger_path.read_bytes() == before
+        with first_start_lock("demo", blocking=False):
+            pass
+
+    def test_completed_migration_without_database_evidence_blocks_finalization(
+        self, tmp_path: Path
+    ) -> None:
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        config = _config(docker_start=True)
+        evidence = _evidence()
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[13].step_id,
+            docker_evidence=evidence,
+        )
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(tmp_path, config, existing_state=state)
+        finalize = Mock()
+        seen: dict[str, object] = {}
+
+        def _verify(
+            candidate,
+            path,
+            *,
+            base_environment=None,
+            require_database,
+            database_attempts=None,
+        ):
+            seen["require_database"] = require_database
+            seen["has_database"] = "database" in candidate
+            seen["database_attempts"] = database_attempts
+            return EvidenceCheck(False, "no database evidence is recorded")
+
+        with (
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                side_effect=_verify,
+            ),
+            self._patches(finalize),
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps_locked(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                    has_pending_post_embed_recovery=True,
+                )
+
+        assert seen == {
+            "require_database": True,
+            "has_database": False,
+            "database_attempts": 1,
+        }
+        finalize.assert_not_called()
+
+
+class TestPendingSettlementAdmission:
+    """A retry preserves inputs and evidence until an earlier effect settles."""
+
+    def _seed(self, tmp_path: Path) -> QuickScaleConfig:
+        config = _config(docker_start=True)
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[13].step_id,
+            docker_evidence=_evidence(database=_database_evidence()),
+        )
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        return config
+
+    def _leave_settlement_marker(self) -> None:
+        from quickscale_cli.utils._compose_start_lock import (
+            first_start_lock,
+            record_docker_effect,
+        )
+
+        with first_start_lock("demo"), pytest.raises(InterruptedError):
+            with record_docker_effect("demo"):
+                raise InterruptedError
+
+    def _snapshot(self, tmp_path: Path) -> tuple[bytes, bytes]:
+        return (
+            (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes(),
+            (tmp_path / "docker-compose.yml").read_bytes(),
+        )
+
+    def test_plain_retry_refuses_before_gate_writes_while_unsettled(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import quickscale_cli.commands._steps_lock as _steps_lock
+
+        config = self._seed(tmp_path)
+        self._leave_settlement_marker()
+        ledger_before, compose_before = self._snapshot(tmp_path)
+        ctx = _ctx(tmp_path, config, existing_state=None)
+        runner = Mock()
+
+        with pytest.raises(click.Abort):
+            _steps_lock._run_locked_apply_sequence(
+                ctx,
+                False,
+                False,
+                False,
+                False,
+                split_ref_overrides=None,
+                split_refs_from_branches=False,
+                non_interactive=True,
+                locked_runner=runner,
+            )
+
+        runner.assert_not_called()
+        assert self._snapshot(tmp_path) == (ledger_before, compose_before)
+        output = capsys.readouterr().out
+        assert "may still be changing Docker" in output
+        assert "were not changed" in output
+
+    def test_discard_refuses_before_replacing_the_recovery_evidence(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import quickscale_cli.commands._steps_lock as _steps_lock
+
+        config = self._seed(tmp_path)
+        self._leave_settlement_marker()
+        ledger_before, compose_before = self._snapshot(tmp_path)
+        ctx = _ctx(tmp_path, config, discard=True, existing_state=None)
+        runner = Mock()
+
+        with pytest.raises(click.Abort):
+            _steps_lock._run_locked_apply_sequence(
+                ctx,
+                False,
+                False,
+                False,
+                False,
+                split_ref_overrides=None,
+                split_refs_from_branches=False,
+                non_interactive=True,
+                locked_runner=runner,
+            )
+
+        runner.assert_not_called()
+        assert self._snapshot(tmp_path) == (ledger_before, compose_before)
+        assert "were not changed" in capsys.readouterr().out
+
+    def test_unsettled_effect_refuses_before_regeneration(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = self._seed(tmp_path)
+        self._leave_settlement_marker()
+        ledger_before, compose_before = self._snapshot(tmp_path)
+        ctx = SimpleNamespace(
+            output_path=tmp_path,
+            qs_config=config,
+            has_pending_post_embed_recovery=True,
+            discard_recovery=True,
+            existing_state=None,
+        )
+
+        with patch.object(_steps._generation, "_prepare_apply_project") as prepare:
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps(ctx, True, False, False)
+
+        prepare.assert_not_called()
+        assert self._snapshot(tmp_path) == (ledger_before, compose_before)
+        assert "may still be changing Docker" in capsys.readouterr().out
+
+    def test_locked_admission_refuses_after_the_prelock_probe_passes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = self._seed(tmp_path)
+        self._leave_settlement_marker()
+        ledger_before, compose_before = self._snapshot(tmp_path)
+        ctx = SimpleNamespace(
+            output_path=tmp_path,
+            qs_config=config,
+            has_pending_post_embed_recovery=True,
+            discard_recovery=True,
+            existing_state=None,
+        )
+
+        # Simulate a concurrent startup writing its binding and marker after
+        # the pre-lock probe: the locked admission must still refuse before
+        # regeneration touches the checkout or the recovery record.
+        with (
+            patch(
+                "quickscale_cli.commands._steps_recovery._refuse_unsettled_recovery"
+            ) as early_probe,
+            patch.object(_steps._generation, "_prepare_apply_project") as prepare,
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps(ctx, True, False, False)
+
+        early_probe.assert_called_once()
+        prepare.assert_not_called()
+        assert self._snapshot(tmp_path) == (ledger_before, compose_before)
+        assert "may still be changing Docker" in capsys.readouterr().out
+
+    def test_locked_admission_rereads_a_binding_published_at_the_boundary(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import quickscale_cli.commands._steps_recovery as _steps_recovery
+        from quickscale_cli.utils._compose_start_lock import (
+            first_start_lock,
+            record_docker_effect,
+        )
+
+        config = _config(docker_start=True)
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[11].step_id,
+            first_provision=True,
+        )
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        (tmp_path / "manage.py").write_text("# project\n")
+        (tmp_path / "db").mkdir()
+        (tmp_path / "db" / "init.sql").write_text("-- init\n")
+        mounted = {
+            name: (tmp_path / name).read_bytes()
+            for name in ("docker-compose.yml", "manage.py", "db/init.sql")
+        }
+        ctx = SimpleNamespace(
+            output_path=tmp_path,
+            qs_config=config,
+            has_pending_post_embed_recovery=True,
+            discard_recovery=True,
+            existing_state=None,
+        )
+        published: dict[str, bytes] = {}
+        real_acquire = _steps._apply_lock._acquire_apply_lock
+        real_refuse = _steps_recovery._refuse_unsettled_recovery
+
+        def _stale_probe(probe_ctx):
+            ledger = _steps._apply.ApplyExecutor(probe_ctx.output_path).load_ledger()
+            assert ledger is not None
+            assert ledger.docker_startup_attempted is False
+            assert ledger.docker_namespace is None
+            return real_refuse(probe_ctx)
+
+        def _publish_then_acquire(*args, **kwargs):
+            lock = real_acquire(*args, **kwargs)
+            _steps._apply.ApplyExecutor(tmp_path).mark_docker_startup_attempted("demo")
+            with first_start_lock("demo"), pytest.raises(InterruptedError):
+                with record_docker_effect("demo"):
+                    raise InterruptedError
+            published["ledger"] = (
+                tmp_path / ".quickscale" / "apply-recovery.yml"
+            ).read_bytes()
+            return lock
+
+        with (
+            patch(
+                "quickscale_cli.commands._steps_recovery._refuse_unsettled_recovery",
+                side_effect=_stale_probe,
+            ) as early_probe,
+            patch(
+                "quickscale_cli.commands._apply_lock._acquire_apply_lock",
+                side_effect=_publish_then_acquire,
+            ),
+            patch.object(_steps._generation, "_prepare_apply_project") as prepare,
+        ):
+            with pytest.raises(click.Abort):
+                _steps._execute_apply_steps(ctx, True, False, False)
+
+        early_probe.assert_called_once()
+        prepare.assert_not_called()
+        assert published["ledger"]
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == published["ledger"]
+        for name, content in mounted.items():
+            assert (tmp_path / name).read_bytes() == content
+        assert "may still be changing Docker" in capsys.readouterr().out
+
+    def test_unbound_attempt_refuses_retry_and_discard(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        from quickscale_cli.utils._compose_start_lock import (
+            first_start_lock,
+            record_docker_effect,
+        )
+
+        monkeypatch.setenv("COMPOSE_PROJECT_NAME", "replacement")
+        config = _config(docker_start=True)
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[11].step_id,
+            docker_startup_attempted=True,
+        )
+        (tmp_path / "docker-compose.yml").write_text("services: {}\n")
+        (tmp_path / "manage.py").write_text("# project\n")
+        (tmp_path / "db").mkdir()
+        (tmp_path / "db" / "init.sql").write_text("-- init\n")
+        mounted = {
+            name: (tmp_path / name).read_bytes()
+            for name in ("docker-compose.yml", "manage.py", "db/init.sql")
+        }
+        ledger_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        ledger_before = ledger_path.read_bytes()
+        with first_start_lock("original"), pytest.raises(InterruptedError):
+            with record_docker_effect("original"):
+                raise InterruptedError
+
+        for discard in (False, True):
+            ctx = SimpleNamespace(
+                output_path=tmp_path,
+                qs_config=config,
+                has_pending_post_embed_recovery=True,
+                discard_recovery=discard,
+                existing_state=None,
+            )
+            with (
+                patch.object(_steps._generation, "_prepare_apply_project") as prepare,
+                pytest.raises(click.Abort),
+            ):
+                _steps._execute_apply_steps(ctx, True, False, False)
+            prepare.assert_not_called()
+            assert ledger_path.read_bytes() == ledger_before
+            for name, content in mounted.items():
+                assert (tmp_path / name).read_bytes() == content
+        assert "does not record which Compose namespace" in capsys.readouterr().out
+
+    def test_legacy_evidence_discard_reaches_fresh_plan_without_compose(
+        self, tmp_path: Path
+    ) -> None:
+        import quickscale_cli.commands._steps_docker as _steps_docker
+        import quickscale_cli.commands._steps_lock as _steps_lock
+
+        config = _config(docker_start=True)
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            docker_evidence={"fingerprint": "digest", "environment": {}},
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="demo", package="demo", theme="showcase_react"),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        (tmp_path / "docker-compose.yml").write_text("project: [broken\n")
+        ctx = _ctx(tmp_path, config, discard=True, existing_state=state)
+        runner = Mock()
+
+        def _unresolvable(_ctx):
+            raise _steps_docker._StartupRefusal(
+                "Cannot resolve the Compose target. Fix Docker configuration first."
+            )
+
+        with patch(
+            "quickscale_cli.commands._steps_recovery._resolve_startup_identity",
+            side_effect=_unresolvable,
+        ) as resolve:
+            _steps_lock._run_locked_apply_sequence(
+                ctx,
+                False,
+                False,
+                False,
+                False,
+                split_ref_overrides=None,
+                split_refs_from_branches=False,
+                non_interactive=True,
+                locked_runner=runner,
+            )
+
+        runner.assert_called_once()
+        resolve.assert_not_called()
+        rebound = LedgerManager(tmp_path).load()
+        assert rebound is not None
+        assert rebound.resume_checkpoint is None
+        assert rebound.docker_evidence is None
+
+    def test_settled_effect_is_admitted_without_rewriting_evidence(
+        self, tmp_path: Path
+    ) -> None:
+        import quickscale_cli.commands._steps_recovery as _steps_recovery
+
+        config = self._seed(tmp_path)
+        ledger_before, _compose_before = self._snapshot(tmp_path)
+        ledger = _steps._apply.ApplyExecutor(tmp_path).load_ledger()
+        assert ledger is not None
+
+        with ExitStack() as lock:
+            admitted = _steps_recovery._admit_pending_recovery_namespace(
+                _ctx(tmp_path, config), ledger, lock
+            )
+            assert admitted == "demo"
+
+        assert self._snapshot(tmp_path)[0] == ledger_before
 
 
 class TestRealRunnerRestarts:

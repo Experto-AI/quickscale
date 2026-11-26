@@ -1055,11 +1055,11 @@ class TestApplyChildEnvironment:
         original = {key: os.environ.get(key) for key in keys}
         environment = {key: f"value-{key}" for key in keys}
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_docker.build_backend_compose_environment",
+            "quickscale_cli.commands._steps_recovery.build_backend_compose_environment",
             lambda *args, **kwargs: dict(environment),
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+            "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
             lambda *args, **kwargs: _identity(),
         )
         preflight = _resolve_startup_identity(Mock(output_path=tmp_path))

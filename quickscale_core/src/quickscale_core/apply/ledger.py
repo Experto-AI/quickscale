@@ -309,6 +309,14 @@ class RecoveryLedger:
             verifies this evidence against the live target before it attaches
             volumes or runs migrations; legacy `{fingerprint, environment}`
             records are readable but never authorize a retry.
+        docker_namespace: Compose project of the Docker attempt this ledger
+            last recorded.  It binds the attempt to the namespace whose
+            settlement marker must clear before a retry can rewrite the
+            checkout or replace this record, even when the retry resolves a
+            different namespace from its own environment.  Absent in older
+            ledgers; those fall back to the evidence's Compose project, or to
+            the checkout's resolved identity when only the attempt marker
+            survives.
     """
 
     git_index_checkpoint: str
@@ -318,6 +326,7 @@ class RecoveryLedger:
     first_provision: bool | None = field(default=None)
     docker_startup_attempted: bool = field(default=False)
     docker_evidence: dict[str, Any] | None = field(default=None)
+    docker_namespace: str | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -337,6 +346,9 @@ class RecoveryLedger:
 
         if self.docker_evidence is not None:
             data["docker_evidence"] = self.docker_evidence
+
+        if self.docker_namespace is not None:
+            data["docker_namespace"] = self.docker_namespace
 
         if self.step_progress:
             data["step_progress"] = [
@@ -561,6 +573,22 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     if evidence is not None:
         evidence = validate_docker_evidence(evidence)
 
+    docker_namespace = raw.get("docker_namespace")
+    if docker_namespace is not None and (
+        not isinstance(docker_namespace, str) or not docker_namespace
+    ):
+        raise LedgerError("Invalid docker_namespace marker")
+    if (
+        docker_namespace is not None
+        and isinstance(evidence, dict)
+        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
+    ):
+        recorded_project = evidence.get("compose", {}).get("project")
+        if recorded_project != docker_namespace:
+            raise LedgerError(
+                "docker_namespace disagrees with the recorded Docker evidence"
+            )
+
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,
         step_progress=step_progress,
@@ -568,6 +596,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         first_provision=first_provision,
         docker_startup_attempted=startup_attempted,
         docker_evidence=evidence,
+        docker_namespace=docker_namespace,
         git_index_checkpoint=raw_gic,
     )
 

@@ -4000,7 +4000,7 @@ class TestExecuteApplySteps:
             "environment": {},
         }
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+            "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
             Mock(return_value=identity),
         )
         monkeypatch.setattr(
@@ -4036,7 +4036,7 @@ class TestExecuteApplySteps:
         )
         monkeypatch.setattr(
             "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
-            lambda self: None,
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -6892,7 +6892,7 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         )
         monkeypatch.setattr(
             "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
-            lambda self: None,
+            lambda self, *args, **kwargs: None,
         )
 
     @patch("quickscale_cli.commands._finalize._display_next_steps")
@@ -8434,7 +8434,7 @@ class TestApplyFailureSummaryParity:
         )
         monkeypatch.setattr(
             "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
-            lambda self: None,
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -9553,7 +9553,7 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
                 return_value=Mock(config_digest="a" * 64, project_name="myapp"),
             ),
             patch(
@@ -9665,7 +9665,7 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
+                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
                 return_value=Mock(
                     config_digest="a" * 64, volumes={}, project_name="myapp"
                 ),
@@ -9676,7 +9676,7 @@ class TestApplyFailureSummaryParity:
             ),
             patch(
                 "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
-                lambda self: None,
+                lambda self, *args, **kwargs: None,
             ),
             patch(
                 "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
