@@ -72,6 +72,8 @@ from quickscale_cli.commands._development_up_errors import (
     _handle_up_error as _handle_up_error,
     _handle_up_process_error as _handle_up_process_error,
     _is_inconsistent_migration_history as _is_inconsistent_migration_history,
+    _report_manage_failure,
+    _report_manage_interruption,
     _show_inconsistent_migration_history_help as _show_inconsistent_migration_history_help,
     _show_manage_recovery_hint,
 )
@@ -657,14 +659,10 @@ def manage(args: tuple) -> None:
         )
 
     except subprocess.CalledProcessError as e:
-        if e.returncode == 1:
-            click.secho(
-                "❌ Error: Container not running or command failed", fg="red", err=True
-            )
-            _show_manage_recovery_hint()
+        _report_manage_failure(e)
         sys.exit(e.returncode)
     except KeyboardInterrupt:
-        click.echo("\n⚠️  Interrupted by user")
+        _report_manage_interruption()
         sys.exit(130)
 
 

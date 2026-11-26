@@ -27,8 +27,14 @@ def _show_port_recovery_guidance(port: int | str) -> None:
     )
 
 
-def _show_manage_recovery_hint() -> None:
-    """Keep apply-owned failures from suggesting a separate Docker mutation."""
+def _show_manage_recovery_hint(*, standalone_tip: bool = True) -> None:
+    """Keep apply-owned failures from suggesting a separate Docker mutation.
+
+    ``standalone_tip`` keeps the historical startup suggestion for an ordinary
+    ``manage`` lookup failure.  Paths that can also report an apply-owned child
+    pass ``False`` so a standalone failure gains no new advice while an apply
+    child still gets the settlement guidance.
+    """
     if DOCKER_EVIDENCE_ENV_VAR in os.environ:
         click.echo(
             "Confirm Docker operations in this Compose namespace have settled "
@@ -36,8 +42,33 @@ def _show_manage_recovery_hint() -> None:
             "before making any manual change.",
             err=True,
         )
-    else:
+    elif standalone_tip:
         click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+
+
+def _report_manage_failure(error: subprocess.CalledProcessError) -> None:
+    """Report a failed ``manage`` exec without advising a manual mutation."""
+    if error.returncode == 1:
+        click.secho(
+            "❌ Error: Container not running or command failed", fg="red", err=True
+        )
+        _show_manage_recovery_hint()
+    else:
+        click.secho(
+            f"❌ Error: Command failed (exit code: {error.returncode})",
+            fg="red",
+            err=True,
+        )
+        # A non-1 exit (125, 137, ...) can leave an apply-owned Docker effect
+        # in flight; never suggest a manual change without the settlement
+        # procedure. Standalone manage gains no new advice.
+        _show_manage_recovery_hint(standalone_tip=False)
+
+
+def _report_manage_interruption() -> None:
+    """Report an interrupted apply-owned exec without implying a safe mutation."""
+    click.echo("\n⚠️  Interrupted by user")
+    _show_manage_recovery_hint(standalone_tip=False)
 
 
 def _handle_up_error(error: subprocess.CalledProcessError) -> None:

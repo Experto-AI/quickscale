@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from quickscale_cli.commands import (
     _development_identity,
@@ -27,6 +27,7 @@ from quickscale_cli.utils._compose_start_lock import (
     first_start_lock,
     record_docker_effect,
 )
+from quickscale_cli.utils.project_manager import ProjectContainerNotFoundError
 from quickscale_core.apply import APPLY_STEPS, LedgerManager
 from quickscale_core.generator import ProjectGenerator
 
@@ -129,8 +130,15 @@ def test_port_conflict_guidance_preserves_both_namespaces(capsys):
     assert not any(command in preflight for command in ("kill", "down", "fuser"))
 
 
-def test_apply_migration_child_failure_does_not_recommend_startup(monkeypatch):
-    """An unsuccessful Docker exec can leave work in flight after child exit."""
+def _invoke_manage(*, evidence: bool) -> Result:
+    """Invoke ``manage migrate`` with or without an apply-handed evidence env."""
+    env = {}
+    if evidence:
+        env[_steps_docker._docker_evidence.DOCKER_EVIDENCE_ENV_VAR] = "{}"
+    return CliRunner().invoke(development_commands.manage, ["migrate"], env=env)
+
+
+def _patch_manage_failure(monkeypatch, failure) -> None:
     monkeypatch.setattr(
         development_commands, "_validate_project_and_docker", lambda: True
     )
@@ -140,20 +148,78 @@ def test_apply_migration_child_failure_does_not_recommend_startup(monkeypatch):
     monkeypatch.setattr(
         development_commands,
         "_run_docker_exec_command",
-        Mock(
-            side_effect=subprocess.CalledProcessError(1, ["docker", "exec"]),
-        ),
+        Mock(side_effect=failure),
     )
-    result = CliRunner().invoke(
-        development_commands.manage,
-        ["migrate"],
-        env={_steps_docker._docker_evidence.DOCKER_EVIDENCE_ENV_VAR: "{}"},
+
+
+def test_apply_migration_child_failure_does_not_recommend_startup(monkeypatch):
+    """An unsuccessful Docker exec can leave work in flight after child exit."""
+    _patch_manage_failure(
+        monkeypatch, subprocess.CalledProcessError(1, ["docker", "exec"])
     )
+    result = _invoke_manage(evidence=True)
     assert result.exit_code == 1
     assert (
         "have settled" in result.stderr
         and "pending-operation procedure" in result.stderr
     )
+    assert "quickscale up" not in result.stderr
+
+
+def test_apply_migration_child_nonone_exit_keeps_settlement_guidance(monkeypatch):
+    """A non-1 Docker exec exit still prevents manual-mutation advice."""
+    _patch_manage_failure(
+        monkeypatch, subprocess.CalledProcessError(125, ["docker", "exec"])
+    )
+    result = _invoke_manage(evidence=True)
+    assert result.exit_code == 125
+    assert "Command failed (exit code: 125)" in result.stderr
+    assert (
+        "have settled" in result.stderr
+        and "pending-operation procedure" in result.stderr
+    )
+    assert "quickscale up" not in result.stderr
+
+
+def test_apply_migration_child_interruption_keeps_settlement_guidance(monkeypatch):
+    """An interrupted apply-owned exec can leave its Docker effect in flight."""
+    _patch_manage_failure(monkeypatch, KeyboardInterrupt())
+    result = _invoke_manage(evidence=True)
+    assert result.exit_code == 130
+    assert (
+        "have settled" in result.stderr
+        and "pending-operation procedure" in result.stderr
+    )
+    assert "quickscale up" not in result.stderr
+
+
+def test_apply_migration_child_lookup_failure_keeps_settlement_guidance(monkeypatch):
+    """The backend lookup path carries the same apply-owned guidance."""
+    monkeypatch.setattr(
+        development_commands, "_validate_project_and_docker", lambda: True
+    )
+    monkeypatch.setattr(
+        development_commands,
+        "_manage_backend_container",
+        Mock(side_effect=ProjectContainerNotFoundError("backend container not found")),
+    )
+    result = _invoke_manage(evidence=True)
+    assert result.exit_code == 1
+    assert (
+        "have settled" in result.stderr
+        and "pending-operation procedure" in result.stderr
+    )
+    assert "quickscale up" not in result.stderr
+
+
+def test_standalone_manage_nonone_exit_keeps_plain_failure(monkeypatch):
+    """A standalone non-1 failure gains no startup or mutation advice."""
+    _patch_manage_failure(
+        monkeypatch, subprocess.CalledProcessError(125, ["docker", "exec"])
+    )
+    result = _invoke_manage(evidence=False)
+    assert result.exit_code == 125
+    assert "Command failed (exit code: 125)" in result.stderr
     assert "quickscale up" not in result.stderr
 
 
