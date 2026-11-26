@@ -290,9 +290,9 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA561 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | SA566 | in progress in `quickscale-wt-track2` (50 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | SA566 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (11 commits ahead) | yes: resume SA500 from 99edbfd51 in `quickscale-wt-track4` | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -990,28 +990,30 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
   directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Checkpoint `3abeb130e` on `wt-track4`, not merged, green: lint, typecheck and 175
+  **Progress** Checkpoint `99edbfd51` on `wt-track4`, not merged, green: lint, typecheck and 212
   focused iterate tests (1 skipped) plus the case-insensitive-volume control skipped on this Linux
   host. The candidate implements the journal-first promotion, token-owned stage/run/scratch
-  identities, previous-recipient retention, no-replace publication, rollback and recovery, report
-  admission and publication, a blocking promotion lock, structured invalid-root reporting and the
-  guidance split. The checkpoint note records the review history; five closure criteria remain
-  ungraded after the post-round-4 corrections.
-  **Closure criteria** Confirm the five pending rows and pass the task-tier gate: (1) a donor link
-  chain through any intermediate directory link is refused before mutation, with initial and
-  interrupted-retry controls; (2) a scratch marker-write interruption is a legitimate creation
-  state while a foreign replacement preserves its bytes and the journal; (3) task-owned
-  files/functions stay below the quality thresholds; (4) the post-publication empty-outer retry
-  states preserve the original cleanup and refuse a replacement with retained bytes and journal;
-  (5) the stage-creation-to-identity window recovers without accepting an unexpected empty
-  replacement. Then independently review `35b55a3d5..HEAD` as one delta and run `make test-unit --
+  identities recorded before their markers and content, a creation root renamed into place with
+  its identity, previous-recipient retention, no-replace publication, rollback and recovery,
+  report admission and publication, a blocking promotion lock, structured invalid-root reporting
+  and the guidance split.
+  **Closure criteria** Finish these before the task-tier gate: (1) record the staging creation
+  root's identity before its run and enforce it at both creation spellings and the final stage
+  until the stage identity is recorded; accept only writer-producible pre-identity states and
+  refuse a replacement with any content, including an empty `run`; (2) record the scratch identity
+  and marker before content, keep the marker-last proof across an interrupted scratch deletion,
+  and pin that deletion interruption; (3) apply the recorded run identity to the temporary
+  `.run-<token>` spelling before cleanup; (4) make invalid UTF-8 or a non-regular journal a
+  structured blocked report (exit 1), suppress report publication when the journal is unverifiable
+  at any reserved spelling, and keep the recipient pre-lock type check to one probe; (5) confirm
+  the donor, scratch, quality, post-publication and creation-window rows against the final
+  candidate. Then independently review `35b55a3d5..HEAD` as one delta and run `make test-unit --
   --cli` and `make check QUIET=1` before merge.
-  **Slices** (a) Blocked in review: the checkpoint is committed on `wt-track4` but unmerged; the
-  five closure criteria above are the next work. (b) After (a) merges, verify the
-  case-insensitive reserved-name rejection on a verified case-insensitive volume; then close
-  SA500, resolve `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm
-  the delivery.
-  **Resume** Read `git log -1 3abeb130e` first. The next delivery reviews `35b55a3d5..HEAD` as one
+  **Slices** (a) Blocked in review: the corrections are checkpointed on `wt-track4` but unmerged;
+  the rows above are the next work. (b) After (a) merges, verify the case-insensitive
+  reserved-name rejection on a verified case-insensitive volume; then close SA500, resolve
+  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm the delivery.
+  **Resume** Read `git log -1 99edbfd51` first. The next delivery reviews `35b55a3d5..HEAD` as one
   delta, checkpoint included; the `v90` merges after 35b55a3d5 are base work.
 
 #### Post-release audit work
