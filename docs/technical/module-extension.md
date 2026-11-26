@@ -545,8 +545,7 @@ Suggested supporting material for those answers (not separately checked):
 
 > **Conventions.** Names, file set, URLs, templates, APIs, checks, and tests follow
 > [module_conventions.md](module_conventions.md#module-conventions), enforced by its conformance
-> test. SA215 renamed the app label from `quickscale_modules_<name>` to `quickscale_<name>`
-> (templates and static files already used it); the Python package path stays
+> test. The app label is `quickscale_<name>` and the Python package path stays
 > `quickscale_modules_<name>`.
 
 Mechanics for creating a new `quickscale_modules/<name>` package. The *rules* this
@@ -816,24 +815,24 @@ needs a new project route name records it here as a host contract.
 > `module_config.py` are absent from the settled product bytes and remain a pattern not to copy.
 > The former CLI wiring deviation is retired: the desired-configuration-only boundary is
 > implemented and accepted through phase E at E0 tip
-> `bd2c291ba2d40494970464741ac51bfd45445a19`. **`SA167d`** completion-grade Phase C is a
+> `bd2c291ba2d40494970464741ac51bfd45445a19`. A completion-grade Phase C is a
 > conditional post-integration candidate; exact-tip integration remains pending. Current acceptance
 > and dependencies live in the [roadmap](roadmap.md#scheduling-table). This is a closeout candidate,
 > not an exact-tip integration claim.
 
-The companion declaration-gate work was completed under **`SA167c`** at merge #21. Phases A-E were
+The companion declaration-gate work was completed at merge #21. Phases A-E were
 accepted on retained product object `91fd3bb6e6b638735361b511c1515cddccce5d15`; the sole
-authorized Phase-F verdict under `EV-7` exited 0 on frozen base
+authorized Phase-F verdict exited 0 on frozen base
 `21a33fbf22b033cab07ba63b592e21b999667fb2`, with all twelve CI stages, both E2E lanes, and
 exact-scope cleanup green. Closure evidence is archived in [CHANGELOG.md](../../CHANGELOG.md),
-and merge position #21 is retired. SA166's subsequent testimony gate is also complete, merge
-position #24 is retired, and SA164's fail-loud migration-guardrail repair is complete with merge
+and merge position #21 is retired. The subsequent testimony gate is also complete, merge
+position #24 is retired, and the fail-loud migration-guardrail repair is complete with merge
 position #25 retired. The [roadmap](roadmap.md#scheduling-table) owns subsequent work and scheduling.
 This does not alter the module-extension contract or authorize edits to the settled manifest implementation.
 
-SA170's final ordered serial and concurrent campaigns passed against retained product object
-`dcfb136f5980195afd69c2c168afc81e02e118c7` plus the reviewed local corrections. SA170 and TA70 are
-closed; their final and retained-partial evidence is archived in [CHANGELOG.md](../../CHANGELOG.md).
+The final ordered serial and concurrent campaigns passed against retained product object
+`dcfb136f5980195afd69c2c168afc81e02e118c7` plus the reviewed local corrections, and that work is
+closed; its final and retained-partial evidence is archived in [CHANGELOG.md](../../CHANGELOG.md).
 
 **5. Template Integration (showcase_react theme):**
 - [ ] A module page is its own server-rendered Django template extending `base.html` through one flat module base; its view calls the module's services and its URL include is manifest-declared. The theme carries no per-module page or client seam; the retired React SPA's `quickscaleSeam.*` files are gone.

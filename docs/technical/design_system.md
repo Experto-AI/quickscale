@@ -12,7 +12,7 @@ planning doc; this file holds only rules someone can violate.
 adds or edits, from the release that ships `quickscale_ui` (planning step 4); until then they bind
 new templates only where the kit already provides the component. The rules about behavior
 libraries, island runtime, and module stylesheets bind from 2026-11-07. Which pages are templates and where React runs is decided in
-§[Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241). Existing
+§[Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions). Existing
 templates, module stylesheets, and SPA pages that break these rules are known gaps: audits report
 them as findings, and the migration release removes them.
 
@@ -118,10 +118,10 @@ library `qs_ui` and tags `qs_<component>`, per
 - ✅ A module declares each island in its manifest's `islands:` field (a `qs-<module>-`
   custom-element tag plus its module-relative entry file) and renders it through
   `{% qs_island tag=... props=... %}`; `quickscale check` refuses a duplicate tag across
-  installed modules and an entry file that does not resolve inside its module (SA391).
+  installed modules and an entry file that does not resolve inside its module.
 - ✅ The generator writes the managed `frontend/src/quickscaleIslands.ts` registry and one Vite
   shim per declared island; a page loads only its own island entry through `django-vite`, so a
-  page without an island requests no island bundle (SA391).
+  page without an island requests no island bundle.
 - ✅ A widget beyond what Alpine.js covers ships as an island: a custom element, rendering in
   light DOM, with React inside.
 - ✅ Island components are the **QuickScale UI React components** ("kit React components"):
@@ -160,7 +160,7 @@ library `qs_ui` and tags `qs_<component>`, per
 - ✅ The SEO head partial is the `{% qs_head %}` tag; the shell applies the classification policy
   through `{% qs_page_metadata %}` before that branch. `qs_head` emits the dark-mode bootstrap on
   SEO pages, and `{% qs_shell_head %}` emits the same fixed bootstrap on pages without an SEO
-  head (round 12, SA392; SA415).
+  head (round 12).
 - ❌ SEO meta tags, `hreflang`, or JSON-LD emitted anywhere but `{% qs_head %}`; the shell-owned
   `csrf-token` meta and the policy hook's `robots` classification tag are runtime wiring, not
   per-page SEO metadata.
