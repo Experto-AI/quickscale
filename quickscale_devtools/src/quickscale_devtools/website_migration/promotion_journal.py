@@ -41,6 +41,8 @@ class PromotionJournal:
     staged_identity: tuple[int, int] | None
     token: str
     phase: str
+    run_identity: tuple[int, int] | None = None
+    stage_identity: tuple[int, int] | None = None
     discard_identity: tuple[int, int] | None = None
 
 
@@ -77,6 +79,8 @@ def _write_promotion_journal(
     staged_identity: tuple[int, int] | None,
     token: str,
     phase: str = "prepared",
+    run_identity: tuple[int, int] | None = None,
+    stage_identity: tuple[int, int] | None = None,
     discard_identity: tuple[int, int] | None = None,
 ) -> None:
     """Write and sync the promotion journal before the first filesystem change."""
@@ -92,6 +96,10 @@ def _write_promotion_journal(
         "recipient_was_empty": recipient_was_empty,
         "staged_identity": (
             list(staged_identity) if staged_identity is not None else None
+        ),
+        "run_identity": (list(run_identity) if run_identity is not None else None),
+        "stage_identity": (
+            list(stage_identity) if stage_identity is not None else None
         ),
         "discard_identity": (
             list(discard_identity) if discard_identity is not None else None
@@ -231,6 +239,18 @@ def _read_promotion_journal(
             f"Refusing a malformed promotion journal at {journal_path}: "
             "staged_identity is required after initialization."
         )
+    run_identity = _journal_identity(
+        payload.get("run_identity"),
+        allow_none=True,
+        label="run_identity",
+        journal_path=journal_path,
+    )
+    stage_identity = _journal_identity(
+        payload.get("stage_identity"),
+        allow_none=True,
+        label="stage_identity",
+        journal_path=journal_path,
+    )
     token = payload.get("token")
     if not isinstance(token, str) or not token:
         raise ValueError(
@@ -264,5 +284,7 @@ def _read_promotion_journal(
         staged_identity=staged_identity,
         token=token,
         phase=phase,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
         discard_identity=discard_identity,
     )

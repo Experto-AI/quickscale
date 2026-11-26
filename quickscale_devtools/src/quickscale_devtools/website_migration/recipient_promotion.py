@@ -52,6 +52,7 @@ from .promotion_staging import _quarantine_path, _validate_staged_project
 from .promotion_validation import (
     _validate_discarding_state,
     _validate_initializing_state,
+    _validate_stage_cleanup_boundary,
     _validate_stage_initialization,
 )
 
@@ -69,10 +70,6 @@ import fcntl
 import os
 from pathlib import Path
 from typing import Literal
-
-
-class PromotionContentionError(ValueError):
-    """Another promotion already holds the recipient admission lock."""
 
 
 PromotionKind = Literal[
@@ -118,11 +115,13 @@ def _iterate_promotion_lock(recipient: Path) -> Path:
 
 @contextmanager
 def _promotion_lock(recipient: Path) -> Iterator[int]:
-    """Serialize promotion work for one recipient, refusing overlap.
+    """Serialize promotion work for one recipient, waiting for an active run.
 
     The descriptor is yielded so the staged apply child can inherit it: if this
     process is terminated while the child still runs, the child keeps the lock
-    until it exits and a same-recipient retry cannot touch the stage.
+    until it exits and a same-recipient retry waits for it instead of touching
+    the stage. The retry re-reads the journal and recipient state after it
+    acquires the lock, so it never acts on state observed before the wait.
     """
     lock_path = _iterate_promotion_lock(recipient)
     try:
@@ -136,13 +135,7 @@ def _promotion_lock(recipient: Path) -> Iterator[int]:
             f"Could not open the promotion lock at {lock_path}: {exc}"
         ) from exc
     try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise PromotionContentionError(
-                "Refusing to regenerate the RECIPIENT while another promotion is "
-                f"active: {lock_path}"
-            ) from exc
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield descriptor
     finally:
         os.close(descriptor)
@@ -542,8 +535,10 @@ def _finish_promotion(
     previous_identity: tuple[int, int] | None,
     staged_identity: tuple[int, int],
     token: str,
+    run_identity: tuple[int, int] | None,
+    stage_identity: tuple[int, int] | None,
 ) -> None:
-    """Remove the staging, the recipient .venv and the retained copy."""
+    """Remove the staging directory and the retained previous recipient."""
     if _stable_identity(recipient) != staged_identity:
         raise ValueError(
             "Refusing to clean up after publication: "
@@ -558,6 +553,14 @@ def _finish_promotion(
             f"for this promotion; the retained previous recipient and the "
             f"promotion journal at {journal_path} are preserved."
         )
+    _validate_stage_cleanup_boundary(
+        stage_dir,
+        token,
+        journal_path,
+        allow_staged_entries=False,
+        expected_run_identity=run_identity,
+        expected_stage_identity=stage_identity,
+    )
     marker_state = _owner_marker_matches(stage_dir, _STAGE_MARKER, token)
     if marker_state is False:
         raise ValueError(
@@ -587,12 +590,6 @@ def _finish_promotion(
             f"The retained previous recipient and the promotion journal at "
             f"{journal_path} are preserved."
         ) from exc
-    _remove_recipient_entry(
-        recipient,
-        staged_identity,
-        ".venv",
-        directory=True,
-    )
     if retained_dir.exists() or retained_dir.is_symlink():
         if (
             previous_identity is None
@@ -618,12 +615,6 @@ def _finish_promotion(
         recipient,
         staged_identity,
         _PUBLISHED_MARKER,
-        directory=False,
-    )
-    _remove_recipient_entry(
-        recipient,
-        staged_identity,
-        _STAGE_MARKER,
         directory=False,
     )
     try:
@@ -764,6 +755,14 @@ def _promote_iterate_recipient(
             token=token,
             exc=exc,
         )
+    _validate_stage_cleanup_boundary(
+        stage_dir,
+        token,
+        journal_path,
+        allow_staged_entries=False,
+        expected_run_identity=journal.run_identity,
+        expected_stage_identity=journal.stage_identity,
+    )
     _write_promotion_journal(
         journal_path,
         recipient=recipient,
@@ -772,6 +771,8 @@ def _promote_iterate_recipient(
         recipient_identity=previous_identity,
         recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
+        run_identity=journal.run_identity,
+        stage_identity=journal.stage_identity,
         token=token,
         phase="published",
     )
@@ -783,4 +784,6 @@ def _promote_iterate_recipient(
         previous_identity=previous_identity,
         staged_identity=staged_identity,
         token=token,
+        run_identity=journal.run_identity,
+        stage_identity=journal.stage_identity,
     )

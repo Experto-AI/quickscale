@@ -21,7 +21,6 @@ from .model import (
     _append_check,
     _append_completed_step,
     _append_skipped_step,
-    _make_report,
     _record_changed_file,
     _remove_path,
 )
@@ -47,10 +46,7 @@ from .settings_facade import (
     _write_rewritten_settings,
 )
 from .promotion_paths import _validate_report_path
-from .recipient_promotion import (
-    PromotionContentionError,
-    _promotion_lock,
-)
+from .recipient_promotion import _promotion_lock
 from .regeneration import (
     _execute_regenerate_recipient,
     _plan_website_migration_iterate,
@@ -718,16 +714,31 @@ def _run_website_migration_locked(
 
 
 def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
-    """Run the requested website migration workflow."""
-    _validate_report_path(inputs)
+    """Run the requested website migration workflow.
+
+    The report destination is admitted before any mutation and recorded on the
+    report, so the CLI publishes to the same external destination the run
+    admitted instead of re-resolving a path that may have moved.
+    """
+    admitted_report_path = _validate_report_path(inputs)
+    if not inputs.recipient.parent.is_dir():
+        # The admission lock lives beside the recipient. A missing or invalid
+        # parent is a preflight blocker, so render it through the structured
+        # report instead of failing while opening the lock.
+        report = _run_website_migration_without_lock(inputs)
+    else:
+        report = _run_website_migration_admitted(inputs)
+    report.admitted_report_path = (
+        None if admitted_report_path is None else str(admitted_report_path)
+    )
+    return report
+
+
+def _run_website_migration_admitted(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport:
+    """Run the workflow after the report destination has been admitted."""
     if inputs.dry_run:
         return _run_website_migration_without_lock(inputs)
-    try:
-        with _promotion_lock(inputs.recipient) as lock_fd:
-            return _run_website_migration_locked(inputs, lock_fd=lock_fd)
-    except PromotionContentionError as exc:
-        report = _make_report(inputs, phase="admission-refused")
-        detail = f"Promotion admission refused: {exc}"
-        _append_blocker(report, detail)
-        report.pending_manual_actions = _build_pending_manual_actions(report)
-        return report
+    with _promotion_lock(inputs.recipient) as lock_fd:
+        return _run_website_migration_locked(inputs, lock_fd=lock_fd)

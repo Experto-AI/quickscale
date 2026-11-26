@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import errno
 import json
 import os
+import tempfile
 from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 from pathlib import Path
@@ -198,17 +198,66 @@ def write_report_file(
     *,
     reserved_paths: Iterable[Path] = (),
     reserved_directories: Iterable[Path] = (),
+    expected_destination: Path | None = None,
 ) -> Path:
     """Write a JSON report to disk, refusing a reserved promotion path.
 
     A destination at or beneath a reserved journal, marker or lock file, or
     inside a reserved promotion directory (including an absent recipient), is
-    refused before any parent directory is created. The comparison uses the
-    filesystem identity when both paths exist, so a hard link or a late alias
-    cannot truncate a promotion journal or lock.
+    refused before any parent directory is created. ``expected_destination``
+    binds publication to the destination admitted before any mutation: if an
+    intermediate path now resolves somewhere else, the write is refused rather
+    than delivered to a different place. The comparison uses the filesystem
+    identity when both paths exist, so a hard link or a late alias cannot
+    truncate a promotion journal or lock.
     """
     reserved = tuple(reserved_paths)
     resolved_path = _resolve_report_destination(report_path)
+    _reject_report_destination_guards(
+        report_path,
+        resolved_path,
+        reserved,
+        reserved_directories,
+        expected_destination,
+    )
+    resolved_path.parent.mkdir(parents=True, exist_ok=True)
+    report.written_report_path = str(resolved_path)
+    payload = (render_report_json(report) + "\n").encode("utf-8")
+    _publish_report_atomically(resolved_path, payload, reserved)
+    return resolved_path
+
+
+def _reserved_report_identities(
+    reserved: tuple[Path, ...],
+) -> dict[tuple[int, int], Path]:
+    """Map the existing reserved paths to their filesystem identities."""
+    identities: dict[tuple[int, int], Path] = {}
+    for candidate in reserved:
+        try:
+            info = os.stat(candidate)
+        except FileNotFoundError, NotADirectoryError:
+            continue
+        except OSError as exc:
+            raise ValueError(
+                f"Could not verify the report path against {candidate}: {exc}"
+            ) from exc
+        identities[(info.st_dev, info.st_ino)] = candidate
+    return identities
+
+
+def _reject_report_destination_guards(
+    report_path: Path,
+    resolved_path: Path,
+    reserved: tuple[Path, ...],
+    reserved_directories: Iterable[Path],
+    expected_destination: Path | None,
+) -> None:
+    """Refuse a changed, reserved or unusable report destination before writing."""
+    if expected_destination is not None and resolved_path != expected_destination:
+        raise ValueError(
+            "Refusing to publish the report to a destination that changed after "
+            f"admission: admitted {expected_destination}, now {resolved_path}"
+        )
     reserved_match = _reserved_report_path(report_path, reserved)
     if reserved_match is not None:
         raise ValueError(
@@ -225,69 +274,88 @@ def write_report_file(
                 f"Refusing to write a report into the reserved directory "
                 f"{directory_path}"
             )
-    reserved_identities: dict[tuple[int, int], Path] = {}
+    reserved_identities = _reserved_report_identities(reserved)
+    if not resolved_path.exists():
+        return
+    try:
+        report_info = os.stat(resolved_path)
+    except OSError as exc:
+        raise ValueError(
+            f"Could not verify the report path {resolved_path}: {exc}"
+        ) from exc
+    occupied = reserved_identities.get((report_info.st_dev, report_info.st_ino))
+    if occupied is not None:
+        raise ValueError(
+            f"Refusing to write a report over the reserved path {occupied}"
+        )
+
+
+def _reject_late_reserved_aliases(
+    temporary_identity: tuple[int, int],
+    resolved_path: Path,
+    reserved: tuple[Path, ...],
+) -> None:
+    """Refuse a temporary or destination that became a reserved alias."""
     for candidate in reserved:
         try:
-            info = os.stat(candidate)
+            current = os.stat(candidate)
         except FileNotFoundError, NotADirectoryError:
             continue
         except OSError as exc:
             raise ValueError(
                 f"Could not verify the report path against {candidate}: {exc}"
             ) from exc
-        reserved_identities[(info.st_dev, info.st_ino)] = candidate
-    if resolved_path.exists():
-        try:
-            report_info = os.stat(resolved_path)
-        except OSError as exc:
+        if (current.st_dev, current.st_ino) == temporary_identity:
             raise ValueError(
-                f"Could not verify the report path {resolved_path}: {exc}"
-            ) from exc
-        occupied = reserved_identities.get((report_info.st_dev, report_info.st_ino))
-        if occupied is not None:
-            raise ValueError(
-                f"Refusing to write a report over the reserved path {occupied}"
+                f"Refusing to write a report over the reserved path {candidate}"
             )
-    resolved_path.parent.mkdir(parents=True, exist_ok=True)
-    report.written_report_path = str(resolved_path)
-    payload = (render_report_json(report) + "\n").encode("utf-8")
-    try:
-        descriptor = os.open(
-            resolved_path,
-            os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
-            0o644,
-        )
-    except OSError as exc:
-        raise ValueError(
-            f"Could not open the report path {resolved_path}: {exc}"
-        ) from exc
-    try:
-        info = os.fstat(descriptor)
-        occupied = reserved_identities.get((info.st_dev, info.st_ino))
-        if occupied is not None:
-            raise ValueError(
-                f"Refusing to write a report over the reserved path {occupied}"
-            )
-        for candidate in reserved:
-            try:
-                current = os.stat(candidate)
-            except FileNotFoundError, NotADirectoryError:
-                continue
-            except OSError as exc:
-                raise ValueError(
-                    f"Could not verify the report path against {candidate}: {exc}"
-                ) from exc
-            if (current.st_dev, current.st_ino) == (info.st_dev, info.st_ino):
+        if resolved_path.exists():
+            destination_info = resolved_path.stat()
+            if (current.st_dev, current.st_ino) == (
+                destination_info.st_dev,
+                destination_info.st_ino,
+            ):
                 raise ValueError(
                     f"Refusing to write a report over the reserved path {candidate}"
                 )
-        os.ftruncate(descriptor, 0)
-        offset = 0
-        while offset < len(payload):
-            written = os.write(descriptor, payload[offset:])
-            if written <= 0:
-                raise OSError(errno.EIO, "report write made no progress")
-            offset += written
+    if resolved_path.exists() and resolved_path.stat().st_nlink > 1:
+        raise ValueError(
+            "Refusing to write a report over a hard-linked destination: "
+            f"{resolved_path}"
+        )
+
+
+def _publish_report_atomically(
+    resolved_path: Path, payload: bytes, reserved: tuple[Path, ...]
+) -> None:
+    """Write a complete temporary report, then replace the destination once."""
+    temporary_path: Path | None = None
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".qs-report-",
+            suffix=".tmp",
+            dir=resolved_path.parent,
+        )
+        temporary_path = Path(temporary_name)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary_info = temporary_path.stat()
+        _reject_late_reserved_aliases(
+            (temporary_info.st_dev, temporary_info.st_ino),
+            resolved_path,
+            reserved,
+        )
+        os.replace(temporary_path, resolved_path)
+        temporary_path = None
+    except OSError as exc:
+        raise ValueError(
+            f"Could not write the report path {resolved_path}: {exc}"
+        ) from exc
     finally:
-        os.close(descriptor)
-    return resolved_path
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass

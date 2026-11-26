@@ -422,7 +422,23 @@ def _build_pending_manual_actions(
                 ),
             )
         )
-        if report.changed_files:
+        if report.mode == "iterate" and report.phase == "iterate-regeneration-failed":
+            actions.append(
+                PendingManualAction(
+                    action="rerun-to-recover-promotion",
+                    detail=(
+                        "Rerun the same iterate command. A pending promotion journal restores the "
+                        "previous recipient before the commit point or finishes the recorded "
+                        "cleanup after it before regeneration begins."
+                    ),
+                    paths=["."],
+                    rule=(
+                        "Journal recovery owns the staging, run, retained and journal paths; do "
+                        "not delete or edit them before rerunning."
+                    ),
+                )
+            )
+        elif report.changed_files:
             actions.append(
                 PendingManualAction(
                     action="resume-from-report",

@@ -46,12 +46,15 @@ from .model import (
     _append_skipped_step,
     _make_report,
     _record_changed_file,
+    _remove_path,
     _shell_cwd,
 )
 from .preflight import _validate_project_root
+from .promotion_paths import _validate_iterate_distinct_paths
 from .promotion_filesystem import (
     _PUBLISHED_MARKER,
     _STAGE_MARKER,
+    _remove_recipient_entry,
     _rename_path,
     _write_owner_marker,
 )
@@ -79,6 +82,7 @@ from quickscale_core.schema.config_schema import (
     validate_config,
 )
 from collections.abc import Iterable
+from contextvars import ContextVar
 import os
 import secrets
 import subprocess
@@ -86,6 +90,9 @@ import tempfile
 from typing import Literal
 
 
+_APPLY_SCRATCH_ROOT: ContextVar[Path | None] = ContextVar(
+    "quickscale_apply_scratch_root", default=None
+)
 _CONFIG_TEMP_PREFIX = ".quickscale.yml."
 _CONFIG_TEMP_SUFFIX = ".tmp"
 
@@ -107,6 +114,20 @@ def _build_iterate_recipient_config(donor_config: QuickScaleConfig) -> QuickScal
         modules=donor_config.modules,
         docker=DockerConfig(start=False, build=False, create_superuser=False),
     )
+
+
+def _stage_holds_quick_scale_project(stage_dir: Path) -> bool:
+    """Return whether an existing stage directory holds a project of ours.
+
+    Retained as a compatibility facade export; the journal-backed staging
+    layout now owns this decision through its recorded identities.
+    """
+    if not stage_dir.is_dir():
+        return True
+    for child in stage_dir.iterdir():
+        if child.is_dir() and (child / "quickscale.yml").is_file():
+            return True
+    return False
 
 
 def _validate_iterate_recipient_root(
@@ -188,84 +209,16 @@ def _validate_iterate_recipient_root(
     return True
 
 
-def _validate_iterate_distinct_paths(
-    report: WebsiteMigrationReport,
-    donor: Path,
-    recipient: Path,
-    *,
-    include_retained: bool = True,
-) -> bool:
-    """Validate that donor, recipient, stage, and retained paths are separate.
-
-    The staging directory is removed recursively and the retained prior
-    recipient is restored or removed during recovery, so the read-only donor
-    must not live inside either (and neither may live inside the donor).
-    ``include_retained`` is false for an in-place baseline run, which neither
-    stages nor retains a recipient.
-    """
-    resolved_donor = donor.resolve()
-    resolved_recipient = recipient.resolve()
-    resolved_stage = _iterate_stage_dir(recipient).resolve()
-    resolved_retained = _iterate_retained_dir(recipient).resolve()
-
-    retained_pairs: tuple[tuple[Path, Path, str, str], ...] = ()
-    if include_retained:
-        retained_pairs = (
-            (
-                resolved_donor,
-                resolved_retained,
-                "DONOR",
-                "retained prior-recipient directory",
-            ),
-            (
-                resolved_recipient,
-                resolved_retained,
-                "RECIPIENT",
-                "retained prior-recipient directory",
-            ),
-            (
-                resolved_stage,
-                resolved_retained,
-                "staging directory",
-                "retained prior-recipient directory",
-            ),
-        )
-    pairs = (
-        (resolved_donor, resolved_recipient, "DONOR", "RECIPIENT"),
-        (resolved_donor, resolved_stage, "DONOR", "staging directory"),
-        (resolved_recipient, resolved_stage, "RECIPIENT", "staging directory"),
-        *retained_pairs,
-    )
-    for left, right, left_label, right_label in pairs:
-        if left == right or left.is_relative_to(right) or right.is_relative_to(left):
-            detail = (
-                f"{left_label} and {right_label} must resolve to different, "
-                f"non-overlapping directories: {left_label}={left}, "
-                f"{right_label}={right}."
-            )
-            _append_check(report, name="distinct-paths", status="failed", detail=detail)
-            _append_blocker(report, detail)
-            return False
-
-    detail = (
-        "DONOR, RECIPIENT, and the staging directory resolve to distinct, "
-        f"non-overlapping directories: donor={resolved_donor}, "
-        f"recipient={resolved_recipient}, stage={resolved_stage}."
-    )
-    if include_retained:
-        detail = (
-            "DONOR, RECIPIENT, the staging directory, and the retained "
-            "prior-recipient directory resolve to distinct, non-overlapping "
-            f"directories: donor={resolved_donor}, recipient={resolved_recipient}, "
-            f"stage={resolved_stage}, retained={resolved_retained}."
-        )
-    _append_check(report, name="distinct-paths", status="passed", detail=detail)
-    return True
-
-
-def _create_stage_run_dir(stage_dir: Path, run_dir: Path, token: str) -> None:
-    """Create the token-marked run directory the staged apply writes inside."""
+def _create_stage_run_dir(
+    stage_dir: Path, run_dir: Path, token: str
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Create the token-marked run directory and return both owned identities."""
     stage_dir.mkdir(parents=True, exist_ok=True)
+    stage_identity = _stable_identity(stage_dir)
+    if stage_identity is None:
+        raise ValueError(
+            f"Refusing a staging directory without an identity: {stage_dir}"
+        )
     temporary_run = stage_dir / f".run-{token}"
     try:
         temporary_run.mkdir()
@@ -275,6 +228,12 @@ def _create_stage_run_dir(stage_dir: Path, run_dir: Path, token: str) -> None:
         ) from exc
     _write_owner_marker(temporary_run, _STAGE_MARKER, token)
     _rename_path(temporary_run, run_dir)
+    identity = _stable_identity(run_dir)
+    if identity is None:
+        raise ValueError(
+            f"Refusing a staged run directory without an identity: {run_dir}"
+        )
+    return identity, stage_identity
 
 
 def _write_iterate_recipient_config(
@@ -319,6 +278,10 @@ def _run_iterate_apply(project_dir: Path, *, lock_fd: int | None = None) -> None
     parent-only termination cannot release the recipient while the child still
     mutates the stage.
     """
+    child_environment = os.environ.copy()
+    scratch_root = _APPLY_SCRATCH_ROOT.get()
+    if scratch_root is not None:
+        child_environment["_QS_APPLY_SCRATCH_ROOT"] = str(scratch_root)
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             list(REGENERATION_APPLY_ARGV),
@@ -329,6 +292,7 @@ def _run_iterate_apply(project_dir: Path, *, lock_fd: int | None = None) -> None
             check=False,
             timeout=REGENERATION_APPLY_TIMEOUT_SECONDS,
             pass_fds=(lock_fd,) if lock_fd is not None else (),
+            env=child_environment,
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError(
@@ -528,7 +492,7 @@ def _execute_regenerate_recipient(
         token=token,
         phase="initializing",
     )
-    _create_stage_run_dir(stage_dir, run_dir, token)
+    run_identity, stage_identity = _create_stage_run_dir(stage_dir, run_dir, token)
     project_dir.mkdir(parents=True, exist_ok=True)
     staged_identity = _stable_identity(project_dir)
     if staged_identity is None:
@@ -543,6 +507,8 @@ def _execute_regenerate_recipient(
         recipient_identity=previous_identity,
         recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
         token=token,
         phase="initializing",
     )
@@ -555,6 +521,8 @@ def _execute_regenerate_recipient(
         recipient_identity=previous_identity,
         recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
         token=token,
         phase="applying",
     )
@@ -566,7 +534,24 @@ def _execute_regenerate_recipient(
         ),
     )
 
-    _run_iterate_apply(project_dir, lock_fd=lock_fd)
+    scratch_root = run_dir / f".scratch-{token}"
+    try:
+        scratch_root.mkdir()
+    except OSError as exc:
+        raise ValueError(
+            f"Could not create the staged apply scratch root {scratch_root}: {exc}"
+        ) from exc
+    _write_owner_marker(scratch_root, _STAGE_MARKER, token)
+    scratch_token = _APPLY_SCRATCH_ROOT.set(scratch_root)
+    try:
+        _run_iterate_apply(project_dir, lock_fd=lock_fd)
+    finally:
+        _APPLY_SCRATCH_ROOT.reset(scratch_token)
+    _remove_path(scratch_root)
+    # Remove the local environment while the staged project is still proven by
+    # its journal identity, so publication never carries a cleanup entry whose
+    # ownership a later retry would have to infer.
+    _remove_recipient_entry(project_dir, staged_identity, ".venv", directory=True)
     _write_owner_marker(project_dir, _PUBLISHED_MARKER, token)
     _write_promotion_journal(
         journal_path,
@@ -576,6 +561,8 @@ def _execute_regenerate_recipient(
         recipient_identity=previous_identity,
         recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
         token=token,
         phase="prepared",
     )

@@ -40,6 +40,7 @@ from .promotion_staging import (
 from .promotion_validation import (
     _validate_discarding_state,
     _validate_initializing_state,
+    _validate_stage_cleanup_boundary,
     _validate_stage_initialization,
 )
 from .recipient_promotion import (
@@ -146,6 +147,25 @@ def _recover_stage_initialization(
     _validate_initializing_state(journal, journal_path)
     _validate_stage_initialization(journal, journal_path)
     run_dir = journal.stage_project.parent
+    if journal.run_identity is None and (run_dir.exists() or run_dir.is_symlink()):
+        identity = _stable_identity(run_dir)
+        if identity is None:
+            raise ValueError(
+                "Refusing to discard the journaled staged run directory: "
+                f"{run_dir} has no usable identity."
+            )
+        _write_promotion_journal(
+            journal_path,
+            recipient=journal.recipient,
+            project_dir=journal.stage_project,
+            retained_dir=journal.retained,
+            recipient_identity=journal.recipient_identity,
+            recipient_was_empty=journal.recipient_was_empty,
+            staged_identity=journal.staged_identity,
+            run_identity=identity,
+            token=journal.token,
+            phase=journal.phase,
+        )
     outer_stage_dir = run_dir.parent
     temporary_run = outer_stage_dir / f".run-{journal.token}"
     if temporary_run.exists() or temporary_run.is_symlink():
@@ -202,6 +222,14 @@ def _recover_interrupted_promotion(
         return
     if journal.phase == "discarding":
         _validate_discarding_state(journal, journal_path)
+        _validate_stage_cleanup_boundary(
+            journal.stage_project.parent,
+            journal.token,
+            journal_path,
+            allow_staged_entries=True,
+            expected_run_identity=journal.run_identity,
+            expected_stage_identity=journal.stage_identity,
+        )
         if journal.staged_identity is None:
             raise ValueError(
                 f"Refusing a discard journal without a staged project: {journal_path}"
@@ -236,9 +264,26 @@ def _recover_interrupted_promotion(
         journal.token,
         journal_path,
     )
+    if state.kind in {"restore", "stale", "restored"}:
+        _validate_stage_cleanup_boundary(
+            journal.stage_project.parent,
+            journal.token,
+            journal_path,
+            allow_staged_entries=True,
+            expected_run_identity=journal.run_identity,
+            expected_stage_identity=journal.stage_identity,
+        )
     if state.kind == "restore":
         _restore_retained_recipient(journal, journal_path)
     elif state.kind == "cleanup":
+        _validate_stage_cleanup_boundary(
+            journal.stage_project.parent,
+            journal.token,
+            journal_path,
+            allow_staged_entries=False,
+            expected_run_identity=journal.run_identity,
+            expected_stage_identity=journal.stage_identity,
+        )
         if journal.recipient_identity is None:
             raise ValueError(
                 "Refusing to clean up the retained previous recipient: the "
@@ -252,6 +297,8 @@ def _recover_interrupted_promotion(
             recipient_identity=journal.recipient_identity,
             recipient_was_empty=journal.recipient_was_empty,
             staged_identity=journal.staged_identity,
+            run_identity=journal.run_identity,
+            stage_identity=journal.stage_identity,
             token=journal.token,
             phase="published",
         )
@@ -259,12 +306,6 @@ def _recover_interrupted_promotion(
             recipient,
             journal.staged_identity,
             journal.token,
-        )
-        _remove_recipient_entry(
-            recipient,
-            journal.staged_identity,
-            ".venv",
-            directory=True,
         )
         _remove_retained_copy(
             journal.retained,
@@ -277,18 +318,14 @@ def _recover_interrupted_promotion(
             _PUBLISHED_MARKER,
             directory=False,
         )
-        _remove_recipient_entry(
-            recipient,
-            journal.staged_identity,
-            _STAGE_MARKER,
-            directory=False,
-        )
     elif state.kind == "completed":
-        _remove_recipient_entry(
-            recipient,
-            journal.staged_identity,
-            ".venv",
-            directory=True,
+        _validate_stage_cleanup_boundary(
+            journal.stage_project.parent,
+            journal.token,
+            journal_path,
+            allow_staged_entries=False,
+            expected_run_identity=journal.run_identity,
+            expected_stage_identity=journal.stage_identity,
         )
         _remove_recipient_entry(
             recipient,
@@ -296,14 +333,17 @@ def _recover_interrupted_promotion(
             _PUBLISHED_MARKER,
             directory=False,
         )
-        _remove_recipient_entry(
-            recipient,
-            journal.staged_identity,
-            _STAGE_MARKER,
-            directory=False,
-        )
     elif state.kind in {"stale", "restored"}:
         _clear_restored_marker(journal, journal_path)
+    _validate_stage_cleanup_boundary(
+        journal.stage_project.parent,
+        journal.token,
+        journal_path,
+        allow_staged_entries=state.kind
+        in {"restore", "stale", "restored", "fresh-stale"},
+        expected_run_identity=journal.run_identity,
+        expected_stage_identity=journal.stage_identity,
+    )
     _write_promotion_journal(
         journal_path,
         recipient=recipient,
@@ -312,6 +352,8 @@ def _recover_interrupted_promotion(
         recipient_identity=journal.recipient_identity,
         recipient_was_empty=journal.recipient_was_empty,
         staged_identity=journal.staged_identity,
+        run_identity=journal.run_identity,
+        stage_identity=journal.stage_identity,
         token=journal.token,
         phase="discarding",
         discard_identity=_stable_identity(recipient),

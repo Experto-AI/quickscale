@@ -116,12 +116,22 @@ def run_website_migration_cli(
 
     if inputs.report_path is not None:
         reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
+        admitted_destination = (
+            Path(report.admitted_report_path)
+            if report.admitted_report_path is not None
+            else None
+        )
         try:
             written_path = write_report_file(
                 report,
-                inputs.report_path,
+                (
+                    admitted_destination
+                    if admitted_destination is not None
+                    else inputs.report_path
+                ),
                 reserved_paths=reserved_files,
                 reserved_directories=(*reserved_dirs, inputs.recipient),
+                expected_destination=admitted_destination,
             )
         except (OSError, ValueError) as exc:
             detail = f"Failed to write report to {inputs.report_path}: {exc}"

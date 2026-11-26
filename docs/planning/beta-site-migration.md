@@ -234,8 +234,12 @@ run token. A nonempty staging directory without a promotion journal is never del
 and remove it yourself. Keep the staging, run, retained, journal and all three ownership markers
 (the run's `.qs-stage-owner`, the retained `.qs-retained-owner` and the published
 `.qs-published-owner`) in place when a run blocks, and rerun the same command to recover; inspect
-the journal before removing any of them. The recipient's `.git`
-is replaced only when the new project is published.
+the journal before removing any of them. Rerunning `make website-migrate-iterate` recovers a
+journal-backed interruption first: the tool resolves the recorded phase before it regenerates,
+restoring the previous recipient before the commit point or finishing the recorded cleanup after
+it. A `fresh-first` run has no promotion journal and no such recovery state; resume it from its
+report and `MIGRATION_PROMPT.md` continuation instead of expecting an automatic retry. The
+recipient's `.git` is replaced only when the new project is published.
 
 The iteration runs under the repository's Poetry environment, whose `quickscale` shadows the
 installed CLI, so an unreleased target version resolves its lockstep `quickscale-core` pin only
@@ -264,7 +268,9 @@ iteration only; agent-run browser checks stay on local fixtures.
 Write a persistent JSON report with `--report-path`. The destination must be outside the
 recipient and the promotion paths; use a sibling or temporary path such as
 `../migration-report.json` or `/tmp/migration-report.json`, not `$RECIPIENT/run.json`. The
-command refuses an inside-recipient destination before it mutates anything.
+command refuses a destination that names or walks through a promotion-owned path before it
+mutates anything, and it publishes to the resolved destination it admitted rather than
+re-resolving a link that changed during the run.
 
 ### After a fix
 
@@ -603,8 +609,8 @@ Use this when the maintainer tool is only partially implemented or stops before 
 
 1. Read this playbook, the current [v0.89.0 release note](../releases/release-v0.89.0.md), and the historical [v0.81.0 tooling note](../releases/release-v0.81.0.md) before changing the automation behavior.
 2. Treat the provided `DONOR` and `RECIPIENT` values as authoritative rather than inferring roles from directory names.
-3. Resume from the last completed deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a completed run — instead of rerunning earlier destructive steps.
-4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the phases.
+3. For an iterate run that stopped with a promotion journal (the report's regeneration phase failed, or its pending action is `rerun-to-recover-promotion`), rerun the same iterate command first. Journal recovery restores the previous recipient before the commit point or finishes the recorded cleanup after it, and only then does regeneration begin. Resume from the last completed deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a completed run — for a fresh-first run, or for an iterate run already past the promotion boundary with no journal, instead of rerunning earlier destructive steps.
+4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the phases, after any journal-backed iterate retry has completed.
 5. If a step would require guessing about module adoption, deploy timing, or secrets, stop, record the skipped work in `skipped_steps`, and leave the operator follow-up in `pending_manual_actions`.
 6. The minimum handoff payload for partial automation is `mode`, `completed_steps`, `skipped_steps`, `changed_files`, and `pending_manual_actions`.
 

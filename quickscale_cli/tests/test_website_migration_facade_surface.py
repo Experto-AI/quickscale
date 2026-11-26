@@ -240,6 +240,7 @@ EXPECTED_MODULE_SURFACE = frozenset(
         "_select_report_phase",
         "_shell_cwd",
         "_shell_tokens",
+        "_stage_holds_quick_scale_project",
         "_start_sh_line_is_unconditional_terminator",
         "_start_sh_logical_lines",
         "_start_sh_reachable_logical_lines",

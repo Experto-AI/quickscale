@@ -23,6 +23,7 @@ from .promotion_filesystem import (
     _stable_identity,
 )
 from .promotion_journal import PromotionJournal
+from .promotion_validation import _validate_stage_cleanup_boundary
 from pathlib import Path
 
 
@@ -191,8 +192,30 @@ def _remove_staged_quarantine(
     )
 
 
+def _validate_empty_outer_stage_identity(
+    outer_stage_dir: Path,
+    journal_path: Path,
+    expected_identity: tuple[int, int] | None,
+) -> None:
+    """Require the recorded identity for an empty outer staging directory."""
+    if expected_identity is None:
+        # The creation window can leave an empty outer stage before the journal
+        # records its identity. Removing an empty directory loses no bytes.
+        return
+    if _stable_identity(outer_stage_dir) != expected_identity:
+        raise ValueError(
+            f"Refusing to clear the promotion journal at {journal_path}: the "
+            f"empty staging directory {outer_stage_dir} no longer matches its "
+            "recorded identity; the journal is preserved."
+        )
+
+
 def _remove_empty_run_directory(
-    stage_dir: Path, journal_path: Path, token: str
+    stage_dir: Path,
+    journal_path: Path,
+    token: str,
+    expected_identity: tuple[int, int] | None = None,
+    expected_stage_identity: tuple[int, int] | None = None,
 ) -> None:
     """Remove the token-marked run directory and the outer staging directory."""
     outer_stage_dir = stage_dir.parent
@@ -206,6 +229,9 @@ def _remove_empty_run_directory(
             )
     if not (stage_dir.exists() or stage_dir.is_symlink()):
         if outer_stage_dir.exists() or outer_stage_dir.is_symlink():
+            _validate_empty_outer_stage_identity(
+                outer_stage_dir, journal_path, expected_stage_identity
+            )
             try:
                 outer_stage_dir.rmdir()
             except OSError as exc:
@@ -215,6 +241,19 @@ def _remove_empty_run_directory(
                     f"as an empty directory: {exc}; the journal is preserved."
                 ) from exc
         return
+    if not any(stage_dir.iterdir()):
+        if expected_identity is None:
+            raise ValueError(
+                f"Refusing to clear the promotion journal at {journal_path}: the "
+                f"empty staged run directory {stage_dir} has no recorded identity; "
+                "the journal is preserved."
+            )
+        if _stable_identity(stage_dir) != expected_identity:
+            raise ValueError(
+                f"Refusing to clear the promotion journal at {journal_path}: the "
+                f"empty staged run directory {stage_dir} no longer matches its "
+                "recorded identity; the journal is preserved."
+            )
     marker_state = _owner_marker_matches(stage_dir, _STAGE_MARKER, token)
     if marker_state is False:
         raise ValueError(
@@ -234,6 +273,9 @@ def _remove_empty_run_directory(
         ) from exc
     outer_stage_dir = stage_dir.parent
     if outer_stage_dir.exists() or outer_stage_dir.is_symlink():
+        _validate_empty_outer_stage_identity(
+            outer_stage_dir, journal_path, expected_stage_identity
+        )
         try:
             outer_stage_dir.rmdir()
         except OSError as exc:
@@ -254,6 +296,14 @@ def _remove_staged_project(journal: PromotionJournal, journal_path: Path) -> Non
             f"Refusing to clear the promotion journal at {journal_path}: it "
             "records no staged project; the journal is preserved."
         )
+    _validate_stage_cleanup_boundary(
+        stage_dir,
+        journal.token,
+        journal_path,
+        allow_staged_entries=True,
+        expected_run_identity=journal.run_identity,
+        expected_stage_identity=journal.stage_identity,
+    )
     quarantine = _quarantine_path(stage_dir, staged.name, journal.token)
     if staged.exists() or staged.is_symlink():
         _move_staged_project_to_quarantine(
@@ -261,4 +311,10 @@ def _remove_staged_project(journal: PromotionJournal, journal_path: Path) -> Non
         )
     if quarantine.exists() or quarantine.is_symlink():
         _remove_staged_quarantine(quarantine, staged_identity, journal, journal_path)
-    _remove_empty_run_directory(stage_dir, journal_path, journal.token)
+    _remove_empty_run_directory(
+        stage_dir,
+        journal_path,
+        journal.token,
+        journal.run_identity,
+        journal.stage_identity,
+    )

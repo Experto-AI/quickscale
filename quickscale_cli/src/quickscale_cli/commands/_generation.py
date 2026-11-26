@@ -549,7 +549,11 @@ def _generate_with_existing_config(
         return
 
     preserved_names = _files._preserved_config_paths(output_path, quickscale_yml_path)
-    temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
+    # The website-migration iterate promotion sets a token-owned scratch root
+    # inside its journal-recorded run directory so an interrupted generation's
+    # temporary tree has a verifiable owner. Ordinary apply keeps its sibling.
+    scratch_root = os.environ.get("_QS_APPLY_SCRATCH_ROOT")
+    temp_dir = Path(tempfile.mkdtemp(dir=scratch_root or str(output_path.parent)))
     temp_project = temp_dir / qs_config.project.slug
 
     try:
