@@ -625,6 +625,469 @@ def test_global_install_restore_failure_keeps_the_previous_install(tmp_path: Pat
     assert (home / "current").resolve() == prior.resolve()
 
 
+def _write_fake_python_with_venv(bin_dir: Path) -> None:
+    """Write a python3.14 wrapper that fakes venv creation and pip installation."""
+    wrapper = bin_dir / "python3.14"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then\n'
+        '  venv_dir="$3"\n'
+        '  mkdir -p "$venv_dir/bin"\n'
+        "  cat > \"$venv_dir/bin/python\" <<'VENV_PYTHON'\n"
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "-m" && "${2:-}" == "pip" ]]; then\n'
+        '  root="$(cd "$(dirname "$0")/.." && pwd)"\n'
+        "  printf '#!/usr/bin/env bash\\necho new-quickscale\\n' > \"$root/bin/quickscale\"\n"
+        '  if [[ "${FAKE_PIP_EXECUTABLE:-1}" == "1" ]]; then chmod +x "$root/bin/quickscale"; fi\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 2\n"
+        "VENV_PYTHON\n"
+        '  chmod +x "$venv_dir/bin/python"\n'
+        "  exit 0\n"
+        "fi\n"
+        f'exec "{sys.executable}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+
+def _write_intercepting_mv(bin_dir: Path, *, pattern: str, intercept: str) -> None:
+    """Write an mv wrapper that intercepts arguments containing pattern."""
+    real_mv = shutil.which("mv")
+    assert real_mv is not None
+    mv = bin_dir / "mv"
+    mv.write_text(
+        "#!/usr/bin/env bash\n"
+        'for arg in "$@"; do\n'
+        f'  if [[ "$arg" == *{pattern}* ]]; then\n'
+        f"{intercept}"
+        "  fi\n"
+        "done\n"
+        f'exec "{real_mv}" "$@"\n',
+        encoding="utf-8",
+    )
+    mv.chmod(0o755)
+
+
+def _activation_environment(
+    tmp_path: Path,
+    home: Path,
+    bin_install: Path,
+    *,
+    executable_entry_point: bool = True,
+) -> dict[str, str]:
+    """Return the install environment for a fake wheel build and user home."""
+    environment = os.environ.copy()
+    environment["PATH"] = os.pathsep.join((str(tmp_path / "bin"), environment.get("PATH", "")))
+    environment["TMPDIR"] = str(tmp_path / "tmp")
+    environment["_QS_HOME"] = str(home)
+    environment["_QS_BIN_DIR"] = str(bin_install)
+    environment["FAKE_VENV"] = str(tmp_path / "fake-venv")
+    environment["FAKE_PIP_EXECUTABLE"] = "1" if executable_entry_point else "0"
+    environment.pop("_QS_SMOKE_REGRESSION_CORE", None)
+    return environment
+
+
+def _run_global_install_through_activation(
+    tmp_path: Path,
+    *,
+    blocked_shim: bool,
+    failing_shim_publish: bool = False,
+    interrupt_shim_publish: bool = False,
+    interrupt_current_publish: bool = False,
+    failing_current_publish: bool = False,
+    failing_staged_ln: bool = False,
+    prior_name: str = "quickscale-prior",
+    legacy_timestamp: str | None = None,
+    executable_entry_point: bool = True,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
+    """Run the real global install through activation against a fake wheel build."""
+    repo = _write_repo(tmp_path / "repo", failing_prepare=False)
+    scripts = repo / "scripts"
+    for name in (
+        "install_global.sh",
+        "_python_requirement.sh",
+        "prepare_publish.py",
+        "_prepare_publish_toml.py",
+    ):
+        shutil.copyfile(SCRIPTS / name, scripts / name)
+    build = scripts / "build_core_wheel.sh"
+    build.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'pkg_dir=""\n'
+        "while [[ $# -gt 0 ]]; do\n"
+        '  case "$1" in\n'
+        '    --package-dir) pkg_dir="$2"; shift 2 ;;\n'
+        "    --root|--python) shift 2 ;;\n"
+        "    *) shift ;;\n"
+        "  esac\n"
+        "done\n"
+        'mkdir -p "$pkg_dir/dist"\n'
+        'touch "$pkg_dir/dist/quickscale_core-0.90.0-py3-none-any.whl"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    build.chmod(0o755)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_fake_python_with_venv(bin_dir)
+    if failing_staged_ln:
+        real_ln = shutil.which("ln")
+        assert real_ln is not None
+        ln = bin_dir / "ln"
+        ln.write_text(
+            "#!/usr/bin/env bash\n"
+            'for arg in "$@"; do\n'
+            '  if [[ "$arg" == *quickscale-shim* ]]; then exit 1; fi\n'
+            "done\n"
+            f'exec "{real_ln}" "$@"\n',
+            encoding="utf-8",
+        )
+        ln.chmod(0o755)
+    if legacy_timestamp is not None:
+        real_date = shutil.which("date")
+        assert real_date is not None
+        date = bin_dir / "date"
+        date.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ "${1:-}" == "+%Y%m%d%H%M%S" ]]; then\n'
+            f'  echo "{legacy_timestamp}"\n'
+            "  exit 0\n"
+            "fi\n"
+            f'exec "{real_date}" "$@"\n',
+            encoding="utf-8",
+        )
+        date.chmod(0o755)
+    if (
+        failing_shim_publish
+        or interrupt_shim_publish
+        or interrupt_current_publish
+        or failing_current_publish
+    ):
+        real_mv = shutil.which("mv")
+        assert real_mv is not None
+        if interrupt_current_publish:
+            pattern = ".current."
+            intercept = f'    "{real_mv}" "$@"\n    kill -TERM "$PPID"\n    exit 143\n'
+        elif failing_current_publish:
+            pattern = ".current."
+            intercept = f'    "{real_mv}" "$@"\n    exit 1\n'
+        elif interrupt_shim_publish:
+            pattern = "quickscale-shim"
+            intercept = '    kill -TERM "$PPID"\n    exit 143\n'
+        else:
+            pattern = "quickscale-shim"
+            intercept = "    exit 1\n"
+        _write_intercepting_mv(bin_dir, pattern=pattern, intercept=intercept)
+    fake_venv = tmp_path / "fake-venv"
+    fake_venv.mkdir()
+    poetry = bin_dir / "poetry"
+    poetry.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "${1:-}" in\n'
+        '  env) if [[ "${2:-}" == "info" ]]; then echo "$FAKE_VENV"; fi; exit 0 ;;\n'
+        "  build) mkdir -p dist; "
+        'touch "dist/$(basename "$PWD")-0.90.0-py3-none-any.whl"; exit 0 ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    poetry.chmod(0o755)
+    home = tmp_path / "home"
+    prior = home / "venvs" / prior_name
+    (prior / "bin").mkdir(parents=True)
+    prior_command = prior / "bin" / "quickscale"
+    prior_command.write_text("#!/usr/bin/env bash\necho prior-quickscale\n", encoding="utf-8")
+    prior_command.chmod(0o755)
+    (home / "current").symlink_to(prior)
+    bin_install = tmp_path / "bin-install"
+    bin_install.mkdir()
+    if blocked_shim:
+        (bin_install / "quickscale").mkdir()
+    else:
+        (bin_install / "quickscale").symlink_to(home / "current" / "bin" / "quickscale")
+    tmp_root = tmp_path / "tmp"
+    tmp_root.mkdir()
+    environment = _activation_environment(
+        tmp_path, home, bin_install, executable_entry_point=executable_entry_point
+    )
+
+    result = subprocess.run(
+        ["bash", str(scripts / "install_global.sh")],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    return result, home, bin_install, prior
+
+
+def test_global_install_blocked_shim_keeps_the_previous_command(tmp_path: Path) -> None:
+    """A shim path that cannot be published leaves the previous command runnable."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=True
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Command shim path" in result.stderr
+    assert "QuickScale installed" not in result.stdout
+    assert (home / "current").is_symlink()
+    assert (home / "current").resolve() == prior.resolve()
+    assert list((home / "venvs").glob("quickscale-0.90.0-*")) == []
+    assert (bin_install / "quickscale").is_dir()
+    previous = subprocess.run(
+        [str(home / "current" / "bin" / "quickscale")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert previous.returncode == 0, previous.stderr
+    assert previous.stdout.strip() == "prior-quickscale"
+
+
+def test_global_install_failed_shim_publish_keeps_the_previous_command(
+    tmp_path: Path,
+) -> None:
+    """A failed shim publication leaves the previous install active."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False, failing_shim_publish=True
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Could not publish the QuickScale command shim" in result.stderr
+    assert "previous installation is still active" in result.stderr
+    assert "QuickScale installed" not in result.stdout
+    assert (home / "current").is_symlink()
+    assert (home / "current").resolve() == prior.resolve()
+    pending = list((home / "venvs").glob("quickscale-0.90.0-*"))
+    assert len(pending) == 1
+    assert (pending[0] / "bin" / "quickscale").is_file()
+    assert list(bin_install.glob(".quickscale-shim.*")) == []
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    previous = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert previous.returncode == 0, previous.stderr
+    assert previous.stdout.strip() == "prior-quickscale"
+
+
+def test_global_install_non_executable_entry_point_keeps_the_previous_command(
+    tmp_path: Path,
+) -> None:
+    """A non-executable prepared command is not activated."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False, executable_entry_point=False
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "no executable QuickScale command" in result.stderr
+    assert "QuickScale installed" not in result.stdout
+    assert (home / "current").is_symlink()
+    assert (home / "current").resolve() == prior.resolve()
+    assert list((home / "venvs").glob("quickscale-0.90.0-*")) == []
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    previous = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert previous.returncode == 0, previous.stderr
+    assert previous.stdout.strip() == "prior-quickscale"
+
+
+def test_global_install_interrupted_shim_publish_keeps_the_previous_command(
+    tmp_path: Path,
+) -> None:
+    """An interrupted shim publication leaves the previous install active."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False, interrupt_shim_publish=True
+    )
+
+    assert result.returncode == -15
+    current = home / "current"
+    assert current.is_symlink()
+    assert current.resolve() == prior.resolve()
+    assert (prior / "bin" / "quickscale").is_file()
+    pending = list((home / "venvs").glob("quickscale-0.90.0-*"))
+    assert len(pending) == 1
+    assert (pending[0] / "bin" / "quickscale").is_file()
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    assert list(bin_install.glob(".quickscale-shim.*")) == []
+    command = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert command.returncode == 0, command.stderr
+    assert command.stdout.strip() == "prior-quickscale"
+
+
+def test_global_install_interrupted_current_publish_keeps_the_new_command(tmp_path: Path) -> None:
+    """An interrupted active-link rename keeps the completed new command runnable."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False, interrupt_current_publish=True
+    )
+
+    assert result.returncode == -15
+    current = home / "current"
+    assert current.is_symlink()
+    installed = current.resolve()
+    assert installed.is_dir()
+    assert installed != prior.resolve()
+    assert (installed / "bin" / "quickscale").is_file()
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    assert public.resolve() == installed / "bin" / "quickscale"
+    command = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert command.returncode == 0, command.stderr
+    assert command.stdout.strip() == "new-quickscale"
+
+
+def test_global_install_failed_current_publish_keeps_the_new_command(tmp_path: Path) -> None:
+    """A rename that commits but reports failure keeps the activated command."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False, failing_current_publish=True
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Could not activate the QuickScale environment" in result.stderr
+    current = home / "current"
+    assert current.is_symlink()
+    installed = current.resolve()
+    assert installed.is_dir()
+    assert installed != prior.resolve()
+    assert (installed / "bin" / "quickscale").is_file()
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    command = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert command.returncode == 0, command.stderr
+    assert command.stdout.strip() == "new-quickscale"
+
+
+def test_global_install_failure_after_a_previous_install_keeps_the_active_environment(
+    tmp_path: Path,
+) -> None:
+    """A second failed install never reuses or removes the active environment."""
+    first, home, bin_install, _ = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False
+    )
+    assert first.returncode == 0, first.stdout + first.stderr
+    active = (home / "current").resolve()
+    first_command = subprocess.run(
+        [str(bin_install / "quickscale")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert first_command.returncode == 0, first_command.stderr
+    assert first_command.stdout.strip() == "new-quickscale"
+
+    _write_intercepting_mv(tmp_path / "bin", pattern="quickscale-shim", intercept="    exit 1\n")
+    second = subprocess.run(
+        ["bash", str(tmp_path / "repo" / "scripts" / "install_global.sh")],
+        env=_activation_environment(tmp_path, home, bin_install),
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+    assert second.returncode == 1, second.stdout + second.stderr
+    assert "Could not publish the QuickScale command shim" in second.stderr
+    assert (home / "current").resolve() == active
+    assert active.is_dir()
+    assert (active / "bin" / "quickscale").is_file()
+    candidates = list((home / "venvs").glob("quickscale-0.90.0-*"))
+    assert len(candidates) == 2
+    assert active in candidates
+    second_command = subprocess.run(
+        [str(bin_install / "quickscale")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert second_command.returncode == 0, second_command.stderr
+    assert second_command.stdout.strip() == "new-quickscale"
+
+
+def test_global_install_legacy_timestamp_collision_cannot_delete_the_active_environment(
+    tmp_path: Path,
+) -> None:
+    """A legacy timestamp collision cannot reuse or delete the active environment."""
+    timestamp = "20300101000000"
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path,
+        blocked_shim=False,
+        failing_staged_ln=True,
+        prior_name=f"quickscale-0.90.0-{timestamp}",
+        legacy_timestamp=timestamp,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "QuickScale installed" not in result.stdout
+    current = home / "current"
+    assert current.is_symlink()
+    assert current.resolve() == prior.resolve()
+    assert (prior / "bin" / "quickscale").is_file()
+    assert list((home / "venvs").glob("quickscale-0.90.0-*")) == [prior]
+    public = bin_install / "quickscale"
+    assert public.is_symlink()
+    command = subprocess.run(
+        [str(public)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert command.returncode == 0, command.stderr
+    assert command.stdout.strip() == "prior-quickscale"
+
+
+def test_global_install_activation_publishes_the_new_command(tmp_path: Path) -> None:
+    """A successful install publishes the new command and retires the old venv."""
+    result, home, bin_install, prior = _run_global_install_through_activation(
+        tmp_path, blocked_shim=False
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "QuickScale installed" in result.stdout
+    current = home / "current"
+    assert current.is_symlink()
+    installed = current.resolve()
+    assert installed.parent == (home / "venvs")
+    assert installed.name.startswith("quickscale-0.90.0-")
+    assert not prior.exists()
+    shim = bin_install / "quickscale"
+    assert shim.is_symlink()
+    assert shim.resolve() == installed / "bin" / "quickscale"
+    activated = subprocess.run(
+        [str(shim)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert activated.returncode == 0, activated.stderr
+    assert activated.stdout.strip() == "new-quickscale"
+
+
 def test_staged_helper_readme_copy_is_refreshed_from_the_root(tmp_path: Path) -> None:
     """A stale helper README copy is replaced by the current root bytes."""
     repo = _write_repo(tmp_path / "repo", failing_prepare=False)

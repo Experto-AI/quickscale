@@ -20,6 +20,9 @@ INSTALL_CURRENT_LINK=""
 INSTALL_BIN_DIR=""
 INSTALL_SHIM_PATH=""
 INSTALL_PENDING_VENV=""
+INSTALL_PENDING_CURRENT_LINK=""
+INSTALL_PENDING_SHIM_PATH=""
+INSTALL_ACTIVATION_STARTED=false
 PREVIOUS_INSTALL_VENV=""
 ROSTER_EXPORTER="$ROOT/scripts/workspace_packages.py"
 RELEASE_PACKAGES=()
@@ -69,7 +72,6 @@ PY
 configure_user_install_paths() {
     INSTALL_BASE_DIR="${_QS_HOME:-$HOME/.local/share/quickscale}"
     INSTALL_VENVS_DIR="$INSTALL_BASE_DIR/venvs"
-    INSTALL_VENV_DIR="$INSTALL_VENVS_DIR/quickscale-${VERSION}-$(date +%Y%m%d%H%M%S)"
     INSTALL_CURRENT_LINK="$INSTALL_BASE_DIR/current"
     INSTALL_BIN_DIR="${_QS_BIN_DIR:-$HOME/.local/bin}"
     INSTALL_SHIM_PATH="$INSTALL_BIN_DIR/quickscale"
@@ -88,6 +90,9 @@ record_previous_install() {
 }
 
 create_install_venv() {
+    # Allocate a fresh invocation-owned directory; a reused candidate could be
+    # the active environment and the EXIT cleanup would delete it.
+    INSTALL_VENV_DIR="$(mktemp -d "$INSTALL_VENVS_DIR/quickscale-${VERSION}-XXXXXXXXXX")"
     INSTALL_PENDING_VENV="$INSTALL_VENV_DIR"
     "$PYTHON_BIN" -m venv "$INSTALL_VENV_DIR"
 }
@@ -201,8 +206,21 @@ cleanup_build_state() {
     local restore_status=0
     restore_release_packages || restore_status=$?
 
-    if [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
+    # Once a live link can change, the pending venv may be selected by a rename
+    # that is already in flight. Never remove it then; an interrupted upgrade
+    # may leave an unused complete venv for a later run instead of a dangling
+    # active link.
+    if [[ "${INSTALL_ACTIVATION_STARTED:-false}" != "true" ]] \
+        && [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
         rm -rf "$INSTALL_PENDING_VENV"
+    fi
+
+    if [[ -n "${INSTALL_PENDING_CURRENT_LINK:-}" ]]; then
+        rm -f "$INSTALL_PENDING_CURRENT_LINK"
+    fi
+
+    if [[ -n "${INSTALL_PENDING_SHIM_PATH:-}" ]]; then
+        rm -f "$INSTALL_PENDING_SHIM_PATH"
     fi
 
     if [[ -n "${POETRY_BUILD_VENVS_DIR:-}" ]] && [[ -d "$POETRY_BUILD_VENVS_DIR" ]]; then
@@ -228,16 +246,67 @@ pip_install_isolated() {
         "$@"
 }
 
+# Publish a fully built installation. Both links are staged beside their
+# destinations and published with same-directory renames. On an upgrade the
+# shim is published first and the active-link rename is the single commit that
+# activates the new command, so an interruption before it leaves the previous
+# command running. Once publication starts the pending venv is retained for the
+# rest of the run, including when a rename reports failure: a nonzero status
+# does not prove the rename did not commit. An interrupted or failed activation
+# may leave an unused complete venv; it never leaves a dangling active link.
 activate_installed_command() {
+    local staged_current="$INSTALL_BASE_DIR/.current.$$"
+    local staged_shim="$INSTALL_BIN_DIR/.quickscale-shim.$$"
+
     if [[ -e "$INSTALL_CURRENT_LINK" ]] && [[ ! -L "$INSTALL_CURRENT_LINK" ]]; then
         echo "❌ Install location $INSTALL_CURRENT_LINK exists and is not a symlink."
         echo "   Move or remove it, then re-run make install."
         exit 1
     fi
+    if [[ -d "$INSTALL_SHIM_PATH" ]] && [[ ! -L "$INSTALL_SHIM_PATH" ]]; then
+        echo "❌ Command shim path $INSTALL_SHIM_PATH is a directory." >&2
+        echo "   Move or remove it, then re-run make install." >&2
+        exit 1
+    fi
+    if [[ ! -f "$INSTALL_VENV_DIR/bin/quickscale" ]] || [[ ! -x "$INSTALL_VENV_DIR/bin/quickscale" ]]; then
+        echo "❌ The prepared environment has no executable QuickScale command file at $INSTALL_VENV_DIR/bin/quickscale." >&2
+        echo "   The previous installation was kept." >&2
+        exit 1
+    fi
 
-    ln -sfnT "$INSTALL_VENV_DIR" "$INSTALL_CURRENT_LINK"
-    ln -sfnT "$INSTALL_CURRENT_LINK/bin/quickscale" "$INSTALL_SHIM_PATH"
+    INSTALL_PENDING_CURRENT_LINK="$staged_current"
+    INSTALL_PENDING_SHIM_PATH="$staged_shim"
+    rm -f "$staged_current" "$staged_shim"
+    ln -sfnT "$INSTALL_VENV_DIR" "$staged_current"
+    ln -sfnT "$INSTALL_CURRENT_LINK/bin/quickscale" "$staged_shim"
+
+    INSTALL_ACTIVATION_STARTED=true
+
+    if [[ -n "$PREVIOUS_INSTALL_VENV" ]] && [[ -d "$PREVIOUS_INSTALL_VENV" ]]; then
+        if ! mv -Tf "$staged_shim" "$INSTALL_SHIM_PATH"; then
+            echo "❌ Could not publish the QuickScale command shim at $INSTALL_SHIM_PATH." >&2
+            echo "   The previous installation is still active." >&2
+            exit 1
+        fi
+        if ! mv -Tf "$staged_current" "$INSTALL_CURRENT_LINK"; then
+            echo "❌ Could not activate the QuickScale environment at $INSTALL_CURRENT_LINK." >&2
+            exit 1
+        fi
+    else
+        if ! mv -Tf "$staged_current" "$INSTALL_CURRENT_LINK"; then
+            echo "❌ Could not activate the QuickScale environment at $INSTALL_CURRENT_LINK." >&2
+            exit 1
+        fi
+        if ! mv -Tf "$staged_shim" "$INSTALL_SHIM_PATH"; then
+            echo "❌ Could not publish the QuickScale command shim at $INSTALL_SHIM_PATH." >&2
+            echo "   No previous installation existed; repair the shim path and retry." >&2
+            exit 1
+        fi
+    fi
+    INSTALL_PENDING_CURRENT_LINK=""
+    INSTALL_PENDING_SHIM_PATH=""
     INSTALL_PENDING_VENV=""
+    INSTALL_ACTIVATION_STARTED=false
 
     if [[ -n "$PREVIOUS_INSTALL_VENV" ]] \
         && [[ "$PREVIOUS_INSTALL_VENV" != "$INSTALL_VENV_DIR" ]] \
@@ -320,8 +389,8 @@ if ! restore_release_packages; then
 fi
 
 # Install the packages into an isolated user environment
-echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 create_install_venv
+echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 WHEEL_PATHS=()
 for pkg in "${RELEASE_PACKAGES[@]}"; do
     WHEEL_PATHS+=("$ROOT/$pkg/dist/$pkg-"*.whl)
