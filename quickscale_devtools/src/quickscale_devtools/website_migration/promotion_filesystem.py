@@ -27,6 +27,7 @@ from pathlib import Path
 
 _RETAINED_MARKER = ".qs-retained-owner"
 _PUBLISHED_MARKER = ".qs-published-owner"
+_STAGE_MARKER = ".qs-stage-owner"
 _AT_FDCWD = -100
 _RENAME_NOREPLACE = 1
 _RENAME_EXCL = 0x00000004

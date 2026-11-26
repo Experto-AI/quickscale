@@ -18,6 +18,8 @@ from .model import (
 from .promotion_filesystem import (
     _PUBLISHED_MARKER,
     _RETAINED_MARKER,
+    _STAGE_MARKER,
+    _remove_owned_tree,
     _remove_recipient_entry,
     _remove_retained_copy,
     _remove_retained_marker,
@@ -34,6 +36,11 @@ from .promotion_journal import (
 from .promotion_staging import (
     _remove_staged_project,
     _validate_staged_project,
+)
+from .promotion_validation import (
+    _validate_discarding_state,
+    _validate_initializing_state,
+    _validate_stage_initialization,
 )
 from .recipient_promotion import (
     _classify_promotion_state,
@@ -130,6 +137,53 @@ def _restore_retained_recipient(journal: PromotionJournal, journal_path: Path) -
             ) from exc
 
 
+def _recover_stage_initialization(
+    report: WebsiteMigrationReport,
+    journal: PromotionJournal,
+    journal_path: Path,
+) -> None:
+    """Discard a journaled stage that had not reached the prepared phase."""
+    _validate_initializing_state(journal, journal_path)
+    _validate_stage_initialization(journal, journal_path)
+    run_dir = journal.stage_project.parent
+    outer_stage_dir = run_dir.parent
+    temporary_run = outer_stage_dir / f".run-{journal.token}"
+    if temporary_run.exists() or temporary_run.is_symlink():
+        _remove_path(temporary_run)
+    if run_dir.exists() or run_dir.is_symlink():
+        identity = _stable_identity(run_dir)
+        if identity is None:
+            raise ValueError(
+                "Refusing to discard the journaled staged run directory: "
+                f"{run_dir} changed while it was being removed."
+            )
+        _remove_owned_tree(
+            run_dir,
+            marker_name=_STAGE_MARKER,
+            token=journal.token,
+            expected_identity=identity,
+            label="staged run directory",
+        )
+    if outer_stage_dir.exists() or outer_stage_dir.is_symlink():
+        try:
+            outer_stage_dir.rmdir()
+        except OSError as exc:
+            raise ValueError(
+                "Refusing to discard the journaled staged project: "
+                f"{outer_stage_dir} could not be removed as an empty directory: "
+                f"{exc}; the journal is preserved."
+            ) from exc
+    _remove_path(journal_path)
+    _append_completed_step(
+        report,
+        step="recover-stage-initialization",
+        detail=(
+            "Discarded the journaled staged project before it reached the "
+            "prepared phase; the recipient was not touched."
+        ),
+    )
+
+
 def _recover_interrupted_promotion(
     report: WebsiteMigrationReport, *, recipient: Path
 ) -> None:
@@ -143,9 +197,39 @@ def _recover_interrupted_promotion(
         retained_dir=_iterate_retained_dir(recipient),
         stage_dir=_iterate_stage_dir(recipient),
     )
+    if journal.phase in {"initializing", "applying"}:
+        _recover_stage_initialization(report, journal, journal_path)
+        return
+    if journal.phase == "discarding":
+        _validate_discarding_state(journal, journal_path)
+        if journal.staged_identity is None:
+            raise ValueError(
+                f"Refusing a discard journal without a staged project: {journal_path}"
+            )
+        _validate_staged_project(
+            journal.stage_project,
+            journal.staged_identity,
+            journal.token,
+            journal_path,
+        )
+        _remove_staged_project(journal, journal_path)
+        _remove_path(journal_path)
+        _append_completed_step(
+            report,
+            step="recover-interrupted-promotion",
+            detail=(
+                "Finished the journaled staged-project discard; the recipient and "
+                "the retained prior-recipient cleanup remain as recorded."
+            ),
+        )
+        return
     state = _classify_promotion_state(journal)
     if state.kind in {"inconsistent", "incomplete"}:
         raise ValueError(state.detail)
+    if journal.staged_identity is None:
+        raise ValueError(
+            f"Refusing a promotion journal without a staged project: {journal_path}"
+        )
     _validate_staged_project(
         journal.stage_project,
         journal.staged_identity,
@@ -176,6 +260,12 @@ def _recover_interrupted_promotion(
             journal.staged_identity,
             journal.token,
         )
+        _remove_recipient_entry(
+            recipient,
+            journal.staged_identity,
+            ".venv",
+            directory=True,
+        )
         _remove_retained_copy(
             journal.retained,
             journal.token,
@@ -187,15 +277,45 @@ def _recover_interrupted_promotion(
             _PUBLISHED_MARKER,
             directory=False,
         )
+        _remove_recipient_entry(
+            recipient,
+            journal.staged_identity,
+            _STAGE_MARKER,
+            directory=False,
+        )
     elif state.kind == "completed":
+        _remove_recipient_entry(
+            recipient,
+            journal.staged_identity,
+            ".venv",
+            directory=True,
+        )
         _remove_recipient_entry(
             recipient,
             journal.staged_identity,
             _PUBLISHED_MARKER,
             directory=False,
         )
+        _remove_recipient_entry(
+            recipient,
+            journal.staged_identity,
+            _STAGE_MARKER,
+            directory=False,
+        )
     elif state.kind in {"stale", "restored"}:
         _clear_restored_marker(journal, journal_path)
+    _write_promotion_journal(
+        journal_path,
+        recipient=recipient,
+        project_dir=journal.stage_project,
+        retained_dir=journal.retained,
+        recipient_identity=journal.recipient_identity,
+        recipient_was_empty=journal.recipient_was_empty,
+        staged_identity=journal.staged_identity,
+        token=journal.token,
+        phase="discarding",
+        discard_identity=_stable_identity(recipient),
+    )
     _remove_staged_project(journal, journal_path)
     _remove_path(journal_path)
     _append_completed_step(

@@ -40,7 +40,10 @@ def _add_common_arguments(subparser: argparse.ArgumentParser) -> None:
     )
     subparser.add_argument(
         "--report-path",
-        help="Optional path where the JSON report should be written",
+        help=(
+            "Optional path outside the recipient and promotion paths where the "
+            "JSON report should be written"
+        ),
     )
 
 

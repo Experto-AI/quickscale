@@ -642,6 +642,8 @@ def _execute_fresh_first(report: WebsiteMigrationReport) -> WebsiteMigrationRepo
 
 def _run_website_migration_iterate(
     inputs: WebsiteMigrationInput,
+    *,
+    lock_fd: int | None = None,
 ) -> WebsiteMigrationReport:
     """Regenerate the throwaway recipient, then run the fresh-first workflow."""
     report = _plan_website_migration_iterate(inputs, execution_intent="run")
@@ -666,7 +668,7 @@ def _run_website_migration_iterate(
         return report
 
     try:
-        _execute_regenerate_recipient(report, inputs)
+        _execute_regenerate_recipient(report, inputs, lock_fd=lock_fd)
     except Exception as exc:
         report.phase = "iterate-regeneration-failed"
         report.status = "blocked"
@@ -698,10 +700,12 @@ def _run_website_migration_without_lock(
 
 def _run_website_migration_locked(
     inputs: WebsiteMigrationInput,
+    *,
+    lock_fd: int | None = None,
 ) -> WebsiteMigrationReport:
     """Run the mutating workflow under the recipient admission lock."""
     if inputs.mode == "iterate":
-        return _run_website_migration_iterate(inputs)
+        return _run_website_migration_iterate(inputs, lock_fd=lock_fd)
 
     report = _prepare_website_migration_report(inputs, execution_intent="run")
     if report.blockers:
@@ -719,8 +723,8 @@ def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationRepo
     if inputs.dry_run:
         return _run_website_migration_without_lock(inputs)
     try:
-        with _promotion_lock(inputs.recipient):
-            return _run_website_migration_locked(inputs)
+        with _promotion_lock(inputs.recipient) as lock_fd:
+            return _run_website_migration_locked(inputs, lock_fd=lock_fd)
     except PromotionContentionError as exc:
         report = _make_report(inputs, phase="admission-refused")
         detail = f"Promotion admission refused: {exc}"

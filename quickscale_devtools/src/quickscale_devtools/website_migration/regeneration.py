@@ -11,10 +11,13 @@ Promotion retains the previous recipient in a sibling directory until the
 staged project is moved into place (the commit point). A failed final move
 restores the retained copy, and a retry recognizes an interruption between
 the moves (restore) or after publication (remove the superseded copy). The
-promotion journal, its recorded identities and the ownership token are the
-ownership proof for a retained or staged tree, together with the recorded
-prior-recipient emptiness; recovery does not re-read a possibly dangling
-user-owned ``quickscale.yml`` to establish that proof.
+promotion journal is written before the staged project exists and advances
+through the initializing, applying, prepared, published and discarding phases;
+its recorded paths, identities and ownership token are the ownership proof for
+a staged, retained or published tree, together with the recorded
+prior-recipient emptiness. Recovery does not re-read a possibly dangling
+user-owned ``quickscale.yml`` to establish that proof, and an unjournaled
+nonempty stage is refused instead of deleted.
 
 With ``existing_recipient`` the regeneration is skipped: the recipient is a
 baseline the operator already produced with ``quickscale plan`` + ``apply``,
@@ -43,10 +46,16 @@ from .model import (
     _append_skipped_step,
     _make_report,
     _record_changed_file,
-    _remove_path,
     _shell_cwd,
 )
 from .preflight import _validate_project_root
+from .promotion_filesystem import (
+    _PUBLISHED_MARKER,
+    _STAGE_MARKER,
+    _rename_path,
+    _write_owner_marker,
+)
+from .promotion_journal import _write_promotion_journal
 from .promotion_recovery import (
     _proven_marker_only_recipient,
     _recover_interrupted_promotion,
@@ -57,6 +66,7 @@ from .recipient_promotion import (
     _iterate_retained_dir,
     _iterate_stage_dir,
     _promote_iterate_recipient,
+    _stable_identity,
     _validate_iterate_retained_root,
 )
 from pathlib import Path
@@ -69,8 +79,15 @@ from quickscale_core.schema.config_schema import (
     validate_config,
 )
 from collections.abc import Iterable
+import os
+import secrets
 import subprocess
+import tempfile
 from typing import Literal
+
+
+_CONFIG_TEMP_PREFIX = ".quickscale.yml."
+_CONFIG_TEMP_SUFFIX = ".tmp"
 
 
 def _read_donor_config(donor: Path) -> QuickScaleConfig:
@@ -90,16 +107,6 @@ def _build_iterate_recipient_config(donor_config: QuickScaleConfig) -> QuickScal
         modules=donor_config.modules,
         docker=DockerConfig(start=False, build=False, create_superuser=False),
     )
-
-
-def _stage_holds_quick_scale_project(stage_dir: Path) -> bool:
-    """Return whether an existing stage directory holds a project of ours."""
-    if not stage_dir.is_dir():
-        return True
-    for child in stage_dir.iterdir():
-        if child.is_dir() and (child / "quickscale.yml").is_file():
-            return True
-    return False
 
 
 def _validate_iterate_recipient_root(
@@ -166,15 +173,11 @@ def _validate_iterate_recipient_root(
         return False
 
     journal_path = _iterate_promotion_journal(path)
-    if (
-        stage_dir.exists()
-        and any(stage_dir.iterdir())
-        and not journal_path.is_file()
-        and not _stage_holds_quick_scale_project(stage_dir)
-    ):
+    if stage_dir.exists() and any(stage_dir.iterdir()) and not journal_path.is_file():
         detail = (
-            "Refusing to remove a non-QuickScale staging directory: "
-            f"{stage_dir} is non-empty and holds no project quickscale.yml."
+            "Refusing an unowned staging directory: "
+            f"{stage_dir} is non-empty and has no promotion journal. Inspect or "
+            "remove it before retrying."
         )
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
         _append_blocker(report, detail)
@@ -260,75 +263,62 @@ def _validate_iterate_distinct_paths(
     return True
 
 
-def _clear_stage_project(stage_dir: Path, project_dir: Path) -> None:
-    """Remove only this run's staged project, preserving every other entry.
-
-    The whole staging directory is validated before deletion: only the current
-    run's slug directory may be present, and it must carry a readable
-    ``quickscale.yml`` whose slug matches its directory name. An unexpected
-    entry leaves every tree in place and refuses the regeneration.
-    """
-    if stage_dir.is_symlink() or (stage_dir.exists() and not stage_dir.is_dir()):
+def _create_stage_run_dir(stage_dir: Path, run_dir: Path, token: str) -> None:
+    """Create the token-marked run directory the staged apply writes inside."""
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    temporary_run = stage_dir / f".run-{token}"
+    try:
+        temporary_run.mkdir()
+    except OSError as exc:
         raise ValueError(
-            f"Refusing to remove a non-directory staging path: {stage_dir}"
-        )
-    if stage_dir.exists():
-        entries = {entry.name for entry in stage_dir.iterdir()}
-        unexpected = sorted(entries - {project_dir.name})
-        if unexpected:
-            raise ValueError(
-                "Refusing to regenerate while the staging directory holds "
-                f"unexpected content ({', '.join(unexpected)}): {stage_dir}. "
-                "Nothing was removed; inspect or remove it before retrying."
-            )
-    if project_dir.exists() or project_dir.is_symlink():
-        if project_dir.is_symlink() or not project_dir.is_dir():
-            raise ValueError(
-                f"Refusing to remove a non-directory staged project: {project_dir}"
-            )
-        config_path = project_dir / "quickscale.yml"
-        if config_path.is_symlink() or not config_path.is_file():
-            raise ValueError(
-                "Refusing to remove a staged project without a regular "
-                f"quickscale.yml: {project_dir}"
-            )
-        try:
-            staged_config = validate_config(config_path.read_text())
-        except Exception as exc:
-            raise ValueError(
-                "Refusing to remove a staged project without a readable "
-                f"quickscale.yml: {project_dir} ({exc})"
-            ) from exc
-        if staged_config.project.slug != project_dir.name:
-            raise ValueError(
-                "Refusing to remove a staged project whose quickscale.yml names "
-                f"another slug: {project_dir} names "
-                f"{staged_config.project.slug!r}."
-            )
-        _remove_path(project_dir)
-    if stage_dir.exists() or stage_dir.is_symlink():
-        try:
-            stage_dir.rmdir()
-        except OSError as exc:
-            raise ValueError(
-                "Refusing to regenerate while the staging directory holds "
-                f"unexpected content: {stage_dir}. Inspect or remove it before "
-                "retrying."
-            ) from exc
+            f"Could not create the staged run directory beside {stage_dir}: {exc}"
+        ) from exc
+    _write_owner_marker(temporary_run, _STAGE_MARKER, token)
+    _rename_path(temporary_run, run_dir)
 
 
 def _write_iterate_recipient_config(
     config: QuickScaleConfig, config_path: Path
 ) -> None:
-    """Validate and write the regenerated recipient's desired state."""
+    """Validate and atomically write the regenerated recipient's desired state."""
     yaml_content = generate_yaml(config)
     validate_config(yaml_content)
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(yaml_content)
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=_CONFIG_TEMP_PREFIX,
+            suffix=_CONFIG_TEMP_SUFFIX,
+            dir=config_path.parent,
+        )
+    except OSError as exc:
+        raise ValueError(
+            f"Could not create the regenerated recipient config at {config_path}: {exc}"
+        ) from exc
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o644)
+            handle.write(yaml_content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, config_path)
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise ValueError(
+            f"Could not write the regenerated recipient config at {config_path}: {exc}"
+        ) from exc
 
 
-def _run_iterate_apply(project_dir: Path) -> None:
-    """Run the shipped apply command non-interactively in the staging project."""
+def _run_iterate_apply(project_dir: Path, *, lock_fd: int | None = None) -> None:
+    """Run the shipped apply command non-interactively in the staging project.
+
+    The promotion lock descriptor is inherited by the apply child so a
+    parent-only termination cannot release the recipient while the child still
+    mutates the stage.
+    """
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             list(REGENERATION_APPLY_ARGV),
@@ -338,6 +328,7 @@ def _run_iterate_apply(project_dir: Path) -> None:
             text=True,
             check=False,
             timeout=REGENERATION_APPLY_TIMEOUT_SECONDS,
+            pass_fds=(lock_fd,) if lock_fd is not None else (),
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError(
@@ -448,7 +439,7 @@ def _iterate_planned_actions(
 ) -> list[PlannedAction]:
     """Build the iterate planned action list."""
     stage_dir = _iterate_stage_dir(recipient)
-    project_dir = stage_dir / donor_config.project.slug
+    project_dir = stage_dir / "run" / donor_config.project.slug
     if existing_recipient:
         recipient_action = PlannedAction(
             step="use-existing-recipient",
@@ -497,25 +488,76 @@ def _iterate_planned_actions(
 
 
 def _execute_regenerate_recipient(
-    report: WebsiteMigrationReport, inputs: WebsiteMigrationInput
+    report: WebsiteMigrationReport,
+    inputs: WebsiteMigrationInput,
+    *,
+    lock_fd: int | None = None,
 ) -> None:
     """Regenerate the throwaway recipient from the donor config.
 
-    The staged apply runs in the sibling staging directory. On success the
-    previous recipient, when present, is retained beside the destination; the
-    staged project is then moved into the recipient path and only after that
-    move commits is the retained copy removed. A failed final move restores
-    the previous recipient, so a regeneration failure leaves the last usable
-    recipient in place.
+    The staged apply runs in the sibling staging directory and inherits the
+    promotion lock. On success the previous recipient, when present, is retained
+    beside the destination; the staged project is then moved into the recipient
+    path and only after that move commits is the retained copy removed. A failed
+    final move restores the previous recipient, so a regeneration failure leaves
+    the last usable recipient in place.
     """
     donor_config = _read_donor_config(inputs.donor)
     recipient_config = _build_iterate_recipient_config(donor_config)
     stage_dir = _iterate_stage_dir(inputs.recipient)
-    project_dir = stage_dir / recipient_config.project.slug
+    journal_path = _iterate_promotion_journal(inputs.recipient)
+    retained_dir = _iterate_retained_dir(inputs.recipient)
 
     _recover_interrupted_promotion(report, recipient=inputs.recipient)
-    _clear_stage_project(stage_dir, project_dir)
+    recipient_identity = _directory_identity(inputs.recipient)
+    previous_identity = None if recipient_identity is None else recipient_identity[:2]
+    recipient_was_empty = recipient_identity is not None and not any(
+        inputs.recipient.iterdir()
+    )
+    token = secrets.token_hex(16)
+    run_dir = stage_dir / "run"
+    project_dir = run_dir / recipient_config.project.slug
+    _write_promotion_journal(
+        journal_path,
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        retained_dir=retained_dir,
+        recipient_identity=previous_identity,
+        recipient_was_empty=recipient_was_empty,
+        staged_identity=None,
+        token=token,
+        phase="initializing",
+    )
+    _create_stage_run_dir(stage_dir, run_dir, token)
+    project_dir.mkdir(parents=True, exist_ok=True)
+    staged_identity = _stable_identity(project_dir)
+    if staged_identity is None:
+        raise ValueError(
+            f"Refusing to stage a project without a directory identity: {project_dir}"
+        )
+    _write_promotion_journal(
+        journal_path,
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        retained_dir=retained_dir,
+        recipient_identity=previous_identity,
+        recipient_was_empty=recipient_was_empty,
+        staged_identity=staged_identity,
+        token=token,
+        phase="initializing",
+    )
     _write_iterate_recipient_config(recipient_config, project_dir / "quickscale.yml")
+    _write_promotion_journal(
+        journal_path,
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        retained_dir=retained_dir,
+        recipient_identity=previous_identity,
+        recipient_was_empty=recipient_was_empty,
+        staged_identity=staged_identity,
+        token=token,
+        phase="applying",
+    )
     _append_completed_step(
         report,
         step="write-recipient-config",
@@ -524,13 +566,24 @@ def _execute_regenerate_recipient(
         ),
     )
 
-    recipient_identity = _directory_identity(inputs.recipient)
-    _run_iterate_apply(project_dir)
+    _run_iterate_apply(project_dir, lock_fd=lock_fd)
+    _write_owner_marker(project_dir, _PUBLISHED_MARKER, token)
+    _write_promotion_journal(
+        journal_path,
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        retained_dir=retained_dir,
+        recipient_identity=previous_identity,
+        recipient_was_empty=recipient_was_empty,
+        staged_identity=staged_identity,
+        token=token,
+        phase="prepared",
+    )
 
     _promote_iterate_recipient(
         recipient=inputs.recipient,
         project_dir=project_dir,
-        stage_dir=stage_dir,
+        stage_dir=run_dir,
         expected_identity=recipient_identity,
     )
 

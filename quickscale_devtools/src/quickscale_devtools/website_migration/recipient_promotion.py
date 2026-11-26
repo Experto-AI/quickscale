@@ -27,8 +27,11 @@ cross-device destination fails closed instead of copying and deleting a tree.
 from .promotion_filesystem import (
     _PUBLISHED_MARKER,
     _RETAINED_MARKER,
+    _STAGE_MARKER,
     _directory_identity,
+    _owner_marker_matches,
     _published_marker_matches,
+    _remove_owner_marker,
     _remove_recipient_entry,
     _remove_retained_copy,
     _verify_recipient_publication,
@@ -44,7 +47,15 @@ from .promotion_journal import (
     _read_promotion_journal,
     _write_promotion_journal,
 )
+from .promotion_rollback import _restore_after_failed_commit
 from .promotion_staging import _quarantine_path, _validate_staged_project
+from .promotion_validation import (
+    _validate_discarding_state,
+    _validate_initializing_state,
+    _validate_stage_initialization,
+)
+
+
 from .model import (
     WebsiteMigrationReport,
     _append_blocker,
@@ -56,7 +67,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import fcntl
 import os
-import secrets
 from pathlib import Path
 from typing import Literal
 
@@ -107,8 +117,13 @@ def _iterate_promotion_lock(recipient: Path) -> Path:
 
 
 @contextmanager
-def _promotion_lock(recipient: Path) -> Iterator[None]:
-    """Serialize promotion work for one recipient, refusing overlap."""
+def _promotion_lock(recipient: Path) -> Iterator[int]:
+    """Serialize promotion work for one recipient, refusing overlap.
+
+    The descriptor is yielded so the staged apply child can inherit it: if this
+    process is terminated while the child still runs, the child keeps the lock
+    until it exits and a same-recipient retry cannot touch the stage.
+    """
     lock_path = _iterate_promotion_lock(recipient)
     try:
         descriptor = os.open(
@@ -128,7 +143,7 @@ def _promotion_lock(recipient: Path) -> Iterator[None]:
                 "Refusing to regenerate the RECIPIENT while another promotion is "
                 f"active: {lock_path}"
             ) from exc
-        yield
+        yield descriptor
     finally:
         os.close(descriptor)
 
@@ -136,6 +151,8 @@ def _promotion_lock(recipient: Path) -> Iterator[None]:
 def _staged_tree_matches(journal: PromotionJournal) -> bool:
     """Return whether the recorded staged tree is at its path or its quarantine."""
     recorded = journal.staged_identity
+    if recorded is None:
+        return False
     if _stable_identity(journal.stage_project) == recorded:
         return True
     quarantine = _quarantine_path(
@@ -164,12 +181,20 @@ def _classify_completed_or_stale(
     """Classify a present recipient with no retained directory."""
     recipient = journal.recipient
     current_identity = _stable_identity(recipient)
-    if _published_marker_matches(recipient, journal.token) is True:
+    marker_state = _published_marker_matches(recipient, journal.token)
+    if marker_state is True:
         return PromotionState(
             "completed",
             "Removed the promotion journal and the published ownership marker "
             f"left after the staged project was published; {recipient} is "
             "authoritative.",
+        )
+    if marker_state is False:
+        return PromotionState(
+            "inconsistent",
+            "Refusing to clear a promotion journal because "
+            f"{recipient} carries a different published ownership marker from the "
+            f"one recorded in {journal_path}. Inspect both before retrying.",
         )
     if current_identity == journal.staged_identity:
         return PromotionState(
@@ -197,22 +222,6 @@ def _classify_completed_or_stale(
                 f"project is no longer at the journal-recorded path "
                 f"{journal.stage_project}; the staging directory is preserved. "
                 f"Inspect {journal_path} before retrying.",
-            )
-        if (
-            _stable_identity(journal.stage_project) is None
-            and _stable_identity(
-                _quarantine_path(
-                    journal.stage_project.parent,
-                    journal.stage_project.name,
-                    journal.token,
-                )
-            )
-            is None
-        ):
-            return PromotionState(
-                "restored",
-                "Removed a promotion journal left after the previous recipient was "
-                f"restored; {recipient} is authoritative.",
             )
         return PromotionState(
             "stale",
@@ -302,6 +311,12 @@ def _classify_cleanup(journal: PromotionJournal, journal_path: Path) -> Promotio
             "inconsistent",
             "Refusing an inconsistent promotion journal: it records no previous "
             f"recipient, but the retained directory {retained} exists.",
+        )
+    if journal.staged_identity is None:
+        return PromotionState(
+            "inconsistent",
+            "Refusing an inconsistent promotion journal: it records no staged "
+            f"project, but the retained directory {retained} exists.",
         )
     if _stable_identity(recipient) != journal.staged_identity:
         return PromotionState(
@@ -465,6 +480,31 @@ def _validate_iterate_retained_root(
     state: PromotionState | None = None
     if journal is not None:
         try:
+            if journal.phase in {"initializing", "applying"}:
+                _validate_initializing_state(journal, journal_path)
+                _validate_stage_initialization(journal, journal_path)
+                _append_check(
+                    report,
+                    name="RECIPIENT-retained-path",
+                    status="passed",
+                    detail=(
+                        "Promotion journal records a staged-project initialization; "
+                        "the retry discards it before any recipient move."
+                    ),
+                )
+                return True
+            if journal.phase == "discarding":
+                _validate_discarding_state(journal, journal_path)
+                _append_check(
+                    report,
+                    name="RECIPIENT-retained-path",
+                    status="passed",
+                    detail=(
+                        "Promotion journal records a pending staged-project discard; "
+                        "the retry finishes it before the next promotion."
+                    ),
+                )
+                return True
             state = _classify_promotion_state(journal)
         except ValueError as exc:
             detail = str(exc)
@@ -493,119 +533,6 @@ def _validate_iterate_retained_root(
     return True
 
 
-def _restore_after_failed_commit(
-    *,
-    recipient: Path,
-    project_dir: Path,
-    retained_dir: Path,
-    journal_path: Path,
-    had_previous: bool,
-    previous_identity: tuple[int, int] | None,
-    recipient_was_empty: bool,
-    staged_identity: tuple[int, int],
-    token: str,
-    exc: BaseException,
-) -> None:
-    """Restore the retained prior recipient after a failed commit rename.
-
-    The retained ownership marker stays inside the retained directory until the
-    restore rename has succeeded and the restored identity is verified, so a
-    failed or interrupted restore leaves a directory the next attempt can still
-    prove it owns. The rollback keeps the journal in every branch: the next
-    attempt deletes the staged project by the journal-recorded path, and the
-    journal also preserves the evidence when the restored directory no longer
-    holds the previous recipient's recorded content or staging cannot be cleared.
-    """
-    if not had_previous:
-        _validate_staged_project(project_dir, staged_identity, token, journal_path)
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed: "
-            f"{exc}. The staged project remains at {project_dir}; the promotion "
-            f"journal at {journal_path} is kept so the next run cleans it by the "
-            "journal-recorded path."
-        ) from exc
-    if recipient.exists() or recipient.is_symlink():
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and left "
-            f"unexpected content at {recipient}; the prior recipient is "
-            f"preserved at {retained_dir} and the promotion journal at "
-            f"{journal_path} is kept. Inspect both before retrying."
-        ) from exc
-    if (
-        previous_identity is None
-        or _stable_identity(retained_dir) != previous_identity
-        or _retained_marker_matches(retained_dir, token) is not True
-    ):
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and the retained "
-            f"directory {retained_dir} no longer matches the recorded previous "
-            f"recipient; both {retained_dir} and {project_dir} are preserved with "
-            f"the promotion journal at {journal_path}."
-        ) from exc
-    retained_entries = {entry.name for entry in retained_dir.iterdir()} - {
-        _RETAINED_MARKER
-    }
-    if not retained_entries and not recipient_was_empty:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and the retained "
-            "directory no longer holds the previous recipient's content; the "
-            f"retained directory {retained_dir}, its ownership marker, the staged "
-            f"project at {project_dir}, and the promotion journal at {journal_path} "
-            "are preserved. Inspect the retained directory before retrying."
-        ) from exc
-    try:
-        _rename_path(retained_dir, recipient)
-    except (OSError, ValueError) as restore_exc:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and the prior "
-            f"recipient could not be restored from {retained_dir}: {restore_exc}. "
-            "The retained directory with its ownership marker, the staged project "
-            f"at {project_dir}, and the promotion journal at {journal_path} are "
-            "kept for the next retry."
-        ) from restore_exc
-    if _stable_identity(recipient) != previous_identity:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and the restored "
-            "directory does not match the recorded previous recipient; the "
-            f"promotion journal at {journal_path} is kept. Inspect {recipient} and "
-            f"{project_dir} before retrying."
-        ) from exc
-    restored_entries = {entry.name for entry in recipient.iterdir()} - {
-        _RETAINED_MARKER
-    }
-    if not restored_entries and not recipient_was_empty:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed and the restored "
-            "directory no longer holds the previous recipient's content; the "
-            f"promotion journal at {journal_path} and its ownership marker are kept. "
-            "Inspect the restored recipient before retrying."
-        ) from exc
-    try:
-        _validate_staged_project(project_dir, staged_identity, token, journal_path)
-    except ValueError as staging_exc:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed; the prior "
-            f"recipient was restored from {retained_dir}, but the promotion journal "
-            f"at {journal_path} is kept because the staging directory cannot be "
-            f"cleared: {staging_exc}"
-        ) from staging_exc
-    try:
-        _remove_retained_marker(recipient)
-    except OSError as marker_exc:
-        raise ValueError(
-            "Moving the staged project into the RECIPIENT failed; the prior "
-            f"recipient was restored from {retained_dir}, but its retained "
-            f"ownership marker could not be removed: {marker_exc}. The promotion "
-            f"journal at {journal_path} is kept; retry to finish."
-        ) from marker_exc
-    raise ValueError(
-        "Moving the staged project into the RECIPIENT failed; the prior "
-        f"recipient was restored from {retained_dir}. The staged project and the "
-        f"promotion journal at {journal_path} are kept so the next run cleans them "
-        "by the journal-recorded path."
-    ) from exc
-
-
 def _finish_promotion(
     *,
     recipient: Path,
@@ -631,13 +558,33 @@ def _finish_promotion(
             f"for this promotion; the retained previous recipient and the "
             f"promotion journal at {journal_path} are preserved."
         )
+    marker_state = _owner_marker_matches(stage_dir, _STAGE_MARKER, token)
+    if marker_state is False:
+        raise ValueError(
+            f"Refusing to clean up after publication: the staged run directory "
+            f"{stage_dir} carries a different ownership marker; the retained "
+            f"previous recipient and the promotion journal at {journal_path} are "
+            "preserved."
+        )
+    if marker_state is True:
+        _remove_owner_marker(stage_dir, _STAGE_MARKER)
     try:
         stage_dir.rmdir()
     except OSError as exc:
         raise ValueError(
-            f"The staged project was published, but the staging directory "
+            f"The staged project was published, but the token-bound run directory "
             f"{stage_dir} could not be removed as an empty directory: {exc}. The "
             f"retained previous recipient and the promotion journal at "
+            f"{journal_path} are preserved."
+        ) from exc
+    outer_stage_dir = stage_dir.parent
+    try:
+        outer_stage_dir.rmdir()
+    except OSError as exc:
+        raise ValueError(
+            f"The staged project was published, but the staging directory "
+            f"{outer_stage_dir} could not be removed as an empty directory: {exc}. "
+            f"The retained previous recipient and the promotion journal at "
             f"{journal_path} are preserved."
         ) from exc
     _remove_recipient_entry(
@@ -673,6 +620,12 @@ def _finish_promotion(
         _PUBLISHED_MARKER,
         directory=False,
     )
+    _remove_recipient_entry(
+        recipient,
+        staged_identity,
+        _STAGE_MARKER,
+        directory=False,
+    )
     try:
         _remove_path(journal_path)
     except OSError as exc:
@@ -692,7 +645,8 @@ def _promote_iterate_recipient(
 ) -> None:
     """Publish the staged project, retaining the previous recipient until the move.
 
-    The journal is written first, then the previous recipient receives its
+    The journal was written before the stage existed and records the prepared
+    staged-project identity and token. The previous recipient receives its
     ownership marker before the first rename so a crash on either side of that
     rename leaves a directory the next attempt can prove it owns. The commit
     point is the rename of the staged project into the recipient path. The
@@ -721,28 +675,50 @@ def _promote_iterate_recipient(
             "Refusing to promote while the retained prior-recipient path "
             f"already exists: {retained_dir}. Recover or remove it before retrying."
         )
-    if journal_path.exists() or journal_path.is_symlink():
-        raise ValueError(
-            "Refusing to promote while a promotion journal already exists: "
-            f"{journal_path}. Recover it before retrying."
-        )
-    staged_identity = _stable_identity(project_dir)
-    if staged_identity is None:
-        raise ValueError(f"Refusing to promote a missing staged project: {project_dir}")
-    previous_identity = None if current_identity is None else current_identity[:2]
-    recipient_was_empty = current_identity is not None and not any(recipient.iterdir())
-    token = secrets.token_hex(16)
-    _write_owner_marker(project_dir, _PUBLISHED_MARKER, token)
-    _write_promotion_journal(
+    journal = _read_promotion_journal(
         journal_path,
         recipient=recipient,
-        project_dir=project_dir,
         retained_dir=retained_dir,
-        recipient_identity=previous_identity,
-        recipient_was_empty=recipient_was_empty,
-        staged_identity=staged_identity,
-        token=token,
+        stage_dir=stage_dir.parent,
     )
+    if journal.phase != "prepared":
+        raise ValueError(
+            "Refusing to promote while the promotion journal is not prepared: "
+            f"{journal_path} records phase {journal.phase!r}."
+        )
+    if journal.staged_identity is None:
+        raise ValueError(
+            f"Refusing to promote a journal without a staged project: {journal_path}"
+        )
+    staged_identity = journal.staged_identity
+    previous_identity = journal.recipient_identity
+    recipient_was_empty = journal.recipient_was_empty
+    token = journal.token
+    if _stable_identity(project_dir) != staged_identity:
+        raise ValueError(
+            "Refusing to promote the staged project: "
+            f"{project_dir} does not match the identity recorded in {journal_path}."
+        )
+    if _published_marker_matches(project_dir, token) is not True:
+        raise ValueError(
+            "Refusing to promote the staged project: "
+            f"{project_dir} does not carry the published ownership marker recorded "
+            f"in {journal_path}."
+        )
+    if previous_identity != (
+        None if current_identity is None else current_identity[:2]
+    ):
+        raise ValueError(
+            "Refusing to promote the staged project: the RECIPIENT identity "
+            f"changed after the journal at {journal_path} recorded it."
+        )
+    if recipient_was_empty != (
+        current_identity is not None and not any(recipient.iterdir())
+    ):
+        raise ValueError(
+            "Refusing to promote the staged project: the RECIPIENT content "
+            f"changed after the journal at {journal_path} recorded it."
+        )
     if current_identity is not None:
         try:
             _write_owner_marker(

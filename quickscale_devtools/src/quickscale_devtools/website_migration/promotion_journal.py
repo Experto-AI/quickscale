@@ -19,7 +19,14 @@ import tempfile
 from pathlib import Path
 
 
-_PROMOTION_SCHEMA = 2
+_PROMOTION_SCHEMA = 3
+_PHASES = {
+    "initializing",
+    "applying",
+    "prepared",
+    "published",
+    "discarding",
+}
 
 
 @dataclass(frozen=True)
@@ -31,9 +38,10 @@ class PromotionJournal:
     stage_project: Path
     recipient_identity: tuple[int, int] | None
     recipient_was_empty: bool
-    staged_identity: tuple[int, int]
+    staged_identity: tuple[int, int] | None
     token: str
     phase: str
+    discard_identity: tuple[int, int] | None = None
 
 
 def _journal_identity(
@@ -66,11 +74,12 @@ def _write_promotion_journal(
     retained_dir: Path,
     recipient_identity: tuple[int, int] | None,
     recipient_was_empty: bool,
-    staged_identity: tuple[int, int],
+    staged_identity: tuple[int, int] | None,
     token: str,
     phase: str = "prepared",
+    discard_identity: tuple[int, int] | None = None,
 ) -> None:
-    """Write and sync the promotion journal before the first rename."""
+    """Write and sync the promotion journal before the first filesystem change."""
     payload = {
         "phase": phase,
         "schema": _PROMOTION_SCHEMA,
@@ -81,7 +90,12 @@ def _write_promotion_journal(
             list(recipient_identity) if recipient_identity is not None else None
         ),
         "recipient_was_empty": recipient_was_empty,
-        "staged_identity": list(staged_identity),
+        "staged_identity": (
+            list(staged_identity) if staged_identity is not None else None
+        ),
+        "discard_identity": (
+            list(discard_identity) if discard_identity is not None else None
+        ),
         "token": token,
     }
     try:
@@ -121,6 +135,30 @@ def _write_promotion_journal(
         pass
     finally:
         os.close(directory)
+
+
+def _journal_stage_project(
+    payload: dict[str, object], stage_dir: Path, journal_path: Path
+) -> Path:
+    """Parse the staged project path beneath the journal's stage directory."""
+    stage_project = payload.get("stage_project")
+    if not isinstance(stage_project, str) or not stage_project:
+        raise ValueError(
+            f"Refusing a promotion journal with an unexpected staged project: "
+            f"{journal_path} stage_project={stage_project!r}."
+        )
+    stage_project_path = Path(stage_project)
+    if not stage_project_path.name or not stage_project_path.parent.name:
+        raise ValueError(
+            f"Refusing a promotion journal with an unexpected staged project: "
+            f"{journal_path} stage_project={stage_project!r}."
+        )
+    if stage_project_path.parent.parent != stage_dir:
+        raise ValueError(
+            f"Refusing a promotion journal with an unexpected staged project: "
+            f"{journal_path} stage_project={stage_project!r}."
+        )
+    return stage_project_path
 
 
 def _read_promotion_journal(
@@ -163,16 +201,7 @@ def _read_promotion_journal(
                 f"Refusing a promotion journal that names another path: "
                 f"{journal_path} {key}={payload.get(key)!r}, expected {expected!r}."
             )
-    stage_project = payload.get("stage_project")
-    if (
-        not isinstance(stage_project, str)
-        or Path(stage_project).parent != stage_dir
-        or not Path(stage_project).name
-    ):
-        raise ValueError(
-            f"Refusing a promotion journal with an unexpected staged project: "
-            f"{journal_path} stage_project={stage_project!r}."
-        )
+    stage_project_path = _journal_stage_project(payload, stage_dir, journal_path)
     recipient_identity = _journal_identity(
         payload.get("recipient_identity"),
         allow_none=True,
@@ -185,16 +214,22 @@ def _read_promotion_journal(
             f"Refusing a malformed promotion journal at {journal_path}: "
             "recipient_was_empty must be a boolean."
         )
+    phase = payload.get("phase")
+    if not isinstance(phase, str) or phase not in _PHASES:
+        raise ValueError(
+            f"Refusing a malformed promotion journal at {journal_path}: "
+            f"phase must be one of {sorted(_PHASES)}."
+        )
     staged_identity = _journal_identity(
         payload.get("staged_identity"),
-        allow_none=False,
+        allow_none=phase == "initializing",
         label="staged_identity",
         journal_path=journal_path,
     )
-    if staged_identity is None:
+    if staged_identity is None and phase != "initializing":
         raise ValueError(
             f"Refusing a malformed promotion journal at {journal_path}: "
-            "staged_identity is required."
+            "staged_identity is required after initialization."
         )
     token = payload.get("token")
     if not isinstance(token, str) or not token:
@@ -202,19 +237,32 @@ def _read_promotion_journal(
             f"Refusing a malformed promotion journal at {journal_path}: "
             "token is required."
         )
-    phase = payload.get("phase")
-    if not isinstance(phase, str) or phase not in {"prepared", "published"}:
+    if phase == "discarding" and "discard_identity" not in payload:
         raise ValueError(
             f"Refusing a malformed promotion journal at {journal_path}: "
-            "phase must be 'prepared' or 'published'."
+            "discard_identity is required for a discard."
+        )
+    discard_identity = _journal_identity(
+        payload.get("discard_identity"),
+        allow_none=True,
+        label="discard_identity",
+        journal_path=journal_path,
+    )
+    expected_run = "run"
+    if stage_project_path.parent.name != expected_run:
+        raise ValueError(
+            f"Refusing a promotion journal with an unexpected staged project: "
+            f"{journal_path} stage_project={stage_project_path!r}, expected it beneath "
+            f"the run directory {expected_run!r}."
         )
     return PromotionJournal(
         recipient=recipient,
         retained=retained_dir,
-        stage_project=Path(stage_project),
+        stage_project=stage_project_path,
         recipient_identity=recipient_identity,
         recipient_was_empty=recipient_was_empty,
         staged_identity=staged_identity,
         token=token,
         phase=phase,
+        discard_identity=discard_identity,
     )
