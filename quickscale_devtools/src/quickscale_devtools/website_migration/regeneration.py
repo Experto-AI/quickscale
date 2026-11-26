@@ -71,6 +71,7 @@ from .recipient_promotion import (
     _iterate_promotion_journal,
     _iterate_retained_dir,
     _iterate_stage_dir,
+    _load_iterate_journal,
     _promote_iterate_recipient,
     _stable_identity,
     _validate_iterate_retained_root,
@@ -194,10 +195,12 @@ def _create_stage_run_dir(
 ) -> tuple[tuple[int, int], tuple[int, int]]:
     """Create the token-marked run directory and return both owned identities.
 
-    The run directory is built inside a token-named sibling and renamed into
-    place together with the staging directory, so the staging path only ever
-    appears with its ownership-marked run inside. A retry can therefore tell a
-    genuine creation interruption from an unexpected empty replacement.
+    The creation root is created empty, its identity is journaled before the
+    run exists, and only then are the run and its marker built inside it. The
+    root is renamed into place together with the staging directory, so the
+    staging path only ever appears with its ownership-marked run inside. A retry
+    can therefore tell a genuine empty-only pre-identity interruption (the
+    temporary root before its run) from an unexpected empty replacement.
     """
     creation_dir = stage_dir.parent / f".{stage_dir.name}.init-{token}"
     temporary_root = stage_dir.parent / f".{stage_dir.name}.init-{token}.new"
@@ -654,6 +657,7 @@ def _validate_iterate_path_shapes(
             inputs.donor,
             inputs.recipient,
             include_retained=not inputs.existing_recipient,
+            read_journal_token=False,
         )
 
 
@@ -670,7 +674,10 @@ def _validate_iterate_paths(
         _append_blocker(report, detail)
         recipient_ok = False
     distinct_ok = False
-    if donor_ok and recipient_ok:
+    journal_ok = True
+    if inputs.existing_recipient and recipient_ok:
+        journal_ok, _ = _load_iterate_journal(report, inputs.recipient)
+    if donor_ok and recipient_ok and journal_ok:
         distinct_ok = _validate_iterate_distinct_paths(
             report,
             inputs.donor,

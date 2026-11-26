@@ -24,6 +24,11 @@ from .model import (
 )
 from .project_apps import _project_app_migration_labels
 from pathlib import Path
+from quickscale_core.utils.git_errors import GitError
+from quickscale_core.utils.git_repo import (
+    has_git_repository,
+    is_working_directory_clean,
+)
 from quickscale_core.utils.theme_validation import (
     SOLE_VALID_THEME,
     ThemeValidationError,
@@ -298,3 +303,75 @@ def _render_verification_commands(
         )
         commands.append(_shell_cwd(working_dir) + spec.display_command)
     return commands
+
+
+def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool:
+    """Refuse an in-place run when tracked recipient files are uncommitted.
+
+    ``--existing-recipient`` preserves the baseline ``.git`` so the migration
+    lands as a reviewable diff. A tracked working tree with uncommitted changes
+    cannot keep that promise, so the run blocks before any mutation. Untracked,
+    non-ignored files are allowed: they are not part of the baseline.
+    """
+    if report.recipient is None:
+        raise ValueError("Recipient snapshot is unavailable.")
+
+    recipient_path = report.recipient.path
+    try:
+        in_git_repository = has_git_repository(recipient_path)
+    except GitError as exc:
+        detail = (
+            "Could not verify whether the existing RECIPIENT is a git "
+            f"repository: {exc}. Install git or repair the repository before "
+            "using --existing-recipient."
+        )
+        _append_check(
+            report, name="existing-recipient-clean-tree", status="failed", detail=detail
+        )
+        _append_blocker(report, detail)
+        return False
+
+    if not in_git_repository:
+        _append_check(
+            report,
+            name="existing-recipient-clean-tree",
+            status="passed",
+            detail=(
+                "Recipient is not a git repository; there is no tracked "
+                "baseline to protect."
+            ),
+        )
+        return True
+
+    try:
+        clean = is_working_directory_clean(recipient_path, include_untracked=False)
+    except GitError as exc:
+        detail = (
+            "Could not verify the existing RECIPIENT tracked working tree: "
+            f"{exc}. Commit or discard tracked changes and retry."
+        )
+        _append_check(
+            report, name="existing-recipient-clean-tree", status="failed", detail=detail
+        )
+        _append_blocker(report, detail)
+        return False
+
+    if clean:
+        _append_check(
+            report,
+            name="existing-recipient-clean-tree",
+            status="passed",
+            detail="Recipient tracked working tree is clean.",
+        )
+        return True
+
+    detail = (
+        "Existing RECIPIENT has uncommitted tracked changes. Commit or discard "
+        "them before running with --existing-recipient so the migration stays a "
+        "reviewable diff on the baseline commit."
+    )
+    _append_check(
+        report, name="existing-recipient-clean-tree", status="failed", detail=detail
+    )
+    _append_blocker(report, detail)
+    return False

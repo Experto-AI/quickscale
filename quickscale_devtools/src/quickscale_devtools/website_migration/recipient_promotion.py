@@ -6,19 +6,9 @@ transaction: the previous recipient moves to a sibling retained directory, and
 the staged project moves into the recipient path (the commit point). Only
 after the commit rename does the tool remove the retained copy.
 
-A promotion journal beside the destination records the three owned paths,
-rename-stable directory identities, an ownership token for the previous
-recipient and the staged project, and whether the previous recipient held any
-entry. It is written and synced before the first rename, and an exclusive marker
-carrying the token is written into the retained directory, so a retry can prove
-which directories this tool owns even when an interrupted cleanup has already
-removed part of the retained tree. The marker stays until a restore rename has
-succeeded and the restored identity is verified; a markerless retained
-directory is restored only when the journal records that the previous recipient
-was empty. The classifier below names one state for those paths; preflight
-reports a refusal for an inconsistent state, and a retry either restores the
-previous recipient before the commit point, finishes a partial retained cleanup
-after it, or clears a stale journal from a fresh interruption.
+A promotion journal records the owned paths, identities, token and prior-recipient
+emptiness before the first rename. The retained marker stays until a verified restore,
+and a markerless retained directory is restored only when the record says it was empty.
 
 Every transition is a rename-only, no-clobber operation, so a busy or
 cross-device destination fails closed instead of copying and deleting a tree.
@@ -73,6 +63,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import fcntl
 import os
+import stat
 from pathlib import Path
 from typing import Literal
 
@@ -389,6 +380,52 @@ def _classify_promotion_state(journal: PromotionJournal) -> PromotionState:
     return _classify_missing(journal, journal_path)
 
 
+def _load_iterate_journal(
+    report: WebsiteMigrationReport,
+    recipient: Path,
+) -> tuple[bool, PromotionJournal | None]:
+    """Validate and return the recipient's promotion journal when present."""
+    journal_path = _iterate_promotion_journal(recipient)
+    try:
+        journal_info = journal_path.lstat()
+    except FileNotFoundError:
+        return True, None
+    except OSError as exc:
+        detail = f"Could not inspect the promotion journal at {journal_path}: {exc}"
+        _append_check(
+            report, name="RECIPIENT-promotion-journal", status="failed", detail=detail
+        )
+        _append_blocker(report, detail)
+        return False, None
+    if stat.S_ISLNK(journal_info.st_mode) or not stat.S_ISREG(journal_info.st_mode):
+        detail = f"Refusing an unexpected promotion journal path: {journal_path}"
+        _append_check(
+            report, name="RECIPIENT-promotion-journal", status="failed", detail=detail
+        )
+        _append_blocker(report, detail)
+        return False, None
+    try:
+        journal = _read_promotion_journal(
+            journal_path,
+            recipient=recipient,
+            retained_dir=_iterate_retained_dir(recipient),
+            stage_dir=_iterate_stage_dir(recipient),
+        )
+    except ValueError as exc:
+        _append_check(
+            report, name="RECIPIENT-promotion-journal", status="failed", detail=str(exc)
+        )
+        _append_blocker(report, str(exc))
+        return False, None
+    _append_check(
+        report,
+        name="RECIPIENT-promotion-journal",
+        status="passed",
+        detail=f"Promotion journal records staged project {journal.stage_project}.",
+    )
+    return True, journal
+
+
 def _validate_iterate_retained_root(
     report: WebsiteMigrationReport,
     *,
@@ -397,46 +434,9 @@ def _validate_iterate_retained_root(
     """Validate the retained path and the journal that proves its ownership."""
     journal_path = _iterate_promotion_journal(recipient)
     retained_dir = _iterate_retained_dir(recipient)
-
-    if journal_path.is_symlink() or (
-        journal_path.exists() and not journal_path.is_file()
-    ):
-        detail = f"Refusing an unexpected promotion journal path: {journal_path}"
-        _append_check(
-            report, name="RECIPIENT-promotion-journal", status="failed", detail=detail
-        )
-        _append_blocker(report, detail)
+    journal_ok, journal = _load_iterate_journal(report, recipient)
+    if not journal_ok:
         return False
-
-    journal: PromotionJournal | None = None
-    if journal_path.is_file():
-        try:
-            journal = _read_promotion_journal(
-                journal_path,
-                recipient=recipient,
-                retained_dir=retained_dir,
-                stage_dir=_iterate_stage_dir(recipient),
-            )
-        except ValueError as exc:
-            detail = str(exc)
-            _append_check(
-                report,
-                name="RECIPIENT-promotion-journal",
-                status="failed",
-                detail=detail,
-            )
-            _append_blocker(report, detail)
-            return False
-        _append_check(
-            report,
-            name="RECIPIENT-promotion-journal",
-            status="passed",
-            detail=(
-                "Promotion journal records "
-                f"recipient={journal.recipient}, retained={journal.retained}, "
-                f"staged project={journal.stage_project}."
-            ),
-        )
 
     if retained_dir.is_symlink():
         detail = (

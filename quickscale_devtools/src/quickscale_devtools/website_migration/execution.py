@@ -35,6 +35,7 @@ from .package_json_editing import (
     _insert_frontend_dependencies,
 )
 from .preflight import (
+    _existing_recipient_clean_tree_check,
     _protected_recipient_paths,
     _validate_distinct_paths,
     _validate_project_root,
@@ -67,11 +68,6 @@ from pathlib import Path
 from quickscale_core.advisory_lock import AdvisoryLock
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
-from quickscale_core.utils.git_errors import GitError
-from quickscale_core.utils.git_repo import (
-    has_git_repository,
-    is_working_directory_clean,
-)
 from typing import Any
 from .execution_verification import (
     _append_verification_result as _append_verification_result,
@@ -89,91 +85,6 @@ def _copy_path(source: Path, destination: Path) -> None:
         shutil.copytree(source, destination)
         return
     shutil.copy2(source, destination)
-
-
-def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool:
-    """Refuse an in-place run when tracked recipient files are uncommitted.
-
-    ``--existing-recipient`` preserves the baseline ``.git`` so the migration
-    lands as a reviewable diff.  A tracked working tree with uncommitted
-    changes cannot keep that promise, so the run blocks before any mutation.
-    Untracked, non-ignored files are allowed: they are not part of the
-    baseline the migration is layered on.
-    """
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    recipient_path = report.recipient.path
-    try:
-        in_git_repository = has_git_repository(recipient_path)
-    except GitError as exc:
-        detail = (
-            "Could not verify whether the existing RECIPIENT is a git "
-            f"repository: {exc}. Install git or repair the repository before "
-            "using --existing-recipient."
-        )
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="failed",
-            detail=detail,
-        )
-        _append_blocker(report, detail)
-        return False
-
-    if not in_git_repository:
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="passed",
-            detail=(
-                "Recipient is not a git repository; there is no tracked "
-                "baseline to protect."
-            ),
-        )
-        return True
-
-    try:
-        clean = is_working_directory_clean(
-            recipient_path,
-            include_untracked=False,
-        )
-    except GitError as exc:
-        detail = (
-            "Could not verify the existing RECIPIENT tracked working tree: "
-            f"{exc}. Commit or discard tracked changes and retry."
-        )
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="failed",
-            detail=detail,
-        )
-        _append_blocker(report, detail)
-        return False
-
-    if clean:
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="passed",
-            detail="Recipient tracked working tree is clean.",
-        )
-        return True
-
-    detail = (
-        "Existing RECIPIENT has uncommitted tracked changes. Commit or discard "
-        "them before running with --existing-recipient so the migration stays a "
-        "reviewable diff on the baseline commit."
-    )
-    _append_check(
-        report,
-        name="existing-recipient-clean-tree",
-        status="failed",
-        detail=detail,
-    )
-    _append_blocker(report, detail)
-    return False
 
 
 def _refresh_recipient_snapshot(report: WebsiteMigrationReport) -> ProjectSnapshot:
@@ -687,10 +598,41 @@ def _run_website_migration_iterate(
     return report
 
 
+def _report_path_failure(
+    inputs: WebsiteMigrationInput, exc: Exception
+) -> WebsiteMigrationReport:
+    """Build the structured blocked report for an unverifiable destination."""
+    report = _make_report(inputs, phase="admission")
+    detail = f"Could not verify the report destination: {exc}"
+    _append_check(report, name="report-path", status="failed", detail=detail)
+    _append_blocker(report, detail)
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
+def _admit_journal_dependent_report_path(
+    inputs: WebsiteMigrationInput,
+) -> tuple[Path | None, WebsiteMigrationReport | None]:
+    """Re-check the journal-dependent report reservation, reporting I/O failures."""
+    if inputs.report_path is None:
+        return None, None
+    try:
+        return _validate_report_path(inputs), None
+    except (ReportPathOperationalError, OSError) as exc:
+        return None, _report_path_failure(inputs, exc)
+
+
 def _run_website_migration_without_lock(
     inputs: WebsiteMigrationInput,
 ) -> WebsiteMigrationReport:
     """Run a read-only planning pass without creating the admission lock."""
+    if inputs.dry_run and inputs.report_path is not None:
+        # A dry run never takes the admission lock, so its journal-dependent
+        # report reservation is checked here; the mutating path re-checks it
+        # under the lock instead.
+        _destination, failure = _admit_journal_dependent_report_path(inputs)
+        if failure is not None:
+            return failure
     if inputs.mode == "iterate":
         return _run_website_migration_iterate(inputs)
     report = _prepare_website_migration_report(inputs, execution_intent="run")
@@ -744,14 +686,9 @@ def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationRepo
     again under the lock before recovery or mutation.
     """
     try:
-        admitted_report_path = _validate_report_path(inputs)
+        admitted_report_path = _validate_report_path(inputs, include_journal=False)
     except (ReportPathOperationalError, OSError) as exc:
-        report = _make_report(inputs, phase="admission")
-        detail = f"Could not verify the report destination: {exc}"
-        _append_check(report, name="report-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        report.pending_manual_actions = _build_pending_manual_actions(report)
-        return report
+        return _report_path_failure(inputs, exc)
     if inputs.mode == "iterate" and not inputs.dry_run:
         preflight = _preflight_iterate_paths(inputs)
         if preflight is not None:
@@ -773,21 +710,39 @@ def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationRepo
         # report instead of failing while opening the lock.
         report = _run_website_migration_without_lock(inputs)
     else:
-        report = _run_website_migration_admitted(inputs)
-    report.admitted_report_path = (
-        None if admitted_report_path is None else str(admitted_report_path)
-    )
+        report = _run_website_migration_admitted(inputs, admitted_report_path)
+    if not any(
+        check.name == "report-path" and check.status == "failed"
+        for check in report.preflight_checks
+    ):
+        report.admitted_report_path = (
+            None if admitted_report_path is None else str(admitted_report_path)
+        )
     return report
 
 
 def _run_website_migration_admitted(
     inputs: WebsiteMigrationInput,
+    admitted_report_path: Path | None,
 ) -> WebsiteMigrationReport:
     """Run the workflow after the report destination has been admitted."""
     if inputs.dry_run:
         return _run_website_migration_without_lock(inputs)
     try:
         with _promotion_lock(inputs.recipient) as lock_fd:
+            # Re-check the journal-dependent reservation under the lock so the
+            # answer is bound to the state the mutation will observe.
+            locked_destination, failure = _admit_journal_dependent_report_path(inputs)
+            if failure is not None:
+                return failure
+            if (
+                inputs.report_path is not None
+                and locked_destination != admitted_report_path
+            ):
+                raise ValueError(
+                    "REPORT_PATH changed after admission: "
+                    f"admitted {admitted_report_path}, now {locked_destination}"
+                )
             return _run_website_migration_locked(inputs, lock_fd=lock_fd)
     except PromotionLockError as exc:
         report = _make_report(inputs, phase="admission")

@@ -108,7 +108,23 @@ def parse_cli_args(argv: Sequence[str] | None = None) -> WebsiteMigrationInput:
 
 
 def _promotion_journal_error(recipient: Path) -> ValueError | None:
-    """Return the error that makes the promotion journal unverifiable, if any."""
+    """Return the error that makes a reserved-spelling journal unverifiable.
+
+    Report admission reserves the promotion journal for the recipient spelling
+    and its resolved spelling, including the resolved target of a rejected
+    recipient symlink. Publication is suppressed when any of those spellings
+    carries an unverifiable journal.
+    """
+    spellings = tuple(dict.fromkeys((recipient, recipient.resolve())))
+    for spelling in spellings:
+        error = _journal_spelling_error(spelling)
+        if error is not None:
+            return error
+    return None
+
+
+def _journal_spelling_error(recipient: Path) -> ValueError | None:
+    """Return the error that makes one recipient spelling's journal unverifiable."""
     journal_path = _iterate_promotion_journal(recipient)
     try:
         info = journal_path.lstat()

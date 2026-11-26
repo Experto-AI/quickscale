@@ -38,17 +38,19 @@ class ReportPathOperationalError(ValueError):
 
 
 def _journal_token(journal_path: Path) -> str | None:
-    """Return the promotion token from a journal, tolerating a partial state.
+    """Return the promotion token from a verifiable journal, else ``None``.
 
-    The token-derived creation paths must stay reserved even when another
-    journal field (for example a replaced staged-project path) no longer
-    validates; over-reserving a report destination is safe.
+    An unreadable journal (invalid UTF-8, malformed JSON) yields no token
+    instead of raising: the fixed promotion paths stay reserved, and report
+    publication is suppressed by the structured journal check. A token derived
+    from a journal whose other fields no longer validate must stay reserved, so
+    over-reserving a report destination is safe.
     """
     if journal_path.is_symlink() or not journal_path.is_file():
         return None
     try:
         payload = json.loads(journal_path.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
+    except OSError, ValueError:
         return None
     if not isinstance(payload, dict):
         return None
@@ -58,8 +60,16 @@ def _journal_token(journal_path: Path) -> str | None:
 
 def _reserved_promotion_paths(
     recipient: Path,
+    *,
+    include_journal: bool = True,
 ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
-    """Return the reserved promotion files and directories for every spelling."""
+    """Return the reserved promotion files and directories for every spelling.
+
+    ``include_journal`` is false for the pre-lock report admission: that pass
+    reserves only content-independent paths so a concurrent or unverifiable
+    journal cannot change its answer before the admission lock is taken. The
+    journal-dependent creation paths are re-checked under the lock.
+    """
     files: list[Path] = []
     directories: list[Path] = []
     for candidate in (recipient, recipient.resolve()):
@@ -80,6 +90,8 @@ def _reserved_promotion_paths(
                 _iterate_stage_dir(candidate) / "run" / _STAGE_MARKER,
             ]
         )
+        if not include_journal:
+            continue
         journal_path = _iterate_promotion_journal(candidate)
         token = _journal_token(journal_path)
         if token is not None:
@@ -421,7 +433,9 @@ def _reject_unusable_destination(
         )
 
 
-def _validate_report_path(inputs: WebsiteMigrationInput) -> Path | None:
+def _validate_report_path(
+    inputs: WebsiteMigrationInput, *, include_journal: bool = True
+) -> Path | None:
     """Reserve the promotion paths and admit the report destination.
 
     The recipient itself is reserved at admission as well as at publication:
@@ -434,11 +448,14 @@ def _validate_report_path(inputs: WebsiteMigrationInput) -> Path | None:
     a destination that cannot be walked (a symlink loop) is refused here.
     Promotion paths inside the read-only donor are refused by the structured
     iterate preflight instead, so an ordinary project preflight keeps its
-    structured report.
+    structured report. ``include_journal`` is false for the pre-lock pass; the
+    journal-dependent paths are re-checked under the admission lock.
     """
-    reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
     if inputs.report_path is None:
         return None
+    reserved_files, reserved_dirs = _reserved_promotion_paths(
+        inputs.recipient, include_journal=include_journal
+    )
     try:
         reserved_match = _reserved_report_path(inputs.report_path, reserved_files)
     except OSError, RuntimeError:
@@ -555,7 +572,13 @@ def _validate_iterate_recipient_spelling(
     *,
     path: Path,
 ) -> bool:
-    """Refuse an invalid recipient spelling without inspecting mutable state."""
+    """Refuse an invalid recipient spelling with one recipient type probe.
+
+    A single ``lstat`` is the only probe of the recipient itself, so a
+    legitimate rename between separate checks cannot make an existing directory
+    look missing, symbolic, or non-directory. The parent probe is immutable
+    admission input for the lock and the promotion.
+    """
     if not path.is_absolute():
         detail = f"RECIPIENT must be an absolute path: {path}"
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
@@ -568,13 +591,23 @@ def _validate_iterate_recipient_spelling(
         _append_blocker(report, detail)
         return False
 
-    if path.is_symlink():
+    try:
+        recipient_info = path.lstat()
+    except FileNotFoundError:
+        recipient_info = None
+    except OSError as exc:
+        detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    if recipient_info is not None and stat.S_ISLNK(recipient_info.st_mode):
         detail = f"RECIPIENT must not be a symbolic link: {path}"
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
         _append_blocker(report, detail)
         return False
 
-    if path.exists() and not path.is_dir():
+    if recipient_info is not None and not stat.S_ISDIR(recipient_info.st_mode):
         detail = f"RECIPIENT must point to a directory: {path}"
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
         _append_blocker(report, detail)
@@ -626,6 +659,7 @@ def _validate_iterate_distinct_paths(
     recipient: Path,
     *,
     include_retained: bool = True,
+    read_journal_token: bool = True,
 ) -> bool:
     """Validate that donor, recipient, stage, and retained paths are separate.
 
@@ -633,7 +667,10 @@ def _validate_iterate_distinct_paths(
     recipient is restored or removed during recovery, so the read-only donor
     must not live inside either (and neither may live inside the donor).
     ``include_retained`` is false for an in-place baseline run, which neither
-    stages nor retains a recipient.
+    stages nor retains a recipient. ``read_journal_token`` is false for the
+    pre-lock admission: that check never reads mutable journal content, so a
+    concurrent or unverifiable journal cannot fail it before the lock; the
+    under-lock pass derives the token-derived creation paths.
     """
     resolved_donor = donor.resolve()
     resolved_recipient = recipient.resolve()
@@ -687,7 +724,11 @@ def _validate_iterate_distinct_paths(
         promotion_targets.append(
             (resolved_retained, "retained prior-recipient directory")
         )
-    token = _journal_token(_iterate_promotion_journal(recipient))
+    token = (
+        _journal_token(_iterate_promotion_journal(recipient))
+        if read_journal_token
+        else None
+    )
     if token is not None:
         promotion_targets.extend(
             [

@@ -48,16 +48,15 @@ def _marker_temporary_carries_token(entry: Path, token: str) -> bool:
 
 
 def _validate_creation_directory(
-    directory: Path, token: str, journal_path: Path, label: str
+    directory: Path, journal_path: Path, label: str
 ) -> bool:
-    """Validate one token-owned directory in its creation window.
+    """Validate one token-owned directory in its empty-only pre-identity window.
 
-    The tool creates the directory, writes the ownership marker and only then
-    uses the tree. A genuine interruption can therefore leave the directory
-    empty, holding our complete marker, or holding one marker temporary whose
-    bytes are a prefix of the token. Anything else - including a marker-shaped
-    temporary with foreign bytes - is a foreign tree and is preserved together
-    with the journal. Returns True when the directory exists.
+    The tool creates the directory, records its identity and only then writes
+    its content or ownership marker. A genuine interruption before the identity
+    is recorded can therefore leave only an empty directory. Anything else is a
+    foreign tree and is preserved together with the journal. Returns True when
+    the directory exists.
     """
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         raise ValueError(
@@ -75,15 +74,23 @@ def _validate_creation_directory(
     )
 
 
-def _validate_temporary_run(directory: Path, token: str, journal_path: Path) -> None:
-    """Validate the temporary run directory's legitimate creation states.
+def _validate_temporary_run(
+    directory: Path,
+    token: str,
+    journal_path: Path,
+    *,
+    expected_run_identity: tuple[int, int] | None = None,
+) -> None:
+    """Validate the temporary run directory's writer-produced creation states.
 
-    The tool creates the directory, writes exactly one marker temporary, and
-    renames that file to the final marker before renaming the directory. An
-    interrupted marker write therefore leaves exactly one temporary file; an
-    interrupted rename leaves the final marker. Anything else - a second
-    temporary, both spellings, or unrelated content - is a foreign tree and is
-    preserved together with the journal.
+    The tool creates the ``.run-<token>`` spelling empty, writes exactly one
+    marker temporary, and renames that file to the final marker before renaming
+    the directory to ``run``. An interrupted marker write therefore leaves the
+    temporary spelling empty or holding exactly one temporary file; the final
+    ``run`` spelling always carries its marker when it exists. Anything else -
+    an empty ``run``, a second temporary, both spellings, or unrelated content
+    - is a foreign tree and is preserved together with the journal. A recorded
+    run identity is enforced at either spelling before cleanup.
     """
     if not (directory.exists() or directory.is_symlink()):
         return
@@ -92,8 +99,24 @@ def _validate_temporary_run(directory: Path, token: str, journal_path: Path) -> 
             f"Refusing to discard the staged run directory {directory}: it is not "
             f"a directory; the journal at {journal_path} is preserved."
         )
+    if (
+        expected_run_identity is not None
+        and _stable_identity(directory) != expected_run_identity
+    ):
+        raise ValueError(
+            f"Refusing to discard the staged run directory {directory}: it no "
+            f"longer matches the run identity recorded in {journal_path}; the "
+            "journal is preserved."
+        )
     entries = list(directory.iterdir())
     if not entries:
+        if directory.name == "run" and expected_run_identity is None:
+            raise ValueError(
+                f"Refusing to discard the staged run directory {directory}: the "
+                "run spelling cannot be empty without its recorded identity "
+                f"because its ownership marker is written before the directory "
+                f"appears; the journal at {journal_path} is preserved."
+            )
         return
     names = {entry.name for entry in entries}
     if names == {_STAGE_MARKER}:
@@ -123,8 +146,15 @@ def _validate_temporary_stage(
     journal_path: Path,
     *,
     require_run: bool,
+    expected_run_identity: tuple[int, int] | None = None,
 ) -> None:
-    """Validate a token-named directory that holds the staging run being built."""
+    """Validate a token-named directory that holds the staging run being built.
+
+    Before the creation identity is recorded, only an empty ``.new`` temporary
+    root is writer-producible (``require_run`` is false for it). Once the root
+    is renamed to the creation spelling it always holds the run, either under
+    ``.run-<token>`` or at ``run``; an empty ``run`` is never written.
+    """
     if temporary_stage.is_symlink() or not temporary_stage.is_dir():
         raise ValueError(
             f"Refusing to discard the staging creation directory {temporary_stage}: "
@@ -147,7 +177,12 @@ def _validate_temporary_stage(
             f"({', '.join(sorted(names))}); the journal at {journal_path} is "
             "preserved."
         )
-    _validate_temporary_run(temporary_stage / next(iter(names)), token, journal_path)
+    _validate_temporary_run(
+        temporary_stage / next(iter(names)),
+        token,
+        journal_path,
+        expected_run_identity=expected_run_identity,
+    )
 
 
 def _validate_creation_paths(
@@ -157,8 +192,16 @@ def _validate_creation_paths(
     journal_path: Path,
     expected_stage_identity: tuple[int, int] | None,
     expected_creation_identity: tuple[int, int] | None,
+    expected_run_identity: tuple[int, int] | None,
 ) -> bool:
-    """Validate a token-named creation path; return True when one exists."""
+    """Validate a token-named creation path; return True when one exists.
+
+    A recorded creation identity must match the surviving spelling before any
+    content is considered. The empty-only pre-identity corner belongs to the
+    ``.new`` temporary root; the creation spelling always holds its run when it
+    first appears. An identity-matched empty creation root is a recovery-produced
+    state left by a previous marker-last deletion, not a replacement.
+    """
     if not creation_paths:
         return False
     if expected_stage_identity is not None:
@@ -190,14 +233,62 @@ def _validate_creation_paths(
                 f"in {journal_path}; the journal is preserved."
             )
         if not any(creation_paths[0].iterdir()):
+            # Recovery can empty the identity-matched creation root after a
+            # previous marker-last deletion. An empty replacement never matches
+            # the recorded identity, so the identity check above already
+            # refused it.
             return True
+    elif any(creation_paths[0].iterdir()):
+        raise ValueError(
+            "Refusing to remove the staging creation directory "
+            f"{creation_paths[0]}: it holds content but no creation-root identity "
+            f"is recorded in {journal_path}; the journal is preserved."
+        )
     _validate_temporary_stage(
         creation_paths[0],
         token,
         journal_path,
         require_run=creation_paths[0] == creation_dir,
+        expected_run_identity=expected_run_identity,
     )
     return True
+
+
+def _validate_stage_identity(
+    outer_stage_dir: Path,
+    entries: set[str],
+    journal_path: Path,
+    expected_stage_identity: tuple[int, int] | None,
+    expected_creation_identity: tuple[int, int] | None,
+) -> None:
+    """Validate a present stage directory's identity or creation-root identity."""
+    if expected_stage_identity is not None:
+        if _stable_identity(outer_stage_dir) != expected_stage_identity:
+            raise ValueError(
+                f"Refusing to remove the staging directory {outer_stage_dir}: it no "
+                f"longer matches the identity recorded in {journal_path}; the "
+                "journal is preserved."
+            )
+        return
+    if not entries:
+        raise ValueError(
+            "Refusing to remove the staging directory "
+            f"{outer_stage_dir}: it is empty and no identity is recorded in "
+            f"{journal_path}; the journal is preserved."
+        )
+    if expected_creation_identity is None:
+        raise ValueError(
+            "Refusing to remove the staging directory "
+            f"{outer_stage_dir}: it holds content but no creation-root identity is "
+            f"recorded in {journal_path}; the journal is preserved."
+        )
+    if _stable_identity(outer_stage_dir) != expected_creation_identity:
+        raise ValueError(
+            f"Refusing to remove the staging directory {outer_stage_dir}: it no "
+            "longer matches the creation-root identity recorded in "
+            f"{journal_path} before the stage identity was written; the journal "
+            "is preserved."
+        )
 
 
 def _validate_outer_stage(
@@ -208,14 +299,17 @@ def _validate_outer_stage(
     allow_temporary_run: bool,
     expected_stage_identity: tuple[int, int] | None,
     expected_creation_identity: tuple[int, int] | None = None,
+    expected_run_identity: tuple[int, int] | None = None,
 ) -> None:
     """Validate the outer staging directory and its allowed entry names.
 
-    A recorded identity is checked whether or not the directory holds entries,
-    so a replacement is refused before any cleanup. Until the identity is
-    recorded, the staging path only ever appears with its ownership-marked run
-    inside; the token-named creation path shows the run too, so an empty
-    directory at either path cannot be proved ours and is refused.
+    A recorded stage identity is checked whether or not the directory holds
+    entries, so a replacement is refused before any cleanup. Until the stage
+    identity is recorded, a present stage is accepted only when its rename-stable
+    identity still matches the recorded creation root, because the writer
+    renames that root into place; an empty directory is never a written state.
+    The token-named creation path shows the run too, so it is validated at the
+    same identity and naming boundary.
     """
     outer_stage_dir = run_dir.parent
     creation_dir = outer_stage_dir.parent / f".{outer_stage_dir.name}.init-{token}"
@@ -243,6 +337,7 @@ def _validate_outer_stage(
         journal_path,
         expected_stage_identity,
         expected_creation_identity,
+        expected_run_identity,
     ):
         return
     if not outer_stage_dir.exists():
@@ -269,21 +364,20 @@ def _validate_outer_stage(
             f"directory {outer_stage_dir} holds both the run directory and its "
             f"marker temporary; the journal at {journal_path} is preserved."
         )
-    if expected_stage_identity is not None:
-        if _stable_identity(outer_stage_dir) != expected_stage_identity:
-            raise ValueError(
-                f"Refusing to remove the staging directory {outer_stage_dir}: it no "
-                f"longer matches the identity recorded in {journal_path}; the "
-                "journal is preserved."
-            )
-    elif not entries:
-        raise ValueError(
-            "Refusing to remove the staging directory "
-            f"{outer_stage_dir}: it is empty and no identity is recorded in "
-            f"{journal_path}; the journal is preserved."
-        )
+    _validate_stage_identity(
+        outer_stage_dir,
+        entries,
+        journal_path,
+        expected_stage_identity,
+        expected_creation_identity,
+    )
     if allow_temporary_run:
-        _validate_temporary_run(temporary_run, token, journal_path)
+        _validate_temporary_run(
+            temporary_run,
+            token,
+            journal_path,
+            expected_run_identity=expected_run_identity,
+        )
 
 
 def _validate_empty_run_identity(
@@ -380,6 +474,7 @@ def _validate_stage_cleanup_boundary(
         allow_temporary_run=allow_temporary_run,
         expected_stage_identity=expected_stage_identity,
         expected_creation_identity=expected_creation_identity,
+        expected_run_identity=expected_run_identity,
     )
     if not (run_dir.exists() or run_dir.is_symlink()):
         return
@@ -462,7 +557,6 @@ def _validate_staged_scratch_root(
         )
     _validate_creation_directory(
         scratch_path,
-        journal.token,
         journal_path,
         "staged apply scratch root",
     )

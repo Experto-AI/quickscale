@@ -140,15 +140,35 @@ def _restore_retained_recipient(journal: PromotionJournal, journal_path: Path) -
 
 
 def _discard_temporary_stage(
-    temporary_stage: Path, token: str, journal_path: Path
+    temporary_stage: Path,
+    token: str,
+    journal_path: Path,
+    *,
+    expected_run_identity: tuple[int, int] | None = None,
 ) -> None:
-    """Remove the validated token-named staging creation directory."""
+    """Remove the validated token-named staging creation directory.
+
+    The journal-recorded run identity is applied to the temporary run spelling
+    before its marker-last deletion, so a replacement is preserved with the
+    journal instead of being treated as this tool's tree.
+    """
     for run_name in ("run", f".run-{token}"):
         run = temporary_stage / run_name
         if not (run.exists() or run.is_symlink()):
             continue
+        if (
+            expected_run_identity is not None
+            and _stable_identity(run) != expected_run_identity
+        ):
+            raise ValueError(
+                "Refusing to discard the staging creation directory's run "
+                f"directory {run}: it no longer matches the run identity recorded "
+                f"in {journal_path}; the journal is preserved."
+            )
         if _owner_marker_matches(run, _STAGE_MARKER, token) is True:
-            identity = _stable_identity(run)
+            identity = expected_run_identity
+            if identity is None:
+                identity = _stable_identity(run)
             if identity is None:
                 raise ValueError(
                     "Refusing to discard the staging creation directory's run "
@@ -169,17 +189,78 @@ def _discard_temporary_stage(
     temporary_stage.rmdir()
 
 
+def _record_creation_run_identity(
+    journal: PromotionJournal,
+    journal_path: Path,
+    creation_paths: list[Path],
+) -> tuple[int, int] | None:
+    """Record the creation-root run identity before its marker-last deletion.
+
+    An interruption after the marker is unlinked but before the directory is
+    removed leaves an empty ``run`` that only the recorded identity can prove.
+    The identity is journaled before deletion so a retry resumes the deletion
+    instead of refusing its own partial cleanup.
+    """
+    if journal.run_identity is not None:
+        return journal.run_identity
+    for creation_path in creation_paths:
+        for run_name in ("run", f".run-{journal.token}"):
+            run = creation_path / run_name
+            if not (run.exists() or run.is_symlink()):
+                continue
+            if run.is_symlink() or not run.is_dir():
+                continue
+            marker_state = _owner_marker_matches(run, _STAGE_MARKER, journal.token)
+            if marker_state is not True and not run_name.startswith(".run-"):
+                # An empty markerless ``run`` is not writer-produced; validation
+                # has already refused it as a replacement.
+                continue
+            identity = _stable_identity(run)
+            if identity is None:
+                raise ValueError(
+                    "Refusing to discard the staging creation directory's run "
+                    f"directory {run}: it has no usable identity."
+                )
+            _write_promotion_journal(
+                journal_path,
+                recipient=journal.recipient,
+                project_dir=journal.stage_project,
+                retained_dir=journal.retained,
+                recipient_identity=journal.recipient_identity,
+                recipient_was_empty=journal.recipient_was_empty,
+                staged_identity=journal.staged_identity,
+                run_identity=identity,
+                stage_identity=journal.stage_identity,
+                scratch_identity=journal.scratch_identity,
+                creation_identity=journal.creation_identity,
+                token=journal.token,
+                phase=journal.phase,
+            )
+            return identity
+    return None
+
+
 def _discard_creation_paths(
     journal: PromotionJournal, journal_path: Path, outer_stage_dir: Path
 ) -> None:
     """Discard whichever token-named creation path a stage interruption left."""
     parent = outer_stage_dir.parent
-    for creation_path in (
-        parent / f".{outer_stage_dir.name}.init-{journal.token}.new",
-        parent / f".{outer_stage_dir.name}.init-{journal.token}",
-    ):
-        if creation_path.exists() or creation_path.is_symlink():
-            _discard_temporary_stage(creation_path, journal.token, journal_path)
+    creation_paths = [
+        path
+        for path in (
+            parent / f".{outer_stage_dir.name}.init-{journal.token}.new",
+            parent / f".{outer_stage_dir.name}.init-{journal.token}",
+        )
+        if path.exists() or path.is_symlink()
+    ]
+    run_identity = _record_creation_run_identity(journal, journal_path, creation_paths)
+    for creation_path in creation_paths:
+        _discard_temporary_stage(
+            creation_path,
+            journal.token,
+            journal_path,
+            expected_run_identity=run_identity,
+        )
 
 
 def _record_recovery_identities(
@@ -283,6 +364,15 @@ def _recover_stage_initialization(
     _discard_creation_paths(journal, journal_path, outer_stage_dir)
     temporary_run = outer_stage_dir / f".run-{journal.token}"
     if temporary_run.exists() or temporary_run.is_symlink():
+        if (
+            journal.run_identity is not None
+            and _stable_identity(temporary_run) != journal.run_identity
+        ):
+            raise ValueError(
+                "Refusing to discard the staged run directory's temporary "
+                f"spelling {temporary_run}: it no longer matches the run identity "
+                f"recorded in {journal_path}; the journal is preserved."
+            )
         _remove_path(temporary_run)
     if run_dir.exists() or run_dir.is_symlink():
         identity = _stable_identity(run_dir)

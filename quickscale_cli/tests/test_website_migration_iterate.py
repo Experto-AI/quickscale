@@ -1554,6 +1554,7 @@ def test_iterate_recovers_an_empty_initializing_project(
         recipient_identity=None,
         recipient_was_empty=False,
         staged_identity=None,
+        creation_identity=promotion_filesystem._stable_identity(stage_dir),
         token=token,
         phase="initializing",
     )
@@ -5919,6 +5920,7 @@ def test_iterate_refuses_an_unrelated_entry_before_the_project_exists(
         recipient_identity=None,
         recipient_was_empty=False,
         staged_identity=None,
+        creation_identity=promotion_filesystem._stable_identity(stage_dir),
         token=token,
         phase="initializing",
     )
@@ -7882,7 +7884,7 @@ def test_report_admission_io_error_keeps_a_structured_report(
 def test_iterate_recovers_a_pre_identity_scratch_interruption(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A marker-only scratch root interrupted before its identity recovers."""
+    """An empty scratch root interrupted before its identity recovers."""
     donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
     template = _generate_project(tmp_path / "template-root", "iterate-donor")
     recipient = tmp_path / "recipient"
@@ -8139,3 +8141,586 @@ def test_iterate_records_the_committed_recipient_when_the_published_journal_fail
     )
     assert (recipient / "quickscale.yml").is_file()
     assert journal.is_file()
+
+
+def test_iterate_refuses_a_replaced_final_stage_before_the_stage_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The creation-root identity controls a present stage until stage_identity."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    stage_dir = _iterate_stage_dir(recipient)
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_write = regeneration._write_promotion_journal
+
+    def stop_before_stage_identity(journal_path: Path, **kwargs: object) -> None:
+        if kwargs.get("stage_identity") is not None:
+            raise SystemExit("simulated termination before the stage identity")
+        original_write(journal_path, **kwargs)
+
+    monkeypatch.setattr(
+        regeneration, "_write_promotion_journal", stop_before_stage_identity
+    )
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    token = json.loads(journal.read_text())["token"]
+    saved_stage = tmp_path / "saved-stage"
+    shutil.move(str(stage_dir), str(saved_stage))
+    (stage_dir / "run").mkdir(parents=True)
+    (stage_dir / "run" / promotion_filesystem._STAGE_MARKER).write_text(f"{token}\n")
+    (stage_dir / "run" / "foreign.txt").write_text("foreign\n")
+    monkeypatch.setattr(regeneration, "_write_promotion_journal", original_write)
+    _install_subprocess_stub(monkeypatch, template=template)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("creation-root identity" in b for b in report.blockers), report.blockers
+    assert (stage_dir / "run" / "foreign.txt").read_text() == "foreign\n"
+    assert journal.is_file()
+
+
+def test_iterate_refuses_an_empty_run_at_the_creation_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty run is not a writer-produced pre-identity creation state."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    stage_dir = _iterate_stage_dir(recipient)
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_rename = regeneration._rename_path
+
+    def stop_before_stage_rename(source: Path, destination: Path) -> None:
+        if destination == stage_dir:
+            raise SystemExit("simulated termination before the stage rename")
+        original_rename(source, destination)
+
+    monkeypatch.setattr(regeneration, "_rename_path", stop_before_stage_rename)
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    token = json.loads(journal.read_text())["token"]
+    creation_dir = tmp_path / f".{stage_dir.name}.init-{token}"
+    shutil.rmtree(creation_dir / "run")
+    (creation_dir / "run").mkdir()
+    monkeypatch.setattr(regeneration, "_rename_path", original_rename)
+    _install_subprocess_stub(monkeypatch, template=template)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("run spelling cannot be empty" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert (creation_dir / "run").is_dir()
+    assert not any((creation_dir / "run").iterdir())
+    assert journal.is_file()
+
+
+def test_iterate_reports_an_invalid_utf8_journal_structured(tmp_path: Path) -> None:
+    """An unverifiable journal is a structured blocked report, not a usage exit."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    original_bytes = b"\xff\xfe\x00not-utf8"
+    journal.write_bytes(original_bytes)
+    report_path = tmp_path / "report.json"
+    stdout = io.StringIO()
+
+    exit_code = run_website_migration_cli(
+        [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ],
+        stdout=stdout,
+    )
+
+    assert exit_code == 1
+    assert not report_path.exists()
+    assert journal.read_bytes() == original_bytes
+    _summary, json_payload = stdout.getvalue().strip().split("\n\n", maxsplit=1)
+    parsed = json.loads(json_payload)
+    assert parsed["status"] == "blocked"
+    assert any("malformed promotion journal" in b for b in parsed["blockers"]), parsed[
+        "blockers"
+    ]
+
+
+def test_iterate_suppresses_report_for_an_unverifiable_alias_journal(
+    tmp_path: Path,
+) -> None:
+    """A rejected recipient symlink's resolved journal suppresses publication."""
+    donor = _write_donor(tmp_path)
+    target = tmp_path / "target"
+    _write_previous_recipient(target)
+    recipient = tmp_path / "recipient"
+    recipient.symlink_to(target)
+    alias_journal = recipient_promotion._iterate_promotion_journal(target)
+    original_bytes = b"\xff\xfealias"
+    alias_journal.write_bytes(original_bytes)
+    report_path = tmp_path / "report.json"
+    stdout = io.StringIO()
+
+    exit_code = run_website_migration_cli(
+        [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ],
+        stdout=stdout,
+    )
+
+    assert exit_code == 1
+    assert not report_path.exists()
+    assert alias_journal.read_bytes() == original_bytes
+    _summary, json_payload = stdout.getvalue().strip().split("\n\n", maxsplit=1)
+    parsed = json.loads(json_payload)
+    assert any("symbolic link" in b for b in parsed["blockers"]), parsed["blockers"]
+
+
+def test_iterate_prelock_paths_do_not_read_the_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pre-lock distinct-path admission never reads journal content."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    journal.write_text('{"token": "not-read"}\n')
+
+    def fail_token(path: Path) -> str | None:
+        raise AssertionError("pre-lock admission read the promotion journal content")
+
+    monkeypatch.setattr(promotion_paths, "_journal_token", fail_token)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_recovers_after_a_scratch_deletion_interruption(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Marker-last scratch deletion leaves the marker and a retry completes."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    run_dir = _iterate_stage_dir(recipient) / "run"
+    _install_subprocess_stub(monkeypatch, template=None, apply_returncode=1)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    token = json.loads(journal.read_text())["token"]
+    scratch_root = run_dir / f".scratch-{token}"
+    leftover = scratch_root / "child-leftover.txt"
+    leftover.write_text("leftover\n")
+    original_unlink = os.unlink
+
+    def unlink_then_stop(path: object, *args: object, **kwargs: object) -> None:
+        original_unlink(path, *args, **kwargs)
+        if str(path) == "child-leftover.txt":
+            raise SystemExit("simulated scratch child-removal interruption")
+
+    monkeypatch.setattr(os, "unlink", unlink_then_stop)
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    assert (scratch_root / promotion_filesystem._STAGE_MARKER).is_file()
+    assert not leftover.exists()
+    monkeypatch.setattr(os, "unlink", original_unlink)
+    _install_subprocess_stub(monkeypatch, template=template)
+    retry = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert retry.status == "ready"
+    assert not scratch_root.exists()
+    assert not journal.exists()
+    assert (recipient / "MIGRATION_PROMPT.md").is_file()
+
+
+def test_iterate_refuses_a_replaced_temporary_run_before_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recorded run identity is applied to the temporary .run spelling."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    stage_dir = _iterate_stage_dir(recipient)
+    stage_dir.mkdir()
+    token = "ab" * 16
+    foreign_run = stage_dir / f".run-{token}"
+    foreign_run.mkdir()
+    (foreign_run / promotion_filesystem._STAGE_MARKER).write_text(f"{token}\n")
+    (foreign_run / "foreign.txt").write_text("foreign\n")
+    original_run = tmp_path / "original-run"
+    original_run.mkdir()
+    run_identity = promotion_filesystem._stable_identity(original_run)
+    assert run_identity is not None
+    stage_identity = promotion_filesystem._stable_identity(stage_dir)
+    assert stage_identity is not None
+    recipient_identity = promotion_filesystem._stable_identity(recipient)
+    assert recipient_identity is not None
+    staged_project = tmp_path / "staged-project"
+    staged_project.mkdir()
+    staged_identity = promotion_filesystem._stable_identity(staged_project)
+    assert staged_identity is not None
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    recipient_promotion._write_promotion_journal(
+        journal,
+        recipient=recipient,
+        project_dir=stage_dir / "run" / "iterate-donor",
+        retained_dir=_iterate_retained_dir(recipient),
+        recipient_identity=recipient_identity,
+        recipient_was_empty=False,
+        staged_identity=staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
+        token=token,
+        phase="applying",
+    )
+    _install_subprocess_stub(monkeypatch, template=None, apply_returncode=1)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("run identity recorded" in b for b in report.blockers), report.blockers
+    assert (foreign_run / "foreign.txt").read_text() == "foreign\n"
+    assert journal.is_file()
+
+
+def test_iterate_prelock_recipient_check_uses_one_type_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recipient pre-lock admission does not re-probe its type."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    original_is_symlink = Path.is_symlink
+
+    def single_probe(path: Path) -> bool:
+        if path == recipient:
+            raise AssertionError("the recipient type must be probed once with lstat")
+        return original_is_symlink(path)
+
+    monkeypatch.setattr(Path, "is_symlink", single_probe)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_resumes_creation_cleanup_after_the_run_marker_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded run identity resumes the empty-run cleanup it left behind."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    stage_dir = _iterate_stage_dir(recipient)
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_rename = regeneration._rename_path
+
+    def stop_before_stage_rename(source: Path, destination: Path) -> None:
+        if destination == stage_dir:
+            raise SystemExit("simulated termination before the stage rename")
+        original_rename(source, destination)
+
+    monkeypatch.setattr(regeneration, "_rename_path", stop_before_stage_rename)
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    token = json.loads(journal.read_text())["token"]
+    creation_dir = tmp_path / f".{stage_dir.name}.init-{token}"
+    run_dir = creation_dir / "run"
+    assert (run_dir / promotion_filesystem._STAGE_MARKER).is_file()
+    monkeypatch.setattr(regeneration, "_rename_path", original_rename)
+    original_unlink = os.unlink
+
+    def unlink_marker_then_stop(path: object, *args: object, **kwargs: object) -> None:
+        original_unlink(path, *args, **kwargs)
+        if str(path) == promotion_filesystem._STAGE_MARKER and "dir_fd" in kwargs:
+            raise SystemExit("simulated run-marker removal interruption")
+
+    monkeypatch.setattr(os, "unlink", unlink_marker_then_stop)
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    assert json.loads(journal.read_text())["run_identity"] is not None
+    assert run_dir.is_dir()
+    assert not any(run_dir.iterdir())
+    monkeypatch.setattr(os, "unlink", original_unlink)
+    _install_subprocess_stub(monkeypatch, template=template)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "ready"
+    assert not creation_dir.exists()
+    assert not journal.exists()
+    assert (recipient / "MIGRATION_PROMPT.md").is_file()
+
+
+def test_iterate_refuses_content_at_an_unrecorded_creation_root(
+    tmp_path: Path,
+) -> None:
+    """A content-bearing .new root without a creation identity is not admitted."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    stage_dir = _iterate_stage_dir(recipient)
+    token = "token"
+    creation_root = tmp_path / f".{stage_dir.name}.init-{token}.new"
+    (creation_root / f".run-{token}").mkdir(parents=True)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    recipient_promotion._write_promotion_journal(
+        journal,
+        recipient=recipient,
+        project_dir=stage_dir / "run" / "iterate-donor",
+        retained_dir=_iterate_retained_dir(recipient),
+        recipient_identity=None,
+        recipient_was_empty=False,
+        staged_identity=None,
+        token=token,
+        phase="initializing",
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("no creation-root identity" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert (creation_root / f".run-{token}").is_dir()
+    assert journal.is_file()
+
+
+def test_iterate_refuses_stage_content_without_a_creation_identity(
+    tmp_path: Path,
+) -> None:
+    """A content-bearing stage without a recorded creation identity is refused."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    stage_dir = _iterate_stage_dir(recipient)
+    run_dir = stage_dir / "run"
+    run_dir.mkdir(parents=True)
+    token = "token"
+    recipient_promotion._write_owner_marker(
+        run_dir, promotion_filesystem._STAGE_MARKER, token
+    )
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    recipient_promotion._write_promotion_journal(
+        journal,
+        recipient=recipient,
+        project_dir=run_dir / "iterate-donor",
+        retained_dir=_iterate_retained_dir(recipient),
+        recipient_identity=None,
+        recipient_was_empty=False,
+        staged_identity=None,
+        token=token,
+        phase="initializing",
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("no creation-root identity" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert run_dir.is_dir()
+    assert journal.is_file()
+
+
+def test_iterate_without_a_report_path_skips_report_reservations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No report file means no pre-lock promotion-path reservation work."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+
+    def fail_reservations(
+        recipient: Path, *, include_journal: bool = True
+    ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        raise AssertionError("report reservations ran without a report path")
+
+    monkeypatch.setattr(promotion_paths, "_reserved_promotion_paths", fail_reservations)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, dry_run=True
+        )
+    )
+
+    assert report.status == "ready"
+
+
+def test_iterate_prelock_report_admission_is_content_independent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first admission reserves fixed paths; journal paths come under the lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    calls: list[bool] = []
+    original = promotion_paths._reserved_promotion_paths
+
+    def recording(
+        recipient: Path, *, include_journal: bool = True
+    ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        calls.append(include_journal)
+        return original(recipient, include_journal=include_journal)
+
+    monkeypatch.setattr(promotion_paths, "_reserved_promotion_paths", recording)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+            report_path=tmp_path / "report.json",
+        )
+    )
+
+    assert report.status == "ready"
+    assert calls
+    assert calls[0] is False
+    assert True in calls
+
+
+def test_iterate_existing_recipient_refuses_an_invalid_journal_before_mutation(
+    tmp_path: Path,
+) -> None:
+    """An unverifiable journal blocks in-place iterate in either report mode."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "iterate-donor")
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    original_bytes = b"\xff\xfeexisting"
+    journal.write_bytes(original_bytes)
+
+    for report_path in (None, tmp_path / "report.json"):
+        argv = [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--existing-recipient",
+        ]
+        if report_path is not None:
+            argv.extend(["--report-path", str(report_path)])
+        exit_code = run_website_migration_cli(argv, stdout=io.StringIO())
+
+        assert exit_code == 1
+        if report_path is not None:
+            assert not report_path.exists()
+        assert not (recipient / "MIGRATION_PROMPT.md").exists()
+        assert journal.read_bytes() == original_bytes
+
+
+def test_iterate_second_report_admission_io_failure_is_structured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An I/O failure on the journal-aware admission pass stays structured."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    report_path = tmp_path / "report.json"
+    original = execution._validate_report_path
+    calls: list[int] = []
+
+    def flaky(
+        inputs: WebsiteMigrationInput, *, include_journal: bool = True
+    ) -> Path | None:
+        calls.append(1)
+        if len(calls) == 1:
+            return original(inputs, include_journal=include_journal)
+        raise execution.ReportPathOperationalError("simulated read failure")
+
+    monkeypatch.setattr(execution, "_validate_report_path", flaky)
+    for dry_run in (True, False):
+        calls.clear()
+        argv = [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ]
+        if dry_run:
+            argv.append("--dry-run")
+        exit_code = run_website_migration_cli(argv, stdout=io.StringIO())
+
+        assert exit_code == 1
+        assert not report_path.exists()
+        assert not (recipient / "MIGRATION_PROMPT.md").exists()
+
+
+def test_iterate_existing_recipient_refuses_an_under_lock_journal_eio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An under-lock journal inspection failure never reaches in-place mutation."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "iterate-donor")
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    journal.write_text("{}\n")
+    original_lstat = Path.lstat
+    journal_probes: list[int] = []
+
+    def flaky_lstat(path: Path) -> os.stat_result:
+        if path == journal:
+            journal_probes.append(1)
+            if len(journal_probes) >= 2:
+                raise OSError(5, "Input/output error")
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", flaky_lstat)
+    _install_subprocess_stub(monkeypatch, template=template)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, existing_recipient=True
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Could not inspect the promotion journal" in b for b in report.blockers
+    ), report.blockers
+    assert not (recipient / "MIGRATION_PROMPT.md").exists()
+    assert journal.read_text() == "{}\n"
