@@ -89,28 +89,43 @@ def _verify_saved_startup_target(
 def _startup_preflight(
     ctx: ApplyContext,
     *,
+    lock: ExitStack,
     saved_evidence: Mapping[str, Any] | None,
-    first_provision: bool | None,
-    resumed: bool,
-    discarded: bool,
     startup_attempted: bool,
-) -> tuple[_runtime.StaleVolumePreflight, bool]:
-    """Return the startup preflight and whether this is a first start."""
+) -> _runtime.StaleVolumePreflight:
+    """Verify saved ownership or prove vacancy under the namespace lock."""
     if saved_evidence is not None:
-        return _verify_saved_startup_target(ctx, saved_evidence), False
-    if resumed and saved_evidence is None and startup_attempted:
+        if not _docker_evidence.is_current_evidence(saved_evidence):
+            raise _StartupRefusal("No current Docker target evidence is recorded")
+        # The verifier requires the resolved Compose project to match this key.
+        _hold_startup_namespace(lock, saved_evidence["compose"]["project"])
+        return _verify_saved_startup_target(ctx, saved_evidence)
+    if startup_attempted:
         raise _StartupRefusal(
             "Docker startup was already attempted without saved target evidence, "
             "so another attachment cannot be proven safe. Reconcile the Compose "
             "project and its volumes, then use 'quickscale apply "
             "--discard-recovery' to start a fresh plan."
         )
-    needs_first_start_guard = (
-        _runtime._should_check_stale_volumes(ctx)
-        or first_provision is True
-        or ((resumed or discarded) and first_provision is None)
-    )
-    return _resolve_startup_identity(ctx), needs_first_start_guard
+    preflight = _resolve_startup_identity(ctx)
+    assert preflight.identity is not None  # noqa: S101 - successfully resolved
+    _hold_startup_namespace(lock, preflight.identity.project_name)
+    conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
+    if conflict is not None:
+        raise _StartupRefusal(
+            f"Cannot prove this apply can use the Docker target: {conflict}. "
+            "The volumes were left untouched; inspect the existing Compose "
+            "project or choose a separate namespace"
+        )
+    return preflight
+
+
+def _hold_startup_namespace(lock: ExitStack, project_name: str) -> None:
+    """Acquire exclusion for this startup and its following migration."""
+    try:
+        lock.enter_context(_compose_start_lock.first_start_lock(project_name))
+    except OSError as error:
+        raise _StartupRefusal("Cannot lock the effective Compose namespace") from error
 
 
 def _run_docker_startup_step(
@@ -124,9 +139,6 @@ def _run_docker_startup_step(
     checkpoint_step: Callable[..., None],
     namespace_lock: ExitStack | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
-    first_provision: bool | None = None,
-    resumed: bool = False,
-    discarded: bool = False,
     startup_attempted: bool = False,
     mark_startup_attempted: Callable[[], None] | None = None,
 ) -> tuple[bool | None, _runtime.StaleVolumePreflight]:
@@ -147,9 +159,6 @@ def _run_docker_startup_step(
                 ctx,
                 lock=namespace_lock if namespace_lock is not None else local_lock,
                 saved_evidence=saved_evidence,
-                first_provision=first_provision,
-                resumed=resumed,
-                discarded=discarded,
                 startup_attempted=startup_attempted,
                 verbose_docker=verbose_docker,
                 checkpoint_tree_id=checkpoint_tree_id,
@@ -171,46 +180,24 @@ def _start_under_namespace(
     *,
     lock: ExitStack,
     saved_evidence: Mapping[str, Any] | None,
-    first_provision: bool | None,
-    resumed: bool,
-    discarded: bool,
     startup_attempted: bool,
     verbose_docker: bool,
     checkpoint_tree_id: Any,
     checkpoint_step: Callable[..., None],
     mark_startup_attempted: Callable[[], None] | None,
 ) -> tuple[bool, _runtime.StaleVolumePreflight]:
-    """Prove absence and attach under the grant the runner holds through migration."""
-    preflight, first_start = _startup_preflight(
+    """Prove admission and attach under the lock the runner holds through migration."""
+    preflight = _startup_preflight(
         ctx,
+        lock=lock,
         saved_evidence=saved_evidence,
-        first_provision=first_provision,
-        resumed=resumed,
-        discarded=discarded,
         startup_attempted=startup_attempted,
     )
-    if first_start:
-        assert preflight.identity is not None  # noqa: S101 - resolved above
-        try:
-            lock.enter_context(
-                _compose_start_lock.first_start_lock(preflight.identity.project_name)
-            )
-        except OSError as error:
-            raise _StartupRefusal(
-                "Cannot lock the effective Compose namespace"
-            ) from error
-        conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
-        if conflict is not None:
-            raise _StartupRefusal(
-                f"This first start cannot prove volume ownership: {conflict}. "
-                "The volumes were left untouched; inspect the existing Compose "
-                "project or choose a separate namespace"
-            )
     return _start_and_record(
         ctx,
         preflight=preflight,
         saved_evidence=saved_evidence,
-        first_start=first_start,
+        first_start=saved_evidence is None,
         verbose_docker=verbose_docker,
         checkpoint_tree_id=checkpoint_tree_id,
         checkpoint_step=checkpoint_step,

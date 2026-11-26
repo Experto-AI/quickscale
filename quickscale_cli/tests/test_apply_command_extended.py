@@ -3966,9 +3966,10 @@ class TestExecuteApplySteps:
     """Tests for _execute_apply_steps module-selection matrix."""
 
     @pytest.fixture(autouse=True)
-    def _isolate_project(self, tmp_path: Path) -> None:
+    def _isolate_project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Keep fresh step tests clear of recovery files from other runs."""
         self.project_path = tmp_path / "myapp"
+        monkeypatch.setenv("HOME", str(tmp_path))
 
     @pytest.fixture
     def compose_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -3976,7 +3977,7 @@ class TestExecuteApplySteps:
         from quickscale_cli.utils._docker_evidence import EvidenceCheck
 
         digest = "a" * 64
-        identity = Mock(config_digest=digest, volumes={})
+        identity = Mock(config_digest=digest, volumes={}, project_name="myapp")
         evidence = {
             "version": 2,
             "captured_at": "2026-11-25T00:00:00+00:00",
@@ -4001,6 +4002,10 @@ class TestExecuteApplySteps:
         monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker.resolve_compose_identity",
             Mock(return_value=identity),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+            lambda identity: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
@@ -4700,7 +4705,7 @@ class TestExecuteApplySteps:
             compose_environment=ANY,
             docker_evidence=None,
             skip_migrations=True,
-            first_start=False,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
             ctx.output_path,
@@ -5022,7 +5027,7 @@ class TestExecuteApplySteps:
             compose_environment=ANY,
             docker_evidence=None,
             skip_migrations=True,
-            first_start=False,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_not_called()
         mock_run_migrations.assert_not_called()
@@ -5108,7 +5113,7 @@ class TestExecuteApplySteps:
             compose_environment=ANY,
             docker_evidence=None,
             skip_migrations=True,
-            first_start=False,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
             ctx.output_path,
@@ -8392,6 +8397,11 @@ def _expected_failure_summary_lines(failed_step: str, reason: str) -> list[str]:
 
 
 class TestApplyFailureSummaryParity:
+    @pytest.fixture(autouse=True)
+    def _isolated_lock_home(self, tmp_path, monkeypatch):
+        """Keep Compose namespace locks in the test's temporary directory."""
+        monkeypatch.setenv("HOME", str(tmp_path))
+
     """F12.1c Phase 3 + closeout: Failure-summary output parity for all 15 callers.
 
     The 12 unique registry-backed labels are tested via parametrized
@@ -9544,7 +9554,11 @@ class TestApplyFailureSummaryParity:
             ),
             patch(
                 "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-                return_value=Mock(config_digest="a" * 64),
+                return_value=Mock(config_digest="a" * 64, project_name="myapp"),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9652,7 +9666,13 @@ class TestApplyFailureSummaryParity:
             ),
             patch(
                 "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-                return_value=Mock(config_digest="a" * 64, volumes={}),
+                return_value=Mock(
+                    config_digest="a" * 64, volumes={}, project_name="myapp"
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
             ),
             patch(
                 "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",

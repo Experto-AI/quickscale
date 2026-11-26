@@ -748,13 +748,9 @@ def _execute_apply_steps_locked(
     saved_evidence = (
         docker_ledger.docker_evidence if docker_ledger is not None else None
     )
-    first_provision = (
-        docker_ledger.first_provision if docker_ledger is not None else None
-    )
     startup_attempted = (
         docker_ledger.docker_startup_attempted if docker_ledger is not None else False
     )
-    discarded = getattr(ctx, "discard_recovery", False) is True
     with ExitStack() as namespace_lock:
         docker_started, docker_preflight = _run_docker_startup_step(
             ctx,
@@ -766,11 +762,8 @@ def _execute_apply_steps_locked(
             checkpoint_step=_checkpoint_step,
             namespace_lock=namespace_lock,
             saved_evidence=saved_evidence,
-            first_provision=first_provision,
             startup_attempted=startup_attempted,
             mark_startup_attempted=_mark_startup_attempted,
-            resumed=has_pending_post_embed_recovery is True and not discarded,
-            discarded=discarded,
         )
         _run_migration_step(
             ctx,

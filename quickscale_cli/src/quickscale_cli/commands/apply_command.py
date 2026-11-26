@@ -252,13 +252,15 @@ def apply(
     Generates a Django project based on the configuration file,
     embeds selected modules, and optionally starts Docker services.
 
-    Without Docker auto-start, apply can resume from a saved checkpoint
-    when configuration and invocation options match. A Docker-enabled
-    apply verifies the recorded Compose, daemon, volume and database
-    evidence against the live target before it attaches volumes or runs
-    the idempotent migration; missing or changed evidence refuses.
-    Reconcile prior effects first, then use --discard-recovery to start a
-    fresh apply; it does not roll back any effects.
+    Resume requires matching configuration and invocation options. An
+    untouched Docker startup without evidence requires a vacant target;
+    an earlier startup attempt without evidence refuses automatic retry.
+    A Docker migration requires matching Compose, daemon, volume and
+    database evidence before it runs.
+    To resume a valid checkpoint, re-run apply with the original configuration
+    and options. Use --discard-recovery only to intentionally start over after
+    reconciling prior effects. It neither rolls back effects nor authorizes
+    reuse of an occupied Docker target.
     Steps 11-16 are gated behind a destructive/remote confirmation
     prompt: the operator must explicitly confirm before Docker startup,
     database migrations, Railway deploy, or state finalization proceed;

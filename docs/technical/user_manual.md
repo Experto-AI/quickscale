@@ -131,7 +131,7 @@ quickscale down                  # Stop services
 ```
 
 **Note on Docker auto-start:**
-- Any `quickscale apply` with `docker.start: true` and no `--no-docker` flag → QuickScale runs Docker startup and then migrations in the backend container
+- With `docker.start: true` and no `--no-docker` flag, apply follows the [Docker startup admission rules](docker_workflows.md#auto-start-behavior) before starting services and running container migrations.
 - Existing-project `quickscale apply` with `docker.start: false` → QuickScale skips Docker startup but still runs local migrations after dependency refresh
 - Fresh-project `quickscale apply` with `docker.start: false`, and any `quickscale apply --no-docker` run, leave startup as a manual step
 - After `quickscale down`, services stay stopped until you run `quickscale up` or another qualifying `quickscale apply`
@@ -623,7 +623,7 @@ optional choice that lets the command continue is not a cancellation.
 6. Embed selected modules (via git subtree)
 7. Refresh the Poetry lockfile and install dependencies
 8. If this is an existing project and Docker will not serve it (`docker.start: false` or `--no-docker`), run local migrations and the cache-table bootstrap under the one-shot privileged command mode after the dependency refresh (these commands use `DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
-9. If Docker auto-start is enabled (`docker.start: true` and not `--no-docker`), start Docker services and run migrations in the backend container
+9. If Docker auto-start is enabled, follow the [Docker startup admission rules](docker_workflows.md#auto-start-behavior) before starting services and running container migrations
 10. Otherwise leave startup as a manual next step; a fresh project without Docker auto-start, and `--no-docker` on a fresh project, also keep migrations as operator-managed steps (use the privileged prefix shown above)
 
 For existing projects, that pre-embed auto-commit is limited to QuickScale-managed config/state files. User-owned code changes are not swept into the commit.
@@ -693,7 +693,7 @@ quickscale apply
 - **Recommended** even after remove-only operations to ensure no config drift remains.
 
 **Do you need `quickscale down` / `quickscale up`?**
-- **Usually no manual restart step is required.** Existing-project `quickscale apply` still honors `docker.start`: it reruns Docker startup when `docker.start: true`, or runs the privileged local schema bootstrap (migrations and cache table) when `docker.start: false` or `--no-docker` is passed.
+- Existing-project `quickscale apply` follows the [Docker startup admission rules](docker_workflows.md#auto-start-behavior). With `docker.start: false` or `--no-docker`, it runs the privileged local schema bootstrap (migrations and cache table) instead.
 - Use `quickscale down` + `quickscale up` only if:
   - you already stopped services,
   - you changed Docker/runtime settings and want a clean restart,

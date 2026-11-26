@@ -27,7 +27,6 @@ from quickscale_core.schema.config_schema import (
 
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import (
-    ApplyContext,
     _UNSAFE_GITIGNORE_GLOB_CHARACTERS,
     _UNSAFE_GITIGNORE_LEADING_CHARACTERS,
 )
@@ -194,17 +193,6 @@ def _run_local_migrations(project_path: Path) -> bool:
         run_local_migrations_fn=_run_migrations,
     )
     return outcome.success
-
-
-def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
-    """Return whether this apply is provisioning a project's database anew.
-
-    A first-provision apply keeps this guard through a resume even after the
-    post-embed snapshot wrote ``state.yml``; the ledger's ``first_provision``
-    marker is the durable record of that fact.  A retry that already proved
-    the live target uses its evidence instead of this census.
-    """
-    return not ctx.had_existing_state
 
 
 @dataclass(frozen=True, slots=True)

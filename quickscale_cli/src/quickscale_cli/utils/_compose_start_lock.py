@@ -1,11 +1,11 @@
-"""Cross-checkout serialization for a first Compose attachment.
+"""Cross-checkout serialization for apply's Compose startup.
 
 The per-project advisory lock is checkout-scoped.  Two checkouts that resolve
 the same Compose project name (for example a copied directory) can both pass
 the first-start absence check before either starts, so one can attach the
 volumes created by the other.  This lock is keyed by the effective Compose
-project name in the local user's cache and serializes first-start inspection,
-attachment and migration across that user's checkouts.
+project name in the local user's cache and serializes startup admission,
+attachment and the following migration across that user's checkouts.
 """
 
 from __future__ import annotations

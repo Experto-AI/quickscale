@@ -29,6 +29,13 @@ from quickscale_cli.utils.docker_utils import (
     remove_volumes,
 )
 
+
+@pytest.fixture(autouse=True)
+def _isolated_lock_home(tmp_path, monkeypatch):
+    """Keep Compose namespace locks in the test's temporary directory."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 COMPOSE_FILE = """\
 services:
   db:
@@ -944,10 +951,6 @@ class TestApplyComposeModelHandoff:
         preflight = StaleVolumePreflight(True, _identity(), "census-digest", {})
         evidence = _db_evidence()
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._should_check_stale_volumes",
-            lambda ctx: True,
-        )
-        monkeypatch.setattr(
             "quickscale_cli.commands._steps_docker._resolve_startup_identity",
             lambda *args, **kwargs: preflight,
         )
@@ -1181,32 +1184,6 @@ class TestApplyChildEnvironment:
         assert captured["_QS_GENERATED_RESOURCE_PREFIX"] == "1"
         assert captured["QS_BACKEND_IMAGE"] == "image"
         assert captured["QS_BACKEND_IMAGE_DIGEST"] == "digest"
-
-
-class TestStaleVolumeCheckScope:
-    """Which applies run the stale-volume preflight."""
-
-    def _ctx(self, *, had_existing_state: bool, existing_state):
-        from quickscale_cli.commands._runtime import _should_check_stale_volumes
-
-        class _Ctx:
-            pass
-
-        ctx = _Ctx()
-        ctx.had_existing_state = had_existing_state
-        ctx.existing_state = existing_state
-        return _should_check_stale_volumes(ctx)
-
-    def test_new_project_is_checked(self):
-        assert self._ctx(had_existing_state=False, existing_state=None) is True
-
-    def test_resumed_new_project_is_still_checked(self):
-        """A recovery ledger populates existing_state but is not a real project state."""
-        assert self._ctx(had_existing_state=False, existing_state=object()) is True
-
-    def test_established_project_is_never_checked(self):
-        """An existing project's volumes hold real data and must be left alone."""
-        assert self._ctx(had_existing_state=True, existing_state=object()) is False
 
 
 class TestComposeDown:
@@ -1652,6 +1629,60 @@ class TestDockerEvidenceVerification:
 
     def test_matching_target_is_accepted(self, monkeypatch):
         assert self._verify(monkeypatch).ok is True
+
+    @pytest.mark.parametrize("daemon_id", ["daemon-id", "replacement"])
+    def test_saved_startup_checks_live_ownership_under_namespace_lock(
+        self, tmp_path, monkeypatch, daemon_id
+    ):
+        from contextlib import nullcontext
+        import fcntl
+
+        import click
+
+        from quickscale_cli.commands import _steps_docker
+        from quickscale_cli.utils import _docker_evidence
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        identity = _db_identity()
+        docker = _EvidenceDocker(daemon_id=daemon_id)
+        evidence = _db_evidence()
+
+        def assert_locked():
+            (lock_file,) = (tmp_path / ".cache/quickscale/locks").glob("*.lock")
+            with lock_file.open("rb") as contender:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def run(cmd, **kwargs):
+            assert_locked()
+            return docker.run(cmd, **kwargs)
+
+        def start(*args, **kwargs):
+            assert_locked()
+            assert kwargs["docker_evidence"] == evidence
+            assert not kwargs["first_start"]
+            return True
+
+        launch = Mock(side_effect=start)
+        checkpoint = Mock()
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", run)
+        monkeypatch.setattr(
+            _docker_evidence, "resolve_compose_identity", lambda *a, **k: identity
+        )
+        monkeypatch.setattr(_steps_docker._runtime, "_start_docker", launch)
+        matches = daemon_id == "daemon-id"
+        with nullcontext() if matches else pytest.raises(click.Abort):
+            _steps_docker._run_docker_startup_step(
+                Mock(output_path=tmp_path),
+                post_embed_state=None,
+                checkpoint_tree_id="tree",
+                should_auto_start_docker=True,
+                verbose_docker=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+                saved_evidence=evidence,
+            )
+        assert launch.call_count == checkpoint.call_count == int(matches)
 
     def test_changed_daemon_is_refused(self, monkeypatch):
         check = self._verify(
@@ -2776,45 +2807,6 @@ def test_database_probe_must_match_the_declared_url(tmp_path, monkeypatch):
     monkeypatch.setattr(_docker_evidence, "_DATABASE_PROBE_DELAY", 0)
 
     assert _docker_evidence.capture_database(_db_identity()) is None
-
-
-def test_discarded_first_provision_refuses_existing_volumes(tmp_path, monkeypatch):
-    """A discard does not treat an interrupted first start's volumes as deletable."""
-    from quickscale_cli.commands import _steps
-    from quickscale_cli.commands._runtime import StaleVolumePreflight
-
-    monkeypatch.setattr(
-        "quickscale_cli.commands._runtime._should_check_stale_volumes",
-        lambda ctx: True,
-    )
-    monkeypatch.setattr(
-        "quickscale_cli.commands._steps_docker._resolve_startup_identity",
-        lambda ctx: StaleVolumePreflight(True, _identity(), "digest", {}),
-    )
-    monkeypatch.setattr(
-        "quickscale_cli.commands._steps_docker._docker_evidence.first_start_volume_conflict",
-        lambda identity: "volume 'test87_postgres_data' already exists",
-    )
-    start = Mock()
-    monkeypatch.setattr("quickscale_cli.commands._runtime._start_docker", start)
-    ctx = Mock(output_path=tmp_path)
-    ctx.discard_recovery = True
-    ctx.had_existing_state = True
-
-    with pytest.raises(Exception):
-        _steps._run_docker_startup_step(
-            ctx,
-            post_embed_state=None,
-            checkpoint_tree_id="tree",
-            should_auto_start_docker=True,
-            verbose_docker=False,
-            should_run=lambda order: True,
-            checkpoint_step=Mock(),
-            first_provision=True,
-            discarded=True,
-        )
-
-    start.assert_not_called()
 
 
 def test_changed_database_oid_is_refused(monkeypatch):

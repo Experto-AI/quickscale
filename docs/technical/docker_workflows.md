@@ -71,7 +71,10 @@ Controls whether to rebuild Docker images during auto-start.
 1. ✅ **`docker.start: true` in quickscale.yml** (default)
 2. ✅ **`--no-docker` flag NOT used**
 
-This applies to both first-time generations and existing-project re-applies.
+These options request startup; they do not authorize an occupied target. Apply
+without saved target evidence requires a vacant namespace and vacant named
+volumes. Inspection and startup are serialized across checkouts sharing the
+same home directory while the apply parent lives.
 
 ### When Services DO NOT Auto-Start
 
@@ -230,10 +233,10 @@ vim quickscale.yml  # Add 'crm' module
 quickscale apply
 # ✅ Embeds crm module
 # ✅ Refreshes dependencies and managed wiring
-# ✅ If docker.start: true, reruns Docker startup and container migrations
+# An occupied target without saved evidence stops before Docker startup and migrations.
 # ✅ If docker.start: false, keeps Docker stopped but still runs local migrations
 
-# Manual startup is only needed when auto-start is disabled or you used --no-docker:
+# For projects configured for manual startup, after apply completes:
 quickscale up
 
 # Restart only if your workflow needs a fresh container start:
@@ -275,7 +278,7 @@ quickscale manage createsuperuser
 ### "Port 8000 already in use"
 
 **Cause**: A process outside this Compose project holds port 8000. A backend that this project
-already runs is not a conflict: `quickscale up` and `quickscale apply` let Docker Compose
+already runs is not a port conflict for standalone `quickscale up`, which lets Docker Compose
 reconcile it by restarting or recreating the container without a manual stop.
 
 **Solution:**
@@ -462,7 +465,8 @@ quickscale up  # No rebuild needed
 
 | Situation | Command | Auto-start? |
 |-----------|---------|-------------|
-| `quickscale apply` with `docker.start: true` | `cd myapp && quickscale apply` | ✅ Yes (fresh and existing projects; backend-container migrations run too) |
+| `quickscale apply` with `docker.start: true`, no saved Docker evidence | `cd myapp && quickscale apply` | Only after proving vacancy; an occupied target refuses |
+| Docker apply interrupted after recording startup evidence | Re-run the original `quickscale apply` invocation | No startup; a matching recorded target can proceed to migration |
 | After `quickscale down` | `quickscale up` | ❌ No (manual start) |
 | Existing-project apply with `docker.start: false` | `quickscale apply` | ❌ No Docker auto-start, but local migrations still run |
 | Changed dependencies | `quickscale up --build` | ❌ No (manual with rebuild) |

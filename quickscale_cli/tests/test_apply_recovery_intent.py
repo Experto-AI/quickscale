@@ -178,6 +178,12 @@ def _enforce(ctx: ApplyContext, *, no_modules: bool = False, no_docker: bool = F
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolated_lock_home(tmp_path, monkeypatch):
+    """Keep Compose namespace locks in the test's temporary directory."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 class TestIntentBinding:
     """A fresh invocation binds before its first effect."""
 
@@ -1006,9 +1012,15 @@ class TestSameIntentLateConfirmation:
             patch(
                 "quickscale_cli.commands._steps_docker.resolve_compose_identity",
                 return_value=(
-                    None if failure == "unresolved" else Mock(config_digest="a" * 64)
+                    None
+                    if failure == "unresolved"
+                    else Mock(config_digest="a" * 64, project_name="demo")
                 ),
             ) as resolve,
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
+            ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker", return_value=True
             ) as start,
@@ -1054,15 +1066,16 @@ class TestSameIntentLateConfirmation:
 
         def resolve_model(_path, *, environment):
             return SimpleNamespace(
-                config_digest=environment.get("PYTHONPATH", "default")
+                config_digest=environment.get("PYTHONPATH", "default"),
+                project_name="demo",
             )
 
         ctx = _ctx(tmp_path, _config(docker_start=True), pending=False)
         checkpoint = Mock()
         with (
             patch(
-                "quickscale_cli.commands._runtime._should_check_stale_volumes",
-                return_value=False,
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
             ),
             patch(
                 "quickscale_cli.commands.apply_support._build_quickscale_env",
@@ -1517,8 +1530,6 @@ class TestVerifiedDockerRetry:
                     verbose_docker=False,
                     should_run=lambda _: True,
                     checkpoint_step=Mock(),
-                    first_provision=True,
-                    resumed=True,
                 )
         start.assert_not_called()
 
@@ -1560,8 +1571,6 @@ class TestVerifiedDockerRetry:
                 verbose_docker=False,
                 should_run=lambda _: True,
                 checkpoint_step=checkpoint,
-                first_provision=True,
-                resumed=True,
             )
 
         assert started is True
@@ -1605,7 +1614,6 @@ class TestVerifiedDockerRetry:
                 verbose_docker=False,
                 should_run=lambda _: True,
                 checkpoint_step=checkpoint,
-                first_provision=True,
             )
 
         assert started is True
@@ -1771,7 +1779,6 @@ class TestVerifiedDockerRetry:
                 verbose_docker=False,
                 should_run=lambda _: True,
                 checkpoint_step=Mock(),
-                first_provision=True,
             )
 
         assert started is True
@@ -1812,7 +1819,6 @@ class TestVerifiedDockerRetry:
                     verbose_docker=False,
                     should_run=lambda _: True,
                     checkpoint_step=Mock(),
-                    first_provision=True,
                 )
         start.assert_not_called()
 
@@ -1878,10 +1884,10 @@ class TestRealRunnerRestarts:
 
     @pytest.mark.parametrize(
         ("discard", "first_provision"),
-        [(False, True), (True, True), (True, None)],
-        ids=["retry", "discard", "discard-markerless"],
+        [(False, True), (True, True), (True, None), (True, False)],
+        ids=["retry", "discard", "discard-markerless", "discard-established"],
     )
-    def test_pending_first_provision_keeps_existing_volumes_by_default(
+    def test_pending_apply_keeps_existing_volumes_by_default(
         self,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
@@ -2008,8 +2014,11 @@ class TestRealRunnerRestarts:
         saved = StateManager(tmp_path).load()
         assert saved is not None and set(saved.modules) == {"analytics", "blog"}
 
-    def test_first_start_excludes_another_checkout_through_migration(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "first_provision", [True, False], ids=["fresh", "established"]
+    )
+    def test_startup_excludes_another_checkout_through_migration(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_provision: bool
     ) -> None:
         import fcntl
 
@@ -2025,7 +2034,7 @@ class TestRealRunnerRestarts:
                 checkout,
                 config=config,
                 resume_step=APPLY_STEPS[11].step_id,
-                first_provision=True,
+                first_provision=first_provision,
             )
             StateManager(checkout).save(state)
 
