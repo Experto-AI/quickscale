@@ -294,8 +294,8 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (25 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | SA548 | in progress in `quickscale-wt-track2` (28 commits ahead) | yes: resume note `1c66c7f53` | release tier (shared CI/build) | after a clean review of `0fe51cef9..HEAD`, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `ec0d1b1fd` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 97d1995f6 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `cfe19124f` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note a76b5a388 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -784,12 +784,14 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 - [ ] **SA511b — Verify Docker retry and separate startup from migrations (SA511(b)). Tier 2-full, Track 3.**
   Before migration. **Scope and acceptance** Prove first-start volume ownership before attachment and match persisted Compose, daemon, volume and database evidence to the live target before idempotent migration. Reject missing or changed evidence, external targets and unrelated volumes. Carry the verified identity to the migration child and keep that stage the only apply schema owner; standalone `quickscale up` keeps migrating. A failed evidence write prevents migration. Exercise a nonempty environment overlay and restarts before startup, before migration and after migration but before checkpoint save. **Threat model** Interruption at any step, then a re-run. In scope: a competing apply on the same project namespace, a same-name volume recreated within the same second between runs unless explicitly accepted, and other changes to recorded Compose, daemon, volume or database evidence between runs. Out of scope: an outside actor changing Docker state between two steps of one run and a daemon or platform the host lacks.
   **Files** `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/development_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`, `quickscale_cli/tests/commands/test_development_commands_extended.py`.
-  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** —. **Gate** CLI and Core task tiers; verify retry against isolated Docker/DB. **Sizing** Tier 2-full per slice: cumulative review includes the checkpoint; separate namespace/ledger safety, instance and live retry proof, then joined-candidate verification.
-  **Progress** Checkpoint `ec0d1b1fd` on `wt-track3`, not merged or reviewed clean; green at change tier: lint, typecheck, 500 focused tests. Marker and discard controls pass; the isolated restart drill has not run on this candidate.
-  **Closure criteria** For A, prove a second apply cannot attach, stop services or delete volumes belonging to the first checkout through migration. Resolve the effective namespace before effects, observe volumes under one shared lock, and refuse unproved ownership without cleanup. Confirm partial-embed evidence in a subsequent invocation after a real saved snapshot, with auto-start on and off, and keep `_steps.py` below 800 lines.
-  **Resume** Read `git log -1 ec0d1b1fd` first. The next delivery reviews `f37192ff4..HEAD` as one delta, checkpoint included; exclude the base sync from task attribution.
-  **Slices** (A) Review the non-destructive ownership and partial-embed guards; leave the candidate unmerged. Files: `quickscale_cli/src/quickscale_cli/commands/{_steps,_steps_docker,_runtime,_state}.py`, `quickscale_cli/src/quickscale_cli/utils/_compose_start_lock.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `quickscale_cli/tests/utils/test_stale_compose_volumes.py`.
-  (B, after A) Distinguish same-second replacements or obtain explicit acceptance of the limit and narrow claims; prove stopped-container restart without recreation and verified migration in the isolated drill. Files: `quickscale_cli/src/quickscale_cli/utils/{_docker_evidence,_docker_containers}.py`, `quickscale_cli/src/quickscale_cli/commands/{_steps_docker,_development_identity,_runtime}.py`, `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/tests/{test_apply_recovery_intent,utils/test_stale_compose_volumes}.py`, `quickscale_core/tests/test_apply_ledger.py`. Merge only after cumulative clean review and the full task gate.
+  **Audit** `apply-step-ids-persisted-positional` `apply-resume-skips-fresh-volume-guard` `cli-apply-docker-migration-phase` D15. **Dependencies** —. **Gate** CLI and Core task tiers; verify retry against isolated Docker/DB. **Sizing** Tier 2-full per slice: cumulative review plus child-process and database proofs exceed Tier 1; keep child lifetime, established-target compatibility, live retry and joined verification ordered.
+  **Progress** Checkpoint `cfe19124f` on `wt-track3`, not merged; green at change tier: lint, typecheck and 541 focused tests. A1 checks vacancy or saved evidence under same-home exclusion while the apply parent lives. The saved-evidence startup test is adapter-only; the ordinary checkpoint resumes at migration. No rendered-child or live restart proof on this candidate.
+  **Closure criteria** For A2, keep exclusion through an authorized child’s effects or refuse competitors while their outcome is uncertain, including on migration-only resumes. Prove parent exit with a surviving child, refusal by a separate competing checkout, and acceptance after quiescence when ownership is proved. Exercise rendered stock Compose through child admission with Docker effects intercepted.
+  **Resume** Read `git log -1 cfe19124f` first. The next delivery reviews `f37192ff4..HEAD` as one delta, checkpoint included; exclude base syncs from task attribution.
+  **Slices** (A1, checkpointed) Unify startup admission without treating applied state or discard as ownership; prove ambiguous refusals have no Docker side effects. Leave unmerged.
+  (A2, next) Prove exclusion through surviving child effects and migration-only resumes as above. Files: `quickscale_cli/src/quickscale_cli/commands/{_steps,_steps_docker,_runtime,_git_ops,development_commands,_development_identity}.py`, `quickscale_cli/src/quickscale_cli/utils/_compose_start_lock.py`, `quickscale_cli/tests/{test_apply_recovery_intent,commands/test_development_commands_extended}.py`. Leave unmerged.
+  (A3, after A2) Prove compatible ownership for established targets without a pending ledger through the real runner. Refuse a changed database before startup or evidence replacement; prove or refuse non-stock PGDATA backing before launch. Initial files: `quickscale_cli/src/quickscale_cli/commands/{_steps_docker,_development_identity}.py`, `quickscale_cli/src/quickscale_cli/utils/{_docker_evidence,_docker_storage}.py`, `quickscale_cli/tests/{test_apply_recovery_intent,utils/test_stale_compose_volumes}.py`. Confirm the durable-evidence owner before edits and leave unproved mutations refused. Leave unmerged.
+  (B, after A3) Distinguish same-second replacements or obtain explicit acceptance of the limit and narrow claims; prove stopped-container restart without recreation and verified migration in the isolated drill. Files: `quickscale_cli/src/quickscale_cli/utils/{_docker_evidence,_docker_containers}.py`, `quickscale_cli/src/quickscale_cli/commands/{_steps_docker,_development_identity,_runtime}.py`, `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/tests/{test_apply_recovery_intent,utils/test_stale_compose_volumes}.py`, `quickscale_core/tests/test_apply_ledger.py`. Merge only after cumulative clean review and the full task gate.
   (C, after B merges) Repeat the isolated drill on the joined candidate; reconcile `docs/technical/{implementation_contract,docker_workflows}.md`, `docs/others/{arch-audit,tech-audit,coherence-audit}.md`, and verified claims in `docs/releases/release-v0.90.0.md`; close the roadmap and `CHANGELOG.md`.
 
 - [ ] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
@@ -1020,23 +1022,34 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
   directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Checkpoint `97d1995f6` on `wt-track4`, not merged, green: lint, typecheck and 484
-  focused website-migration tests plus one case-insensitive-volume control skipped on this Linux
-  host. The promotion journal (schema 2, token), marker-before-rename retention, token-named
-  staged quarantine, pre-rename emptiness/size checks, journal-backed marker-only admission,
-  descriptor-bound cleanup, report reservation at admission and publication (including late and
-  case aliases) and the macOS rename are in place.
-  **Closure criteria** Re-review `35b55a3d5..HEAD` (checkpoint included) with the post-round-4
-  fixes and leave no blocking finding open; verify the case-insensitive reserved-name rejection at
-  admission and publication on a verified case-insensitive volume with the marker absent, creating
-  neither spelling; pass the task-tier gate (`make test-unit -- --cli`, plus `make check QUIET=1`
-  for the repository gates); then close SA500 in the roadmap, resolve `website-iterate-replace-gap`
-  in the audit, add one CHANGELOG line, commit and merge into `v90`.
-  **Slices** (a) Re-review the full delta, run the task-tier gate and close on this host.
-  (b) After (a), verify the case-insensitive reserved-name rejection on a verified
-  case-insensitive volume and re-confirm the delivery.
-  **Resume** Read `git log -1 97d1995f6` first. The next delivery reviews `35b55a3d5..HEAD` as one
-  delta, checkpoint included; the `v90` merge at 47d8720d5 is base work.
+  **Progress** Checkpoint `a76b5a388` on `wt-track4`, not merged, green: lint, typecheck and 129
+  focused iterate tests (the broader website-migration run had 518 passed, 1 skipped) plus the
+  case-insensitive-volume control skipped on this Linux host. The candidate writes the promotion
+  journal before the staged project exists and advances it through initializing, applying, prepared,
+  published and discarding; the apply runs in the journal-recorded `run` directory with a
+  token-owned `.qs-stage-owner`; the project identity is journal-recorded; the previous recipient is
+  retained until publication commits; the report admission covers resolved, lexical and symlink
+  targets; rollback, recovery and `.venv` cleanup are present.
+  **Closure criteria** Clear the open review criteria: (1) walk the original report components,
+  including input-level `..` and every relative symlink target, and refuse a promotion-owned
+  traversal before mutation in direct and pending-recovery cases; (2) accept only one marker
+  temporary or the final marker in the temporary run, preserving extra content and the journal;
+  (3) reserve the published marker at the staged project and quarantine for report admission and
+  publication, with a CLI dry-run control; (4) validate the run marker and outer stage before any
+  post-publication deletion, `.venv` cleanup, retained cleanup or journal advance; (5) pin the CLI
+  dry-run refusal for the temporary run marker and diagnose a symlink loop; (6) exercise the real
+  iterate-created staging layout at the real Git boundary and check the index and initial commit;
+  (7) inject the second interruption inside real early-discard deletion and verify the project
+  content, run marker and prior recipient; (8) publish to the same external destination admitted
+  before mutation, or refuse before it; (9) distinguish journal-backed iterate retries from the
+  fresh-first report continuation in the guidance. Then pass the task-tier gate (`make test-unit --
+  --cli` and `make check QUIET=1`) and merge into `v90`.
+  **Slices** (a) Blocked in review: the checkpoint is committed on `wt-track4` but unmerged; the
+  closure criteria above are the next work. (b) After (a) merges, verify the case-insensitive
+  reserved-name rejection on a verified case-insensitive volume; then close SA500, resolve
+  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm the delivery.
+  **Resume** Read `git log -1 a76b5a388` first. The next delivery reviews `35b55a3d5..HEAD` as one
+  delta, checkpoint included; the `v90` merge at 47d8720d5 and later are base work.
 
 #### Post-release audit work
 
@@ -1303,6 +1316,7 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - If Docker fails and saving apply recovery also fails, the failure summary can hide the original Docker error. Preserve both diagnostics when the failure-summary path is next owned without weakening the abort. (found in SA511a)
+- The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
