@@ -290,7 +290,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
 | 2 | SA562 | in progress in `quickscale-wt-track2` (40 commits ahead) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (18 commits ahead) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
@@ -1272,6 +1272,8 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
+- Roadmap readiness and sync compare every track with the first worktree's branch, so an early-lane track can report in progress even when clean and merged into `v91`; derive the comparison branch from the delivery lane. (found in SA563)
+- The module-conventions gate on clean `v91` reports rule 17 for `quickscale_backups_restore` raising `BackupConfigurationError`; reconcile the exception handling with the owning command contract. (found in SA563)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
