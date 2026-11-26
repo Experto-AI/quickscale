@@ -210,7 +210,6 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA556 | Document the Forms admin challenge consistently | 1 | — | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA566 | Validate supplied content on bodyless JSON actions | 2 | — | Optional |
@@ -272,14 +271,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA556 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | SA500 | — | SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA556 → SA579 … SA396 ► SA397 ► SA573 → SA488 … SA571
+Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► SA566 → QST7 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: SA500 ► — ► SA558 → SA586 … SA576
@@ -288,16 +287,16 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA556 | in progress in `quickscale-wt-track1` (53 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | SA500, SA513 |
 | 2 | SA566 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (11 commits ahead) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA566 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
-Track 1 SA556 while SA579 waits, Track 4 SA558 and SA586. SA564 and
+and Track 4 SA558 and SA586. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -340,8 +339,7 @@ remain verification scope with SA476 as applicable.
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the
   SA500 migration-verification tooling; after release it owns Forms, CRM, Billing, Blog,
-  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 1 takes SA556
-  (Forms README); Track 4 takes SA558
+  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes SA558
   (development wrappers) and SA586 (publication rollback races).
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
@@ -459,11 +457,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Record the exact baseline and the active predicates being retired, with the evidence owner
   for each. Keep the separate website-migration donor window under its existing policy.
 
-- [ ] **SA556 — Document the Forms admin challenge consistently. Tier 2-fast, Track 1.**
-  After release. **Ownership** `quickscale_modules/forms/README.md` and access contract checks. **Scope and acceptance**
-  Derive the documented status from the supported unauthenticated admin behavior and keep API policy
-  distinct.
-  **Audit** `forms-admin-anonymous-status-documentation`. **Dependencies** —.
+- [x] **SA556 — Document the Forms admin challenge consistently.**
 
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version

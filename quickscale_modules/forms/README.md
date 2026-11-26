@@ -133,11 +133,12 @@ export) require the `viewer` role and writes (`PATCH`) require the `member` role
 | Superuser | After org selection | Cross-tenant SELECT via `operator_access` (audited). All `GET`/list operations run inside `operator_access`, which is gated to superusers and logged at `INFO` level. `PATCH` saves inside the target submission's `org_scope`. Without an active org selected, the middleware redirects to `/orgs/`; a direct superuser call with no org context still reaches this audited operator path (`200`). |
 | Organization member | Active org selected | Data is scoped via RLS to the request's active organization; only records belonging to that org are visible. Reads need `viewer` or above; writes need `member` or above; a caller below the action's minimum is refused (`403`). |
 | Organization member | None | Fail-closed: `TenantMiddleware` redirects to `/orgs/` before view execution (302). A non-superuser view-unit call without org context is refused by the permission (`403`). No data is leaked. |
-| Anonymous | N/A | Denied (`403 Forbidden`). |
+| Anonymous | N/A | The enabled admin API returns `401 Unauthorized` with the shared `WWW-Authenticate: Session` challenge. Sign in before retrying. |
 
-The `QS_FORMS_API_ENABLED` setting is checked on every admin and public JSON request before any
-role-specific logic — a disabled API returns 404 for every caller, while the server-rendered
-form page keeps working.
+When `QS_FORMS_API_ENABLED` is false, admin and public API requests that reach the Forms views
+return `404 Not Found`. Middleware can respond first, for example by redirecting a signed-in
+member without a selected organization as described above. The server-rendered form page keeps
+working.
 
 ## URLs
 

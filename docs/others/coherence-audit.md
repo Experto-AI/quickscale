@@ -213,7 +213,7 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": "generated-lockstep-floor-release-patch", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "R", "population": "generated", "cost": ["ambiguity", "tax"], "members_affected": ["nonzero patch generation"], "rule_ref": "Publish Procedure version integrity", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-25", "verification_basis": "SA549 gives generated Core and UI and CLI path replacements the same full release floor; scaffold and CLI tests cover zero and nonzero patch floors, rejection of an earlier wheel patch, and a valid offline Poetry lock kept byte-identical after deploy preflight", "confidence": "high scoped"},
     {"id": "root-poetry-venv-scope", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "N", "population": "validation", "cost": ["ambiguity", "tax"], "members_affected": ["UI", "devtools"], "rule_ref": "Development guide root environment policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high source, medium cost"},
     {"id": "orgs-view-as-kit-controls", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["tax"], "members_affected": ["orgs VIEW-AS partial"], "rule_ref": "Design System template and style policy", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
-    {"id": "forms-admin-anonymous-status-documentation", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["ambiguity", "tax"], "members_affected": ["Forms README"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "forms-admin-anonymous-status-documentation", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["ambiguity", "tax"], "members_affected": ["Forms README"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-26", "verification_basis": "SA556 aligns the Forms README with the shared session challenge used by the admin views; the existing Forms access tests distinguish anonymous 401, insufficient-role 403, disabled API 404 and permitted access", "confidence": "high"},
     {"id": "generated-package-tests-namespace", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "A", "population": "generated", "cost": ["collision", "defect"], "members_affected": ["explicit plan package", "explicit YAML package"], "rule_ref": "Generator destination ownership and reserved stems", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high", "verification_basis": "file_utils.validate_package_name is the one rule for plan, YAML validation and direct generation; plan, YAML and generator rejecting controls cover django, tests and frontend; accepting controls generate a default and a distinct explicit package and pass manage.py check"},
     {"id": "user-manual-plan-section", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "O", "cost": ["defect", "ambiguity"], "population": "docs-content", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": null, "check": {"kind": "docs-parity", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["tech"], "members_affected": null},
     {"id": "paged-collection-stable-order", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "H", "cost": ["defect"], "population": "json-collections", "first_seen": "2026-11-18", "last_verified": "2026-11-20", "rule_ref": "module_conventions.md:244-256 (rule 9)", "check": {"kind": "structural", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "verification_basis": "the collection ordering contract test and the CRM/forms PostgreSQL integration suites ran 2026-11-19", "members_affected": ["crm-companies", "crm-contacts", "crm-stages", "crm-deals", "crm-contact-notes", "crm-deal-notes", "forms-forms", "forms-submissions"]},
@@ -326,13 +326,13 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache", "note": "SA495 makes readiness check the effective database cache table the pre-deploy bootstrap creates; the focused runtime-facade and generator template controls cover missing, present and Redis selections"}
   ],
-  "counts": {"unique_confirmed_needing_work": 24, "cost_classes": {"defect": 11, "ambiguity": 15, "tax": 10, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 11, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 23, "decided": 1, "resolved": 86, "superseded": 3, "accepted": 1}}
+  "counts": {"unique_confirmed_needing_work": 23, "cost_classes": {"defect": 11, "ambiguity": 14, "tax": 9, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 11, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 22, "decided": 1, "resolved": 87, "superseded": 3, "accepted": 1}}
 }
 ```
 
 ## 3. Summary table
 
-**24 confirmed current items need work.** Cost classes overlap: 11 defect, 1 collision, 10 contributor tax and 15 ambiguity. 11 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
+**23 confirmed current items need work.** Cost classes overlap: 11 defect, 1 collision, 9 contributor tax and 14 ambiguity. 11 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
 The remaining collision concerns duplicate authentication route ownership.
 
@@ -361,7 +361,6 @@ The remaining collision concerns duplicate authentication route ownership.
 | 34 · [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) | rule-violation | B / modules | tax | 4/5 snapshot producers | open / high source, medium cost |
 | 38 · [`root-poetry-venv-scope`](#root-poetry-venv-scope) | rule-violation | N / validation | ambiguity, tax | 2/17 package manifests | open / high source, medium cost |
 | 39 · [`orgs-view-as-kit-controls`](#orgs-view-as-kit-controls) | rule-violation | P / ui | tax | 1/9 normal page families | open / high |
-| 40 · [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation) | rule-violation | O / modules | ambiguity, tax | 1/3 compared module access guides | open / high |
 
 Prior unverified IDs and remaining pairs appear in §§10 and 12.
 
@@ -701,9 +700,9 @@ Prior unverified IDs and remaining pairs appear in §§10 and 12.
 
 | State | Observed effective contract | Source anchors | Coverage or exception |
 | --- | --- | --- | --- |
-| partial | 12/12 READMEs and description fields checked for current client claims and selected access/on-off guidance. Forms access matrix differs from the effective challenge. | module-extension.md, module README/manifest pairs, docs Command Parity test | Full authoring and maintained prose claims remain. |
+| partial | 12/12 READMEs and description fields checked for current client claims and selected access/on-off guidance. The Forms access matrix now matches the effective challenge. | module-extension.md, module README/manifest pairs, docs Command Parity test | Full authoring and maintained prose claims remain. |
 
-**Qualifying differences.** [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation)
+**Qualifying differences.** None remaining in the scope of [`forms-admin-anonymous-status-documentation`](#forms-admin-anonymous-status-documentation).
 
 **Unknowns and scope.** Full authoring and maintained prose claims remain.
 
@@ -1625,15 +1624,17 @@ Of 9 normal project-shell module UI families scanned, 1 uses inline style attrib
 
 ### Item 40 — Document the Forms admin challenge consistently
 
-`forms-admin-anonymous-status-documentation` · rule-violation · open · [modules / O](#modules-o) · 1/3 compared module access guides · high confidence.
+`forms-admin-anonymous-status-documentation` · rule-violation · resolved · [modules / O](#modules-o) · 1/3 compared module access guides · high confidence.
 
 **Authority.** Module Conventions rule 9. **Cost.** ambiguity, tax.
 
-Rule 9 defines shared QuickscaleSessionAuthentication semantics (docs/technical/module_conventions.md:231–239). Forms README:125–140 explicitly claims 403 for an anonymous client in its access matrix. Forms/views.py:69–88 configures QuickscaleSessionAuthentication and IsAuthenticated across its four admin endpoints (URLs:35–55). Forms tests/test_views.py:1107–1111 and :1994–2000 expect and assert 401 for anonymous on list and CSV, including the latter's stream endpoint. Orgs README:122–125 and billing README:130 distinguish anonymous 401 from authenticated rejection. Cost ambiguity: a client integrating org-gated forms admin routes may treat an absent session as permission denied instead of logging in. This is a current documentation defect with the runtime conforming; no implementation/ticket on authentication bypass. Correct matrix, retaining disabled API 404 and authenticated insufficient-role 403; use representative auth outcome matrix in docs review, with valid HTML redirects and signature webhooks allowed where applicable. Checker _docs_readme.py:18–29,68–92 checks presence of a role statement, not response semantics. Confidence high. Counts: forms 1 inaccurate + orgs/billing 2 explicitly correct challenge for the source-cited subgroup. The number of endpoint-oriented peer READMEs with no explicit status-by-actor table remains unassessed.
+At the audited revision, the Forms README access matrix (lines 125–140) claimed anonymous `403`, although its four admin endpoints used the shared session authentication challenge from rule 9. The existing `test_views.py` checks pinned anonymous `401` for form list and CSV export. The Orgs and Billing READMEs already distinguished a missing session from insufficient privileges. The mismatch could lead a client to report permission denied instead of prompting for sign-in. The README checker verifies the presence of a role statement, not its response semantics. The number of peer READMEs without an explicit status-by-actor table remains unassessed.
 
 **Conformance rule.** Documented admin access matrices must distinguish the anonymous challenge, denied privilege and disabled surface as specified by the shared handler.
 
-**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+**Resolution.** SA556 corrects the Forms README on `v91`: the enabled admin API challenges anonymous callers with `401` and `WWW-Authenticate: Session`, distinct from insufficient-role `403` and disabled-API `404` for requests that reach the views. Middleware redirects remain separate. Runtime and generated projects are unchanged.
+
+**Evidence state.** Existing Forms access tests are the behavior controls; the README is reviewed against them and the shared authenticator. **Responsibility.** Maintainers of the cited surface.
 
 ## 6. Proposed rules
 
@@ -1759,6 +1760,7 @@ Earlier dated entries are retained in the pre-write Git snapshot at `90fb85ef:do
 
 | Date and prior ID | Disposition | Current evidence or limit |
 | --- | --- | --- |
+| 2026-11-26 · `forms-admin-anonymous-status-documentation` | resolved in original scope on `v91` | SA556 corrects the Forms README using the shared session authenticator and existing Forms access tests; no runtime change. |
 | 2026-11-26 · `release-wheel-dependency-rewrite-parity` | resolved in original scope | SA548 stages the E2E wheel build, the global-install station and the installed-wheel provisioner through `scripts/prepare_publish.py`, so one roster edit reaches every wheel consumer; the E2E workflow and global-install station restore through `restore --all --if-safe`, and the installed-wheel provisioner prepares its disposable stage. The focused controls cover the shared preparation, the real workflow step restoring staged metadata after a failure and a retry consuming retained state, and the safe-restore refusals. The hosted workflows were not executed. |
 | 2026-11-25 · `starter-rendering-guides-current` | resolved in original scope | SA560 aligns current starter guidance and dates legacy React instructions; existing project-owned copies require owner review. |
 | 2026-11-25 · `cli-apply-docker-migration-phase` | progress, still open | SA511(a) refuses Docker checkpoint recovery without dispatching later stages; (b) still makes the migration stage the only schema owner for apply. |
@@ -1834,7 +1836,7 @@ Earlier dated entries are retained in the pre-write Git snapshot at `90fb85ef:do
 | 2026-11-20 · `markdownx-shared-mount` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
 | 2026-11-20 · `tenant-authorization` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
 | 2026-11-20 · `option-schema-and-validation` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
-| 2026-11-20 · `unauthenticated-status-code` | unverified, last-known lifecycle retained | Forms and peer source retain the current shared challenge. Stale Forms documentation is a separate all-source check. Bound historical acceptance unavailable. |
+| 2026-11-20 · `unauthenticated-status-code` | unverified, last-known lifecycle retained | Forms and peer source retain the current shared challenge. See the separate [Forms documentation finding](#forms-admin-anonymous-status-documentation) for its resolution. Bound historical acceptance unavailable. |
 | 2026-11-20 · `module-error-http-mapping` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
 | 2026-11-20 · `startup-checks-and-errors` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
 | 2026-11-20 · `upward-name-references` | unverified, last-known lifecycle retained | Bound acceptance or named review unavailable. Last verified unknown. |
