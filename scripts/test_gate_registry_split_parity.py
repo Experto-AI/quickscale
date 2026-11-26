@@ -399,22 +399,25 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", "x")),
         "gates[0].trigger_inputs",
         "gate[0] (gate-a).trigger_inputs must be a list; trigger_inputs is the ordered, "
-        "bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "hand-declared E2E allowlist partition; the generated workflow also derives the "
+        "wheel-build inputs, and the field never controls whether a gate runs",
     ),
     (
         "ti_entry_empty",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", [""])),
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] must be a non-empty string; trigger_inputs is "
-        "the ordered, bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "the ordered, hand-declared E2E allowlist partition; the generated workflow also "
+        "derives the wheel-build inputs, and the field never controls whether a gate runs",
     ),
     (
         "ti_unsafe_path",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", ["../outside"])),
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] '../outside' contains unsafe characters; "
-        "trigger_inputs is the ordered, bidirectional E2E allowlist partition; it never "
-        "controls whether a gate runs",
+        "trigger_inputs is the ordered, hand-declared E2E allowlist partition; the generated "
+        "workflow also derives the wheel-build inputs, and the field never controls "
+        "whether a gate runs",
     ),
     (
         "ti_duplicate",
@@ -423,8 +426,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         ),
         "gates[0].trigger_inputs[1]",
         "gate[0] (gate-a).trigger_inputs contains duplicate path: 'a/b.py'; trigger_inputs "
-        "is the ordered, bidirectional E2E allowlist partition; it never controls whether "
-        "a gate runs",
+        "is the ordered, hand-declared E2E allowlist partition; the generated workflow also "
+        "derives the wheel-build inputs, and the field never controls whether a gate runs",
     ),
     (
         "depends_self",
@@ -605,7 +608,11 @@ def test_e2e_paths_and_make_targets_are_exact() -> None:
         {"id": "gate-two", "required_contexts": ["e2e-trigger"], "trigger_inputs": ["c.py"]},
         {"id": "gate-three", "required_contexts": ["local-serial"], "trigger_inputs": []},
     ]
-    assert sync_ci_gate_jobs._expected_e2e_paths(e2e_gates) == ("a.py", "b.py", "c.py")
+    derived = sync_ci_gate_jobs._expected_e2e_paths(e2e_gates)
+    assert derived[:3] == ("a.py", "b.py", "c.py")
+    assert derived[3:] == check_gate_parity._e2e_wheel_build_inputs(
+        sync_ci_gate_jobs.DEFAULT_REGISTRY
+    )
     assert sync_ci_gate_jobs._check_gate_targets(_tiny_gates()) == (
         "check-alpha check-beta check-gate-suites"
     )

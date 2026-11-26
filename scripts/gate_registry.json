@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, bidirectional partition of e2e.yml's pull-request path allowlist; it never controls whether a gate runs. Any future skip based on trigger_inputs promotes the field for rename or redesign. Source of truth for gate-parity diagnostics.",
+    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, hand-declared E2E allowlist partition; the generated workflow also derives the wheel-build inputs from the workspace roster and the core build declaration, and the field never controls whether a gate runs. Any future skip based on trigger_inputs promotes the field for rename or redesign. Source of truth for gate-parity diagnostics.",
     "contexts": {
         "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
@@ -413,7 +413,6 @@
                 "quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py",
                 "scripts/smoke_install.sh",
                 "scripts/_installed_wheel_venv.sh",
-                "scripts/build_core_wheel.sh",
                 "scripts/provision_installed_venv.sh",
                 "scripts/_python_requirement.sh"
             ]
@@ -443,20 +442,7 @@
             "trigger_inputs": [
                 ".github/workflows/ci.yml",
                 ".github/workflows/e2e.yml",
-                "VERSION",
-                "README.md",
-                "scripts/workspace_packages.py",
-                "scripts/gate_registry.json",
-                "scripts/release_candidate.py",
-                "scripts/sync_module_manifests.py",
-                "scripts/prepare_publish.py",
-                "quickscale_modules/*/module.yml",
-                "quickscale/README.md",
-                "quickscale_cli/README.md",
-                "quickscale_core/README.md",
-                "quickscale_ui/README.md",
-                "quickscale_cli/pyproject.toml",
-                "quickscale/pyproject.toml"
+                "scripts/release_candidate.py"
             ]
         },
         {
@@ -536,8 +522,7 @@
             "depends_on": [],
             "trigger_inputs": [
                 "pyproject.toml",
-                "poetry.lock",
-                "quickscale_core/pyproject.toml"
+                "poetry.lock"
             ]
         },
         {
@@ -584,9 +569,6 @@
                 "scripts/_security_gates_*.py",
                 "scripts/security_suppressions.json",
                 "scripts/security_probe_cases.json",
-                "quickscale/src/**",
-                "quickscale_cli/src/**",
-                "quickscale_core/src/**",
                 "quickscale_devtools/src/**",
                 "quickscale_modules/*/src/**"
             ]
@@ -1095,8 +1077,6 @@
             "depends_on": [],
             "trigger_inputs": [
                 "scripts/ui_snapshots.sh",
-                "quickscale_ui/pyproject.toml",
-                "quickscale_ui/src/**",
                 "quickscale_ui/spike/**",
                 "quickscale_ui/tests/**",
                 "quickscale_core/src/quickscale_core/generator/templates/themes/**"

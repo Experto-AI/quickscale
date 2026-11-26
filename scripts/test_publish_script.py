@@ -136,6 +136,7 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     for name in (
         "publish.sh",
         "prepare_publish.py",
+        "_prepare_publish_toml.py",
         "release_candidate.py",
         "_release_metadata.py",
         "_release_candidate_sdist.py",

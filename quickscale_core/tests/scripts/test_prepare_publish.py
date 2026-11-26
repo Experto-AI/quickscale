@@ -10,6 +10,7 @@ dependency, but the Python API it exposes is unit-testable in isolation.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import shutil
 import subprocess
@@ -838,15 +839,29 @@ def test_remove_readme_deletes_only_existing_files(tmp_path: Path) -> None:
     assert prepare_publish.remove_readme(pkg_dir) is False
     assert readme.exists()
 
-    # Once the marker sidecar is present the README is recognised as a
-    # helper-created copy and remove_readme cleans both up.
+    # A digest-bound marker proves the helper published these exact bytes,
+    # so remove_readme cleans both up.
     marker = pkg_dir / prepare_publish.README_COPY_MARKER
-    marker.write_text("", encoding="utf-8")
+    marker.write_text(hashlib.sha256(readme.read_bytes()).hexdigest(), encoding="utf-8")
     assert prepare_publish.remove_readme(pkg_dir) is True
     assert not readme.exists()
     assert not marker.exists()
     # Second call is a clean no-op.
     assert prepare_publish.remove_readme(pkg_dir) is False
+
+
+def test_remove_readme_preserves_an_empty_marker_copy(tmp_path: Path) -> None:
+    """An empty marker is unfinished-copy evidence, not ownership proof."""
+    pkg_dir = tmp_path / "quickscale_cli"
+    pkg_dir.mkdir()
+    readme = pkg_dir / "README.md"
+    readme.write_text("placeholder", encoding="utf-8")
+    marker = pkg_dir / prepare_publish.README_COPY_MARKER
+    marker.write_text("", encoding="utf-8")
+
+    assert prepare_publish.remove_readme(pkg_dir) is False
+    assert readme.read_text(encoding="utf-8") == "placeholder"
+    assert not marker.exists()
 
 
 def test_remove_readme_preserves_real_package_readme(tmp_path: Path) -> None:
@@ -1339,6 +1354,10 @@ def _prepare_publish_shell_fixture(
     scripts_dir = sample_repo / "scripts"
     scripts_dir.mkdir()
     shutil.copyfile(PREPARE_PUBLISH_PATH, scripts_dir / "prepare_publish.py")
+    shutil.copyfile(
+        SCRIPTS_DIR / "_prepare_publish_toml.py",
+        scripts_dir / "_prepare_publish_toml.py",
+    )
     shutil.copyfile(
         SCRIPTS_DIR / "workspace_packages.py", scripts_dir / "workspace_packages.py"
     )

@@ -34,8 +34,9 @@ from _gate_registry_packages import _validate_packages
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TRIGGER_INPUTS_CONTRACT = (
-    "trigger_inputs is the ordered, bidirectional E2E allowlist partition; "
-    "it never controls whether a gate runs"
+    "trigger_inputs is the ordered, hand-declared E2E allowlist partition; "
+    "the generated workflow also derives the wheel-build inputs, and "
+    "the field never controls whether a gate runs"
 )
 
 _KNOWN_CONTEXTS: frozenset[str] = frozenset(

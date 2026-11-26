@@ -316,10 +316,12 @@ def _repo_fixture_file(tmp_path: Path, filename: str) -> Path:
 
 def _make_registry_json(gates: list[dict[str, Any]], tmp_path: Path) -> Path:
     """Write a registry JSON file and return its path (includes all 5 contexts)."""
+    real_registry = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
     data: dict[str, Any] = {
         "schema_version": 1,
         "description": "Test registry",
         "contexts": dict(_ALL_CONTEXTS),
+        "packages": real_registry["packages"],
         "gates": gates,
     }
     # The checker CLI deliberately rejects external paths.  ``tmp_path`` still
@@ -636,7 +638,8 @@ class TestRegistrySchemaValidation:
         for description in descriptions:
             normalized = " ".join(description.split()).lower()
             assert "ordered" in normalized
-            assert "bidirectional" in normalized
+            assert "hand-declared" in normalized
+            assert "wheel-build inputs" in normalized
             assert "allowlist" in normalized
             assert "skip" in normalized
 
@@ -648,7 +651,8 @@ class TestRegistrySchemaValidation:
         data["gates"] = [gate]
         with pytest.raises(SchemaValidationError) as error:
             _validate_registry(data)
-        assert "ordered, bidirectional E2E allowlist partition" in error.value.message
+        assert "ordered, hand-declared E2E allowlist partition" in error.value.message
+        assert "derives the wheel-build inputs" in error.value.message
         assert "never controls whether a gate runs" in error.value.message
 
 
@@ -2267,6 +2271,7 @@ class TestE2eWorkflowGeneration:
             "scripts/workspace_packages.py",
             "scripts/gate_registry.json",
             "scripts/prepare_publish.py",
+            "scripts/_prepare_publish_toml.py",
             "quickscale_modules/backups/module.yml",
             "quickscale_modules/auth/module.yml",
         ):
@@ -2289,6 +2294,7 @@ class TestE2eWorkflowGeneration:
                 '[project]\nreadme = "README.md"\n', encoding="utf-8"
             )
             (package_dir / "README.md").write_text("", encoding="utf-8")
+            (package_dir / "poetry.toml").write_text("", encoding="utf-8")
         return root
 
     def test_duplicate_e2e_path_ownership_fails_closed(self) -> None:
@@ -2313,12 +2319,11 @@ class TestE2eWorkflowGeneration:
             sync_ci_gate_jobs_module._expected_e2e_paths([gate_a, gate_b])
 
     def test_installed_wheel_trigger_slice_is_exact_and_unique(self) -> None:
-        """Generated E2E YAML retains the installed-wheel trigger slice exactly once."""
+        """Generated E2E YAML retains each trigger path exactly once."""
         expected = [
             "quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py",
             "scripts/smoke_install.sh",
             "scripts/_installed_wheel_venv.sh",
-            "scripts/build_core_wheel.sh",
             "scripts/provision_installed_venv.sh",
             "scripts/_python_requirement.sh",
         ]
@@ -2327,7 +2332,7 @@ class TestE2eWorkflowGeneration:
         anchor = paths.index("scripts/test_e2e_parallel.py")
 
         assert paths[anchor + 1 : anchor + 1 + len(expected)] == expected
-        for path in expected:
+        for path in (*expected, "scripts/build_core_wheel.sh"):
             assert paths.count(path) == 1
 
     def test_regenerated_region_lists_every_wheel_build_input(self) -> None:
@@ -2342,6 +2347,7 @@ class TestE2eWorkflowGeneration:
             "scripts/build_core_wheel.sh",
             "scripts/sync_module_manifests.py",
             "scripts/prepare_publish.py",
+            "scripts/_prepare_publish_toml.py",
             "quickscale_modules/*/module.yml",
             "quickscale/README.md",
             "quickscale_cli/README.md",
@@ -2355,6 +2361,11 @@ class TestE2eWorkflowGeneration:
             "quickscale/pyproject.toml",
             "quickscale_core/pyproject.toml",
             "quickscale_ui/pyproject.toml",
+            "quickscale_core/poetry.toml",
+            "quickscale_ui/poetry.toml",
+            "quickscale_cli/poetry.toml",
+            "quickscale/poetry.toml",
+            "poetry.toml",
         ):
             assert paths.count(path) == 1, path
 
@@ -2368,7 +2379,7 @@ class TestE2eWorkflowGeneration:
         )
 
     @pytest.mark.parametrize(
-        "removed",
+        "derived",
         [
             "VERSION",
             "README.md",
@@ -2377,6 +2388,7 @@ class TestE2eWorkflowGeneration:
             "scripts/build_core_wheel.sh",
             "scripts/sync_module_manifests.py",
             "scripts/prepare_publish.py",
+            "scripts/_prepare_publish_toml.py",
             "quickscale_modules/*/module.yml",
             "quickscale/README.md",
             "quickscale_cli/README.md",
@@ -2390,71 +2402,54 @@ class TestE2eWorkflowGeneration:
             "quickscale/pyproject.toml",
             "quickscale_core/pyproject.toml",
             "quickscale_ui/pyproject.toml",
+            "quickscale_core/poetry.toml",
+            "quickscale_ui/poetry.toml",
+            "quickscale_cli/poetry.toml",
+            "quickscale/poetry.toml",
+            "poetry.toml",
         ],
     )
-    def test_removed_wheel_build_input_is_reported_after_regeneration(
-        self, removed: str, tmp_path: Path
-    ) -> None:
-        """A removed wheel-build input is reported even when the region agrees."""
+    def test_derived_wheel_build_input_is_not_hand_declared(self, derived: str) -> None:
+        """A derived wheel input is generated, not restated in a gate list."""
+        gates = _parse_registry(DEFAULT_REGISTRY)
+        assert all(derived not in gate["trigger_inputs"] for gate in gates)
+        assert derived in _expected_e2e_paths(gates)
+
+    def test_derived_wheel_input_cannot_be_hand_declared(self, tmp_path: Path) -> None:
+        """A gate may not restate a path the build inventory derives."""
         data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in data["gates"]:
-            if removed in gate.get("trigger_inputs", []):
-                gate["trigger_inputs"].remove(removed)
+            if gate["id"] == "smoke-install":
+                gate["trigger_inputs"].append("VERSION")
                 break
-        else:  # pragma: no cover - the real registry carries every input
-            raise AssertionError(f"{removed} is not a registry trigger path")
+        else:  # pragma: no cover - the real registry always carries this gate
+            raise AssertionError("smoke-install gate missing from the registry")
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(data), encoding="utf-8")
         gates = _parse_registry(registry_path)
 
-        assert removed not in _expected_e2e_paths(gates)
-        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [removed]
+        with pytest.raises(GeneratorError, match="derived from the wheel-build inventory"):
+            _expected_e2e_paths(gates, registry_path=registry_path)
 
-    def test_renamed_wheel_build_input_trigger_is_reported(self, tmp_path: Path) -> None:
-        """A renamed trigger entry is reported while the build input keeps its name."""
-        renamed_from = "scripts/sync_module_manifests.py"
-        renamed_to = "scripts/sync_module_manifests_v2.py"
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        for gate in data["gates"]:
-            inputs = gate.get("trigger_inputs", [])
-            if renamed_from in inputs:
-                inputs[inputs.index(renamed_from)] = renamed_to
-                break
-        else:  # pragma: no cover - the real registry carries every input
-            raise AssertionError(f"{renamed_from} is not a registry trigger path")
-        registry_path = _repo_fixture_file(tmp_path, "renamed-wheel-trigger.json")
-        registry_path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(registry_path)
-
-        assert renamed_to in _expected_e2e_paths(gates)
-        assert renamed_from not in _expected_e2e_paths(gates)
-        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [renamed_from]
-
-        result = _run_checker(["--registry", str(registry_path)])
-        assert result.returncode == 2, result.stderr
-        assert "E2E_TRIGGER_GAP" in result.stderr
-        assert renamed_from in result.stderr
-
-    def test_renamed_materializer_call_site_is_reported(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """A renamed helper with the caller updated and the allowlist stale fails."""
+    def test_renamed_materializer_reaches_the_generated_allowlist(self, tmp_path: Path) -> None:
+        """A renamed build input reaches generation without a registry edit."""
         root = self._wheel_input_root(tmp_path, "scripts/sync_module_manifests_v2.py")
         gates = _parse_registry(DEFAULT_REGISTRY)
 
         assert (
             check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == []
         )
-        assert check_gate_parity_module._e2e_trigger_gaps(DEFAULT_REGISTRY, gates, root) == [
-            "scripts/sync_module_manifests_v2.py"
-        ]
-
-        monkeypatch.setattr(check_gate_parity_module, "_REPO_ROOT", root)
-        assert check_gate_parity_module.main([]) == 2
-        assert "E2E_TRIGGER_GAP" in capsys.readouterr().err
+        paths = _expected_e2e_paths(gates, repo_root=root)
+        assert "scripts/sync_module_manifests_v2.py" in paths
+        assert "scripts/sync_module_manifests.py" not in paths
+        generated = sync_ci_gate_jobs_module.expected_e2e_workflow_text(
+            E2E_YML.read_text(encoding="utf-8"),
+            gates,
+            registry_path=DEFAULT_REGISTRY,
+            repo_root=root,
+        )
+        assert "scripts/sync_module_manifests_v2.py" in generated
+        assert check_gate_parity_module._e2e_trigger_gaps(DEFAULT_REGISTRY, gates, root) == []
 
     def test_missing_materializer_is_reported(self, tmp_path: Path) -> None:
         """A removed helper named by the build declaration is reported."""
@@ -2463,6 +2458,24 @@ class TestE2eWorkflowGeneration:
 
         assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
             "scripts/sync_module_manifests.py"
+        ]
+
+    def test_optional_poetry_config_is_not_a_missing_input(self, tmp_path: Path) -> None:
+        """A package without poetry.toml uses Poetry's defaults."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "quickscale_cli" / "poetry.toml").unlink()
+
+        assert (
+            check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == []
+        )
+
+    def test_missing_toml_helper_is_reported(self, tmp_path: Path) -> None:
+        """A removed parsed-TOML sibling is a missing wheel input."""
+        root = self._wheel_input_root(tmp_path)
+        (root / "scripts" / "_prepare_publish_toml.py").unlink()
+
+        assert check_gate_parity_module._e2e_missing_wheel_build_inputs(DEFAULT_REGISTRY, root) == [
+            "scripts/_prepare_publish_toml.py"
         ]
 
     def test_missing_roster_pyproject_is_reported(self, tmp_path: Path) -> None:
@@ -2508,59 +2521,48 @@ class TestE2eWorkflowGeneration:
             "quickscale_core/README.md"
         ]
 
-    def test_removed_source_trigger_is_reported(self, tmp_path: Path) -> None:
-        """A release package's source tree must remain an E2E trigger."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        for gate in data["gates"]:
-            if "quickscale_core/src/**" in gate.get("trigger_inputs", []):
-                gate["trigger_inputs"].remove("quickscale_core/src/**")
-                break
-        else:  # pragma: no cover - the real registry carries every input
-            raise AssertionError("quickscale_core/src/** is not a registry trigger path")
-        registry_path = tmp_path / "registry.json"
-        registry_path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(registry_path)
+    def test_recursive_source_samples_reject_a_single_level_glob(self) -> None:
+        """A recursive source declaration is sampled at several depths."""
+        match = check_gate_parity_module._github_paths_match
+        assert match("quickscale_core/src/nested/sample.py", "quickscale_core/src/*/*.py")
+        assert not match("quickscale_core/src/deep/nested/sample.py", "quickscale_core/src/*/*.py")
+        samples = check_gate_parity_module._e2e_coverage_samples("quickscale_core/src/**")
+        assert len(samples) == 3
+        assert all(match(sample, "quickscale_core/src/**") for sample in samples)
+        paths = _expected_e2e_paths(_parse_registry(DEFAULT_REGISTRY))
+        assert "quickscale_core/src/**" in paths
 
-        assert check_gate_parity_module._e2e_trigger_gaps(
-            registry_path, gates, check_gate_parity_module._REPO_ROOT
-        ) == ["quickscale_core/src/**"]
+    def test_concrete_wheel_input_changes_select_e2e(self) -> None:
+        """A manifest-only, helper-only or package-README-only change selects E2E."""
+        paths = _expected_e2e_paths(_parse_registry(DEFAULT_REGISTRY))
+        match = check_gate_parity_module._github_paths_match
+        for changed in (
+            "quickscale_modules/social/module.yml",
+            "scripts/prepare_publish.py",
+            "scripts/_prepare_publish_toml.py",
+            "quickscale_core/README.md",
+            "quickscale_cli/poetry.toml",
+            "quickscale_ui/poetry.toml",
+            "quickscale_core/src/quickscale_core/runtime/settings.py",
+        ):
+            assert any(match(changed, pattern) for pattern in paths), changed
+        assert not any(match("docs/technical/roadmap.md", pattern) for pattern in paths)
 
-    def test_narrowed_source_trigger_is_reported(self, tmp_path: Path) -> None:
-        """A single-level source glob does not cover nested source changes."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        for gate in data["gates"]:
-            inputs = gate.get("trigger_inputs", [])
-            if "quickscale_core/src/**" in inputs:
-                inputs[inputs.index("quickscale_core/src/**")] = "quickscale_core/src/*"
-                break
-        else:  # pragma: no cover - the real registry carries every input
-            raise AssertionError("quickscale_core/src/** is not a registry trigger path")
-        registry_path = tmp_path / "registry.json"
-        registry_path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(registry_path)
-
-        assert check_gate_parity_module._e2e_trigger_gaps(
-            registry_path, gates, check_gate_parity_module._REPO_ROOT
-        ) == ["quickscale_core/src/**"]
-
-    def test_checker_fails_when_a_wheel_build_input_is_not_a_trigger_path(
-        self, tmp_path: Path
-    ) -> None:
-        """The parity checker exits 2 when the allowlist drops a wheel-build input."""
+    def test_checker_rejects_a_hand_declared_derived_input(self, tmp_path: Path) -> None:
+        """The checker exits 2 when a gate restates a derived wheel input."""
         data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in data["gates"]:
             if gate["id"] == "smoke-install":
-                gate["trigger_inputs"].remove("VERSION")
+                gate["trigger_inputs"].append("VERSION")
                 break
         else:  # pragma: no cover - the real registry always carries this gate
             raise AssertionError("smoke-install gate missing from the registry")
-        registry_path = _repo_fixture_file(tmp_path, "missing-wheel-trigger.json")
+        registry_path = _repo_fixture_file(tmp_path, "hand-declared-wheel-trigger.json")
         registry_path.write_text(json.dumps(data), encoding="utf-8")
 
         result = _run_checker(["--registry", str(registry_path)])
         assert result.returncode == 2, result.stderr
-        assert "E2E_TRIGGER_GAP" in result.stderr
-        assert "VERSION" in result.stderr
+        assert "derived from the wheel-build inventory" in result.stderr
 
     def test_markerless_exact_paths_check_write_and_clean_exit_contract(
         self, tmp_path: Path

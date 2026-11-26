@@ -44,43 +44,49 @@ on:
       - 'quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py'
       - 'scripts/smoke_install.sh'
       - 'scripts/_installed_wheel_venv.sh'
-      - 'scripts/build_core_wheel.sh'
       - 'scripts/provision_installed_venv.sh'
       - 'scripts/_python_requirement.sh'
       - '.github/workflows/ci.yml'
       - '.github/workflows/e2e.yml'
-      - 'VERSION'
-      - 'README.md'
-      - 'scripts/workspace_packages.py'
-      - 'scripts/gate_registry.json'
       - 'scripts/release_candidate.py'
-      - 'scripts/sync_module_manifests.py'
-      - 'scripts/prepare_publish.py'
-      - 'quickscale_modules/*/module.yml'
-      - 'quickscale/README.md'
-      - 'quickscale_cli/README.md'
-      - 'quickscale_core/README.md'
-      - 'quickscale_ui/README.md'
-      - 'quickscale_cli/pyproject.toml'
-      - 'quickscale/pyproject.toml'
       - 'pyproject.toml'
       - 'poetry.lock'
-      - 'quickscale_core/pyproject.toml'
       - 'scripts/check_security_gates.py'
       - 'scripts/_security_gates_*.py'
       - 'scripts/security_suppressions.json'
       - 'scripts/security_probe_cases.json'
-      - 'quickscale/src/**'
-      - 'quickscale_cli/src/**'
-      - 'quickscale_core/src/**'
       - 'quickscale_devtools/src/**'
       - 'quickscale_modules/*/src/**'
       - 'scripts/ui_snapshots.sh'
-      - 'quickscale_ui/pyproject.toml'
-      - 'quickscale_ui/src/**'
       - 'quickscale_ui/spike/**'
       - 'quickscale_ui/tests/**'
       - 'quickscale_core/src/quickscale_core/generator/templates/themes/**'
+      - 'VERSION'
+      - 'README.md'
+      - 'scripts/workspace_packages.py'
+      - 'scripts/gate_registry.json'
+      - 'scripts/build_core_wheel.sh'
+      - 'scripts/prepare_publish.py'
+      - 'scripts/_prepare_publish_toml.py'
+      - 'scripts/sync_module_manifests.py'
+      - 'quickscale_modules/*/module.yml'
+      - 'quickscale_core/src/**'
+      - 'quickscale_ui/src/**'
+      - 'quickscale_cli/src/**'
+      - 'quickscale/src/**'
+      - 'quickscale_core/README.md'
+      - 'quickscale_ui/README.md'
+      - 'quickscale_cli/README.md'
+      - 'quickscale/README.md'
+      - 'quickscale_core/pyproject.toml'
+      - 'quickscale_ui/pyproject.toml'
+      - 'quickscale_cli/pyproject.toml'
+      - 'quickscale/pyproject.toml'
+      - 'quickscale_core/poetry.toml'
+      - 'quickscale_ui/poetry.toml'
+      - 'quickscale_cli/poetry.toml'
+      - 'quickscale/poetry.toml'
+      - 'poetry.toml'
       # END GENERATED: e2e-trigger-paths
 
 permissions:
@@ -199,7 +205,7 @@ jobs:
       run: |
         set -euo pipefail
         ROOT="$GITHUB_WORKSPACE"
-        WHEELHOUSE="${QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
+        WHEELHOUSE="${_QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
         mkdir -p "$WHEELHOUSE"
         VERSION="$(tr -d '\r' < VERSION)"
         read -r -a PACKAGES <<< "$(poetry run python scripts/workspace_packages.py --format=shell)"
@@ -237,7 +243,7 @@ jobs:
         cd /tmp
         poetry -P $GITHUB_WORKSPACE run quickscale plan test_docker_project --yes
         cd /tmp/test_docker_project
-        WHEELHOUSE="${QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
+        WHEELHOUSE="${_QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
         QS_LOCAL_WHEELHOUSE="$WHEELHOUSE" poetry -P $GITHUB_WORKSPACE run quickscale apply quickscale.yml --no-docker --yes
 
     - name: Verify Dockerfile exists

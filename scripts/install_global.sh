@@ -311,6 +311,14 @@ for pkg in "${RELEASE_PACKAGES[@]}"; do
     fi
 done
 
+# The source tree is needed only for building. Settle the shared-preparation
+# restore before touching the active installation so a restore failure cannot
+# replace the previous install or print success.
+if ! restore_release_packages; then
+    echo "ERROR: could not restore staged pyproject metadata" >&2
+    exit 1
+fi
+
 # Install the packages into an isolated user environment
 echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 create_install_venv

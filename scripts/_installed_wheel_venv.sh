@@ -382,6 +382,26 @@ _qs_iv_stage_package() {
     find "$dst_dir" -name '*.pyc' -delete 2>/dev/null || true
     rm -f "$dst_dir/.quickscale_tmp_readme" "$dst_dir/.quickscale_tmp_pyproject_backup"
 
+    # The staged copy preserves source symlinks. Preparation must never write
+    # through a linked pyproject into the source tree, so make the staged
+    # metadata stage-owned before the shared preparation runs.
+    if [[ -L "$dst_dir/pyproject.toml" ]]; then
+        local linked_pyproject=""
+        local staged_pyproject=""
+        linked_pyproject="$(readlink -f "$dst_dir/pyproject.toml" 2>/dev/null || true)"
+        if [[ -z "$linked_pyproject" || ! -f "$linked_pyproject" ]]; then
+            echo "ERROR: staged pyproject.toml for $pkg_name is a symlink with no readable target" >&2
+            return 1
+        fi
+        staged_pyproject="$(mktemp "$_QS_IV_STAGE_DIR/.pyproject-stage-XXXXXX")" || return 1
+        if ! cp "$linked_pyproject" "$staged_pyproject"; then
+            rm -f "$staged_pyproject"
+            echo "ERROR: could not make the staged pyproject.toml for $pkg_name stage-owned" >&2
+            return 1
+        fi
+        mv -f "$staged_pyproject" "$dst_dir/pyproject.toml" || return 1
+    fi
+
     # Copy the root README to the stage root so the shared preparation can
     # place it in the copied package when the package has no README.
     if [[ -f "$repo_root/README.md" ]] && [[ ! -f "$_QS_IV_STAGE_DIR/README.md" ]]; then
@@ -400,6 +420,16 @@ _qs_iv_stage_package() {
     local prepare_helper="$repo_root/scripts/prepare_publish.py"
     if [[ ! -f "$prepare_helper" ]]; then
         prepare_helper="$_QS_IV_HELPER_DIR/prepare_publish.py"
+    fi
+    # The staged copy carries the source README and its recovery marker, but
+    # the marker's inode identifies the source file. Resolve any helper-owned
+    # copy before preparation so a build never reuses stale README bytes.
+    local resolve_status=0
+    "$_QS_IV_PYTHON_BIN" "$prepare_helper" resolve --package-dir "$dst_dir" \
+        --source-dir "$src_dir" >&2 || resolve_status=$?
+    if [[ "$resolve_status" -ne 0 ]]; then
+        echo "ERROR: could not resolve the staged README state for $pkg_name" >&2
+        return "$resolve_status"
     fi
     local prepare_status=0
     "$_QS_IV_PYTHON_BIN" "$prepare_helper" prepare \

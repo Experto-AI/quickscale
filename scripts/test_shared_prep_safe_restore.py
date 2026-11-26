@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -293,3 +294,313 @@ def test_cleanup_interruption_keeps_the_marker(
     assert prepare_publish.remove_readme(package) is False
     assert not marker.exists()
     assert not temporary.exists()
+
+
+def test_interrupted_prepared_write_keeps_the_original_and_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted publication leaves the original bytes and the backup."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    pyproject = package / "pyproject.toml"
+    backup = package / "pyproject.toml.backup"
+    original = pyproject.read_text(encoding="utf-8")
+    pyproject.chmod(0o640)
+    real_replace = prepare_publish.os.replace
+
+    def interrupted_replace(source: Path, target: Path) -> None:
+        if Path(target) == pyproject:
+            Path(source).write_text("partial", encoding="utf-8")
+            raise OSError("interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr(prepare_publish.os, "replace", interrupted_replace)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+
+    assert pyproject.read_text(encoding="utf-8") == original
+    assert pyproject.stat().st_mode & 0o777 == 0o640
+    assert backup.read_text(encoding="utf-8") == original
+    assert not list(package.glob(f".{pyproject.name}.*.tmp"))
+
+    monkeypatch.setattr(prepare_publish.os, "replace", real_replace)
+    prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+    assert PREPARED_DEP in pyproject.read_text(encoding="utf-8")
+    assert prepare_publish.restore_pyproject_if_safe(PACKAGE, pyproject, "0.90.0") is True
+    assert pyproject.read_text(encoding="utf-8") == original
+    assert pyproject.stat().st_mode & 0o777 == 0o640
+
+
+def test_interrupted_backup_copy_leaves_no_backup_and_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted backup copy leaves no partial backup and a retry succeeds."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    pyproject = package / "pyproject.toml"
+    backup = package / "pyproject.toml.backup"
+    original = pyproject.read_text(encoding="utf-8")
+    real_copyfile = prepare_publish.shutil.copyfile
+
+    def interrupted_copy(source: Path, target: Path) -> None:
+        Path(target).write_text("partial", encoding="utf-8")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(prepare_publish.shutil, "copyfile", interrupted_copy)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+
+    assert not backup.exists()
+    assert pyproject.read_text(encoding="utf-8") == original
+
+    monkeypatch.setattr(prepare_publish.shutil, "copyfile", real_copyfile)
+    prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+    assert backup.is_file()
+    assert PREPARED_DEP in pyproject.read_text(encoding="utf-8")
+    assert prepare_publish.restore_pyproject_if_safe(PACKAGE, pyproject, "0.90.0") is True
+    assert pyproject.read_text(encoding="utf-8") == original
+
+
+def test_linked_readme_marker_is_refused(tmp_path: Path) -> None:
+    """A marker symlink is never written through into its source target."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    sentinel = package / "sentinel.txt"
+    sentinel.write_text("original", encoding="utf-8")
+    marker = package / prepare_publish.README_COPY_MARKER
+    marker.symlink_to(sentinel)
+
+    with pytest.raises(prepare_publish.PreparePublishError, match="linked README marker"):
+        prepare_publish.copy_readme(root, PACKAGE)
+
+    assert sentinel.read_text(encoding="utf-8") == "original"
+    assert marker.is_symlink()
+    assert not (package / "README.md").exists()
+
+
+def test_symlinked_pyproject_is_refused(tmp_path: Path) -> None:
+    """A linked pyproject is refused before any byte of its target changes."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    target = tmp_path / "source-pyproject.toml"
+    target.write_text(ORIGINAL_PYPROJECT, encoding="utf-8")
+    pyproject = package / "pyproject.toml"
+    pyproject.unlink()
+    pyproject.symlink_to(target)
+
+    with pytest.raises(prepare_publish.PreparePublishError, match="symlinked"):
+        prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+
+    assert target.read_text(encoding="utf-8") == ORIGINAL_PYPROJECT
+    assert not (package / "pyproject.toml.backup").exists()
+
+
+def test_prepare_and_restore_preserve_the_pyproject_mode(tmp_path: Path) -> None:
+    """The backup and the restored file keep the original permission bits."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    pyproject = package / "pyproject.toml"
+    pyproject.chmod(0o640)
+
+    prepare_publish.prepare_pyproject(PACKAGE, pyproject, "0.90.0")
+
+    assert pyproject.stat().st_mode & 0o777 == 0o640
+    assert (package / "pyproject.toml.backup").stat().st_mode & 0o777 == 0o640
+    assert prepare_publish.restore_pyproject_if_safe(PACKAGE, pyproject, "0.90.0") is True
+    assert pyproject.stat().st_mode & 0o777 == 0o640
+
+
+def test_interrupted_copy_does_not_claim_a_later_identical_readme(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unfinished copy's pending marker cannot authorize deleting a later copy."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    marker = package / prepare_publish.README_COPY_MARKER
+    real_copyfile = prepare_publish.shutil.copyfile
+
+    def interrupted_copy(source: Path, target: Path) -> None:
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(prepare_publish.shutil, "copyfile", interrupted_copy)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.copy_readme(root, PACKAGE)
+
+    assert marker.read_text(encoding="utf-8") == prepare_publish.PENDING_MARKER
+    monkeypatch.setattr(prepare_publish.shutil, "copyfile", real_copyfile)
+    (package / "README.md").write_bytes((root / "README.md").read_bytes())
+
+    assert prepare_publish.remove_readme(package) is False
+    assert (package / "README.md").is_file()
+    assert not marker.exists()
+
+
+def test_interrupted_after_publication_cleans_only_the_helper_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A post-rename interruption is recovered from the pending inode."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    marker = package / prepare_publish.README_COPY_MARKER
+    real_write = prepare_publish._write_atomic
+
+    def failing_write(target: Path, content: str) -> None:
+        if (
+            Path(target) == marker
+            and len(content) == 64
+            and all(char in "0123456789abcdef" for char in content)
+        ):
+            raise OSError("interrupted")
+        real_write(target, content)
+
+    monkeypatch.setattr(prepare_publish, "_write_atomic", failing_write)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.copy_readme(root, PACKAGE)
+
+    assert (package / "README.md").read_bytes() == (root / "README.md").read_bytes()
+    recorded = marker.read_text(encoding="utf-8").strip()
+    assert recorded.startswith(f"{prepare_publish.PENDING_MARKER}:")
+    monkeypatch.setattr(prepare_publish, "_write_atomic", real_write)
+    assert prepare_publish.remove_readme(package) is True
+    assert not (package / "README.md").exists()
+    assert not marker.exists()
+
+
+def test_interrupted_after_publication_preserves_an_in_place_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A post-rename interruption cannot delete a maintainer's in-place edit."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    marker = package / prepare_publish.README_COPY_MARKER
+    real_write = prepare_publish._write_atomic
+
+    def failing_write(target: Path, content: str) -> None:
+        if (
+            Path(target) == marker
+            and len(content) == 64
+            and all(char in "0123456789abcdef" for char in content)
+        ):
+            raise OSError("interrupted")
+        real_write(target, content)
+
+    monkeypatch.setattr(prepare_publish, "_write_atomic", failing_write)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.copy_readme(root, PACKAGE)
+
+    readme = package / "README.md"
+    readme.write_text("maintainer edit", encoding="utf-8")
+    monkeypatch.setattr(prepare_publish, "_write_atomic", real_write)
+
+    assert prepare_publish.remove_readme(package) is False
+    assert readme.read_text(encoding="utf-8") == "maintainer edit"
+    assert not marker.exists()
+
+
+def test_interrupted_after_publication_preserves_a_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new inode with identical bytes is package-owned, not a helper copy."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    marker = package / prepare_publish.README_COPY_MARKER
+    real_write = prepare_publish._write_atomic
+
+    def failing_write(target: Path, content: str) -> None:
+        if (
+            Path(target) == marker
+            and len(content) == 64
+            and all(char in "0123456789abcdef" for char in content)
+        ):
+            raise OSError("interrupted")
+        real_write(target, content)
+
+    monkeypatch.setattr(prepare_publish, "_write_atomic", failing_write)
+    with pytest.raises(OSError, match="interrupted"):
+        prepare_publish.copy_readme(root, PACKAGE)
+
+    readme = package / "README.md"
+    replacement = package / "replacement.md"
+    replacement.write_bytes((root / "README.md").read_bytes())
+    readme.unlink()
+    replacement.replace(readme)
+    monkeypatch.setattr(prepare_publish, "_write_atomic", real_write)
+
+    assert prepare_publish.remove_readme(package) is False
+    assert readme.read_bytes() == (root / "README.md").read_bytes()
+    assert not marker.exists()
+
+
+def test_resolve_readme_copy_removes_a_helper_copy(tmp_path: Path) -> None:
+    """A matching digest proves helper ownership in the staged copy."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    prepare_publish.copy_readme(root, PACKAGE)
+
+    assert prepare_publish.resolve_readme_copy(package) == "removed"
+    assert not (package / "README.md").exists()
+    assert not (package / prepare_publish.README_COPY_MARKER).exists()
+
+
+def test_resolve_readme_copy_preserves_an_edited_copy(tmp_path: Path) -> None:
+    """An edited README is package-owned and keeps its bytes."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    prepare_publish.copy_readme(root, PACKAGE)
+    readme = package / "README.md"
+    readme.write_text("maintainer edit", encoding="utf-8")
+
+    assert prepare_publish.resolve_readme_copy(package) == "preserved"
+    assert readme.read_text(encoding="utf-8") == "maintainer edit"
+    assert not (package / prepare_publish.README_COPY_MARKER).exists()
+
+
+def test_resolve_readme_copy_clears_a_marker_without_a_readme(tmp_path: Path) -> None:
+    """An unfinished copy's marker is cleared without inventing a README."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    marker = package / prepare_publish.README_COPY_MARKER
+    marker.write_text(prepare_publish.PENDING_MARKER, encoding="utf-8")
+
+    assert prepare_publish.resolve_readme_copy(package) == "cleared"
+    assert not marker.exists()
+    assert not (package / "README.md").exists()
+
+
+def test_malformed_pending_marker_preserves_the_readme(tmp_path: Path) -> None:
+    """An invalid pending payload is not ownership evidence."""
+    root = _repo(tmp_path)
+    package = root / PACKAGE
+    readme = package / "README.md"
+    readme.write_text("placeholder", encoding="utf-8")
+    digest = hashlib.sha256(readme.read_bytes()).hexdigest()
+    marker = package / prepare_publish.README_COPY_MARKER
+
+    for recorded in (f"pending::{digest}", f"pending:unknown:{digest}", f"pending:²:{digest}"):
+        marker.write_text(recorded, encoding="utf-8")
+        assert prepare_publish.remove_readme(package) is False
+        assert readme.read_text(encoding="utf-8") == "placeholder"
+        assert not marker.exists()
+
+
+def test_symlinked_source_readme_is_not_identity_evidence(tmp_path: Path) -> None:
+    """A linked source README stays package-owned in the staged copy."""
+    source = tmp_path / "source" / PACKAGE
+    source.mkdir(parents=True)
+    helper_readme = source / "README.md"
+    helper_bytes = b"helper copy\n"
+    helper_readme.write_bytes(helper_bytes)
+    inode = helper_readme.stat().st_ino
+    digest = hashlib.sha256(helper_bytes).hexdigest()
+    maintainer = source / "maintainer.md"
+    helper_readme.replace(maintainer)
+    (source / "README.md").symlink_to("maintainer.md")
+    (source / prepare_publish.README_COPY_MARKER).write_text(
+        f"pending:{inode}:{digest}", encoding="utf-8"
+    )
+    staged = tmp_path / "staged" / PACKAGE
+    shutil.copytree(source, staged, symlinks=True)
+
+    assert prepare_publish.resolve_readme_copy(staged, source_dir=source) == "preserved"
+    assert (staged / "README.md").is_symlink()
+    assert (staged / "README.md").read_text(encoding="utf-8") == "helper copy\n"

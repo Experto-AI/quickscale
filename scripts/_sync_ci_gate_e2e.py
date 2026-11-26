@@ -3,7 +3,8 @@
 Private sibling: the E2E workflow projection for ``sync_ci_gate_jobs`` (SA267).
 
 The E2E path allowlist region is rendered from the registry's ``e2e-trigger``
-membership; the facade re-exports this module's names.
+membership plus the derived wheel-build input inventory; the facade re-exports
+this module's names.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from _e2e_wheel_inputs import ROOT as _REPO_ROOT
+from _e2e_wheel_inputs import e2e_wheel_build_inputs
 from _sync_ci_gate_catalog import E2E_PATHS_BEGIN, E2E_PATHS_END
 from _sync_ci_gate_core import (
     DEFAULT_E2E_WORKFLOW,
@@ -24,14 +27,20 @@ from _sync_ci_gate_core import (
 )
 
 
-def _expected_e2e_paths(gates: list[dict[str, Any]]) -> tuple[str, ...]:
+def _expected_e2e_paths(
+    gates: list[dict[str, Any]],
+    *,
+    registry_path: Path = DEFAULT_REGISTRY,
+    repo_root: Path = _REPO_ROOT,
+) -> tuple[str, ...]:
     """
-    Flatten E2E trigger inputs in registry declaration order.
+    Flatten E2E trigger inputs and append the derived wheel-build inventory.
 
-    The allowlist is a partition: every path has exactly one owning gate.  A
-    path claimed by two gates is a registry invariant failure, not an ordering
-    the generated workflow can express, so generation fails closed instead of
-    rendering a duplicate.
+    Registry paths stay a partition: every hand-declared path has exactly one
+    owning gate, and a path claimed by two gates fails closed.  The wheel-build
+    inputs themselves are derived from the workspace roster and the core build
+    declaration, so a gate may not declare one a second time; a renamed or
+    added build input reaches the generated workflow without a registry edit.
     """
     paths: list[str] = []
     owners: dict[str, str] = {}
@@ -51,7 +60,18 @@ def _expected_e2e_paths(gates: list[dict[str, Any]]) -> tuple[str, ...]:
                     )
                 owners[path] = gate["id"]
             paths.extend(trigger_inputs)
-    return tuple(paths)
+    try:
+        derived = e2e_wheel_build_inputs(registry_path, repo_root)
+    except ValueError as error:
+        raise GeneratorError(str(error)) from error
+    for path in derived:
+        owner = owners.get(path)
+        if owner is not None:
+            raise GeneratorError(
+                f"e2e trigger path {path!r} is derived from the wheel-build inventory; "
+                f"remove it from gate {owner!r}'s trigger_inputs"
+            )
+    return tuple(paths) + derived
 
 
 def _parse_e2e_workflow(text: str) -> dict[str, Any]:
@@ -137,14 +157,21 @@ def _validate_e2e_markers(lines: list[str]) -> tuple[int, int]:
     return begin, end
 
 
-def expected_e2e_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
-    """Return E2E workflow text with only the owned allowlist projected."""
+def expected_e2e_workflow_text(
+    text: str,
+    gates: list[dict[str, Any]],
+    *,
+    registry_path: Path = DEFAULT_REGISTRY,
+    repo_root: Path = _REPO_ROOT,
+) -> str:
+    """Return E2E workflow text with the registry and derived allowlist projected."""
     _parse_e2e_workflow(text)
     lines = text.splitlines(keepends=True)
     has_markers = any(_line_index(lines, marker) for marker in (E2E_PATHS_BEGIN, E2E_PATHS_END))
+    expected_paths = _expected_e2e_paths(gates, registry_path=registry_path, repo_root=repo_root)
     if has_markers:
         _validate_e2e_markers(lines)
-        replacement = _render_e2e_paths(_expected_e2e_paths(gates))
+        replacement = _render_e2e_paths(expected_paths)
         lines = _replace_marked_region(
             lines, E2E_PATHS_BEGIN, E2E_PATHS_END, replacement, "E2E path region"
         )
@@ -152,7 +179,7 @@ def expected_e2e_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
         paths_index, path_items = _e2e_paths_line_indices(lines)
         replacement = [
             E2E_PATHS_BEGIN + "\n",
-            *_render_e2e_paths(_expected_e2e_paths(gates)),
+            *_render_e2e_paths(expected_paths),
             E2E_PATHS_END + "\n",
         ]
         start = paths_index + 1
@@ -173,5 +200,5 @@ def sync_e2e_workflow(
     except OSError as exc:
         raise GeneratorError(f"cannot read E2E workflow {path}: {exc}") from None
     gates = _parse_registry(registry_path)
-    expected = expected_e2e_workflow_text(current, gates)
+    expected = expected_e2e_workflow_text(current, gates, registry_path=registry_path)
     return current != expected, expected
