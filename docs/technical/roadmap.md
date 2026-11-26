@@ -287,7 +287,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (61 commits ahead) | yes | release tier | after review, serialized queue | SA397 |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue | SA397 |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (15 commits ahead) | yes: resume SA500 from 99edbfd51 in `quickscale-wt-track4` | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
