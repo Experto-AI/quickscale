@@ -19,6 +19,7 @@ from .promotion_filesystem import (
     _PUBLISHED_MARKER,
     _RETAINED_MARKER,
     _STAGE_MARKER,
+    _owner_marker_matches,
     _remove_owned_tree,
     _remove_recipient_entry,
     _remove_retained_copy,
@@ -138,6 +139,110 @@ def _restore_retained_recipient(journal: PromotionJournal, journal_path: Path) -
             ) from exc
 
 
+def _discard_temporary_stage(
+    temporary_stage: Path, token: str, journal_path: Path
+) -> None:
+    """Remove the validated token-named staging creation directory."""
+    for run_name in ("run", f".run-{token}"):
+        run = temporary_stage / run_name
+        if not (run.exists() or run.is_symlink()):
+            continue
+        if _owner_marker_matches(run, _STAGE_MARKER, token) is True:
+            identity = _stable_identity(run)
+            if identity is None:
+                raise ValueError(
+                    "Refusing to discard the staging creation directory's run "
+                    f"directory: {run} has no identity; the journal at "
+                    f"{journal_path} is preserved."
+                )
+            _remove_owned_tree(
+                run,
+                marker_name=_STAGE_MARKER,
+                token=token,
+                expected_identity=identity,
+                label="staged run directory",
+            )
+        else:
+            for entry in list(run.iterdir()):
+                entry.unlink()
+            run.rmdir()
+    temporary_stage.rmdir()
+
+
+def _discard_creation_paths(
+    journal: PromotionJournal, journal_path: Path, outer_stage_dir: Path
+) -> None:
+    """Discard whichever token-named creation path a stage interruption left."""
+    parent = outer_stage_dir.parent
+    for creation_path in (
+        parent / f".{outer_stage_dir.name}.init-{journal.token}.new",
+        parent / f".{outer_stage_dir.name}.init-{journal.token}",
+    ):
+        if creation_path.exists() or creation_path.is_symlink():
+            _discard_temporary_stage(creation_path, journal.token, journal_path)
+
+
+def _record_recovery_identities(
+    journal: PromotionJournal,
+    journal_path: Path,
+    run_dir: Path,
+    outer_stage_dir: Path,
+    creation_dir: Path,
+) -> None:
+    """Record the run, outer-stage and creation identities before deletion."""
+    run_identity = journal.run_identity
+    if run_identity is None and (run_dir.exists() or run_dir.is_symlink()):
+        run_identity = _stable_identity(run_dir)
+        if run_identity is None:
+            raise ValueError(
+                "Refusing to discard the journaled staged run directory: "
+                f"{run_dir} has no usable identity."
+            )
+    stage_identity = journal.stage_identity
+    if stage_identity is None and (
+        outer_stage_dir.exists() or outer_stage_dir.is_symlink()
+    ):
+        stage_identity = _stable_identity(outer_stage_dir)
+        if stage_identity is None:
+            raise ValueError(
+                "Refusing to discard the journaled staged project: "
+                f"{outer_stage_dir} has no usable identity."
+            )
+    creation_identity = journal.creation_identity
+    if (
+        creation_identity is None
+        and creation_dir.exists()
+        and any(creation_dir.iterdir())
+    ):
+        creation_identity = _stable_identity(creation_dir)
+        if creation_identity is None:
+            raise ValueError(
+                "Refusing to discard the staging creation directory: "
+                f"{creation_dir} has no usable identity."
+            )
+    if (
+        run_identity == journal.run_identity
+        and stage_identity == journal.stage_identity
+        and creation_identity == journal.creation_identity
+    ):
+        return
+    _write_promotion_journal(
+        journal_path,
+        recipient=journal.recipient,
+        project_dir=journal.stage_project,
+        retained_dir=journal.retained,
+        recipient_identity=journal.recipient_identity,
+        recipient_was_empty=journal.recipient_was_empty,
+        staged_identity=journal.staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
+        scratch_identity=journal.scratch_identity,
+        creation_identity=creation_identity,
+        token=journal.token,
+        phase=journal.phase,
+    )
+
+
 def _recover_stage_initialization(
     report: WebsiteMigrationReport,
     journal: PromotionJournal,
@@ -147,26 +252,35 @@ def _recover_stage_initialization(
     _validate_initializing_state(journal, journal_path)
     _validate_stage_initialization(journal, journal_path)
     run_dir = journal.stage_project.parent
-    if journal.run_identity is None and (run_dir.exists() or run_dir.is_symlink()):
-        identity = _stable_identity(run_dir)
-        if identity is None:
-            raise ValueError(
-                "Refusing to discard the journaled staged run directory: "
-                f"{run_dir} has no usable identity."
-            )
-        _write_promotion_journal(
-            journal_path,
-            recipient=journal.recipient,
-            project_dir=journal.stage_project,
-            retained_dir=journal.retained,
-            recipient_identity=journal.recipient_identity,
-            recipient_was_empty=journal.recipient_was_empty,
-            staged_identity=journal.staged_identity,
-            run_identity=identity,
-            token=journal.token,
-            phase=journal.phase,
-        )
     outer_stage_dir = run_dir.parent
+    creation_dir = (
+        outer_stage_dir.parent / f".{outer_stage_dir.name}.init-{journal.token}"
+    )
+    _record_recovery_identities(
+        journal, journal_path, run_dir, outer_stage_dir, creation_dir
+    )
+    scratch_root = run_dir / f".scratch-{journal.token}"
+    if scratch_root.exists() or scratch_root.is_symlink():
+        scratch_identity = _stable_identity(scratch_root)
+        if scratch_identity is None:
+            raise ValueError(
+                "Refusing to discard the staged apply scratch root: "
+                f"{scratch_root} has no usable identity."
+            )
+        marker_state = _owner_marker_matches(scratch_root, _STAGE_MARKER, journal.token)
+        if marker_state is True:
+            _remove_owned_tree(
+                scratch_root,
+                marker_name=_STAGE_MARKER,
+                token=journal.token,
+                expected_identity=scratch_identity,
+                label="staged apply scratch root",
+            )
+        else:
+            for entry in list(scratch_root.iterdir()):
+                _remove_path(entry)
+            scratch_root.rmdir()
+    _discard_creation_paths(journal, journal_path, outer_stage_dir)
     temporary_run = outer_stage_dir / f".run-{journal.token}"
     if temporary_run.exists() or temporary_run.is_symlink():
         _remove_path(temporary_run)
@@ -299,6 +413,7 @@ def _recover_interrupted_promotion(
             staged_identity=journal.staged_identity,
             run_identity=journal.run_identity,
             stage_identity=journal.stage_identity,
+            scratch_identity=journal.scratch_identity,
             token=journal.token,
             phase="published",
         )
@@ -354,6 +469,7 @@ def _recover_interrupted_promotion(
         staged_identity=journal.staged_identity,
         run_identity=journal.run_identity,
         stage_identity=journal.stage_identity,
+        scratch_identity=journal.scratch_identity,
         token=journal.token,
         phase="discarding",
         discard_identity=_stable_identity(recipient),

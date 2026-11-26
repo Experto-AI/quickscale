@@ -226,11 +226,15 @@ phases. The applied project is built in `.<recipient>.stage`, the previous recip
 aside to `.<recipient>.previous`, and the staged project is published into the recipient path.
 That second move is the commit point: before it, a failed or interrupted iteration restores the
 previous recipient; after it, the iteration never rolls back and the next run finishes the
-retained cleanup instead. The previous recipient stays in `.<recipient>.previous` until the
+retained cleanup instead. When the final move and the restore both fail, or recovery cannot
+prove the recorded identities, the tool refuses to guess: the previous recipient may remain only
+in `.<recipient>.previous` while the recipient pathname is absent, and the retained tree, staged
+tree and journal are preserved until you reconcile the evidence and rerun. The previous recipient
+stays in `.<recipient>.previous` until the
 publish commits, with `.qs-retained-owner` as its ownership marker; the published recipient
 carries `.qs-published-owner` while the retained tree and the journal exist. The staged apply
 runs inside the journal-recorded `run` directory, whose `.qs-stage-owner` marker carries the
-run token. A nonempty staging directory without a promotion journal is never deleted; inspect it
+run token. A staging directory without a promotion journal, empty or not, is never deleted; inspect it
 and remove it yourself. Keep the staging, run, retained, journal and all three ownership markers
 (the run's `.qs-stage-owner`, the retained `.qs-retained-owner` and the published
 `.qs-published-owner`) in place when a run blocks, and rerun the same command to recover; inspect

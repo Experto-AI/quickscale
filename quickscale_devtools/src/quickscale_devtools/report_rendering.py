@@ -221,9 +221,14 @@ def write_report_file(
         expected_destination,
     )
     resolved_path.parent.mkdir(parents=True, exist_ok=True)
+    previous_written_path = report.written_report_path
     report.written_report_path = str(resolved_path)
-    payload = (render_report_json(report) + "\n").encode("utf-8")
-    _publish_report_atomically(resolved_path, payload, reserved)
+    try:
+        payload = (render_report_json(report) + "\n").encode("utf-8")
+        _publish_report_atomically(resolved_path, payload, reserved)
+    except BaseException:
+        report.written_report_path = previous_written_path
+        raise
     return resolved_path
 
 
@@ -277,6 +282,10 @@ def _reject_report_destination_guards(
     reserved_identities = _reserved_report_identities(reserved)
     if not resolved_path.exists():
         return
+    if not resolved_path.is_file():
+        raise ValueError(
+            f"Refusing to replace a non-regular report destination: {resolved_path}"
+        )
     try:
         report_info = os.stat(resolved_path)
     except OSError as exc:

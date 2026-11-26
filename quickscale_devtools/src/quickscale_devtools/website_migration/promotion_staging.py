@@ -8,12 +8,13 @@ journal-recorded tree, and only after the staging directory holds nothing else.
 Before deletion the verified tree is renamed to a token-named quarantine in the
 staging directory, so the tree and its marker stay together and a replacement
 that appears at the original staged path after cleanup starts is preserved
-together with the journal. An unjournaled nonempty stage is refused rather than
+together with the journal. An unjournaled stage, empty or not, is refused rather than
 deleted, so a pre-existing tree is never treated as this tool's.
 """
 
 from .promotion_filesystem import (
     _PUBLISHED_MARKER,
+    _RETAINED_MARKER,
     _STAGE_MARKER,
     _owner_marker_matches,
     _published_marker_matches,
@@ -25,6 +26,20 @@ from .promotion_filesystem import (
 from .promotion_journal import PromotionJournal
 from .promotion_validation import _validate_stage_cleanup_boundary
 from pathlib import Path
+
+
+def _holds_replaceable_recipient(path: Path) -> bool:
+    """Return whether a directory is empty, marker-only, or a QuickScale project.
+
+    The iterate preflight accepts exactly these shapes as a replaceable
+    recipient, so a retained directory of another shape is not a previous
+    recipient this tool moved aside. A marker-only directory is a previously
+    empty recipient retained by this tool.
+    """
+    entries = {entry.name for entry in path.iterdir()}
+    if not entries or entries == {_RETAINED_MARKER}:
+        return True
+    return (path / "quickscale.yml").is_file()
 
 
 def _quarantine_path(stage_dir: Path, staged_name: str, token: str) -> Path:

@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 
-_PROMOTION_SCHEMA = 3
+_PROMOTION_SCHEMA = 4
 _PHASES = {
     "initializing",
     "applying",
@@ -43,6 +43,8 @@ class PromotionJournal:
     phase: str
     run_identity: tuple[int, int] | None = None
     stage_identity: tuple[int, int] | None = None
+    scratch_identity: tuple[int, int] | None = None
+    creation_identity: tuple[int, int] | None = None
     discard_identity: tuple[int, int] | None = None
 
 
@@ -81,6 +83,8 @@ def _write_promotion_journal(
     phase: str = "prepared",
     run_identity: tuple[int, int] | None = None,
     stage_identity: tuple[int, int] | None = None,
+    scratch_identity: tuple[int, int] | None = None,
+    creation_identity: tuple[int, int] | None = None,
     discard_identity: tuple[int, int] | None = None,
 ) -> None:
     """Write and sync the promotion journal before the first filesystem change."""
@@ -100,6 +104,12 @@ def _write_promotion_journal(
         "run_identity": (list(run_identity) if run_identity is not None else None),
         "stage_identity": (
             list(stage_identity) if stage_identity is not None else None
+        ),
+        "scratch_identity": (
+            list(scratch_identity) if scratch_identity is not None else None
+        ),
+        "creation_identity": (
+            list(creation_identity) if creation_identity is not None else None
         ),
         "discard_identity": (
             list(discard_identity) if discard_identity is not None else None
@@ -145,6 +155,16 @@ def _write_promotion_journal(
         os.close(directory)
 
 
+def _same_resolved_path(recorded: object, expected: Path) -> bool:
+    """Compare a recorded path with the expected one by filesystem identity."""
+    if not isinstance(recorded, str) or not recorded:
+        return False
+    try:
+        return Path(recorded).resolve() == expected.resolve()
+    except OSError, RuntimeError:
+        return False
+
+
 def _journal_stage_project(
     payload: dict[str, object], stage_dir: Path, journal_path: Path
 ) -> Path:
@@ -161,7 +181,14 @@ def _journal_stage_project(
             f"Refusing a promotion journal with an unexpected staged project: "
             f"{journal_path} stage_project={stage_project!r}."
         )
-    if stage_project_path.parent.parent != stage_dir:
+    try:
+        recorded_stage = stage_project_path.resolve().parent.parent
+    except (OSError, RuntimeError) as exc:
+        raise ValueError(
+            f"Refusing a promotion journal whose staged project cannot be "
+            f"resolved: {journal_path} stage_project={stage_project!r}: {exc}."
+        ) from exc
+    if recorded_stage != stage_dir.resolve():
         raise ValueError(
             f"Refusing a promotion journal with an unexpected staged project: "
             f"{journal_path} stage_project={stage_project!r}."
@@ -183,6 +210,10 @@ def _read_promotion_journal(
         raise ValueError(
             f"Could not read the promotion journal at {journal_path}: {exc}"
         ) from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"Refusing a malformed promotion journal at {journal_path}: {exc}"
+        ) from exc
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -200,11 +231,11 @@ def _read_promotion_journal(
             f"schema {payload.get('schema')!r}."
         )
     expected_paths = {
-        "recipient": str(recipient),
-        "retained": str(retained_dir),
+        "recipient": recipient,
+        "retained": retained_dir,
     }
     for key, expected in expected_paths.items():
-        if payload.get(key) != expected:
+        if not _same_resolved_path(payload.get(key), expected):
             raise ValueError(
                 f"Refusing a promotion journal that names another path: "
                 f"{journal_path} {key}={payload.get(key)!r}, expected {expected!r}."
@@ -251,6 +282,18 @@ def _read_promotion_journal(
         label="stage_identity",
         journal_path=journal_path,
     )
+    scratch_identity = _journal_identity(
+        payload.get("scratch_identity"),
+        allow_none=True,
+        label="scratch_identity",
+        journal_path=journal_path,
+    )
+    creation_identity = _journal_identity(
+        payload.get("creation_identity"),
+        allow_none=True,
+        label="creation_identity",
+        journal_path=journal_path,
+    )
     token = payload.get("token")
     if not isinstance(token, str) or not token:
         raise ValueError(
@@ -286,5 +329,7 @@ def _read_promotion_journal(
         phase=phase,
         run_identity=run_identity,
         stage_identity=stage_identity,
+        scratch_identity=scratch_identity,
+        creation_identity=creation_identity,
         discard_identity=discard_identity,
     )

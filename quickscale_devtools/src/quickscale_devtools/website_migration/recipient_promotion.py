@@ -48,7 +48,11 @@ from .promotion_journal import (
     _write_promotion_journal,
 )
 from .promotion_rollback import _restore_after_failed_commit
-from .promotion_staging import _quarantine_path, _validate_staged_project
+from .promotion_staging import (
+    _holds_replaceable_recipient,
+    _quarantine_path,
+    _validate_staged_project,
+)
 from .promotion_validation import (
     _validate_discarding_state,
     _validate_initializing_state,
@@ -61,6 +65,7 @@ from .model import (
     WebsiteMigrationReport,
     _append_blocker,
     _append_check,
+    _record_changed_file,
     _remove_path,
 )
 from collections.abc import Iterator
@@ -82,6 +87,10 @@ PromotionKind = Literal[
     "incomplete",
     "inconsistent",
 ]
+
+
+class PromotionLockError(ValueError):
+    """The promotion admission lock could not be opened."""
 
 
 @dataclass(frozen=True)
@@ -131,11 +140,16 @@ def _promotion_lock(recipient: Path) -> Iterator[int]:
             0o600,
         )
     except OSError as exc:
-        raise ValueError(
+        raise PromotionLockError(
             f"Could not open the promotion lock at {lock_path}: {exc}"
         ) from exc
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        except OSError as exc:
+            raise PromotionLockError(
+                f"Could not acquire the promotion lock at {lock_path}: {exc}"
+            ) from exc
         yield descriptor
     finally:
         os.close(descriptor)
@@ -152,20 +166,6 @@ def _staged_tree_matches(journal: PromotionJournal) -> bool:
         journal.stage_project.parent, journal.stage_project.name, journal.token
     )
     return _stable_identity(quarantine) == recorded
-
-
-def _holds_replaceable_recipient(path: Path) -> bool:
-    """Return whether a directory is empty, marker-only, or a QuickScale project.
-
-    The iterate preflight accepts exactly these shapes as a replaceable
-    recipient, so a retained directory of another shape is not a previous
-    recipient this tool moved aside. A marker-only directory is a previously
-    empty recipient retained by this tool.
-    """
-    entries = {entry.name for entry in path.iterdir()}
-    if not entries or entries == {_RETAINED_MARKER}:
-        return True
-    return (path / "quickscale.yml").is_file()
 
 
 def _classify_completed_or_stale(
@@ -633,6 +633,7 @@ def _promote_iterate_recipient(
     project_dir: Path,
     stage_dir: Path,
     expected_identity: tuple[int, int, int] | None,
+    report: WebsiteMigrationReport,
 ) -> None:
     """Publish the staged project, retaining the previous recipient until the move.
 
@@ -755,6 +756,10 @@ def _promote_iterate_recipient(
             token=token,
             exc=exc,
         )
+    # The commit rename has happened, so the replacement is reported before any
+    # fallible post-commit validation, journal write or retained cleanup.
+    _record_changed_file(report, recipient / "quickscale.yml")
+    _record_changed_file(report, recipient)
     _validate_stage_cleanup_boundary(
         stage_dir,
         token,
@@ -773,6 +778,8 @@ def _promote_iterate_recipient(
         staged_identity=staged_identity,
         run_identity=journal.run_identity,
         stage_identity=journal.stage_identity,
+        scratch_identity=journal.scratch_identity,
+        creation_identity=journal.creation_identity,
         token=token,
         phase="published",
     )

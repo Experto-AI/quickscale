@@ -17,7 +17,7 @@ its recorded paths, identities and ownership token are the ownership proof for
 a staged, retained or published tree, together with the recorded
 prior-recipient emptiness. Recovery does not re-read a possibly dangling
 user-owned ``quickscale.yml`` to establish that proof, and an unjournaled
-nonempty stage is refused instead of deleted.
+stage, empty or not, is refused instead of deleted.
 
 With ``existing_recipient`` the regeneration is skipped: the recipient is a
 baseline the operator already produced with ``quickscale plan`` + ``apply``,
@@ -45,15 +45,18 @@ from .model import (
     _append_parse_arguments_step,
     _append_skipped_step,
     _make_report,
-    _record_changed_file,
-    _remove_path,
     _shell_cwd,
 )
 from .preflight import _validate_project_root
-from .promotion_paths import _validate_iterate_distinct_paths
+from .promotion_paths import (
+    _validate_iterate_distinct_paths,
+    _validate_iterate_path_types,
+    _validate_iterate_recipient_spelling,
+)
 from .promotion_filesystem import (
     _PUBLISHED_MARKER,
     _STAGE_MARKER,
+    _remove_owned_tree,
     _remove_recipient_entry,
     _rename_path,
     _write_owner_marker,
@@ -81,7 +84,7 @@ from quickscale_core.schema.config_schema import (
     generate_yaml,
     validate_config,
 )
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 import os
 import secrets
@@ -136,34 +139,7 @@ def _validate_iterate_recipient_root(
     path: Path,
 ) -> bool:
     """Validate the throwaway recipient path before any regeneration."""
-    if not path.is_absolute():
-        detail = f"RECIPIENT must be an absolute path: {path}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        return False
-
-    if path.parent == path:
-        detail = f"RECIPIENT must not be a filesystem root: {path}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        return False
-
-    if path.is_symlink():
-        detail = f"RECIPIENT must not be a symbolic link: {path}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        return False
-
-    if path.exists() and not path.is_dir():
-        detail = f"RECIPIENT must point to a directory: {path}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
-        return False
-
-    if not path.parent.is_dir():
-        detail = f"RECIPIENT parent directory does not exist: {path.parent}"
-        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-        _append_blocker(report, detail)
+    if not _validate_iterate_recipient_spelling(report, path=path):
         return False
 
     if (
@@ -194,11 +170,11 @@ def _validate_iterate_recipient_root(
         return False
 
     journal_path = _iterate_promotion_journal(path)
-    if stage_dir.exists() and any(stage_dir.iterdir()) and not journal_path.is_file():
+    if (stage_dir.exists() or stage_dir.is_symlink()) and not journal_path.is_file():
         detail = (
             "Refusing an unowned staging directory: "
-            f"{stage_dir} is non-empty and has no promotion journal. Inspect or "
-            "remove it before retrying."
+            f"{stage_dir} exists without a promotion journal. Inspect or remove it "
+            "before retrying."
         )
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
         _append_blocker(report, detail)
@@ -210,30 +186,57 @@ def _validate_iterate_recipient_root(
 
 
 def _create_stage_run_dir(
-    stage_dir: Path, run_dir: Path, token: str
+    stage_dir: Path,
+    run_dir: Path,
+    token: str,
+    *,
+    record_creation_identity: "Callable[[tuple[int, int]], None]",
 ) -> tuple[tuple[int, int], tuple[int, int]]:
-    """Create the token-marked run directory and return both owned identities."""
-    stage_dir.mkdir(parents=True, exist_ok=True)
-    stage_identity = _stable_identity(stage_dir)
-    if stage_identity is None:
-        raise ValueError(
-            f"Refusing a staging directory without an identity: {stage_dir}"
-        )
-    temporary_run = stage_dir / f".run-{token}"
+    """Create the token-marked run directory and return both owned identities.
+
+    The run directory is built inside a token-named sibling and renamed into
+    place together with the staging directory, so the staging path only ever
+    appears with its ownership-marked run inside. A retry can therefore tell a
+    genuine creation interruption from an unexpected empty replacement.
+    """
+    creation_dir = stage_dir.parent / f".{stage_dir.name}.init-{token}"
+    temporary_root = stage_dir.parent / f".{stage_dir.name}.init-{token}.new"
+    for path, label in (
+        (stage_dir, "staging directory"),
+        (creation_dir, "staging creation directory"),
+        (temporary_root, "staging creation temporary"),
+    ):
+        if path.exists() or path.is_symlink():
+            raise ValueError(
+                f"Refusing an unexpected {label} at {path}; the promotion journal "
+                "records an initialization that owns no such directory."
+            )
     try:
+        temporary_root.mkdir()
+        creation_identity = _stable_identity(temporary_root)
+        if creation_identity is None:
+            raise ValueError(
+                f"Refusing a staging creation directory without an identity: "
+                f"{temporary_root}"
+            )
+        record_creation_identity(creation_identity)
+        temporary_run = temporary_root / f".run-{token}"
         temporary_run.mkdir()
-    except OSError as exc:
+        _write_owner_marker(temporary_run, _STAGE_MARKER, token)
+        _rename_path(temporary_run, temporary_root / "run")
+        _rename_path(temporary_root, creation_dir)
+        _rename_path(creation_dir, stage_dir)
+    except (OSError, ValueError) as exc:
         raise ValueError(
             f"Could not create the staged run directory beside {stage_dir}: {exc}"
         ) from exc
-    _write_owner_marker(temporary_run, _STAGE_MARKER, token)
-    _rename_path(temporary_run, run_dir)
-    identity = _stable_identity(run_dir)
-    if identity is None:
+    stage_identity = _stable_identity(stage_dir)
+    run_identity = _stable_identity(run_dir)
+    if stage_identity is None or run_identity is None:
         raise ValueError(
-            f"Refusing a staged run directory without an identity: {run_dir}"
+            f"Refusing a staging directory without an identity: {stage_dir}"
         )
-    return identity, stage_identity
+    return run_identity, stage_identity
 
 
 def _write_iterate_recipient_config(
@@ -492,7 +495,27 @@ def _execute_regenerate_recipient(
         token=token,
         phase="initializing",
     )
-    run_identity, stage_identity = _create_stage_run_dir(stage_dir, run_dir, token)
+    creation_identity: tuple[int, int] | None = None
+
+    def record_creation_identity(identity: tuple[int, int]) -> None:
+        nonlocal creation_identity
+        creation_identity = identity
+        _write_promotion_journal(
+            journal_path,
+            recipient=inputs.recipient,
+            project_dir=project_dir,
+            retained_dir=retained_dir,
+            recipient_identity=previous_identity,
+            recipient_was_empty=recipient_was_empty,
+            staged_identity=None,
+            token=token,
+            phase="initializing",
+            creation_identity=identity,
+        )
+
+    run_identity, stage_identity = _create_stage_run_dir(
+        stage_dir, run_dir, token, record_creation_identity=record_creation_identity
+    )
     project_dir.mkdir(parents=True, exist_ok=True)
     staged_identity = _stable_identity(project_dir)
     if staged_identity is None:
@@ -509,6 +532,7 @@ def _execute_regenerate_recipient(
         staged_identity=staged_identity,
         run_identity=run_identity,
         stage_identity=stage_identity,
+        creation_identity=creation_identity,
         token=token,
         phase="initializing",
     )
@@ -523,6 +547,7 @@ def _execute_regenerate_recipient(
         staged_identity=staged_identity,
         run_identity=run_identity,
         stage_identity=stage_identity,
+        creation_identity=creation_identity,
         token=token,
         phase="applying",
     )
@@ -541,13 +566,39 @@ def _execute_regenerate_recipient(
         raise ValueError(
             f"Could not create the staged apply scratch root {scratch_root}: {exc}"
         ) from exc
+    scratch_identity = _stable_identity(scratch_root)
+    if scratch_identity is None:
+        raise ValueError(
+            f"Refusing a staged apply scratch root without an identity: {scratch_root}"
+        )
+    _write_promotion_journal(
+        journal_path,
+        recipient=inputs.recipient,
+        project_dir=project_dir,
+        retained_dir=retained_dir,
+        recipient_identity=previous_identity,
+        recipient_was_empty=recipient_was_empty,
+        staged_identity=staged_identity,
+        run_identity=run_identity,
+        stage_identity=stage_identity,
+        scratch_identity=scratch_identity,
+        creation_identity=creation_identity,
+        token=token,
+        phase="applying",
+    )
     _write_owner_marker(scratch_root, _STAGE_MARKER, token)
     scratch_token = _APPLY_SCRATCH_ROOT.set(scratch_root)
     try:
         _run_iterate_apply(project_dir, lock_fd=lock_fd)
     finally:
         _APPLY_SCRATCH_ROOT.reset(scratch_token)
-    _remove_path(scratch_root)
+    _remove_owned_tree(
+        scratch_root,
+        marker_name=_STAGE_MARKER,
+        token=token,
+        expected_identity=scratch_identity,
+        label="staged apply scratch root",
+    )
     # Remove the local environment while the staged project is still proven by
     # its journal identity, so publication never carries a cleanup entry whose
     # ownership a later retry would have to infer.
@@ -563,6 +614,8 @@ def _execute_regenerate_recipient(
         staged_identity=staged_identity,
         run_identity=run_identity,
         stage_identity=stage_identity,
+        scratch_identity=scratch_identity,
+        creation_identity=creation_identity,
         token=token,
         phase="prepared",
     )
@@ -572,10 +625,9 @@ def _execute_regenerate_recipient(
         project_dir=project_dir,
         stage_dir=run_dir,
         expected_identity=recipient_identity,
+        report=report,
     )
 
-    _record_changed_file(report, inputs.recipient / "quickscale.yml")
-    _record_changed_file(report, inputs.recipient)
     _append_completed_step(
         report,
         step="regenerate-recipient",
@@ -586,6 +638,23 @@ def _execute_regenerate_recipient(
             f"modules={sorted(recipient_config.modules) or ['(none)']}."
         ),
     )
+
+
+def _validate_iterate_path_shapes(
+    report: WebsiteMigrationReport, inputs: WebsiteMigrationInput
+) -> None:
+    """Validate immutable path shapes, safe before the admission lock."""
+    donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
+    recipient_ok = _validate_iterate_recipient_spelling(report, path=inputs.recipient)
+    if recipient_ok:
+        recipient_ok = _validate_iterate_path_types(report, inputs)
+    if donor_ok and recipient_ok:
+        _validate_iterate_distinct_paths(
+            report,
+            inputs.donor,
+            inputs.recipient,
+            include_retained=not inputs.existing_recipient,
+        )
 
 
 def _validate_iterate_paths(
@@ -620,6 +689,24 @@ def _validate_iterate_paths(
                 report, name="RECIPIENT-retained-path", status="failed", detail=detail
             )
             _append_blocker(report, detail)
+
+
+def _preflight_iterate_paths(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport | None:
+    """Refuse invalid iterate paths before the admission lock is created.
+
+    The lock file lives beside the recipient, so validating only under the lock
+    would leave a promotion artifact even when the run is refused. The same
+    checks run again under the lock before any mutation.
+    """
+    report = _make_report(inputs, phase="iterate-regeneration")
+    _append_parse_arguments_step(report, inputs)
+    _validate_iterate_path_shapes(report, inputs)
+    if not report.blockers:
+        return None
+    report.status = "blocked"
+    return report
 
 
 def _plan_website_migration_iterate(

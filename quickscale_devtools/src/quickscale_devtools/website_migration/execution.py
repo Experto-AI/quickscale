@@ -21,6 +21,7 @@ from .model import (
     _append_check,
     _append_completed_step,
     _append_skipped_step,
+    _make_report,
     _record_changed_file,
     _remove_path,
 )
@@ -35,6 +36,8 @@ from .package_json_editing import (
 )
 from .preflight import (
     _protected_recipient_paths,
+    _validate_distinct_paths,
+    _validate_project_root,
 )
 from .project_apps import (
     _copy_project_app,
@@ -45,11 +48,12 @@ from .settings_facade import (
     _plan_pre_facade_settings_rewrite,
     _write_rewritten_settings,
 )
-from .promotion_paths import _validate_report_path
-from .recipient_promotion import _promotion_lock
+from .promotion_paths import ReportPathOperationalError, _validate_report_path
+from .recipient_promotion import PromotionLockError, _promotion_lock
 from .regeneration import (
     _execute_regenerate_recipient,
     _plan_website_migration_iterate,
+    _preflight_iterate_paths,
 )
 from .snapshots import _load_project_snapshot
 from .symbol_merge import append_missing_generated_symbols
@@ -713,14 +717,56 @@ def _run_website_migration_locked(
     return report
 
 
+def _preflight_shared_paths(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport | None:
+    """Refuse invalid or overlapping donor/recipient roots before the lock."""
+    report = _make_report(inputs, phase="admission")
+    donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
+    recipient_ok = _validate_project_root(
+        report, label="RECIPIENT", path=inputs.recipient
+    )
+    if donor_ok and recipient_ok:
+        _validate_distinct_paths(report, inputs.donor, inputs.recipient)
+    if not report.blockers:
+        return None
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
 def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
     """Run the requested website migration workflow.
 
     The report destination is admitted before any mutation and recorded on the
     report, so the CLI publishes to the same external destination the run
-    admitted instead of re-resolving a path that may have moved.
+    admitted instead of re-resolving a path that may have moved. Invalid iterate
+    paths are refused before the admission lock exists, and the same checks run
+    again under the lock before recovery or mutation.
     """
-    admitted_report_path = _validate_report_path(inputs)
+    try:
+        admitted_report_path = _validate_report_path(inputs)
+    except (ReportPathOperationalError, OSError) as exc:
+        report = _make_report(inputs, phase="admission")
+        detail = f"Could not verify the report destination: {exc}"
+        _append_check(report, name="report-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        report.pending_manual_actions = _build_pending_manual_actions(report)
+        return report
+    if inputs.mode == "iterate" and not inputs.dry_run:
+        preflight = _preflight_iterate_paths(inputs)
+        if preflight is not None:
+            preflight.admitted_report_path = (
+                None if admitted_report_path is None else str(admitted_report_path)
+            )
+            preflight.pending_manual_actions = _build_pending_manual_actions(preflight)
+            return preflight
+    elif not inputs.dry_run:
+        shared_preflight = _preflight_shared_paths(inputs)
+        if shared_preflight is not None:
+            shared_preflight.admitted_report_path = (
+                None if admitted_report_path is None else str(admitted_report_path)
+            )
+            return shared_preflight
     if not inputs.recipient.parent.is_dir():
         # The admission lock lives beside the recipient. A missing or invalid
         # parent is a preflight blocker, so render it through the structured
@@ -740,5 +786,13 @@ def _run_website_migration_admitted(
     """Run the workflow after the report destination has been admitted."""
     if inputs.dry_run:
         return _run_website_migration_without_lock(inputs)
-    with _promotion_lock(inputs.recipient) as lock_fd:
-        return _run_website_migration_locked(inputs, lock_fd=lock_fd)
+    try:
+        with _promotion_lock(inputs.recipient) as lock_fd:
+            return _run_website_migration_locked(inputs, lock_fd=lock_fd)
+    except PromotionLockError as exc:
+        report = _make_report(inputs, phase="admission")
+        detail = str(exc)
+        _append_check(report, name="promotion-lock", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        report.pending_manual_actions = _build_pending_manual_actions(report)
+        return report

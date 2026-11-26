@@ -8,8 +8,15 @@ from .model import (
     _append_completed_step,
 )
 from .planning import _build_pending_manual_actions
+from .promotion_journal import _read_promotion_journal
 from .promotion_paths import _reserved_promotion_paths
+from .recipient_promotion import (
+    _iterate_promotion_journal,
+    _iterate_retained_dir,
+    _iterate_stage_dir,
+)
 import argparse
+import stat
 import sys
 from ..report_rendering import (
     render_report_json,
@@ -100,6 +107,31 @@ def parse_cli_args(argv: Sequence[str] | None = None) -> WebsiteMigrationInput:
     )
 
 
+def _promotion_journal_error(recipient: Path) -> ValueError | None:
+    """Return the error that makes the promotion journal unverifiable, if any."""
+    journal_path = _iterate_promotion_journal(recipient)
+    try:
+        info = journal_path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return ValueError(f"Could not inspect the promotion journal: {exc}")
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        return ValueError(
+            f"the promotion journal path {journal_path} is not a regular file"
+        )
+    try:
+        _read_promotion_journal(
+            journal_path,
+            recipient=recipient,
+            retained_dir=_iterate_retained_dir(recipient),
+            stage_dir=_iterate_stage_dir(recipient),
+        )
+    except ValueError as exc:
+        return exc
+    return None
+
+
 def run_website_migration_cli(
     argv: Sequence[str] | None = None,
     *,
@@ -114,27 +146,22 @@ def run_website_migration_cli(
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
-    if inputs.report_path is not None:
+    if inputs.report_path is not None and not any(
+        check.name == "report-path" and check.status == "failed"
+        for check in report.preflight_checks
+    ):
         reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
         admitted_destination = (
             Path(report.admitted_report_path)
             if report.admitted_report_path is not None
             else None
         )
-        try:
-            written_path = write_report_file(
-                report,
-                (
-                    admitted_destination
-                    if admitted_destination is not None
-                    else inputs.report_path
-                ),
-                reserved_paths=reserved_files,
-                reserved_directories=(*reserved_dirs, inputs.recipient),
-                expected_destination=admitted_destination,
+        journal_error = _promotion_journal_error(inputs.recipient)
+        if journal_error is not None:
+            detail = (
+                "Refusing to write the report while the promotion journal cannot "
+                f"be verified: {journal_error}"
             )
-        except (OSError, ValueError) as exc:
-            detail = f"Failed to write report to {inputs.report_path}: {exc}"
             _append_check(
                 report, name="write-report-file", status="failed", detail=detail
             )
@@ -142,11 +169,32 @@ def run_website_migration_cli(
             report.status = "blocked"
             report.pending_manual_actions = _build_pending_manual_actions(report)
         else:
-            _append_completed_step(
-                report,
-                step="write-report-file",
-                detail=f"Wrote JSON report to {written_path}",
-            )
+            try:
+                written_path = write_report_file(
+                    report,
+                    (
+                        admitted_destination
+                        if admitted_destination is not None
+                        else inputs.report_path
+                    ),
+                    reserved_paths=reserved_files,
+                    reserved_directories=(*reserved_dirs, inputs.recipient),
+                    expected_destination=admitted_destination,
+                )
+            except (OSError, ValueError) as exc:
+                detail = f"Failed to write report to {inputs.report_path}: {exc}"
+                _append_check(
+                    report, name="write-report-file", status="failed", detail=detail
+                )
+                _append_blocker(report, detail)
+                report.status = "blocked"
+                report.pending_manual_actions = _build_pending_manual_actions(report)
+            else:
+                _append_completed_step(
+                    report,
+                    step="write-report-file",
+                    detail=f"Wrote JSON report to {written_path}",
+                )
 
     _append_completed_step(
         report,

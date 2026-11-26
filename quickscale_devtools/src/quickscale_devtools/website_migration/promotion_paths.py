@@ -27,9 +27,33 @@ from .recipient_promotion import (
     _iterate_stage_dir,
 )
 from ..report_rendering import _reserved_prefix_match, _reserved_report_path
+import json
 import os
 import stat
 from pathlib import Path
+
+
+class ReportPathOperationalError(ValueError):
+    """A report destination could not be inspected because of an I/O failure."""
+
+
+def _journal_token(journal_path: Path) -> str | None:
+    """Return the promotion token from a journal, tolerating a partial state.
+
+    The token-derived creation paths must stay reserved even when another
+    journal field (for example a replaced staged-project path) no longer
+    validates; over-reserving a report destination is safe.
+    """
+    if journal_path.is_symlink() or not journal_path.is_file():
+        return None
+    try:
+        payload = json.loads(journal_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    token = payload.get("token")
+    return token if isinstance(token, str) and token else None
 
 
 def _reserved_promotion_paths(
@@ -57,7 +81,22 @@ def _reserved_promotion_paths(
             ]
         )
         journal_path = _iterate_promotion_journal(candidate)
-        if journal_path.is_file():
+        token = _journal_token(journal_path)
+        if token is not None:
+            stage_dir = _iterate_stage_dir(candidate)
+            creation_dir = stage_dir.parent / f".{stage_dir.name}.init-{token}"
+            creation_root = stage_dir.parent / f".{stage_dir.name}.init-{token}.new"
+            directories.extend([creation_dir, creation_root])
+            files.extend(
+                [
+                    stage_dir / f".run-{token}" / _STAGE_MARKER,
+                    creation_dir / "run" / _STAGE_MARKER,
+                    creation_dir / f".run-{token}" / _STAGE_MARKER,
+                    creation_root / "run" / _STAGE_MARKER,
+                    creation_root / f".run-{token}" / _STAGE_MARKER,
+                ]
+            )
+        if journal_path.is_file() and not journal_path.is_symlink():
             try:
                 journal = _read_promotion_journal(
                     journal_path,
@@ -74,28 +113,11 @@ def _reserved_promotion_paths(
                 )
                 files.extend(
                     [
-                        _iterate_stage_dir(candidate)
-                        / f".run-{journal.token}"
-                        / _STAGE_MARKER,
                         stage_project / _PUBLISHED_MARKER,
                         quarantine / _PUBLISHED_MARKER,
                     ]
                 )
     return tuple(dict.fromkeys(files)), tuple(dict.fromkeys(directories))
-
-
-def _reject_donor_containment(
-    reserved_files: tuple[Path, ...],
-    reserved_dirs: tuple[Path, ...],
-    donor: Path,
-) -> None:
-    """Refuse a promotion path that resolves inside the read-only donor."""
-    for reserved in (*reserved_files, *reserved_dirs):
-        if reserved.resolve().is_relative_to(donor):
-            raise ValueError(
-                "The promotion paths must be outside the DONOR: "
-                f"{reserved} is inside {donor}"
-            )
 
 
 def _prefix_matches(candidate: Path, reserved: Path) -> bool:
@@ -273,10 +295,14 @@ def _walk_report_destination(
         )
         try:
             info = os.lstat(next_physical)
-        except OSError:
+        except FileNotFoundError:
             physical = next_physical
             lexical = next_lexical
             continue
+        except OSError as exc:
+            raise ReportPathOperationalError(
+                f"Could not verify the report destination {report_path}: {exc}"
+            ) from exc
         if stat.S_ISLNK(info.st_mode):
             followed_count += 1
             identity = (info.st_dev, info.st_ino)
@@ -292,7 +318,12 @@ def _walk_report_destination(
                     f"{_MAX_REPORT_PATH_SYMLINKS} symbolic links: {report_path}"
                 )
             followed.add(state)
-            target = os.readlink(next_physical)
+            try:
+                target = os.readlink(next_physical)
+            except OSError as exc:
+                raise ReportPathOperationalError(
+                    f"Could not verify the report destination {report_path}: {exc}"
+                ) from exc
             target_path = Path(target)
             if target_path.is_absolute():
                 physical = _normalized_anchor(target_path)
@@ -335,7 +366,7 @@ def _reject_reserved_file_aliases(
                     f"promotion path: {report_path}"
                 )
         except OSError as exc:
-            raise ValueError(
+            raise ReportPathOperationalError(
                 f"Could not verify the report path against {reserved_path}: {exc}"
             ) from exc
 
@@ -362,7 +393,7 @@ def _reject_donor_destination(inputs: WebsiteMigrationInput, destination: Path) 
                     f"{inputs.report_path}"
                 )
         except OSError as exc:
-            raise ValueError(
+            raise ReportPathOperationalError(
                 f"Could not verify the report path against {donor_target}: {exc}"
             ) from exc
 
@@ -370,12 +401,12 @@ def _reject_donor_destination(inputs: WebsiteMigrationInput, destination: Path) 
 def _reject_unusable_destination(
     inputs: WebsiteMigrationInput, destination: Path
 ) -> None:
-    """Refuse a hard-linked file or an iterate destination that cannot hold a file."""
+    """Refuse a hard-linked file or a destination that cannot hold a file."""
     if destination.is_file():
         try:
             destination_info = destination.stat()
         except OSError as exc:
-            raise ValueError(
+            raise ReportPathOperationalError(
                 f"Could not verify the report destination {destination}: {exc}"
             ) from exc
         if destination_info.st_nlink > 1:
@@ -383,14 +414,15 @@ def _reject_unusable_destination(
                 "REPORT_PATH must not be a hard link to an existing file: "
                 f"{inputs.report_path}"
             )
-    if inputs.mode == "iterate" and destination.exists() and not destination.is_file():
+    if destination.exists() and not destination.is_file():
         raise ValueError(
-            f"REPORT_PATH must be a file path, not an existing directory: {inputs.report_path}"
+            "REPORT_PATH must be a regular file path, not an existing directory "
+            f"or special file: {inputs.report_path}"
         )
 
 
 def _validate_report_path(inputs: WebsiteMigrationInput) -> Path | None:
-    """Reserve the promotion paths and reject a lock inside the donor.
+    """Reserve the promotion paths and admit the report destination.
 
     The recipient itself is reserved at admission as well as at publication:
     a report written there could occupy the path a promotion publishes into,
@@ -400,10 +432,11 @@ def _validate_report_path(inputs: WebsiteMigrationInput) -> Path | None:
     refused before the mutation in both the direct and the pending-recovery
     cases. The returned resolved destination is the one publication binds to;
     a destination that cannot be walked (a symlink loop) is refused here.
+    Promotion paths inside the read-only donor are refused by the structured
+    iterate preflight instead, so an ordinary project preflight keeps its
+    structured report.
     """
     reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
-    if not inputs.dry_run:
-        _reject_donor_containment(reserved_files, reserved_dirs, inputs.donor.resolve())
     if inputs.report_path is None:
         return None
     try:
@@ -450,13 +483,17 @@ def _donor_input_traversal(
 
     The walk keeps the original components, descends through directory links
     and checks every literal and resolved prefix before lexical normalization,
-    so a `recipient/..` or `via -> recipient/..` hop is not hidden.
+    so a `recipient/..` or `via -> recipient/..` hop is not hidden. A repeated
+    link is a loop only when the same remaining path is walked again; the same
+    link reached with a different remainder is followed, so a chain that
+    traverses a promotion path after reusing a directory link is still refused.
+    A walk that cannot complete fails closed.
     """
     if not donor_input.is_absolute():
         donor_input = Path.cwd() / donor_input
     current = Path(donor_input.anchor)
     pending = list(donor_input.parts[1:])
-    visited: set[tuple[int, int]] = set()
+    visited: set[tuple[tuple[int, int], tuple[str, ...]]] = set()
     linked = 0
     while pending:
         part = pending.pop(0)
@@ -479,25 +516,108 @@ def _donor_input_traversal(
             continue
         linked += 1
         identity = (info.st_dev, info.st_ino)
-        if identity in visited or linked > 64:
-            return None
-        visited.add(identity)
+        state = (identity, tuple(pending))
+        if state in visited:
+            raise ValueError(
+                f"the DONOR input link chain loops at {next_path}; refusing to "
+                "trust an unverified path"
+            )
+        if linked > 64:
+            raise ValueError(
+                "the DONOR input link chain exceeds 64 symbolic links at "
+                f"{next_path}; refusing to trust an unverified path"
+            )
+        visited.add(state)
         try:
             raw_target = os.readlink(next_path)
-        except OSError:
-            return None
+        except OSError as exc:
+            raise ValueError(
+                f"the DONOR input link at {next_path} could not be read: {exc}"
+            ) from exc
         target = Path(raw_target)
         if not target.is_absolute():
             target = next_path.parent / target
-        prefix = Path(target.parts[0]) if target.parts else target
+        if not target.parts:
+            raise ValueError(f"the DONOR input link at {next_path} has an empty target")
+        prefix = Path(target.parts[0])
         for target_part in target.parts[1:]:
             prefix = prefix / target_part
             hit = _prefix_hits_promotion(prefix, promotion_targets)
             if hit is not None:
                 return hit
-        current = Path(target.parts[0]) if target.parts else target
+        current = Path(target.parts[0])
         pending = list(target.parts[1:]) + pending
     return None
+
+
+def _validate_iterate_recipient_spelling(
+    report: WebsiteMigrationReport,
+    *,
+    path: Path,
+) -> bool:
+    """Refuse an invalid recipient spelling without inspecting mutable state."""
+    if not path.is_absolute():
+        detail = f"RECIPIENT must be an absolute path: {path}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    if path.parent == path:
+        detail = f"RECIPIENT must not be a filesystem root: {path}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    if path.is_symlink():
+        detail = f"RECIPIENT must not be a symbolic link: {path}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    if path.exists() and not path.is_dir():
+        detail = f"RECIPIENT must point to a directory: {path}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    if not path.parent.is_dir():
+        detail = f"RECIPIENT parent directory does not exist: {path.parent}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+
+    return True
+
+
+def _validate_iterate_path_types(
+    report: WebsiteMigrationReport, inputs: WebsiteMigrationInput
+) -> bool:
+    """Refuse never-legitimate promotion path types before the lock."""
+    recipient = inputs.recipient
+    for path, label, expected in (
+        (_iterate_stage_dir(recipient), "staging path", stat.S_ISDIR),
+        (
+            _iterate_retained_dir(recipient),
+            "retained prior-recipient path",
+            stat.S_ISDIR,
+        ),
+        (_iterate_promotion_journal(recipient), "promotion journal path", stat.S_ISREG),
+    ):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            detail = f"Could not inspect the {label} {path}: {exc}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+        if stat.S_ISLNK(info.st_mode) or not expected(info.st_mode):
+            detail = f"Refusing an unusable {label}: {path}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+    return True
 
 
 def _validate_iterate_distinct_paths(
@@ -567,13 +687,33 @@ def _validate_iterate_distinct_paths(
         promotion_targets.append(
             (resolved_retained, "retained prior-recipient directory")
         )
+    token = _journal_token(_iterate_promotion_journal(recipient))
+    if token is not None:
+        promotion_targets.extend(
+            [
+                (
+                    resolved_stage.parent / f".{resolved_stage.name}.init-{token}",
+                    "staging creation directory",
+                ),
+                (
+                    resolved_stage.parent / f".{resolved_stage.name}.init-{token}.new",
+                    "staging creation temporary",
+                ),
+            ]
+        )
     for donor_name in ("quickscale.yml", "pyproject.toml"):
         donor_path = donor / donor_name
         try:
             donor_input = donor_path.resolve()
         except OSError:
             continue
-        traversed = _donor_input_traversal(donor_path, promotion_targets)
+        try:
+            traversed = _donor_input_traversal(donor_path, promotion_targets)
+        except ValueError as exc:
+            detail = f"DONOR {donor_name} could not be verified: {exc}."
+            _append_check(report, name="distinct-paths", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
         if traversed is not None:
             detail = (
                 f"DONOR {donor_name} must not traverse the {traversed}: {donor_input}."
