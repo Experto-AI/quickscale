@@ -287,7 +287,7 @@ def _run_iterate_apply(project_dir: Path, *, lock_fd: int | None = None) -> None
     child_environment = os.environ.copy()
     scratch_root = _APPLY_SCRATCH_ROOT.get()
     if scratch_root is not None:
-        child_environment["_QS_APPLY_SCRATCH_ROOT"] = str(scratch_root)
+        child_environment["TMPDIR"] = str(scratch_root)
     try:
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             list(REGENERATION_APPLY_ARGV),

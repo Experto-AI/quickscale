@@ -1780,7 +1780,9 @@ def test_iterate_run_directory_contains_the_real_generator_scratch(
     token = json.loads(journal.read_text())["token"]
     scratch_root = project_dir.parent / f".scratch-{token}"
     scratch_root.mkdir(exist_ok=True)
-    monkeypatch.setenv("_QS_APPLY_SCRATCH_ROOT", str(scratch_root))
+    original_tempdir = tempfile.tempdir
+    monkeypatch.setenv("TMPDIR", str(scratch_root))
+    monkeypatch.setattr(tempfile, "tempdir", None)
 
     original_mkdtemp = tempfile.mkdtemp
     created: list[Path] = []
@@ -1805,7 +1807,8 @@ def test_iterate_run_directory_contains_the_real_generator_scratch(
     assert (recipient / "quickscale.yml").read_text() == "previous recipient\n"
 
     monkeypatch.setattr(tempfile, "mkdtemp", original_mkdtemp)
-    monkeypatch.delenv("_QS_APPLY_SCRATCH_ROOT", raising=False)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setattr(tempfile, "tempdir", original_tempdir)
     _install_subprocess_stub(monkeypatch, template=template)
     retry = run_website_migration(
         WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
@@ -6184,7 +6187,7 @@ def test_run_iterate_apply_passes_the_token_scratch_root(
     finally:
         regeneration._APPLY_SCRATCH_ROOT.reset(token)
 
-    assert captured[0]["_QS_APPLY_SCRATCH_ROOT"] == str(scratch_root)
+    assert captured[0]["TMPDIR"] == str(scratch_root)
 
 
 def test_iterate_recovers_an_interrupted_apply_scratch_at_the_handoff(
@@ -6513,10 +6516,12 @@ def test_iterate_recovers_an_interruption_inside_real_generation_scratch(
         if command[:2] == ("quickscale", "apply"):
             child_environment = kwargs.get("env")
             assert isinstance(child_environment, dict)
-            scratch_root = child_environment.get("_QS_APPLY_SCRATCH_ROOT")
+            scratch_root = child_environment.get("TMPDIR")
             assert scratch_root is not None
-            previous = os.environ.get("_QS_APPLY_SCRATCH_ROOT")
-            os.environ["_QS_APPLY_SCRATCH_ROOT"] = scratch_root
+            previous_tmpdir = os.environ.get("TMPDIR")
+            previous_tempdir = tempfile.tempdir
+            os.environ["TMPDIR"] = scratch_root
+            tempfile.tempdir = None
 
             def stop_mkdtemp(*args: object, **kwargs: object) -> str:
                 original_mkdtemp(*args, **kwargs)
@@ -6533,10 +6538,11 @@ def test_iterate_recovers_an_interruption_inside_real_generation_scratch(
                 )
             finally:
                 monkeypatch.setattr(tempfile, "mkdtemp", original_mkdtemp)
-                if previous is None:
-                    os.environ.pop("_QS_APPLY_SCRATCH_ROOT", None)
+                tempfile.tempdir = previous_tempdir
+                if previous_tmpdir is None:
+                    os.environ.pop("TMPDIR", None)
                 else:
-                    os.environ["_QS_APPLY_SCRATCH_ROOT"] = previous
+                    os.environ["TMPDIR"] = previous_tmpdir
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
