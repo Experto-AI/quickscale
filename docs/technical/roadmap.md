@@ -293,7 +293,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (25 commits ahead) | yes | task tier | after review, serialized queue | SA500, SA513 |
-| 2 | SA548 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
+| 2 | SA548 | in progress in `quickscale-wt-track2` (28 commits ahead) | yes: resume note `1c66c7f53` | release tier (shared CI/build) | after a clean review of `0fe51cef9..HEAD`, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `ec0d1b1fd` | CLI and Core task tiers plus isolated Docker/DB verification | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 97d1995f6 | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
@@ -650,6 +650,9 @@ deletion is operator-gated.
   Use the existing shared publish preparation used by release builds. Inventory the E2E
   and global-install consumers and trace the trigger inventory to the staged wheel inputs.
   Include a renamed or removed input in the trigger checks.
+  **Progress** Checkpoint `1c66c7f53` on `wt-track2`, not merged or reviewed clean; green at change tier: 396 focused tests, lint, typecheck, parity. The shared preparation serves the E2E, global-install and installed-wheel stations; the E2E trigger and parity census derive the wheel-input inventory, including source trees and declared package READMEs.
+  **Closure criteria** Re-review `0fe51cef9..HEAD` (checkpoint included) as one delta and leave no blocking finding open; prove the real workflow step restores staged metadata after a failure and a retry consumes retained state; keep the empty-marker evidence, GitHub `*` vs `**` coverage, staged recovery pair and wheelhouse consumer fixes verified; pass the release-tier gate; reconcile the two named audit findings, add one CHANGELOG line and close the roadmap entry.
+  **Resume** Read `git log -1 1c66c7f53` first. The next delivery reviews `0fe51cef9..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
