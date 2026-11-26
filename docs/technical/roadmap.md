@@ -210,12 +210,10 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA556 | Document the Forms admin challenge consistently | 4 | — | Optional |
+| SA556 | Document the Forms admin challenge consistently | 1 | — | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
-| SA561 | Print the selected desired config in plan guidance | 4 | — | Optional |
-| SA562 | Keep the previous CLI install active through failed activation | 2 | — | Optional |
-| SA563 | Give scanner downloads a clear cleanup owner | 1 | — | Optional |
+| SA561 | Print the selected desired config in plan guidance | 1 | — | Optional |
 | SA566 | Validate supplied content on bodyless JSON actions | 2 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -275,32 +273,32 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA563 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | SA562 → SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 1 | SA561 → SA556 → SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 2 | — | — | SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA500 | — | SA556 → SA561 → SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | SA500 | — | SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA563 → SA579 … SA396 ► SA397 ► SA573 → SA488 … SA571
-Track 2: — ► — ► SA562 → SA566 … SA536
+Track 1: SA561 → SA556 … SA396 ► SA397 ► SA573 → SA488 … SA571
+Track 2: — ► — ► SA566 → QST7 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: SA500 ► — ► SA556 → SA561 … SA576
+Track 4: SA500 ► — ► SA558 → SA586 … SA576
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA563 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 2 | SA562 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (18 commits ahead) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
+| 1 | SA561 | in progress in `quickscale-wt-track1` (42 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | SA566 | in progress in `quickscale-wt-track2` (49 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `24304b46f` | A2c-2 CLI and Core task tiers; B isolated Docker/DB | after B's cumulative clean review of `f37192ff4..HEAD` and the full task gate, serialized queue | — |
 | 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note 3abeb130e | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
-and JSON-action work from SA562 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
-Track 4 SA556, SA561, SA558 and SA586. SA564 and
+and JSON-action work from SA566 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
+Track 1 SA561 and SA556 while SA579 waits, Track 4 SA558 and SA586. SA564 and
 SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
 joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
 the integrated candidate. Site migrations stay serial.
@@ -343,8 +341,8 @@ remain verification scope with SA476 as applicable.
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the
   SA500 migration-verification tooling; after release it owns Forms, CRM, Billing, Blog,
-  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry) and SA562
-  (global install); Track 1 takes SA563 (scanner downloads); Track 4 takes SA561 (plan guidance over its config writers), SA558
+  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 1 takes SA561 (plan guidance) and SA556
+  (Forms README); Track 4 takes SA558
   (development wrappers) and SA586 (publication rollback races).
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
@@ -462,11 +460,17 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Record the exact baseline and the active predicates being retired, with the evidence owner
   for each. Keep the separate website-migration donor window under its existing policy.
 
-- [ ] **SA563 — Give scanner downloads a clear cleanup owner. Tier 2-fast, Track 1.**
-  After release. **Ownership** `scripts/check_secret_scanning.py`. **Scope and acceptance** Scope
-  temporary acquisition across both scans and prove cleanup after success and failure without
-  touching user-provided binaries.
-  **Audit** T `secret-scan-acquisition-temp-leak`. **Dependencies** —.
+- [ ] **SA561 — Print the selected desired config in plan guidance. Tier 2-fast, Track 1.**
+  After release. **Ownership** `quickscale_cli/src/quickscale_cli/commands/_plan_new_project.py`, `_plan_add.py`, `_plan_reconfigure.py`. **Scope and acceptance** Generate the follow-up
+  invocation from the config selected by the caller and verify custom file and default.
+  **Audit** T `plan-custom-config-next-command`. **Dependencies** —.
+  Include a selected config path containing spaces in the quoting check.
+
+- [ ] **SA556 — Document the Forms admin challenge consistently. Tier 2-fast, Track 1.**
+  After release. **Ownership** `quickscale_modules/forms/README.md` and access contract checks. **Scope and acceptance**
+  Derive the documented status from the supported unauthenticated admin behavior and keep API policy
+  distinct.
+  **Audit** `forms-admin-anonymous-status-documentation`. **Dependencies** —.
 
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
@@ -645,12 +649,6 @@ deletion is operator-gated.
   acceptance** Keep the existing authorized form and method while using the kit control renderer.
   Verify keyboard semantics and role-based availability.
   **Audit** `orgs-view-as-kit-controls`. **Dependencies** SA397, SA573.
-
-- [ ] **SA562 — Keep the previous CLI install active through failed activation. Tier 2-full, Track 2.**
-  After release. **Ownership** `scripts/install_global.sh`. **Scope and acceptance** Publish a
-  prepared installation only after prerequisites for the supported shim path are proved. Verify
-  failed activation leaves the old command runnable.
-  **Audit** T `global-install-activation-loses-previous`. **Dependencies** —.
 
 - [ ] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
   After release. **Ownership** orgs invitation state transition. **Scope and acceptance** Use one
@@ -1018,18 +1016,6 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 #### Post-release audit work
 
-- [ ] **SA556 — Document the Forms admin challenge consistently. Tier 2-fast, Track 4.**
-  After release. **Ownership** Forms README and access contract checks. **Scope and acceptance**
-  Derive the documented status from the supported unauthenticated admin behavior and keep API policy
-  distinct.
-  **Audit** `forms-admin-anonymous-status-documentation`. **Dependencies** —.
-
-- [ ] **SA561 — Print the selected desired config in plan guidance. Tier 2-fast, Track 4.**
-  After release. **Ownership** CLI plan guidance. **Scope and acceptance** Generate the follow-up
-  invocation from the config selected by the caller and verify custom file and default.
-  **Audit** T `plan-custom-config-next-command`. **Dependencies** —.
-  Include a selected config path containing spaces in the quoting check.
-
 - [ ] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 4.**
   After release. **Ownership** CLI development wrappers, child runner and help. **Scope and
   acceptance** Return 1 for child failure in shell and manage and include the original code in
@@ -1242,7 +1228,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`) | 1 | SA550, SA549, SA548 and SA560 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`) | 1 | SA550, SA549, SA548, SA560, SA562 and SA563 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
