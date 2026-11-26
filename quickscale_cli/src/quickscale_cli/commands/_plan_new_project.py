@@ -6,6 +6,7 @@ rule 28), so existing import paths and test patch targets keep working.
 """
 
 from pathlib import Path
+from shlex import quote
 from typing import Any
 
 
@@ -318,8 +319,9 @@ def _preview_and_save_new_config(
     click.secho(f"\n✅ Configuration saved to {output_path}", fg="green", bold=True)
 
     click.echo("\n📋 Next steps:")
-    if output_path.parent.name == validated_slug:
-        click.echo(f"  cd {validated_slug}")
-        click.echo("  quickscale apply")
+    default_dir = _pathlib.Path.cwd() / validated_slug
+    if output_path.absolute() == default_dir / "quickscale.yml":
+        command = _plan_shared._format_apply_command(output_path, from_dir=default_dir)
+        click.echo(f"  cd {quote(f'./{validated_slug}')} && {command}")
     else:
-        click.echo(f"  quickscale apply {output_path}")
+        click.echo(f"  {_plan_shared._format_apply_command(output_path)}")
