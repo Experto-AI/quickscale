@@ -2315,3 +2315,15 @@ steps:
     title: "Review the starter rendering guidance in the generated README"
     adoption_steps:
       - "Fresh projects receive README guidance for Django templates and declared islands. Existing projects own their README and may compare the new guidance; apply does not overwrite it."
+
+  - id: sa566-bodyless-json-input-policy
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_api_views.py"
+      contains: "validate_optional_json_payload"
+    minimum: "0.91.0"
+    title: "Adopt bodyless org JSON action validation"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded). The two bodyless org JSON actions, member removal and invitation revoke, accept an absent body and validate any supplied body through the shared JSON policy before mutation: an unsupported supplied media type answers 415, malformed or non-object JSON answers 400, and an oversized JSON body answers 413, while the existing role denial answers first. The check reads `modules/orgs/src/quickscale_modules_orgs/_api_views.py` for `validate_optional_json_payload`, so a stale embedded copy leaves the step outstanding."
+      - "Existing clients that post with no body, or with an empty JSON object, remain valid. A client that supplies an unsupported form body or malformed content now receives the shared error before any member removal or invitation revoke runs."

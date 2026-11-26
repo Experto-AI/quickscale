@@ -5,17 +5,21 @@ from __future__ import annotations
 import json
 import re
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
+from typing import Any
 from urllib.parse import urlencode
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.handlers.wsgi import WSGIRequest
 from django.db import IntegrityError
 from django.http import Http404
 from django.shortcuts import resolve_url
-from django.test import override_settings
+from django.test import Client, override_settings
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 
 from quickscale_modules_orgs import forms as org_forms
 from quickscale_modules_orgs import services as org_services
@@ -2639,6 +2643,481 @@ def test_org_api_revoke_invitation_returns_json(client, settings) -> None:
         "invitation_id": str(invitation.pk),
     }
     assert not OrganizationInvitation.objects.filter(pk=invitation.pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# bodyless JSON actions: absent body accepted, supplied body validated
+# ---------------------------------------------------------------------------
+
+
+def _bodyless_action_target(action: str, suffix: str) -> SimpleNamespace:
+    """Create the admin, target and URL for a bodyless org JSON action."""
+    organization = Organization.objects.create(
+        name=f"Bodyless {suffix}", slug=f"bodyless-{suffix}"
+    )
+    admin_user = get_user_model().objects.create_user(
+        username=f"bodyless-admin-{suffix}",
+        email=f"bodyless-admin-{suffix}@example.com",
+        password="secret123",
+    )
+    OrganizationMembership.objects.create(
+        user=admin_user,
+        organization=organization,
+        role=OrgRole.ADMIN,
+    )
+    if action == "member-remove":
+        member_user = get_user_model().objects.create_user(
+            username=f"bodyless-member-{suffix}",
+            email=f"bodyless-member-{suffix}@example.com",
+            password="secret123",
+        )
+        membership = OrganizationMembership.objects.create(
+            user=member_user,
+            organization=organization,
+            role=OrgRole.MEMBER,
+        )
+        return SimpleNamespace(
+            admin_user=admin_user,
+            target_model=OrganizationMembership,
+            target_pk=membership.pk,
+            url=f"/orgs/api/{organization.slug}/members/{membership.pk}/remove/",
+            expected_payload={"status": "removed", "member_id": membership.pk},
+            view=org_views.OrgApiMemberRemoveView,
+            org_slug=organization.slug,
+            route_kwargs={"membership_id": membership.pk},
+        )
+    invitation = OrganizationInvitation.objects.create(
+        organization=organization,
+        email=f"bodyless-invitee-{suffix}@example.com",
+        role=OrgRole.MEMBER,
+        invited_by=admin_user,
+        expires_at=timezone.now() + timedelta(days=7),
+    )
+    return SimpleNamespace(
+        admin_user=admin_user,
+        target_model=OrganizationInvitation,
+        target_pk=invitation.pk,
+        url=(
+            f"/orgs/api/{organization.slug}/members/invitations/{invitation.pk}/revoke/"
+        ),
+        expected_payload={"status": "revoked", "invitation_id": str(invitation.pk)},
+        view=org_views.OrgApiRevokeInvitationView,
+        org_slug=organization.slug,
+        route_kwargs={"invitation_id": invitation.pk},
+    )
+
+
+def _csrf_enforcing_client(user: Any) -> tuple[Client, str]:
+    """Return a CSRF-enforcing client and a token matching its cookie."""
+    token = get_random_string(64)
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(user)
+    client.cookies["csrftoken"] = token
+    return client, token
+
+
+def _dispatch_lengthless_action(
+    rf: Any,
+    target: Any,
+    body: str,
+    content_type: str,
+) -> Any:
+    """Run a bodyless action with the supplied bytes and no Content-Length.
+
+    The raw WSGI request is built without the length header, as Gunicorn
+    presents a chunked body: Django's own body stream is then empty and the
+    supplied bytes stay on ``wsgi.input`` until the terminated stream is read.
+    """
+    base = rf.post(target.url, data=body, content_type=content_type)
+    environ = base.META.copy()
+    environ.pop("CONTENT_LENGTH", None)
+    environ["wsgi.input"] = BytesIO(body.encode())
+    environ["wsgi.input_terminated"] = True
+    django_request = WSGIRequest(environ)
+    django_request.user = target.admin_user
+    django_request._dont_enforce_csrf_checks = True
+    return target.view.as_view()(
+        django_request,
+        org_slug=target.org_slug,
+        **target.route_kwargs,
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@pytest.mark.parametrize(
+    ("content_type", "declared_type"),
+    [
+        ("", None),
+        ("application/json", "application/json"),
+        ("application/x-www-form-urlencoded", "application/x-www-form-urlencoded"),
+    ],
+    ids=["no-content-type", "json", "form"],
+)
+def test_org_api_bodyless_actions_accept_an_absent_body(
+    client, settings, action, content_type, declared_type
+) -> None:
+    """An empty byte body is absent regardless of the declared media type."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    extra = {} if declared_type is None else {"CONTENT_TYPE": declared_type}
+
+    client.force_login(target.admin_user)
+    response = client.post(
+        target.url,
+        data=b"",
+        content_type=content_type,
+        **extra,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == target.expected_payload
+    assert not target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@pytest.mark.parametrize(
+    ("body", "content_type", "status_code", "error_code"),
+    [
+        (
+            urlencode({"reason": "not json"}),
+            "application/x-www-form-urlencoded",
+            415,
+            "unsupported_media_type",
+        ),
+        ("{", "application/json", 400, "parse_error"),
+        ("   ", "application/json", 400, "parse_error"),
+        ("null", "application/json", 400, "validation_error"),
+        ("[]", "application/json", 400, "validation_error"),
+        ('"text"', "application/json", 400, "validation_error"),
+        ("1", "application/json", 400, "validation_error"),
+    ],
+    ids=["form", "malformed", "whitespace", "null", "array", "string", "number"],
+)
+def test_org_api_bodyless_actions_refuse_invalid_supplied_content(
+    client, settings, action, body, content_type, status_code, error_code
+) -> None:
+    """Invalid supplied content is refused before the action mutates."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+
+    client.force_login(target.admin_user)
+    response = client.post(target.url, data=body, content_type=content_type)
+
+    error = response.json()["error"]
+    assert response.status_code == status_code
+    assert error["code"] == error_code
+    if error_code == "validation_error":
+        assert error["fields"] == {"non_field_errors": ["JSON object payload expected"]}
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+def test_org_api_bodyless_actions_authorize_before_content_checks(
+    client, settings, action
+) -> None:
+    """An unauthorized caller gets its authorization answer before 415/400."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    outsider = get_user_model().objects.create_user(
+        username=f"bodyless-outsider-{action}",
+        email=f"bodyless-outsider-{action}@example.com",
+        password="secret123",
+    )
+
+    client.force_login(outsider)
+    response = client.post(
+        target.url,
+        data=urlencode({"reason": "not json"}),
+        content_type="application/x-www-form-urlencoded",
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "permission_denied"
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+def test_org_api_bodyless_actions_require_a_session_before_content_checks(
+    client, settings, action
+) -> None:
+    """An anonymous caller gets 401, not a content error, and nothing mutates."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+
+    response = client.post(
+        target.url,
+        data=urlencode({"reason": "not json"}),
+        content_type="application/x-www-form-urlencoded",
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "not_authenticated"
+    assert response["WWW-Authenticate"] == "Session"
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@pytest.mark.parametrize(
+    ("body", "content_type", "status_code", "error_code"),
+    [
+        (
+            urlencode({"reason": "not json"}),
+            "application/x-www-form-urlencoded",
+            415,
+            "unsupported_media_type",
+        ),
+        ("{", "application/json", 400, "parse_error"),
+    ],
+    ids=["form", "malformed-json"],
+)
+def test_org_api_bodyless_actions_keep_role_denial_first_under_csrf(
+    settings, action, body, content_type, status_code, error_code
+) -> None:
+    """With CSRF enforced, a non-member is denied before the body check."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    outsider = get_user_model().objects.create_user(
+        username=f"bodyless-csrf-outsider-{action}",
+        email=f"bodyless-csrf-outsider-{action}@example.com",
+        password="secret123",
+    )
+
+    outsider_client, outsider_token = _csrf_enforcing_client(outsider)
+    response = outsider_client.post(
+        target.url,
+        data=body,
+        content_type=content_type,
+        HTTP_X_CSRFTOKEN=outsider_token,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "permission_denied"
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+    admin_client, admin_token = _csrf_enforcing_client(target.admin_user)
+    admin_response = admin_client.post(
+        target.url,
+        data=body,
+        content_type=content_type,
+        HTTP_X_CSRFTOKEN=admin_token,
+    )
+
+    assert admin_response.status_code == status_code
+    assert admin_response.json()["error"]["code"] == error_code
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+def test_org_api_settings_keeps_parser_error_before_role_denial_under_csrf(
+    settings,
+) -> None:
+    """Payload-consuming actions keep the parser error before the role gate."""
+    settings.QS_ORGS_MODE = "saas"
+    organization = Organization.objects.create(name="Beacon CSRF", slug="beacon-csrf")
+    outsider = get_user_model().objects.create_user(
+        username="beacon-csrf-outsider",
+        email="beacon-csrf-outsider@example.com",
+        password="secret123",
+    )
+
+    client, token = _csrf_enforcing_client(outsider)
+    response = client.post(
+        f"/orgs/api/{organization.slug}/settings/",
+        data=urlencode({"name": "Beacon Labs", "slug": "beacon-labs"}),
+        content_type="application/x-www-form-urlencoded",
+        HTTP_X_CSRFTOKEN=token,
+    )
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "unsupported_media_type"
+    organization.refresh_from_db()
+    assert organization.name == "Beacon CSRF"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@pytest.mark.parametrize(
+    ("body", "content_type", "status_code", "error_code"),
+    [
+        ("{", "application/json", 400, "parse_error"),
+        (
+            urlencode({"reason": "not json"}),
+            "application/x-www-form-urlencoded",
+            415,
+            "unsupported_media_type",
+        ),
+    ],
+    ids=["malformed-json", "form"],
+)
+def test_org_api_bodyless_actions_parse_a_lengthless_supplied_body(
+    rf, settings, action, body, content_type, status_code, error_code
+) -> None:
+    """A supplied body is parsed even when Content-Length is absent."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+
+    response = _dispatch_lengthless_action(rf, target, body, content_type)
+
+    assert response.status_code == status_code
+    assert response.data["error"]["code"] == error_code
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=8, QS_ORGS_MODE="saas")
+def test_org_api_bodyless_actions_share_the_error_shape_for_an_oversized_body(
+    rf, action
+) -> None:
+    """An oversized supplied body gets the shared 413 envelope, not Django's page."""
+    target = _bodyless_action_target(action, action.replace("-", ""))
+
+    response = _dispatch_lengthless_action(
+        rf,
+        target,
+        '{"reason": "oversized"}',
+        "application/json",
+    )
+    response.render()
+
+    assert response.status_code == 413
+    assert json.loads(response.content) == {
+        "error": {"code": "request_too_large", "message": "Request body too large."}
+    }
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=8, QS_ORGS_MODE="saas")
+def test_org_api_bodyless_actions_share_the_error_shape_for_an_oversized_sized_body(
+    client, action
+) -> None:
+    """A length-framed oversized body gets the same shared 413 envelope."""
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    client.force_login(target.admin_user)
+
+    response = client.post(
+        target.url,
+        data='{"reason": "oversized"}',
+        content_type="application/json",
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "error": {"code": "request_too_large", "message": "Request body too large."}
+    }
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=8, QS_ORGS_MODE="saas")
+def test_org_api_bodyless_actions_share_the_oversized_error_under_csrf(
+    action,
+) -> None:
+    """A CSRF-enforced oversized sized body uses the shared envelope."""
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    admin_client, admin_token = _csrf_enforcing_client(target.admin_user)
+
+    admin_response = admin_client.post(
+        target.url,
+        data='{"reason": "oversized"}',
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=admin_token,
+    )
+
+    assert admin_response.status_code == 413
+    assert admin_response.json() == {
+        "error": {"code": "request_too_large", "message": "Request body too large."}
+    }
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+    outsider = get_user_model().objects.create_user(
+        username=f"bodyless-oversized-outsider-{action}",
+        email=f"bodyless-oversized-outsider-{action}@example.com",
+        password="secret123",
+    )
+    outsider_client, outsider_token = _csrf_enforcing_client(outsider)
+    outsider_response = outsider_client.post(
+        target.url,
+        data='{"reason": "oversized"}',
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=outsider_token,
+    )
+
+    assert outsider_response.status_code == 403
+    assert outsider_response.json()["error"]["code"] == "permission_denied"
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+@pytest.mark.parametrize("framing", ["terminated", "sized", "csrf"])
+@override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=8, QS_ORGS_MODE="saas")
+def test_org_api_bodyless_actions_keep_unsupported_media_before_size(
+    rf, client, action, framing
+) -> None:
+    """An oversized unsupported-media body keeps the 415 media answer."""
+    target = _bodyless_action_target(action, action.replace("-", ""))
+    body = urlencode({"reason": "oversized"})
+
+    if framing == "terminated":
+        response = _dispatch_lengthless_action(
+            rf,
+            target,
+            body,
+            "application/x-www-form-urlencoded",
+        )
+        response.render()
+        payload = json.loads(response.content)
+    elif framing == "csrf":
+        csrf_client, token = _csrf_enforcing_client(target.admin_user)
+        response = csrf_client.post(
+            target.url,
+            data=body,
+            content_type="application/x-www-form-urlencoded",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        payload = response.json()
+    else:
+        client.force_login(target.admin_user)
+        response = client.post(
+            target.url,
+            data=body,
+            content_type="application/x-www-form-urlencoded",
+        )
+        payload = response.json()
+
+    assert response.status_code == 415
+    assert payload["error"]["code"] == "unsupported_media_type"
+    assert target.target_model.objects.filter(pk=target.target_pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["member-remove", "invitation-revoke"])
+def test_org_api_bodyless_actions_accept_a_lengthless_valid_object(
+    rf, settings, action
+) -> None:
+    """A lengthless valid object still reaches the action and mutates."""
+    settings.QS_ORGS_MODE = "saas"
+    target = _bodyless_action_target(action, action.replace("-", ""))
+
+    response = _dispatch_lengthless_action(
+        rf,
+        target,
+        "{}",
+        "application/json",
+    )
+
+    assert response.status_code == 200
+    assert response.data == target.expected_payload
+    assert not target.target_model.objects.filter(pk=target.target_pk).exists()
 
 
 @pytest.mark.django_db
