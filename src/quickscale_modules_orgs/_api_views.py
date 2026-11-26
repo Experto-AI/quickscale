@@ -16,7 +16,6 @@ from django.contrib.auth import get_user
 from django.core.exceptions import RequestDataTooBig, ValidationError
 from django.http import Http404
 from rest_framework.exceptions import (
-    APIException,
     NotAuthenticated,
     NotFound,
     ParseError,
@@ -47,6 +46,7 @@ from quickscale_modules_orgs.exceptions import (
     InvitationNotFoundError,
     MembershipNotFoundError,
     OrgsValidationError,
+    RequestBodyTooLargeError,
 )
 from quickscale_modules_orgs.forms import OrgSettingsForm, RoleChangeForm
 from quickscale_modules_orgs.models import OrgRole
@@ -59,14 +59,6 @@ from quickscale_modules_orgs.services import (
     remove_member,
     revoke_invitation,
 )
-
-
-class _RequestBodyTooLarge(APIException):
-    """A supplied body exceeded the shared in-memory request limit."""
-
-    status_code = 413
-    default_code = "request_too_large"
-    default_detail = "Request body too large."
 
 
 class OrgApiBaseView(OrganizationContextMixin, APIView):
@@ -129,7 +121,7 @@ class OrgApiBaseView(OrganizationContextMixin, APIView):
             session_user = get_user(request._request)
             if bool(session_user is not None and session_user.is_authenticated):
                 self._check_org_role(request, session_user)
-            raise _RequestBodyTooLarge from error
+            raise RequestBodyTooLargeError from error
 
         user = getattr(request, "user", None)
         if not bool(user is not None and getattr(user, "is_authenticated", False)):
@@ -218,7 +210,7 @@ class OrgApiBaseView(OrganizationContextMixin, APIView):
         if parser is None:
             raise UnsupportedMediaType(request.content_type)
         if too_large:
-            raise _RequestBodyTooLarge
+            raise RequestBodyTooLargeError
         payload = parser.parse(
             BytesIO(body),
             request.content_type,

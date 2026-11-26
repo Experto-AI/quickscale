@@ -16,6 +16,7 @@ __all__ = [
     "MembershipNotFoundError",
     "OrgsError",
     "OrgsValidationError",
+    "RequestBodyTooLargeError",
 ]
 
 
@@ -72,3 +73,11 @@ class InvitationThrottledError(OrgsError):
 
     status_code = 429
     default_code = "throttled"
+
+
+class RequestBodyTooLargeError(OrgsError):
+    """A supplied request body exceeded the shared in-memory request limit."""
+
+    status_code = 413
+    default_code = "request_too_large"
+    default_detail = "Request body too large."
