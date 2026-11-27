@@ -78,11 +78,8 @@ def publish_verified_owner(project_path: Path, evidence: Mapping[str, Any]) -> N
         # record cannot bind a database target, so leave the record unchanged.
         return
     project_name, database, daemon = publication
-    if (
-        _compose_start_lock.namespace_owner_database(project_name) == database
-        and _compose_start_lock.namespace_owner_daemon(project_name) == daemon
-    ):
-        return
+    # The owning checkout is checked before the matching-record fast path:
+    # identical evidence in a different checkout must not inherit the target.
     owner_conflict = _compose_start_lock.namespace_owner_conflict(
         project_name, project_path
     )
@@ -90,6 +87,11 @@ def publish_verified_owner(project_path: Path, evidence: Mapping[str, Any]) -> N
         raise _StartupRefusal(
             f"Cannot record the verified Docker target: {owner_conflict}"
         )
+    if (
+        _compose_start_lock.namespace_owner_database(project_name) == database
+        and _compose_start_lock.namespace_owner_daemon(project_name) == daemon
+    ):
+        return
     try:
         _compose_start_lock.claim_namespace_owner(
             project_name,
@@ -264,7 +266,8 @@ def _refuse_unsettled_recovery(ctx: ApplyContext) -> None:
     if marker is None:
         return
     _abort_unsettled_recovery(
-        "An earlier apply may still be changing Docker. "
+        "An earlier apply may still be changing Docker, or an interrupted "
+        "'quickscale down --volumes' may still be finishing a volume teardown. "
         f"Keep {marker} until an operator confirms the earlier Docker "
         "operations have stopped"
     )

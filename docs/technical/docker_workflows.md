@@ -101,14 +101,14 @@ refuses, and a PostgreSQL command or entrypoint that selects its own data
 directory (`-D`, `--data-directory`, `--data-directory=VALUE` or
 `-c data_directory=…`) is refused before launch. Applies sharing a home directory and a Compose
 project name exclude one another during startup and Docker migrations, including
-migration-only retries. The first-start guard does not cover other home
-directories, standalone commands, or direct Docker clients; a standalone
-`quickscale up` in a project with applied state performs the established-target
-proof before Compose.
+migration-only retries. A standalone `quickscale up` and `quickscale down
+--volumes` take the same namespace admission; another home directory and direct
+Docker clients are outside it. A standalone `quickscale up` in a project with
+applied state performs the established-target proof before Compose.
 
-If startup or migration did not report success, settle the interrupted apply
-before any other Docker command — see
-[Settling an interrupted apply](#settle-an-interrupted-docker-apply).
+If startup, migration or a volume removal did not report success, settle the
+interrupted Docker operation before any other Docker command — see
+[Settling an interrupted Docker operation](#settle-an-interrupted-docker-apply).
 
 ### When Services DO NOT Auto-Start
 
@@ -161,8 +161,18 @@ process environment.
 
 ### Stopping Services
 
+Before any stop/restart recipe below, an established project without a namespace
+owner record must run `quickscale up` once while the original containers still
+exist; those containers are the independent witness that claims the namespace
+for this checkout. Do not follow a stop/restart recipe until that claim
+succeeds. If the containers were already removed, do not recreate them with raw
+Compose to manufacture a witness: identify the original checkout, daemon and
+retained database independently and use the project's recorded recovery
+evidence, or keep the refusal and use a separate Compose namespace. A container
+another checkout creates cannot prove who owns the retained volumes.
+
 ```bash
-# Stop services (containers remain)
+# Stop services (Compose removes the containers)
 quickscale down
 
 # Stop and remove volumes (⚠️ destroys database!)
@@ -173,6 +183,13 @@ quickscale down --volumes
 only volumes whose project, logical-volume and physical-name labels are proven;
 it refuses when that census cannot be read or the identity is unresolved. Raw
 `docker compose down -v` has no such ownership check.
+
+If Docker does not confirm a volume removal (for example the client times out),
+QuickScale keeps the namespace `.pending` settlement marker and exits nonzero.
+A same-namespace `quickscale up` or `quickscale apply` is refused until an
+operator confirms the removal is no longer in flight and settles the marker; a
+confirmed rejection, such as a volume still in use, still clears it. Follow
+[Settling an interrupted Docker operation](#settle-an-interrupted-docker-apply).
 
 `quickscale down` resolves the effective Compose model once and stops only that
 model's declared services; Compose removes the model's managed networks and
@@ -261,6 +278,10 @@ poetry run python manage.py runserver
 
 ### Scenario 4: Adding Module to Existing Project
 
+For an established project without a namespace owner record, follow the
+ownership prerequisite in [Stopping Services](#stopping-services) before the
+restart commands below.
+
 ```bash
 cd myapp
 vim quickscale.yml  # Add 'crm' module
@@ -282,6 +303,11 @@ quickscale up
 
 ### Scenario 5: After `quickscale down`
 
+Before following this sequence on an established project without a namespace
+owner record, follow the ownership prerequisite in
+[Stopping Services](#stopping-services). Plain `quickscale down` removes the
+only container witness.
+
 ```bash
 quickscale down  # Stop services
 
@@ -293,9 +319,13 @@ quickscale up    # Manual start required
 
 ### Scenario 6: Debugging with Rebuild
 
-If an apply was interrupted, settle the pending operation first — see
-[Settling an interrupted apply](#settle-an-interrupted-docker-apply). The
-commands below are standalone and do not check the recovery ledger.
+If an apply or volume teardown was interrupted, settle the pending operation
+first — see
+[Settling an interrupted Docker operation](#settle-an-interrupted-docker-apply).
+The commands below are standalone and do not check the recovery ledger. For an
+established project without a namespace owner record, follow the ownership
+prerequisite in [Stopping Services](#stopping-services) before the first
+`quickscale down`.
 
 ```bash
 # Something not working? Rebuild everything:
@@ -313,7 +343,7 @@ quickscale manage createsuperuser
 
 ## Troubleshooting
 
-### Settling an interrupted apply
+### Settling an interrupted Docker operation
 
 <a id="settle-an-interrupted-docker-apply"></a>
 
@@ -325,6 +355,19 @@ database operations are no longer in flight. Only then remove the indicated
 `.pending` file (never the `.lock` file) and retry with the original recovery
 evidence. Clearing the record proves neither ownership nor rollback; apply still
 checks the live target. Do not clear the QuickScale lock directory as cache cleanup.
+
+An interrupted or timed-out `quickscale down --volumes` leaves the same marker
+before it starts Compose and again before it removes volumes, when Docker does
+not confirm an outcome. The command exits nonzero and keeps the `.pending`
+file; a same-namespace `quickscale up` or `quickscale apply` refuses until it
+is settled. When the interrupted phase is unknown, confirm that the Compose
+child and every outstanding Docker operation have stopped before clearing the
+marker. For an interrupted volume removal, also confirm each uncertain removal
+on the Docker daemon that ran it (for example, `docker volume inspect
+<volume>` reports the volume absent there, or that daemon is idle), then remove
+the indicated `.pending` file and retry. Do not clear the marker from another
+Docker context. A confirmed removal rejection, such as a volume still in use,
+clears the marker without this procedure.
 
 A verified apply retry re-runs the original `quickscale apply` invocation and
 re-proves the recorded Compose model, daemon, volume identities and database
@@ -472,10 +515,12 @@ quickscale up
 
 **Cause**: Docker image built before module was embedded.
 
-If an apply was interrupted, settle it first — see
-[Settling an interrupted apply](#settle-an-interrupted-docker-apply). The rebuild
-below is standalone and does not check the recovery ledger; an apply retry
-re-proves its saved target instead.
+If an apply or volume teardown was interrupted, settle it first — see
+[Settling an interrupted Docker operation](#settle-an-interrupted-docker-apply).
+The rebuild below is standalone and does not check the recovery ledger; an apply
+retry re-proves its saved target instead. For an established project without a
+namespace owner record, follow the ownership prerequisite in
+[Stopping Services](#stopping-services) before the teardown below.
 
 **Solution:**
 ```bash
@@ -499,7 +544,8 @@ record exists.
 
 **Standalone troubleshooting**: After the
 [pending-operation procedure](#settle-an-interrupted-docker-apply) confirms no
-apply operation is in flight:
+apply operation is in flight, and after the ownership prerequisite in
+[Stopping Services](#stopping-services) for an unclaimed established project:
 
 ```bash
 # Re-run migrations inside container
@@ -518,6 +564,10 @@ quickscale manage migrate
 **Cause**: PostgreSQL container not started, or environment variables incorrect.
 
 **Solution:**
+For an established project without a namespace owner record, follow the
+ownership prerequisite in [Stopping Services](#stopping-services) before the
+restart below.
+
 ```bash
 # Check PostgreSQL is running
 quickscale ps
@@ -541,6 +591,10 @@ quickscale up
 **Cause**: Code changes not synced to container, or need restart.
 
 **Solution:**
+For an established project without a namespace owner record, follow the
+ownership prerequisite in [Stopping Services](#stopping-services) before either
+teardown below.
+
 ```bash
 # For code changes (with volume mounting):
 # Changes should reflect immediately - just refresh browser

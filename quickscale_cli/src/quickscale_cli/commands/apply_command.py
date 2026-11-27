@@ -253,10 +253,13 @@ def apply(
     embeds selected modules, and optionally starts Docker services.
 
     Resume requires matching configuration and invocation options. An
-    untouched Docker startup without evidence requires a vacant target;
-    an earlier startup attempt without evidence refuses automatic retry.
-    A Docker migration requires matching Compose, daemon, volume and
-    database evidence before it runs.
+    untouched first provision requires a vacant target; for a first provision,
+    an earlier startup attempt without evidence refuses automatic retry. An
+    established project with a verified owner and recorded target can re-prove
+    the target at a startup retry and capture the evidence a later
+    migration-only retry uses; a migration-only retry requires matching saved
+    Compose, daemon, volume and database evidence. A changed, missing or
+    unsettled target refuses and names the settlement procedure.
     To resume a valid checkpoint, re-run apply with the original configuration
     and options. Use --discard-recovery only to intentionally start over after
     reconciling prior effects. It neither rolls back effects nor authorizes

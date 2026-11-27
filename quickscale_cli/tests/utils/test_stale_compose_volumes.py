@@ -28,6 +28,7 @@ from quickscale_cli.utils.docker_utils import (
     ComposeIdentity,
     ComposeServiceIdentity,
     ComposeVolumeIdentity,
+    VolumeRemovalUncertain,
     find_stale_project_volumes,
     list_project_volumes,
     remove_volumes,
@@ -475,7 +476,8 @@ class TestRemoveVolumes:
 
         def _run(cmd, **kwargs):
             code = 0 if cmd[-1] == "ok_volume" else 1
-            return subprocess.CompletedProcess(cmd, code, stdout="", stderr="in use")
+            stderr = "" if code == 0 else "Error response from daemon: volume is in use"
+            return subprocess.CompletedProcess(cmd, code, stdout="", stderr=stderr)
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
         removed, failed = remove_volumes(
@@ -485,16 +487,117 @@ class TestRemoveVolumes:
         assert removed == ["ok_volume"]
         assert failed == ["busy_volume"]
 
-    def test_docker_failure_counts_as_failed(self, monkeypatch):
+    def test_docker_timeout_is_an_uncertain_outcome(self, monkeypatch):
         self._owned(monkeypatch, [("first", "stuck_volume")])
 
         def _boom(*args, **kwargs):
             raise subprocess.TimeoutExpired(cmd="docker", timeout=30)
 
         monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _boom)
-        removed, failed = remove_volumes("test87", [("first", "stuck_volume")])
+        with pytest.raises(VolumeRemovalUncertain) as caught:
+            remove_volumes("test87", [("first", "stuck_volume")])
+        assert caught.value.removed == []
+        assert caught.value.failed == []
+        assert caught.value.uncertain == ["stuck_volume"]
+
+    def test_docker_transport_exit_is_an_uncertain_outcome(self, monkeypatch):
+        """A nonzero client exit without a daemon answer is not a rejection."""
+        self._owned(monkeypatch, [("first", "unconfirmed_volume")])
+
+        def _run(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout="",
+                stderr="error during connect: connection reset by peer",
+            )
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        with pytest.raises(VolumeRemovalUncertain) as caught:
+            remove_volumes("test87", [("first", "unconfirmed_volume")])
+        assert caught.value.removed == []
+        assert caught.value.failed == []
+        assert caught.value.uncertain == ["unconfirmed_volume"]
+
+    def test_gateway_timeout_is_an_uncertain_outcome(self, monkeypatch):
+        """A daemon error prefix alone does not prove the removal ended."""
+        self._owned(monkeypatch, [("first", "gateway_volume")])
+
+        def _run(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout="",
+                stderr="Error response from daemon: Gateway Timeout",
+            )
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        with pytest.raises(VolumeRemovalUncertain) as caught:
+            remove_volumes("test87", [("first", "gateway_volume")])
+        assert caught.value.removed == []
+        assert caught.value.failed == []
+        assert caught.value.uncertain == ["gateway_volume"]
+
+    def test_killed_client_is_an_uncertain_outcome(self, monkeypatch):
+        """A negative client exit never proves the removal outcome."""
+        self._owned(monkeypatch, [("first", "killed_volume")])
+
+        def _run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, -9, stdout="", stderr="Killed")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        with pytest.raises(VolumeRemovalUncertain) as caught:
+            remove_volumes("test87", [("first", "killed_volume")])
+        assert caught.value.uncertain == ["killed_volume"]
+
+    def test_volume_ownership_exposes_exact_labels(self, monkeypatch):
+        """The public wrapper returns the inspected project and logical key."""
+        from quickscale_cli.utils._compose_volumes import volume_ownership
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_volumes._volume_ownership",
+            lambda name: ("test87", "postgres_data"),
+        )
+
+        assert volume_ownership("test87_postgres_data") == (
+            "test87",
+            "postgres_data",
+        )
+
+    def test_docker_launch_failure_is_a_confirmed_failure(self, monkeypatch):
+        """A client that never started sent no removal request."""
+        self._owned(monkeypatch, [("first", "unreachable_docker")])
+
+        def _missing(*args, **kwargs):
+            raise FileNotFoundError("docker")
+
+        monkeypatch.setattr(
+            "quickscale_cli.utils.docker_utils.subprocess.run", _missing
+        )
+        removed, failed = remove_volumes("test87", [("first", "unreachable_docker")])
         assert removed == []
-        assert failed == ["stuck_volume"]
+        assert failed == ["unreachable_docker"]
+
+    def test_mixed_outcomes_report_removed_and_uncertain_volumes(self, monkeypatch):
+        self._owned(
+            monkeypatch,
+            [("first", "ok_volume"), ("second", "stuck_volume")],
+        )
+
+        def _run(cmd, **kwargs):
+            if cmd[-1] == "stuck_volume":
+                raise subprocess.TimeoutExpired(cmd="docker", timeout=30)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("quickscale_cli.utils.docker_utils.subprocess.run", _run)
+        with pytest.raises(VolumeRemovalUncertain) as caught:
+            remove_volumes(
+                "test87",
+                [("first", "ok_volume"), ("second", "stuck_volume")],
+            )
+        assert caught.value.removed == ["ok_volume"]
+        assert caught.value.failed == []
+        assert caught.value.uncertain == ["stuck_volume"]
 
     def test_unavailable_ownership_refuses_every_removal(self, monkeypatch):
         monkeypatch.setattr(
@@ -1348,6 +1451,26 @@ def _db_evidence() -> dict[str, object]:
     }
 
 
+def _db_identity_with_service(service: str) -> ComposeIdentity:
+    """Return the standard database identity with a renamed PostgreSQL service."""
+    from dataclasses import replace
+
+    identity = _db_identity()
+    model = json.loads(identity.config_json)
+    model["services"][service] = model["services"].pop("db")
+    model["services"]["backend"]["environment"]["DATABASE_URL"] = (
+        f"postgresql://postgres:postgres@{service}:5432/test87"
+    )
+    return replace(
+        identity,
+        config_json=json.dumps(model),
+        services={
+            service: identity.services["db"],
+            "backend": identity.services["backend"],
+        },
+    )
+
+
 def _db_identity(
     *,
     digest: str = "digest",
@@ -1923,6 +2046,82 @@ class TestFirstStartVolumeOwnership:
             )
             assert reason in capsys.readouterr().out
 
+    def test_namespace_volume_listing_failure_refuses(self, monkeypatch):
+        """An unanswered namespace volume query is not vacancy."""
+        from quickscale_cli.utils import _docker_containers
+
+        monkeypatch.setattr(
+            _docker_containers, "_run_docker", lambda *args, **kwargs: None
+        )
+
+        assert _docker_containers.namespace_volume_conflict(_db_identity()) == (
+            "the Compose namespace volumes could not be inspected"
+        )
+
+    def test_disjoint_volume_makes_the_namespace_occupied(self, monkeypatch):
+        """A Compose volume outside the declared model is not vacancy."""
+        from quickscale_cli.utils import _docker_evidence
+
+        docker = _EvidenceDocker(
+            volumes={},
+            containers={},
+            namespace_volumes=["test87_retired_data"],
+        )
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        conflict = _docker_evidence.first_start_volume_conflict(_db_identity())
+
+        assert conflict is not None
+        assert "already contains volumes" in conflict
+        assert any(
+            cmd[:3] == ["docker", "volume", "ls"]
+            and "label=com.docker.compose.project=test87" in cmd
+            for cmd in docker.calls
+        )
+
+    def test_runner_refuses_a_disjoint_namespace_volume_before_startup(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The job refuses a disjoint volume before any Compose startup."""
+        import click
+
+        from quickscale_cli.commands import _steps_docker
+        from quickscale_cli.commands._runtime import StaleVolumePreflight
+        from quickscale_cli.utils import _docker_evidence
+
+        identity = _db_identity()
+        docker = _EvidenceDocker(
+            volumes={},
+            containers={},
+            namespace_volumes=["test87_retired_data"],
+        )
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+        monkeypatch.setattr(
+            _steps_docker,
+            "_resolve_startup_identity",
+            lambda ctx: StaleVolumePreflight(
+                True, identity, identity.config_digest, {}
+            ),
+        )
+        start = Mock(return_value=True)
+        checkpoint = Mock()
+        monkeypatch.setattr(_steps_docker._runtime, "_start_docker", start)
+
+        with pytest.raises(click.Abort):
+            _steps_docker._run_docker_startup_step(
+                Mock(output_path=tmp_path, had_existing_state=False),
+                post_embed_state=None,
+                checkpoint_tree_id="tree",
+                should_auto_start_docker=True,
+                verbose_docker=False,
+                should_run=lambda _: True,
+                checkpoint_step=checkpoint,
+            )
+
+        start.assert_not_called()
+        checkpoint.assert_not_called()
+        assert "already contains volumes" in capsys.readouterr().out
+
     @pytest.mark.parametrize("returncode", [0, 1])
     def test_disjoint_volumes_do_not_make_the_namespace_free(
         self, monkeypatch, returncode
@@ -2053,6 +2252,22 @@ class TestEstablishedTargetOwnership:
 
         conflict = self._conflict(monkeypatch, docker=docker)
         assert "does not match" in (conflict or "")
+
+    def test_changed_database_service_is_refused_before_startup(self, monkeypatch):
+        """A renamed PostgreSQL service is not the recorded target."""
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        identity = _db_identity_with_service("db2")
+        docker = _EvidenceDocker(containers={})
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+        monkeypatch.setattr(_docker_evidence, "_DATABASE_PROBE_DELAY", 0)
+
+        conflict = _docker_ownership.established_target_conflict(
+            identity,
+            recorded_database=_db_evidence()["database"],
+        )
+
+        assert "service changed" in (conflict or "")
 
     def test_running_database_without_a_backend_still_proves_the_cluster(
         self, monkeypatch
@@ -3741,6 +3956,19 @@ class TestNamespaceOwnerRecord:
 
         assert "is unreadable" in (namespace_owner_conflict("test87", tmp_path) or "")
 
+    def test_owner_conflict_reports_an_unreadable_record(self, tmp_path):
+        """An unreadable owner record refuses instead of disappearing."""
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            namespace_owner_conflict,
+        )
+
+        _owner_path("test87").mkdir()
+
+        reason = namespace_owner_conflict("test87", tmp_path)
+
+        assert "cannot be read" in (reason or "")
+
     def test_retire_clears_the_recorded_database_for_the_owner(self, tmp_path):
         from quickscale_cli.utils._compose_start_lock import (
             claim_namespace_owner,
@@ -4187,6 +4415,26 @@ class TestEstablishedRunnerOwnership:
         docker = _EvidenceDocker(containers={})
 
         self._run_refused(monkeypatch, project, docker=docker)
+
+    def test_backend_present_database_absent_refusal_does_not_prescribe_creation(
+        self, tmp_path, monkeypatch
+    ):
+        """A missing witness is not recreated; it is independently reconciled."""
+        from quickscale_cli.utils import _docker_evidence, _docker_ownership
+
+        identity = _db_identity()
+        docker = _EvidenceDocker(
+            containers={"db": [], "backend": ["test87_backend"]},
+            container_working_dir=tmp_path,
+        )
+        monkeypatch.setattr(_docker_evidence.subprocess, "run", docker.run)
+
+        conflict, observed = _docker_ownership.namespace_witness(identity, tmp_path)
+
+        assert conflict is not None
+        assert "PostgreSQL container is absent" in conflict
+        assert "do not create a replacement container" in conflict
+        assert observed is None
 
     def test_unclaimed_namespace_with_a_foreign_container_witness_refuses(
         self, tmp_path, monkeypatch
@@ -4939,6 +5187,38 @@ class TestEstablishedRunnerOwnership:
         )
 
         self._run_refused(monkeypatch, project, docker=docker)
+
+    def test_changed_database_service_refuses_before_startup(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """A renamed service is refused before Compose starts."""
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            claim_namespace_owner,
+        )
+
+        project = tmp_path / "test87"
+        project.mkdir()
+        claim_namespace_owner(
+            "test87",
+            project,
+            database=_db_evidence()["database"],
+            daemon="daemon-id",
+        )
+        before = _owner_path("test87").read_bytes()
+        identity = _db_identity_with_service("db2")
+        docker = _EvidenceDocker(containers={})
+
+        self._run_refused(
+            monkeypatch,
+            project,
+            docker=docker,
+            identity=identity,
+            reason="service changed",
+            owner_recorded=True,
+            capsys=capsys,
+        )
+        assert _owner_path("test87").read_bytes() == before
 
     def test_command_data_directory_override_refuses_before_startup(
         self, tmp_path, monkeypatch
@@ -5746,7 +6026,16 @@ def test_shadow_bind_at_data_directory_is_refused(monkeypatch):
 class TestDownOwnerRetirement:
     """Volume teardown retires only the target removed on the recorded daemon."""
 
-    def _run_down(self, tmp_path, monkeypatch, *, daemon: str):
+    def _run_down(
+        self,
+        tmp_path,
+        monkeypatch,
+        *,
+        daemon: str,
+        removed: list[str] | None = None,
+        failed: list[str] | None = None,
+        expect_success: bool = True,
+    ):
         from unittest.mock import Mock, patch
 
         from click.testing import CliRunner
@@ -5796,7 +6085,10 @@ class TestDownOwnerRetirement:
             patch.object(
                 development_commands,
                 "remove_volumes",
-                return_value=(["test87_postgres_data"], []),
+                return_value=(
+                    removed if removed is not None else ["test87_postgres_data"],
+                    failed if failed is not None else [],
+                ),
             ),
             patch.object(
                 development_commands.subprocess,
@@ -5808,7 +6100,9 @@ class TestDownOwnerRetirement:
             ),
         ):
             result = CliRunner().invoke(development_commands.down, ["--volumes"])
-        assert result.exit_code == 0, result.output
+        if expect_success:
+            assert result.exit_code == 0, result.output
+        return result
 
     def test_down_volumes_censuses_inside_the_namespace_lock(
         self, tmp_path, monkeypatch
@@ -5948,9 +6242,10 @@ class TestDownOwnerRetirement:
 
         assert result.exit_code == 130
         assert pending_settlement("test87") is not None
-        with pytest.raises(NamespaceBusy):
+        with pytest.raises(NamespaceBusy) as caught:
             with first_start_lock("test87"):
                 pass
+        assert "volume teardown" in str(caught.value)
 
     def test_down_volumes_refuses_while_an_apply_is_pending(
         self, tmp_path, monkeypatch
@@ -6052,6 +6347,199 @@ class TestDownOwnerRetirement:
         self._run_down(tmp_path, monkeypatch, daemon="daemon-a")
 
         assert namespace_owner_database("test87") is None
+
+    def test_down_volumes_retires_the_recorded_target_despite_a_failed_peer(
+        self, tmp_path, monkeypatch
+    ):
+        """A confirmed PostgreSQL removal retires it even if a peer fails."""
+        from quickscale_cli.utils._compose_start_lock import (
+            claim_namespace_owner,
+            namespace_owner_database,
+        )
+
+        monkeypatch.chdir(tmp_path)
+        claim_namespace_owner(
+            "test87",
+            tmp_path,
+            database=_db_evidence()["database"],
+            daemon="daemon-a",
+        )
+
+        result = self._run_down(
+            tmp_path,
+            monkeypatch,
+            daemon="daemon-a",
+            removed=["test87_postgres_data"],
+            failed=["test87_media_volume"],
+            expect_success=False,
+        )
+
+        assert result.exit_code == 1
+        assert "Could not remove" in result.output
+        assert namespace_owner_database("test87") is None
+
+
+class TestDownSettlementOnUncertainRemoval:
+    """A teardown keeps settlement evidence while Docker's outcome is unknown."""
+
+    def _invoke_down(self, tmp_path, monkeypatch, *, remove):
+        from unittest.mock import Mock, patch
+
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import development_commands
+        from quickscale_cli.utils import _docker_evidence
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(
+            development_commands._development_identity,
+            "daemon_identity",
+            lambda: "daemon-a",
+        )
+        monkeypatch.setattr(_docker_evidence, "daemon_identity", lambda: "daemon-a")
+        identity = ComposeIdentity(
+            "test87",
+            tmp_path,
+            {},
+            {"postgres_data": ComposeVolumeIdentity("test87_postgres_data")},
+            "",
+            '{"name": "test87", "services": {}}',
+        )
+        with (
+            patch.object(
+                development_commands, "_validate_project_and_docker", lambda: True
+            ),
+            patch.object(
+                development_commands,
+                "_require_docker_compose_command",
+                lambda: ["docker", "compose"],
+            ),
+            patch.object(
+                development_commands, "_backend_compose_environment", lambda *a, **k: {}
+            ),
+            patch.object(
+                development_commands,
+                "resolve_compose_identity",
+                lambda *a, **k: identity,
+            ),
+            patch.object(
+                development_commands, "backend_host_port", lambda *a, **k: None
+            ),
+            patch.object(
+                development_commands,
+                "find_stale_project_volumes",
+                lambda *a, **k: [("postgres_data", "test87_postgres_data")],
+            ),
+            patch.object(development_commands, "remove_volumes", remove),
+            patch.object(
+                development_commands.subprocess,
+                "run",
+                Mock(return_value=Mock(returncode=0)),
+            ),
+            patch.object(
+                development_commands, "wait_for_port_release", lambda *a, **k: True
+            ),
+            patch.object(
+                development_commands._development_identity,
+                "retire_removed_owner_target",
+            ) as retire,
+        ):
+            result = CliRunner().invoke(development_commands.down, ["--volumes"])
+        return result, retire
+
+    def test_uncertain_removal_keeps_the_marker_and_refuses_startup(
+        self, tmp_path, monkeypatch
+    ):
+        """A timed-out removal is not settlement: keep evidence and refuse a start."""
+        from unittest.mock import Mock
+
+        from quickscale_cli.utils._compose_start_lock import (
+            NamespaceBusy,
+            _owner_path,
+            claim_namespace_owner,
+            first_start_lock,
+            pending_settlement,
+        )
+
+        claim_namespace_owner(
+            "test87",
+            tmp_path,
+            database=_db_evidence()["database"],
+            daemon="daemon-a",
+        )
+        before = _owner_path("test87").read_bytes()
+        remove = Mock(
+            side_effect=VolumeRemovalUncertain(
+                removed=[],
+                failed=[],
+                uncertain=["test87_postgres_data"],
+            )
+        )
+
+        result, retire = self._invoke_down(tmp_path, monkeypatch, remove=remove)
+
+        assert result.exit_code == 1
+        assert "Docker did not confirm the removal outcome" in result.output
+        assert "test87_postgres_data" in result.output
+        assert "volume teardown" in result.output
+        assert ".pending" in result.output
+        assert pending_settlement("test87") is not None
+        assert _owner_path("test87").read_bytes() == before
+        retire.assert_not_called()
+        with pytest.raises(NamespaceBusy) as caught:
+            with first_start_lock("test87"):
+                pass
+        assert "volume teardown" in str(caught.value)
+
+    def test_confirmed_removal_failure_clears_the_marker(self, tmp_path, monkeypatch):
+        """A Docker rejection is a known outcome, so the marker is cleared."""
+        from unittest.mock import Mock
+
+        from quickscale_cli.utils._compose_start_lock import (
+            _owner_path,
+            claim_namespace_owner,
+            pending_settlement,
+        )
+
+        claim_namespace_owner(
+            "test87",
+            tmp_path,
+            database=_db_evidence()["database"],
+            daemon="daemon-a",
+        )
+        before = _owner_path("test87").read_bytes()
+        remove = Mock(return_value=([], ["test87_postgres_data"]))
+
+        result, retire = self._invoke_down(tmp_path, monkeypatch, remove=remove)
+
+        assert result.exit_code == 1
+        assert "Could not remove" in result.output
+        assert pending_settlement("test87") is None
+        assert _owner_path("test87").read_bytes() == before
+        retire.assert_called_once()
+
+    def test_uncertain_removal_still_reports_earlier_removals(
+        self, tmp_path, monkeypatch
+    ):
+        """Successful removals before an uncertain one stay visible to the operator."""
+        from unittest.mock import Mock
+
+        from quickscale_cli.utils._compose_start_lock import pending_settlement
+
+        remove = Mock(
+            side_effect=VolumeRemovalUncertain(
+                removed=["test87_other_data"],
+                failed=[],
+                uncertain=["test87_postgres_data"],
+            )
+        )
+
+        result, _retire = self._invoke_down(tmp_path, monkeypatch, remove=remove)
+
+        assert result.exit_code == 1
+        assert "Removed volume: test87_other_data" in result.output
+        assert "test87_postgres_data" in result.output
+        assert pending_settlement("test87") is not None
 
 
 def test_first_start_lock_serializes_threads():

@@ -70,9 +70,11 @@ def pending_settlement(project_name: str) -> Path | None:
 
     :func:`record_docker_effect` creates the marker under the namespace lock
     before a Docker mutation and removes it only after the caller observes
-    completion.  A retry that finds it must not rewrite the checkout's mounted
-    inputs or replace the recovery evidence that identifies the target until
-    an operator confirms the earlier Docker operations have stopped.
+    completion.  Apply startup, migration and a volume teardown all use it.  A
+    retry that finds it must not rewrite the checkout's mounted inputs, replace
+    the recovery evidence that identifies the target, or start another Docker
+    operation in the namespace until an operator confirms the earlier Docker
+    operations have stopped.
     """
     marker = _namespace_path(project_name).with_suffix(".pending")
     try:
@@ -100,8 +102,10 @@ def first_start_lock(project_name: str, *, blocking: bool = True) -> Iterator[No
             pass
         else:
             raise NamespaceBusy(
-                f"An earlier apply may still be changing Docker. Keep {marker} "
-                "until an operator confirms the earlier Docker operations have stopped"
+                f"An earlier apply may still be changing Docker, or an interrupted "
+                f"'quickscale down --volumes' may still be finishing a volume "
+                f"teardown. Keep {marker} until an operator confirms the earlier "
+                "Docker operations have stopped"
             )
         yield
     finally:

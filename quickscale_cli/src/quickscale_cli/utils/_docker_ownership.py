@@ -321,8 +321,11 @@ def _database_witness(
         return "the PostgreSQL container state cannot be inspected", None
     if state == "absent" or container is None:
         return (
-            "the PostgreSQL container is absent; start or create the existing "
-            "stack without changing PGDATA before reusing its volume",
+            "the PostgreSQL container is absent. Start the existing container "
+            "only when the original checkout, daemon and retained volume are "
+            "independently identified; do not create a replacement container "
+            "to prove ownership. Otherwise keep the refusal or use a separate "
+            "Compose namespace.",
             None,
         )
     observed, reason = _observed_database(
@@ -386,7 +389,12 @@ def established_target_conflict(
         target = _database_target(identity)
         if target is None:
             return "the declared PostgreSQL storage target is unproved"
-        _service, storage_volume, storage_target = target
+        service, storage_volume, storage_target = target
+        recorded_service = recorded_database.get("service")
+        if isinstance(recorded_service, str) and recorded_service != service:
+            return (
+                "the declared PostgreSQL service changed since this target was recorded"
+            )
         recorded_volume = recorded_database.get("storage_volume")
         recorded_target = recorded_database.get("storage_target")
         if recorded_volume is not None and (

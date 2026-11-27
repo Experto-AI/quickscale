@@ -139,6 +139,49 @@ def list_project_volumes(
     ]
 
 
+_CONFIRMED_REJECTION_PHRASES = ("volume is in use", "no such volume")
+
+
+def _confirmed_rejection(result: subprocess.CompletedProcess) -> bool:
+    """Return whether Docker's answer proves how the removal ended.
+
+    The Docker CLI exits nonzero for a daemon rejection, a gateway or transport
+    failure, and a killed client.  Only an answer that proves the volume is
+    still in use or already absent settles the outcome; a generic daemon error
+    such as a gateway timeout may still be followed by the removal, so it stays
+    unconfirmed.
+    """
+    if result.returncode <= 0:
+        return False
+    stderr = result.stderr if isinstance(result.stderr, str) else ""
+    lowered = stderr.lower()
+    return any(phrase in lowered for phrase in _CONFIRMED_REJECTION_PHRASES)
+
+
+class VolumeRemovalUncertain(RuntimeError):
+    """A volume-removal request did not report a confirmed outcome.
+
+    A Docker client timeout or transport failure is not proof that the daemon
+    stopped processing the request.  The caller must retain settlement evidence
+    and refuse a same-namespace start until an operator confirms the removal is
+    no longer in flight.
+    """
+
+    def __init__(
+        self,
+        *,
+        removed: list[str],
+        failed: list[str],
+        uncertain: list[str],
+    ) -> None:
+        self.removed = removed
+        self.failed = failed
+        self.uncertain = uncertain
+        super().__init__(
+            "Docker did not confirm the removal outcome for: " + ", ".join(uncertain)
+        )
+
+
 def remove_volumes(
     project_name: str,
     pairs: list[tuple[str, str]],
@@ -150,11 +193,20 @@ def remove_volumes(
     failed and left in place.  A same-named volume recreated with matching
     labels is outside this name-based check, and Docker's removal request
     carries only the physical name.  Returns ``(removed, failed)``
-    physical-name lists.
+    physical-name lists for confirmed outcomes.
+
+    A nonzero exit is a confirmed failure only when Docker's answer proves the
+    volume is still in use or already absent; a client timeout, transport
+    failure, gateway error or killed client leaves the outcome unconfirmed.
+    :class:`VolumeRemovalUncertain` is
+    raised after attempting every pair when at least one outcome is
+    unconfirmed; its ``removed``, ``failed`` and ``uncertain`` lists report
+    every attempted volume so the caller can keep settlement evidence.
     """
     unique_pairs = list(dict.fromkeys(pairs))
     removed: list[str] = []
     failed: list[str] = []
+    uncertain: list[str] = []
     attempted: set[str] = set()
     for logical_key, physical_name in unique_pairs:
         if physical_name in attempted:
@@ -172,17 +224,27 @@ def remove_volumes(
                 check=False,
                 timeout=30,
             )
-        except (
-            subprocess.SubprocessError,
-            FileNotFoundError,
-            subprocess.TimeoutExpired,
-        ):
+        except subprocess.SubprocessError:
+            # A timeout or other client failure can happen after the request
+            # reached the daemon, so the removal outcome is not confirmed.
+            uncertain.append(physical_name)
+            continue
+        except OSError:
+            # The client never started, so no removal request reached Docker.
             failed.append(physical_name)
             continue
         if result.returncode == 0:
             removed.append(physical_name)
-        else:
+        elif _confirmed_rejection(result):
             failed.append(physical_name)
+        else:
+            uncertain.append(physical_name)
+    if uncertain:
+        raise VolumeRemovalUncertain(
+            removed=removed,
+            failed=failed,
+            uncertain=uncertain,
+        )
     return removed, failed
 
 

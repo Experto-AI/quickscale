@@ -368,7 +368,7 @@ volume_probes = [
 container_probes = [['inspect', '--type', 'container', name] for name in ('test_db', 'test_backend')]
 read_only = (args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps)
     or args in service_probes or args in volume_probes or args in container_probes
-    or (database_exists and db_probe))
+    or args[:2] == ['volume', 'ls'] or (database_exists and db_probe))
 if not read_only:
     with (root / (Path.cwd().name + '.mutations')).open('a') as log:
         log.write(json.dumps(args) + '\\n')
@@ -378,6 +378,8 @@ elif args[:1] == ['ps']:
     if database_exists:
         service = next(arg.split('=')[-1] for arg in args if arg.startswith('label=com.docker.compose.service='))
         print('test_' + service)
+elif args[:2] == ['volume', 'ls']:
+    print('')
 elif args[:2] == ['volume', 'inspect']:
     if not database_exists:
         print('no such volume', file=sys.stderr)
@@ -568,13 +570,18 @@ except (steps._StartupRefusal, click.Abort) as error:
         assert "docker compose start" not in mismatched.stdout
         assert_refusal_has_no_effect()
     if migration:
-        admitted = run_from(second)
-        assert admitted.returncode == 0, admitted.stdout + admitted.stderr
-        assert (tmp_path / "second.settled").is_file()
+        denied_owner = run_from(second)
+        assert denied_owner.returncode == 3, denied_owner.stderr
+        assert "claimed by the checkout" in (denied_owner.stdout + denied_owner.stderr)
         assert not (tmp_path / "second.startup").exists()
-        assert_resume_step(second, 14)
-        (mutation,) = (tmp_path / "second.mutations").read_text().splitlines()
-        assert json.loads(mutation) == [
+        assert not (tmp_path / "second.mutations").exists()
+        admitted = run_from(first)
+        assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+        assert (tmp_path / "first.settled").is_file()
+        assert not (tmp_path / "first.startup").exists()
+        assert_resume_step(first, 14)
+        mutations = (tmp_path / "first.mutations").read_text().splitlines()
+        assert json.loads(mutations[-1]) == [
             "exec",
             "-e",
             "QS_RUNTIME_DB_URL=",
@@ -997,7 +1004,11 @@ volume_probes = [
     ['volume', 'inspect', '--format', '{{{{json .}}}}', 'shared-recovery_' + volume]
     for volume in ('postgres_data', 'static_volume', 'media_volume')
 ]
-if args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps) or args in service_probes:
+if (
+    args in (['info'], ['info', '--format', '{{{{.ID}}}}'], startup_ps)
+    or args in service_probes
+    or args[:2] == ['volume', 'ls']
+):
     pass
 elif args in volume_probes:
     print('no such volume', file=sys.stderr)

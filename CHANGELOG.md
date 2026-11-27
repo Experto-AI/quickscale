@@ -429,9 +429,14 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
-  - **Docker apply refuses saved checkpoints.** `quickscale apply` with Docker enabled stops before
-    Docker startup or migrations when resuming from a saved checkpoint, and asks the operator to
-    reconcile prior effects before starting a fresh apply with `--discard-recovery`.
+  - **Docker apply resumes verified checkpoints and refuses unproved targets.** `quickscale apply`
+    with Docker enabled resumes a migration-only retry with matching Compose, daemon, volume and
+    database evidence under the recorded namespace admission; a changed, missing or unsettled
+    target refuses and names the settlement procedure, while `--discard-recovery` rolls back no
+    effect.
+  - **An unconfirmed volume teardown keeps its settlement marker.** `quickscale down --volumes`
+    keeps the namespace `.pending` marker and refuses a same-namespace start when Docker does not
+    confirm a removal, while a confirmed rejection clears it.
   - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
     selected configuration file beside its destination and publish it with one replacement, so a
     failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens

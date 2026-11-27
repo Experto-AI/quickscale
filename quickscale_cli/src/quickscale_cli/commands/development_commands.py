@@ -22,6 +22,7 @@ from quickscale_cli.utils.docker_utils import (
     COMPOSE_IDENTITY_REFUSAL,
     ComposeIdentity,
     ComposeIdentityUnavailableError,
+    VolumeRemovalUncertain,
     backend_host_port,
     compose_project_present,
     effective_backend_port,
@@ -37,6 +38,7 @@ from quickscale_cli.utils.docker_utils import (
     wait_for_port_release,
 )
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
+from quickscale_cli.utils._compose_start_lock import pending_settlement
 import quickscale_cli.utils._docker_evidence as _docker_evidence
 import quickscale_cli.utils._docker_ownership as _docker_ownership
 from quickscale_cli.utils.development_state import (
@@ -300,6 +302,39 @@ def _refuse_name_only_teardown() -> NoReturn:
     sys.exit(1)
 
 
+def _report_uncertain_volume_removal(
+    project_name: str,
+    error: VolumeRemovalUncertain,
+) -> None:
+    """Report an unconfirmed removal and the settlement it now requires."""
+    for volume in error.removed:
+        click.secho(f"🗑️  Removed volume: {volume}", fg="green")
+    if error.failed:
+        click.secho(
+            "❌ Error: Could not remove: " + ", ".join(error.failed),
+            fg="red",
+            err=True,
+        )
+    marker = pending_settlement(project_name)
+    marker_text = str(marker) if marker is not None else "the .pending settlement file"
+    click.secho(
+        "❌ Error: Docker did not confirm the removal outcome for: "
+        + ", ".join(error.uncertain),
+        fg="red",
+        err=True,
+    )
+    click.echo(
+        "💡 The volume teardown is unsettled, so the .pending settlement marker "
+        f"is kept at {marker_text}. Confirm the interrupted or timed-out removal "
+        "is no longer in flight on the Docker daemon that ran it (for example, "
+        "`docker volume inspect <volume>` reports the volume absent there), then "
+        "delete that marker and retry. A "
+        "same-namespace 'quickscale up' or 'quickscale apply' is refused until "
+        "it is settled.",
+        err=True,
+    )
+
+
 def _run_teardown(
     identity: ComposeIdentity | None,
     *,
@@ -367,25 +402,28 @@ def _run_teardown(
                 err=True,
             )
             sys.exit(1)
-        with _development_identity.volume_teardown_mutation(identity.project_name):
-            click.echo("🛑 Stopping Docker services...")
-            subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                cmd,
-                check=True,
-                text=True,
-                env=down_environment,
-                input=identity.config_json,
-            )  # noqa: S603 - fixed argv list, shell disabled
-            removed, failed = remove_volumes(identity.project_name, inspected)
-            for volume in removed:
-                click.secho(f"🗑️  Removed volume: {volume}", fg="green")
-            if not failed:
+        try:
+            with _development_identity.volume_teardown_mutation(identity.project_name):
+                click.echo("🛑 Stopping Docker services...")
+                subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                    cmd,
+                    check=True,
+                    text=True,
+                    env=down_environment,
+                    input=identity.config_json,
+                )  # noqa: S603 - fixed argv list, shell disabled
+                removed, failed = remove_volumes(identity.project_name, inspected)
+                for volume in removed:
+                    click.secho(f"🗑️  Removed volume: {volume}", fg="green")
                 _development_identity.retire_removed_owner_target(
                     identity.project_name,
                     Path.cwd(),
                     removed,
                     recorded_target,
                 )
+        except VolumeRemovalUncertain as error:
+            _report_uncertain_volume_removal(identity.project_name, error)
+            sys.exit(1)
         if failed:
             click.secho(
                 "❌ Error: Could not remove: " + ", ".join(failed),

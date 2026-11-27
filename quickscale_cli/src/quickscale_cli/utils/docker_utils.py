@@ -39,6 +39,7 @@ from ._compose_identity import (
     verifier_compose_project_name as verifier_compose_project_name,
 )
 from ._compose_volumes import (
+    VolumeRemovalUncertain as VolumeRemovalUncertain,
     compose_down as compose_down,
     list_project_volumes as list_project_volumes,
 )
@@ -769,5 +770,9 @@ def remove_volumes(
     project_name: str,
     pairs: list[tuple[str, str]],
 ) -> tuple[list[str], list[str]]:
-    """Remove volumes whose exact project, key and physical name still match."""
+    """Remove volumes whose exact project, key and physical name still match.
+
+    Raises :class:`VolumeRemovalUncertain` when Docker did not confirm a
+    removal outcome, so the caller keeps its settlement evidence.
+    """
     return _compose_volumes.remove_volumes(project_name, pairs)

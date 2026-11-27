@@ -38,6 +38,49 @@ def _run_docker(
         return None
 
 
+def namespace_volume_conflict(identity: ComposeIdentity) -> str | None:
+    """Refuse a namespace holding any volume Compose labels for this project."""
+    result = _run_docker(
+        [
+            "docker",
+            "volume",
+            "ls",
+            "--filter",
+            f"label=com.docker.compose.project={identity.project_name}",
+            "--format",
+            "{{.Name}}",
+        ]
+    )
+    if result is None or result.returncode != 0:
+        return "the Compose namespace volumes could not be inspected"
+    occupied = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if occupied:
+        return (
+            "the Compose namespace already contains volumes that this apply "
+            "cannot prove it owns"
+        )
+    return None
+
+
+def namespace_container_conflict(identity: ComposeIdentity) -> str | None:
+    """Refuse a namespace holding any container Compose labels for this project."""
+    result = _run_docker(
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--quiet",
+            "--filter",
+            f"label=com.docker.compose.project={identity.project_name}",
+        ]
+    )
+    if result is None or result.returncode != 0:
+        return "the Compose namespace could not be inspected"
+    if result.stdout.strip():
+        return "the Compose namespace already contains containers"
+    return None
+
+
 def _running_service_container(
     identity: ComposeIdentity,
     service: str,

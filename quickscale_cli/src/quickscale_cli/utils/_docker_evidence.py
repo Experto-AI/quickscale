@@ -48,6 +48,8 @@ from quickscale_cli.utils._docker_containers import (
     _run_docker,
     _running_service_container,
     backend_container,
+    namespace_container_conflict,
+    namespace_volume_conflict,
 )
 from quickscale_cli.utils._docker_storage import database_storage_conflict
 from quickscale_cli.utils.docker_utils import (
@@ -299,7 +301,7 @@ def capture_volumes(
 
 
 def first_start_volume_conflict(identity: ComposeIdentity) -> str | None:
-    """Require absent, non-external volumes and no incumbent Compose containers."""
+    """Require an absent namespace with no incumbent Compose resources."""
     if daemon_identity() is None:
         return "the Docker daemon cannot be queried"
     for key, volume in sorted(identity.volumes.items()):
@@ -316,20 +318,12 @@ def first_start_volume_conflict(identity: ComposeIdentity) -> str | None:
                 f"volume {volume.name!r} (Compose key {key!r}) could not be "
                 "inspected, so its absence is unproven"
             )
-    containers = _run_docker(
-        [
-            "docker",
-            "ps",
-            "--all",
-            "--quiet",
-            "--filter",
-            f"label=com.docker.compose.project={identity.project_name}",
-        ]
-    )
-    if containers is None or containers.returncode != 0:
-        return "the Compose namespace could not be inspected"
-    if containers.stdout.strip():
-        return "the Compose namespace already contains containers"
+    conflict = namespace_volume_conflict(identity)
+    if conflict is not None:
+        return conflict
+    conflict = namespace_container_conflict(identity)
+    if conflict is not None:
+        return conflict
     url = _database_url(identity)
     service = _postgres_service(identity, url["host"]) if url else None
     storage = _database_storage_volume(identity, service) if service else None
