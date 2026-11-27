@@ -185,11 +185,10 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA500 | Promote migration recipients without losing the prior one | 4 | — | Required |
 | SA511b | Verify Docker retry and separate startup from migrations | 3 | — | Required |
 | SA512 | Use the applied module set when embedding is skipped | 3 | SA511b | Required |
 | SA513 | Preserve provenance and keep recovery files out of commits | 3 | SA512 | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA500, SA513 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | SA513 | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -274,26 +273,25 @@ a join and reads the merged files.
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | SA500 | — | SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► SA566 → QST7 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: SA500 ► — ► SA558 → SA586 … SA576
-Next ready work: SA500 (Track 4)
+Track 4: — ► — ► SA558 → SA586 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | SA566 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (27 commits ahead) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
-| 4 | SA500 | yes: no open dependency | yes: slice (a) delivered; slice (b) needs a verified case-insensitive volume | task tier | after a clean review of the slice (b) delta, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (28 commits ahead) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
+| 4 | SA558 | in progress in `quickscale-wt-track4` (dirty tree) | yes: early post-release lane into `v91` | task tier | after review, serialized queue into `v91` | — |
 
-SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
-Track 4 holds the migration-verification tooling before release. From SA579 to
+SA579 waits for Track 3's remaining three slots through SA513. From SA579 to
 SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
 and JSON-action work from SA566 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
 and Track 4 SA558 and SA586. SA564 and
@@ -337,8 +335,8 @@ remain verification scope with SA476 as applicable.
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
-  apply and deploy workflow, and DR internals after release. Before release, Track 4 owns the
-  SA500 migration-verification tooling; after release it owns Forms, CRM, Billing, Blog,
+  apply and deploy workflow, and DR internals after release. Track 4 delivered the
+  migration-verification tooling before release; after release it owns Forms, CRM, Billing, Blog,
   Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes SA558
   (development wrappers) and SA586 (publication rollback races).
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
@@ -423,7 +421,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
   workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
   inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA500, SA513.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA513.
   **Handoff** For each fixture record donor revision and supported migration route, initial
   distribution pins, module set, launcher/override ownership, candidate SHA, and the command and
   result for Compose isolation, publication recovery, deploy admission and interrupted apply.
@@ -962,45 +960,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 #### Migration-bound audit work
 
-- [ ] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
-  Before migration. **Ownership** `quickscale_devtools/src/quickscale_devtools/website_migration/regeneration.py` and `quickscale_devtools/src/quickscale_devtools/website_migration/execution.py`. **Scope and
-  acceptance** Stage beside the destination, retain the old directory until promotion is committed
-  and preserve it on a failed final move. Exercise interruption and refusal on ambiguous ownership.
-  **Threat model** Interruption at any step, then a re-run. A second run on the same recipient
-  waits on the promotion lock. Between runs: an unexpected directory or an ownership mismatch at
-  the destination, which is refused. Case-insensitive volumes: slice (b) only. Out of scope: an
-  outside process replacing paths during a run, inode reuse, recreation within the clock's
-  resolution, and a host without a no-replace rename (refused before any move).
-  **Audit** T `website-iterate-replace-gap`. **Dependencies** —.
-  Define the commit point and recovery states for termination before moving the old
-  recipient, between moves, and after publication. Prove retry identifies a retained owned
-  directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Slice (a) delivered on `wt-track4` and merged into `v90`: checkpoint `101c90e1a`
-  closed a clean independent review; green: lint, typecheck and 255 focused iterate tests
-  (1 skipped), `make test-unit -- --cli` with 3931 passed, 1 skipped at 90.10%, and
-  `make check QUIET=1` is red only on the 17 pre-existing module-convention violations
-  reproduced on `v90`. The delivery adds creation-root identity, resumable empty-run/run-identity
-  recovery, structured invalid-journal and pre-lock admission handling, existing-recipient journal
-  validation, scratch marker-last deletion, one recipient probe, ordinary-apply TMPDIR containment
-  through a token-bound `.scratch-<token>` marker, a phase-aware report journal lock, pre-lock
-  recipient refusals, a structured pre-lock enumeration refusal, promotion-owned name refusal, a
-  descriptor-bound config admission and a locked report publication. Slice (b) remains.
-  **Closure criteria** Slice (a) delivered as above against: re-review of `35b55a3d5..HEAD` as one
-  delta confirming the token-bound scratch handoff, the phase-aware report journal lock, the
-  pre-lock refusals and the structured pre-lock enumeration failure; the review loop closed with
-  no open blocking finding; `make test-unit -- --cli` and `make check QUIET=1` are green except the
-  17 pre-existing module-convention violations on `v90`. Slice (b): verify the case-insensitive
-  reserved-name rejection on a verified case-insensitive volume; close SA500, resolve
-  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm.
-  **Slices** (a) Delivered on `wt-track4` and merged into `v90`: the independent review closed
-  clean; `make test-unit -- --cli` passed 3931 with 1 skipped at 90.10%, and `make check QUIET=1`
-  is red only on the 17 pre-existing module-convention violations. (b) Next: verify the
-  case-insensitive reserved-name rejection on a verified case-insensitive volume; then close
-  SA500, resolve `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm
-  the delivery.
-  **Resume** Read `git log -1 101c90e1a` first. Slice (a) is merged into `v90`; its re-review range
-  `35b55a3d5..HEAD` is closed and the `v90` merges after 35b55a3d5 are base work. The next delivery
-  merges `v90` and runs slice (b) on a host with a verified case-insensitive volume.
+- [x] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
 
 #### Post-release audit work
 

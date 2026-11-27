@@ -860,6 +860,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     railway` refuses a competing project operation or a deployment input that changed after
     preflight, and `.quickscale/state.yml` keeps the operator's umask and default ACL when it is
     written.
+  - **Website-migration promotion keeps the prior recipient.** An iterate promotion stages the
+    replacement beside the recipient, publishes it with one no-replace rename, and preserves the
+    previous tree for recovery when publication fails, restoring it in place when it can and
+    retaining it otherwise; a report destination that aliases a promotion path by case is refused
+    on case-insensitive volumes.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
