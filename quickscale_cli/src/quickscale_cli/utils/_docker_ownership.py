@@ -23,7 +23,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from posixpath import normpath
 
 from quickscale_cli.utils._compose_identity import ComposeIdentity
 from quickscale_cli.utils._docker_containers import _container_details, _run_docker
@@ -44,6 +43,7 @@ from quickscale_cli.utils._docker_target import (
     _database_target,
     _observed_database,
     declared_database_directory,
+    equivalent_data_directory,
     has_declared_database,
     started_database_conflict,
     started_database_record,
@@ -113,6 +113,21 @@ def _present_volume(identity: ComposeIdentity) -> bool:
     )
 
 
+def owner_daemon_conflict(recorded_daemon: object) -> str | None:
+    """Refuse a recorded database target observed on another Docker daemon."""
+    if recorded_daemon is None:
+        return None
+    live = daemon_identity()
+    if live is None:
+        return "the Docker daemon cannot be queried"
+    if live != recorded_daemon:
+        return (
+            "the Docker daemon changed since this namespace's database target "
+            "was recorded"
+        )
+    return None
+
+
 def reset_admission(
     identity: ComposeIdentity,
     recorded_database: Mapping[str, object] | None,
@@ -149,6 +164,78 @@ def reset_admission(
             False,
             "the recorded database volume is absent but the declared volume exists",
         )
+    return True, None
+
+
+def storage_volume_created_at(volume_name: str) -> str | None:
+    """Return one present volume's creation stamp, or ``None`` if unproved."""
+    observation = _volume_observation(volume_name)
+    if observation.state != "present" or observation.payload is None:
+        return None
+    created_at = observation.payload.get("CreatedAt")
+    return created_at if isinstance(created_at, str) and created_at else None
+
+
+def replacement_admission(
+    identity: ComposeIdentity,
+    recorded_database: Mapping[str, object] | None,
+) -> tuple[bool, str | None]:
+    """Admit a reset whose replacement cluster is already live and provable.
+
+    A reset interrupted after Compose created the replacement leaves the old
+    owner record in place.  The replacement is admissible only when the
+    recorded target is gone (or, for the same volume name, its creation stamp
+    changed), the serving daemon is proved, and the live cluster is this
+    project's declared target with its own volume labels, storage and database
+    identity.
+    """
+    target = _database_target(identity)
+    if target is None or recorded_database is None:
+        return False, None
+    service, storage_volume, storage_target = target
+    recorded_volume = recorded_database.get("storage_volume")
+    if not isinstance(recorded_volume, str) or not recorded_volume:
+        return False, None
+    current_state = _volume_observation(storage_volume).state
+    if current_state != "present":
+        return False, None
+    if recorded_volume == storage_volume:
+        recorded_created = recorded_database.get("volume_created_at")
+        current_created = storage_volume_created_at(storage_volume)
+        if (
+            not isinstance(recorded_created, str)
+            or not recorded_created
+            or not isinstance(current_created, str)
+            or not current_created
+            or current_created == recorded_created
+        ):
+            return False, None
+    elif _volume_observation(recorded_volume).state != "absent":
+        return False, None
+    if daemon_identity() is None:
+        return False, "the Docker daemon cannot be queried"
+    for check in (
+        _volume_ownership_conflict,
+        _live_storage_conflict,
+        _storage_conflict,
+    ):
+        conflict = check(identity)
+        if conflict is not None:
+            return False, conflict
+    reason, observed = _database_witness(identity)
+    if reason is not None:
+        return False, reason
+    if observed is None:
+        return False, "the replacement database target cannot be observed"
+    conflict = _database_container_conflict(
+        identity,
+        service=service,
+        storage_volume=storage_volume,
+        storage_target=storage_target,
+        expected=None,
+    )
+    if conflict is not None:
+        return False, conflict
     return True, None
 
 
@@ -322,7 +409,7 @@ def established_target_conflict(
         if declared is None:
             return "the PostgreSQL image's data directory cannot be proved"
         recorded = recorded_database.get("data_directory")
-        if not isinstance(recorded, str) or normpath(declared) != normpath(recorded):
+        if not equivalent_data_directory(declared, recorded):
             return (
                 "the declared PostgreSQL data directory changed since this "
                 "target was recorded"
@@ -398,11 +485,15 @@ __all__ = [
     "database_evidence_conflict",
     "database_record_conflict",
     "declared_database_directory",
+    "equivalent_data_directory",
     "started_database_conflict",
     "started_database_record",
     "established_target_conflict",
     "has_declared_database",
     "namespace_witness",
+    "owner_daemon_conflict",
     "recorded_database_conflict",
+    "replacement_admission",
     "reset_admission",
+    "storage_volume_created_at",
 ]

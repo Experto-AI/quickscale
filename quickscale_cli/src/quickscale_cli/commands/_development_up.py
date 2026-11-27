@@ -8,6 +8,7 @@ command module stays below the source-size gate.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,12 +16,115 @@ import click
 
 from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 from quickscale_core.schema.config_schema import QuickScaleConfig
+from quickscale_cli.commands._development_identity import (
+    _validated_verifier_compose_project,
+)
 from quickscale_cli.utils._compose_identity import ComposeIdentity
 from quickscale_cli.utils.docker_utils import is_interactive
 from quickscale_cli.utils.project_manager import (
     ProjectContainerNotFoundError,
     get_backend_container_name,
 )
+
+
+def _run_docker_compose_up(
+    compose_cmd: list,
+    build: bool,
+    no_cache: bool,
+    *,
+    environment: dict[str, str] | None = None,
+    config_json: str | None = None,
+    project_name: str | None = None,
+) -> None:
+    """Execute docker compose up with appropriate flags.
+
+    When *config_json* is supplied, Compose reads that exact checked model from
+    stdin instead of re-reading the project's mutable inputs.  *project_name*
+    binds the launch namespace with the CLI flag, which outranks a dotenv
+    ``COMPOSE_PROJECT_NAME`` without changing interpolation.
+    """
+    selected_project = project_name or _validated_verifier_compose_project()
+    compose_prefix = compose_cmd + (
+        ["--project-name", selected_project] if selected_project else []
+    )
+    if config_json:
+        compose_prefix = [*compose_prefix, "-f", "-"]
+    if build or no_cache:
+        cmd = compose_prefix + ["--progress", "plain", "up", "-d"]
+    else:
+        cmd = compose_prefix + ["up", "-d"]
+
+    if build or no_cache:
+        cmd.append("--build")
+
+    click.echo("🚀 Starting Docker services...")
+
+    show_output = build or no_cache
+    if show_output:
+        click.echo("📦 Building Docker images...")
+        click.echo("")
+    if no_cache:
+        _execute_compose_up(
+            [*compose_prefix, "--progress", "plain", "build", "--no-cache"],
+            show_output=True,
+            environment=environment,
+            stdin_text=config_json,
+        )
+    _execute_compose_up(
+        cmd,
+        show_output=show_output,
+        environment=environment,
+        stdin_text=config_json,
+    )
+
+    click.secho("✅ Services started successfully!", fg="green", bold=True)
+    click.echo("💡 Tip: Use 'quickscale logs' to view service logs")
+
+
+def _execute_compose_up(
+    cmd: list[str],
+    *,
+    show_output: bool,
+    environment: dict[str, str] | None,
+    stdin_text: str | None = None,
+) -> None:
+    """Run one prepared Compose command with the requested output policy.
+
+    A frozen stdin model omits services behind inactive profiles, so Compose
+    cannot distinguish them from removed services. This child never asks
+    Compose to remove orphans, and it suppresses both default and explicitly
+    selected dotenv reads so an explicit unset entry cannot be filled after
+    the model was checked. Launch-only settings Compose does not serialize in
+    its ``config`` output, such as ``DOCKER_DEFAULT_PLATFORM``, must come from
+    the process environment; a value set only in a dotenv file is outside the
+    frozen startup's checked contract.
+
+    A service that declares a bare entry for one of those replay-control names
+    (for example ``COMPOSE_DISABLE_ENV_FILE``) receives the control value; the
+    names are QuickScale launch controls, not project settings.
+    """
+    child_environment = dict(environment or os.environ)
+    if stdin_text is not None:
+        child_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
+        child_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
+        child_environment.pop("COMPOSE_ENV_FILES", None)
+    if show_output:
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            text=True,
+            env=child_environment,
+            input=stdin_text,
+        )
+        return
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        cmd,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=child_environment,
+        input=stdin_text,
+    )
 
 
 def _run_migrations_after_up(identity: ComposeIdentity | None = None) -> None:

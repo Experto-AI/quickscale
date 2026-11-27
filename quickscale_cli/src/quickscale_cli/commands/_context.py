@@ -292,6 +292,12 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         delta=delta,
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
+        first_provision=(
+            recovery_ledger.first_provision if recovery_ledger is not None else None
+        ),
+        docker_namespace=(
+            recovery_ledger.docker_namespace if recovery_ledger is not None else None
+        ),
         original_config_text=desired_source,
         original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
         expected_publishable_empty=publishable_empty,
@@ -474,6 +480,12 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.delta = delta
     ctx.has_pending_post_embed_recovery = recovery_ledger is not None
     ctx.had_existing_state = True
+    ctx.first_provision = (
+        recovery_ledger.first_provision if recovery_ledger is not None else None
+    )
+    ctx.docker_namespace = (
+        recovery_ledger.docker_namespace if recovery_ledger is not None else None
+    )
 
 
 def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:

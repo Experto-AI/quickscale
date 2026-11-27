@@ -174,14 +174,24 @@ def namespace_owner_database(project_name: str) -> dict | None:
     return database if isinstance(database, dict) else None
 
 
+def namespace_owner_daemon(project_name: str) -> str | None:
+    """Return the Docker daemon recorded with the namespace's database target."""
+    record, _reason = _read_owner(project_name)
+    if record is None:
+        return None
+    daemon = record.get("daemon")
+    return daemon if isinstance(daemon, str) and daemon else None
+
+
 def claim_namespace_owner(
     project_name: str,
     project_dir: Path,
     *,
     database: Mapping[str, object] | None = None,
+    daemon: str | None = None,
     clear_database: bool = False,
 ) -> None:
-    """Record this checkout and its database target under the held lock.
+    """Record this checkout, its daemon and database target under the held lock.
 
     A claim without *database* keeps an existing recorded target, so a
     first-provision claim made before startup is completed by the later
@@ -204,16 +214,22 @@ def claim_namespace_owner(
                 "the Compose namespace is claimed by another checkout"
             )
     recorded_database: Mapping[str, object] | None = database
+    recorded_daemon: str | None = daemon
     if clear_database:
         recorded_database = None
+        recorded_daemon = None
     elif recorded_database is None and existing is not None:
         previous = existing.get("database")
         if isinstance(previous, Mapping):
             recorded_database = previous
+        previous_daemon = existing.get("daemon")
+        if isinstance(previous_daemon, str) and previous_daemon:
+            recorded_daemon = previous_daemon
     temporary = path.with_name(path.name + ".tmp")
     payload = json.dumps(
         {
             "checkout": str(Path(project_dir).resolve()),
+            "daemon": recorded_daemon,
             "database": dict(recorded_database) if recorded_database else None,
         },
         sort_keys=True,
@@ -241,8 +257,55 @@ def retire_namespace_database(
     project_dir: Path,
     *,
     removed_volumes: tuple[str, ...] | list[str] = (),
+    expected_database: Mapping[str, object] | None = None,
+    expected_daemon: str | None = None,
+    bound: bool = False,
+    lock_held: bool = False,
 ) -> None:
-    """Clear the recorded database target after its own volume was removed."""
+    """Clear the recorded database target after its own volume was removed.
+
+    Retirement holds the namespace lock around its check and write, and a
+    *bound* retirement also requires the current record to match the daemon and
+    database target observed before removal.  A replacement published by an
+    admitted startup cannot be cleared by volume name alone or between the
+    comparison and the write.  *lock_held* serves a caller that already holds
+    the same namespace lock; the flock is not reentrant.
+    """
+    if lock_held:
+        _retire_namespace_database_locked(
+            project_name,
+            project_dir,
+            removed_volumes=removed_volumes,
+            expected_database=expected_database,
+            expected_daemon=expected_daemon,
+            bound=bound,
+        )
+        return
+    try:
+        with first_start_lock(project_name):
+            _retire_namespace_database_locked(
+                project_name,
+                project_dir,
+                removed_volumes=removed_volumes,
+                expected_database=expected_database,
+                expected_daemon=expected_daemon,
+                bound=bound,
+            )
+    except OSError:
+        # A stale record is still handled by the vacant-reset proof.
+        return
+
+
+def _retire_namespace_database_locked(
+    project_name: str,
+    project_dir: Path,
+    *,
+    removed_volumes: tuple[str, ...] | list[str],
+    expected_database: Mapping[str, object] | None,
+    expected_daemon: str | None,
+    bound: bool,
+) -> None:
+    """Apply one retirement decision while the namespace lock is held."""
     record, _reason = _read_owner(project_name)
     if record is None:
         return
@@ -255,6 +318,20 @@ def retire_namespace_database(
     if not same_checkout:
         return
     database = record.get("database")
+    if bound:
+        recorded_daemon = record.get("daemon")
+        current_daemon = (
+            recorded_daemon
+            if isinstance(recorded_daemon, str) and recorded_daemon
+            else None
+        )
+        current_database = database if isinstance(database, Mapping) else None
+        if (
+            current_database
+            != (dict(expected_database) if expected_database is not None else None)
+            or current_daemon != expected_daemon
+        ):
+            return
     recorded_volume = (
         database.get("storage_volume") if isinstance(database, Mapping) else None
     )

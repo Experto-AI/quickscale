@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
 import subprocess
 from typing import Any
 
@@ -34,6 +33,7 @@ from quickscale_cli.commands._steps_recovery import (
     _StartupRefusal as _StartupRefusal,
     _hold_startup_namespace as _hold_startup_namespace,
     _resolve_startup_identity as _resolve_startup_identity,
+    publish_verified_owner as publish_verified_owner,
 )
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 from quickscale_cli.utils._compose_identity import (
@@ -76,21 +76,6 @@ def _verify_saved_startup_target(
     )
 
 
-def _claim_startup_namespace(
-    project_name: str,
-    project_dir: Path,
-    *,
-    database: Mapping[str, Any] | None = None,
-) -> None:
-    """Claim the Compose namespace for this checkout under its held lock."""
-    try:
-        _compose_start_lock.claim_namespace_owner(
-            project_name, project_dir, database=database
-        )
-    except OSError as error:
-        raise _StartupRefusal(str(error)) from error
-
-
 def _is_established_target(ctx: ApplyContext) -> bool:
     """Return whether this invocation reuses an already-applied project.
 
@@ -99,10 +84,12 @@ def _is_established_target(ctx: ApplyContext) -> bool:
     retry keeps its first-start vacancy guard.  An explicit discard starts a
     fresh plan by setting the same flag.
     """
-    return (
-        getattr(ctx, "had_existing_state", False) is True
-        and getattr(ctx, "has_pending_post_embed_recovery", False) is not True
-    )
+    established = getattr(ctx, "had_existing_state", False) is True
+    if established and (getattr(ctx, "has_pending_post_embed_recovery", False) is True):
+        # A pending recovery on an established apply still reuses its target;
+        # only a first provision keeps the first-start vacancy guard.
+        established = getattr(ctx, "first_provision", None) is False
+    return established
 
 
 def _established_startup_preflight(
@@ -120,16 +107,37 @@ def _established_startup_preflight(
             f"Cannot reuse the established Docker namespace: {owner_conflict}"
         )
     recorded_database = _compose_start_lock.namespace_owner_database(project_name)
+    daemon_conflict = _docker_ownership.owner_daemon_conflict(
+        _compose_start_lock.namespace_owner_daemon(project_name)
+    )
+    if daemon_conflict is not None:
+        raise _StartupRefusal(
+            "Cannot prove this apply can reuse the established Docker "
+            f"target: {daemon_conflict}. Docker resources were left untouched; "
+            "inspect the existing Compose project or choose a separate "
+            "namespace"
+        )
     reset, reset_conflict = _docker_ownership.reset_admission(
         preflight.identity, recorded_database
     )
-    if reset_conflict is not None:
+    replacement, replacement_conflict = _docker_ownership.replacement_admission(
+        preflight.identity, recorded_database
+    )
+    if replacement_conflict is not None:
+        raise _StartupRefusal(
+            "Cannot prove this apply can reuse the established Docker "
+            f"target: {replacement_conflict}. Docker resources were left "
+            "untouched; inspect the existing Compose project or choose a "
+            "separate namespace"
+        )
+    if reset_conflict is not None and not replacement:
         raise _StartupRefusal(
             "Cannot prove this apply can reuse the established Docker "
             f"target: {reset_conflict}. Docker resources were left untouched; "
             "inspect the existing Compose project or choose a separate "
             "namespace"
         )
+    reset = reset or replacement
     observed_database: dict[str, str] | None = None
     if recorded_database is None or reset:
         witness_conflict, observed_database = _docker_ownership.namespace_witness(
@@ -153,11 +161,6 @@ def _established_startup_preflight(
             "inspect the existing Compose project or choose a separate "
             "namespace"
         )
-    _claim_startup_namespace(
-        project_name,
-        ctx.output_path,
-        database=observed_database or recorded_database,
-    )
     return preflight
 
 
@@ -198,26 +201,41 @@ def _startup_preflight(
                 "Cannot reuse this apply's recorded Docker target: "
                 f"{database_conflict}. No Docker target was changed"
             )
-        database = saved_evidence.get("database")
-        _claim_startup_namespace(
-            project_name,
-            ctx.output_path,
-            database=database if isinstance(database, Mapping) else None,
-        )
         return preflight
     preflight = _resolve_startup_identity(ctx)
     assert preflight.identity is not None  # noqa: S101 - successfully resolved
     if admitted_namespace != preflight.identity.project_name:
         _hold_startup_namespace(lock, preflight.identity.project_name)
-    if startup_attempted:
+    recorded_namespace = getattr(ctx, "docker_namespace", None)
+    if (
+        startup_attempted
+        and isinstance(recorded_namespace, str)
+        and recorded_namespace != preflight.identity.project_name
+    ):
         raise _StartupRefusal(
-            "Docker startup was already attempted without saved target evidence, "
-            "so another attachment cannot be proven safe. Reconcile the Compose "
-            "project and its volumes, then use 'quickscale apply "
-            "--discard-recovery' to start a fresh plan."
+            "The recorded Docker attempt belongs to namespace "
+            f"{recorded_namespace!r}, but this retry resolves "
+            f"{preflight.identity.project_name!r}. Restore the recorded Compose "
+            "project before retrying."
         )
     if _is_established_target(ctx):
+        # The established proof also validates a pending attempt: a proved
+        # replacement or a live target matching the recorded owner can resume.
         return _established_startup_preflight(ctx, preflight)
+    if startup_attempted:
+        raise _StartupRefusal(
+            "Docker startup was already attempted without saved target "
+            "evidence, so another attachment cannot be proven safe. Reconcile "
+            "the Compose project and its volumes, then use 'quickscale apply "
+            "--discard-recovery' to start a fresh plan."
+        )
+    owner_conflict = _compose_start_lock.namespace_owner_conflict(
+        preflight.identity.project_name, ctx.output_path
+    )
+    if owner_conflict is not None:
+        raise _StartupRefusal(
+            f"Cannot use this apply's Docker namespace: {owner_conflict}"
+        )
     conflict = _docker_evidence.first_start_volume_conflict(preflight.identity)
     if conflict is not None:
         raise _StartupRefusal(
@@ -225,7 +243,6 @@ def _startup_preflight(
             "The volumes were left untouched; inspect the existing Compose "
             "project or choose a separate namespace"
         )
-    _claim_startup_namespace(preflight.identity.project_name, ctx.output_path)
     return preflight
 
 
@@ -311,13 +328,17 @@ def _start_under_namespace(
     assert preflight.identity is not None  # noqa: S101 - resolved above
     established = _is_established_target(ctx)
     reset = False
-    if established:
-        reset, _reset_conflict = _docker_ownership.reset_admission(
-            preflight.identity,
-            _compose_start_lock.namespace_owner_database(
-                preflight.identity.project_name
-            ),
+    if established and saved_evidence is None:
+        recorded = _compose_start_lock.namespace_owner_database(
+            preflight.identity.project_name
         )
+        reset, _reset_conflict = _docker_ownership.reset_admission(
+            preflight.identity, recorded
+        )
+        if not reset and recorded is not None:
+            reset, _replacement_conflict = _docker_ownership.replacement_admission(
+                preflight.identity, recorded
+            )
     return _start_and_record(
         ctx,
         preflight=preflight,
@@ -421,19 +442,15 @@ def _start_and_record(
         preflight.environment,
         evidence,
     )
+    # Publish the verified owner before the checkpoint that lets a retry run
+    # the migration stage, so a migration-only resume cannot outrun it.
+    publish_verified_owner(ctx.output_path, evidence)
     checkpoint_step(
         _apply.APPLY_STEPS[11],
         docker_evidence=evidence,
         first_provision=False,
         docker_startup_attempted=False,
     )
-    if mark_startup_attempted is not None:
-        database = evidence.get("database")
-        _claim_startup_namespace(
-            preflight.identity.project_name,
-            ctx.output_path,
-            database=database if isinstance(database, Mapping) else None,
-        )
     return True, recorded
 
 
@@ -477,6 +494,16 @@ def _run_migrations(
                 f"The live Docker target is unproved: {check.reason}. "
                 f"{DOCKER_RECOVERY_GUIDANCE}"
             ),
+        )
+        raise RuntimeError("Migration refusal returned unexpectedly")
+    try:
+        publish_verified_owner(ctx.output_path, evidence)
+    except _StartupRefusal as refusal:
+        _finalize._abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step=_FAILED_STEP["database migrations"],
+            reason=f"{refusal}. {DOCKER_RECOVERY_GUIDANCE}",
         )
         raise RuntimeError("Migration refusal returned unexpectedly")
     with _protect_docker_effect(evidence["compose"]["project"]):

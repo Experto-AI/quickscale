@@ -1,9 +1,11 @@
 """Development lifecycle commands for QuickScale projects."""
 
+from collections.abc import Mapping
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, NoReturn
 
 import click
 
@@ -37,7 +39,6 @@ from quickscale_cli.utils.docker_utils import (
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
 import quickscale_cli.utils._docker_evidence as _docker_evidence
 import quickscale_cli.utils._docker_ownership as _docker_ownership
-import quickscale_cli.utils._compose_start_lock as _compose_start_lock
 from quickscale_cli.utils.development_state import (
     _dependencies_changed_since_last_build,
     _get_build_state_file,  # noqa: F401 - preserve the historical private seam
@@ -63,8 +64,10 @@ from quickscale_cli.commands._development_identity import (
 )
 from quickscale_cli.commands._development_up import (
     _SUPERUSER_SENTINEL as _SUPERUSER_SENTINEL,
+    _execute_compose_up as _execute_compose_up,
     _handle_superuser_after_up as _handle_superuser_after_up,
     _report_changed_dependencies as _report_changed_dependencies,
+    _run_docker_compose_up as _run_docker_compose_up,
     _run_docker_exec_command as _run_docker_exec_command,
     _run_migrations_after_up as _run_migrations_after_up,
     _superuser_exists_in_backend as _superuser_exists_in_backend,
@@ -87,106 +90,6 @@ def _validate_project_and_docker() -> bool:
     return _development_identity.validate_project_and_docker(
         is_project=is_in_quickscale_project,
         docker_running=is_docker_running,
-    )
-
-
-def _run_docker_compose_up(
-    compose_cmd: list,
-    build: bool,
-    no_cache: bool,
-    *,
-    environment: dict[str, str] | None = None,
-    config_json: str | None = None,
-    project_name: str | None = None,
-) -> None:
-    """Execute docker compose up with appropriate flags.
-
-    When *config_json* is supplied, Compose reads that exact checked model from
-    stdin instead of re-reading the project's mutable inputs.  *project_name*
-    binds the launch namespace with the CLI flag, which outranks a dotenv
-    ``COMPOSE_PROJECT_NAME`` without changing interpolation.
-    """
-    selected_project = project_name or _validated_verifier_compose_project()
-    compose_prefix = compose_cmd + (
-        ["--project-name", selected_project] if selected_project else []
-    )
-    if config_json:
-        compose_prefix = [*compose_prefix, "-f", "-"]
-    if build or no_cache:
-        cmd = compose_prefix + ["--progress", "plain", "up", "-d"]
-    else:
-        cmd = compose_prefix + ["up", "-d"]
-
-    if build or no_cache:
-        cmd.append("--build")
-
-    click.echo("🚀 Starting Docker services...")
-
-    show_output = build or no_cache
-    if show_output:
-        click.echo("📦 Building Docker images...")
-        click.echo("")
-    if no_cache:
-        _execute_compose_up(
-            [*compose_prefix, "--progress", "plain", "build", "--no-cache"],
-            show_output=True,
-            environment=environment,
-            stdin_text=config_json,
-        )
-    _execute_compose_up(
-        cmd,
-        show_output=show_output,
-        environment=environment,
-        stdin_text=config_json,
-    )
-
-    click.secho("✅ Services started successfully!", fg="green", bold=True)
-    click.echo("💡 Tip: Use 'quickscale logs' to view service logs")
-
-
-def _execute_compose_up(
-    cmd: list[str],
-    *,
-    show_output: bool,
-    environment: dict[str, str] | None,
-    stdin_text: str | None = None,
-) -> None:
-    """Run one prepared Compose command with the requested output policy.
-
-    A frozen stdin model omits services behind inactive profiles, so Compose
-    cannot distinguish them from removed services. This child never asks
-    Compose to remove orphans, and it suppresses both default and explicitly
-    selected dotenv reads so an explicit unset entry cannot be filled after
-    the model was checked. Launch-only settings Compose does not serialize in
-    its ``config`` output, such as ``DOCKER_DEFAULT_PLATFORM``, must come from
-    the process environment; a value set only in a dotenv file is outside the
-    frozen startup's checked contract.
-
-    A service that declares a bare entry for one of those replay-control names
-    (for example ``COMPOSE_DISABLE_ENV_FILE``) receives the control value; the
-    names are QuickScale launch controls, not project settings.
-    """
-    child_environment = dict(environment or os.environ)
-    if stdin_text is not None:
-        child_environment["COMPOSE_DISABLE_ENV_FILE"] = "1"
-        child_environment.pop("COMPOSE_REMOVE_ORPHANS", None)
-        child_environment.pop("COMPOSE_ENV_FILES", None)
-    if show_output:
-        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            cmd,
-            check=True,
-            text=True,
-            env=child_environment,
-            input=stdin_text,
-        )
-        return
-    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        cmd,
-        check=True,
-        capture_output=True,
-        text=True,
-        env=child_environment,
-        input=stdin_text,
     )
 
 
@@ -223,6 +126,9 @@ def _run_up_services(
     no_cache: bool,
     compose_environment: dict[str, str],
     identity: ComposeIdentity | None = None,
+    *,
+    reset: bool = False,
+    pending_claim: tuple[bool, Mapping[str, object] | None] | None = None,
 ) -> None:
     """Start services and run the post-start Django commands.
 
@@ -244,6 +150,10 @@ def _run_up_services(
                     err=True,
                 )
                 sys.exit(1)
+        if pending_claim is not None and identity is not None:
+            _development_identity.claim_up_namespace(
+                Path.cwd(), identity, pending_claim[1]
+            )
         if identity is None:
             _run_docker_compose_up(
                 compose_cmd,
@@ -265,8 +175,8 @@ def _run_up_services(
             _update_last_build_timestamp()
 
         if not skip_schema_work:
-            _development_identity.verify_started_up_target(identity)
-            _development_identity.record_started_up_target(identity)
+            _development_identity.verify_started_up_target(identity, reset=reset)
+            _development_identity.record_started_up_target(identity, reset=reset)
             _run_migrations_after_up(identity)
             _handle_superuser_after_up(config, identity)
 
@@ -327,7 +237,7 @@ def up(build: bool, no_cache: bool) -> None:
             environment=compose_environment,
         )
         with _development_identity.standalone_up_admission(identity, handed_evidence):
-            identity = _development_identity.verify_up_target(
+            identity, reset, pending_claim = _development_identity.verify_up_target(
                 Path.cwd(),
                 compose_environment,
                 identity=identity,
@@ -358,12 +268,136 @@ def up(build: bool, no_cache: bool) -> None:
                     _show_port_conflict_error(port)
                     sys.exit(1)
 
+            run_services: dict[str, Any] = {"reset": True} if reset else {}
+            if pending_claim is not None:
+                run_services["pending_claim"] = pending_claim
             _run_up_services(
-                config, should_build, no_cache, startup_environment, identity
+                config,
+                should_build,
+                no_cache,
+                startup_environment,
+                identity,
+                **run_services,
             )
     except ComposeIdentityUnavailableError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
         sys.exit(1)
+
+
+def _refuse_name_only_teardown() -> NoReturn:
+    """Refuse to run Compose down without the effective model it inspected."""
+    click.secho(
+        "❌ Error: Could not resolve this project's effective Compose "
+        "model; refusing to run a name-only teardown.",
+        fg="red",
+        err=True,
+    )
+    click.echo(
+        "💡 Run 'docker compose config' in the project directory, fix "
+        "the reported error, and retry 'quickscale down'.",
+        err=True,
+    )
+    sys.exit(1)
+
+
+def _run_teardown(
+    identity: ComposeIdentity | None,
+    *,
+    volumes: bool,
+    environment: dict[str, str],
+    fingerprint: str | None,
+    compose_cmd: list[str],
+) -> None:
+    """Stop the resolved stack, removing only census-proved volumes."""
+    cmd = list(compose_cmd)
+    if identity is not None and identity.project_name:
+        cmd.extend(["--project-name", identity.project_name])
+    cmd.extend(["-f", "-", "down"])
+    down_environment = teardown_compose_environment(environment)
+    if not volumes:
+        if identity is None or not identity.config_json:
+            _refuse_name_only_teardown()
+        click.echo("🛑 Stopping Docker services...")
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            text=True,
+            env=down_environment,
+            input=identity.config_json,
+        )  # noqa: S603 - fixed argv list, shell disabled
+        return
+    assert identity is not None  # noqa: S101 - the caller refused absence
+    with _development_identity.volume_teardown_admission(identity.project_name):
+        inspected = find_stale_project_volumes(Path.cwd(), identity=identity)
+        if inspected is None:
+            click.secho(
+                "❌ Error: Could not inspect this project's Docker volumes; "
+                "refusing to remove volumes.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Make sure Docker is running, then re-run "
+                "'quickscale down --volumes'.",
+                err=True,
+            )
+            sys.exit(1)
+        if not identity.config_json:
+            _refuse_name_only_teardown()
+        recorded_target = _development_identity.owner_retirement_snapshot(
+            identity.project_name
+        )
+        current = resolve_compose_identity(
+            Path.cwd(),
+            environment=environment,
+        )
+        if (
+            current is None
+            or fingerprint is None
+            or current.config_digest != fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed before volume teardown.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Re-run 'quickscale down --volumes' so the inspected "
+                "model is the one removed.",
+                err=True,
+            )
+            sys.exit(1)
+        with _development_identity.volume_teardown_mutation(identity.project_name):
+            click.echo("🛑 Stopping Docker services...")
+            subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                cmd,
+                check=True,
+                text=True,
+                env=down_environment,
+                input=identity.config_json,
+            )  # noqa: S603 - fixed argv list, shell disabled
+            removed, failed = remove_volumes(identity.project_name, inspected)
+            for volume in removed:
+                click.secho(f"🗑️  Removed volume: {volume}", fg="green")
+            if not failed:
+                _development_identity.retire_removed_owner_target(
+                    identity.project_name,
+                    Path.cwd(),
+                    removed,
+                    recorded_target,
+                )
+        if failed:
+            click.secho(
+                "❌ Error: Could not remove: " + ", ".join(failed),
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 A volume still in use, or one no longer labelled for this "
+                "Compose project, cannot be removed.",
+                err=True,
+            )
+            sys.exit(1)
 
 
 @click.command(cls=QuickScaleCommand)
@@ -388,115 +422,22 @@ def down(volumes: bool) -> None:
             require_teardown=True,
         )
         fingerprint = identity.config_digest if identity is not None else None
-        volume_pairs: list[tuple[str, str]] = []
-        volume_project: str | None = None
-        if volumes:
-            if identity is None:
-                click.secho(
-                    "❌ Error: Could not resolve this project's effective Compose "
-                    "configuration; refusing to remove volumes.",
-                    fg="red",
-                    err=True,
-                )
-                sys.exit(1)
-            inspected = find_stale_project_volumes(Path.cwd(), identity=identity)
-            if inspected is None:
-                click.secho(
-                    "❌ Error: Could not inspect this project's Docker volumes; "
-                    "refusing to remove volumes.",
-                    fg="red",
-                    err=True,
-                )
-                click.echo(
-                    "💡 Make sure Docker is running, then re-run "
-                    "'quickscale down --volumes'.",
-                    err=True,
-                )
-                sys.exit(1)
-            volume_pairs = inspected
-            volume_project = identity.project_name
-
-        # Teardown requires the effective model this invocation resolved.
-        # Without it Compose would read whatever inputs are present now, which
-        # is a name-only teardown of the project namespace: a changed or
-        # unreadable model must not stop containers this invocation did not
-        # inspect.
-        if identity is None or not identity.config_json:
+        if volumes and identity is None:
             click.secho(
                 "❌ Error: Could not resolve this project's effective Compose "
-                "model; refusing to run a name-only teardown.",
+                "configuration; refusing to remove volumes.",
                 fg="red",
                 err=True,
             )
-            click.echo(
-                "💡 Run 'docker compose config' in the project directory, fix "
-                "the reported error, and retry 'quickscale down'.",
-                err=True,
-            )
             sys.exit(1)
-
         port = backend_host_port(identity)
-        cmd = list(compose_cmd)
-        if identity.project_name:
-            cmd.extend(["--project-name", identity.project_name])
-        cmd.extend(["-f", "-", "down"])
-        # A frozen model omits services behind inactive profiles.  Compose
-        # cannot distinguish those from removed services, so teardown stops
-        # only the model's declared services; `down` still removes the model's
-        # networks.  Strip the selectors a caller could otherwise use to ask
-        # Compose for a different model or a broader removal.
-        down_environment = teardown_compose_environment(environment)
-
-        if volumes:
-            current = resolve_compose_identity(
-                Path.cwd(),
-                environment=environment,
-            )
-            if (
-                current is None
-                or fingerprint is None
-                or current.config_digest != fingerprint
-            ):
-                click.secho(
-                    "❌ Error: Compose inputs changed before volume teardown.",
-                    fg="red",
-                    err=True,
-                )
-                click.echo(
-                    "💡 Re-run 'quickscale down --volumes' so the inspected "
-                    "model is the one removed.",
-                    err=True,
-                )
-                sys.exit(1)
-
-        click.echo("🛑 Stopping Docker services...")
-        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            cmd,
-            check=True,
-            text=True,
-            env=down_environment,
-            input=identity.config_json,
-        )  # noqa: S603 - fixed argv list, shell disabled
-
-        if volume_project is not None:
-            removed, failed = remove_volumes(volume_project, volume_pairs)
-            for volume in removed:
-                click.secho(f"🗑️  Removed volume: {volume}", fg="green")
-            if failed:
-                click.secho(
-                    "❌ Error: Could not remove: " + ", ".join(failed),
-                    fg="red",
-                    err=True,
-                )
-                click.echo(
-                    "💡 A volume still in use, or one no longer labelled for "
-                    "this Compose project, cannot be removed.",
-                    err=True,
-                )
-                sys.exit(1)
-            _compose_start_lock.retire_namespace_database(
-                volume_project, Path.cwd(), removed_volumes=removed
-            )
+        _run_teardown(
+            identity,
+            volumes=volumes,
+            environment=environment,
+            fingerprint=fingerprint,
+            compose_cmd=compose_cmd,
+        )
 
         # Wait for the same port the resolved stack published.  The identity
         # is carried from before teardown so a concurrent `.env` edit cannot

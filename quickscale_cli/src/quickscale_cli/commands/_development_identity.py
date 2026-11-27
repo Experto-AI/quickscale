@@ -29,6 +29,7 @@ from quickscale_cli.utils._compose_identity import (
 )
 from quickscale_cli.utils._docker_evidence import (
     EvidenceCheck,
+    daemon_identity,
     first_start_requested,
     startup_migrations_skipped,
 )
@@ -379,7 +380,12 @@ def _verify_owner_record(
     project_path: Path,
     identity: ComposeIdentity,
 ) -> tuple[bool, Mapping[str, object] | None]:
-    """Verify the namespace owner and recorded target; return the reset state."""
+    """Verify the owner and recorded target; return the reset decision unapplied.
+
+    A vacant reset is only *decided* here: the caller must finish the namespace
+    witness and established-target proofs before retiring the old record, so a
+    refusal in either proof leaves the recorded bytes untouched.
+    """
     owner_conflict = _compose_start_lock.namespace_owner_conflict(
         identity.project_name, project_path
     )
@@ -394,23 +400,26 @@ def _verify_owner_record(
     )
     if recorded_database is None:
         return False, None
+    daemon_conflict = _docker_ownership.owner_daemon_conflict(
+        _compose_start_lock.namespace_owner_daemon(identity.project_name)
+    )
+    if daemon_conflict is not None:
+        _refuse_up(daemon_conflict)
     reset, reset_conflict = _docker_ownership.reset_admission(
         identity, recorded_database
     )
-    if reset_conflict is not None:
+    replacement, replacement_conflict = _docker_ownership.replacement_admission(
+        identity, recorded_database
+    )
+    if replacement_conflict is not None:
+        _refuse_up(replacement_conflict)
+    if reset_conflict is not None and not replacement:
         _refuse_up(reset_conflict)
-    if reset:
-        try:
-            _compose_start_lock.claim_namespace_owner(
-                identity.project_name, project_path, clear_database=True
-            )
-        except OSError as error:
-            click.secho(f"❌ Error: {error}", fg="red", err=True)
-            sys.exit(1)
-        return True, None
+    if reset or replacement:
+        return True, recorded_database
     declared = _docker_ownership.declared_database_directory(identity)
     recorded_directory = recorded_database.get("data_directory")
-    if declared is None or declared != recorded_directory:
+    if not _docker_ownership.equivalent_data_directory(declared, recorded_directory):
         _refuse_up(
             "The declared PostgreSQL data directory no longer matches this "
             "namespace's recorded target. Restore the original PGDATA or back "
@@ -445,20 +454,26 @@ def _verify_established_up(
         _refuse_up(conflict_reason)
 
 
-def _claim_up_namespace(
+def claim_up_namespace(
     project_path: Path,
     identity: ComposeIdentity,
-    observed_database: Mapping[str, object] | None,
-    recorded_database: Mapping[str, object] | None,
+    database: Mapping[str, object] | None,
 ) -> None:
-    """Claim an unclaimed namespace after its admission proof."""
+    """Claim an unclaimed namespace after its pre-dispatch proofs passed."""
     if _compose_start_lock.namespace_owner_recorded(identity.project_name):
         return
+    daemon = daemon_identity()
+    if database is not None and daemon is None:
+        _refuse_up(
+            "The Docker daemon cannot be queried, so this namespace's database "
+            "target cannot be recorded"
+        )
     try:
         _compose_start_lock.claim_namespace_owner(
             identity.project_name,
             project_path,
-            database=observed_database or recorded_database,
+            database=database,
+            daemon=daemon,
         )
     except OSError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
@@ -477,8 +492,17 @@ def verify_up_target(
     conflict: Callable[[ComposeIdentity], str | None],
     established_conflict: Callable[..., str | None] | None = None,
     guidance: str,
-) -> ComposeIdentity | None:
-    """Verify handed evidence, first-start vacancy, or established ownership."""
+) -> tuple[
+    ComposeIdentity | None, bool, tuple[bool, Mapping[str, object] | None] | None
+]:
+    """Verify handed evidence, first-start vacancy, or established ownership.
+
+    Returns the verified identity, whether a vacant reset was admitted, and a
+    pending checkout claim for the caller to publish only after its last
+    pre-dispatch refusals pass.  A reset is not applied here: the caller starts
+    Compose, then records the started target before migrations, so every
+    refusal before dispatch keeps the owner record byte-identical.
+    """
     if evidence is not None:
         check = verifier(
             evidence,
@@ -499,22 +523,53 @@ def verify_up_target(
                 f"{conflict_reason}"
             )
     if identity is None:
-        return identity
+        return identity, False, None
+    reset, pending_claim = _admit_up_target(
+        project_path,
+        identity,
+        evidence=evidence,
+        first_start=first_start_requested(),
+        established_conflict=established_conflict,
+    )
+    return identity, reset, pending_claim
+
+
+def _admit_up_target(
+    project_path: Path,
+    identity: ComposeIdentity,
+    *,
+    evidence: Mapping | None,
+    first_start: bool,
+    established_conflict: Callable[..., str | None] | None,
+) -> tuple[bool, tuple[bool, Mapping[str, object] | None] | None]:
+    """Apply the owner, witness and established-target proofs for one up."""
     state_present = (project_path / ".quickscale" / "state.yml").is_file()
-    _reset, recorded_database = _verify_owner_record(project_path, identity)
+    reset, recorded_database = _verify_owner_record(project_path, identity)
+    # Handed evidence owns an apply retry: only a standalone admission may
+    # retire a recorded target under the vacant-reset rule.
+    reset = reset and evidence is None
     observed_database: Mapping[str, object] | None = None
-    if recorded_database is None and evidence is None and not first_start_requested():
+    if evidence is None and not first_start and (recorded_database is None or reset):
         observed_database = _verify_up_witness(project_path, identity)
     proves_target = state_present or _docker_ownership.has_declared_database(identity)
     if (
         evidence is None
-        and not first_start_requested()
+        and not first_start
         and established_conflict is not None
         and proves_target
     ):
-        _verify_established_up(identity, recorded_database, established_conflict)
-    _claim_up_namespace(project_path, identity, observed_database, recorded_database)
-    return identity
+        _verify_established_up(
+            identity,
+            None if reset else recorded_database,
+            established_conflict,
+        )
+    pending_claim: tuple[bool, Mapping[str, object] | None] | None = None
+    if not _compose_start_lock.namespace_owner_recorded(identity.project_name):
+        pending_claim = (
+            True,
+            None if reset else (observed_database or recorded_database),
+        )
+    return reset, pending_claim
 
 
 def _require_declared_database(identity: ComposeIdentity) -> bool:
@@ -558,9 +613,47 @@ def standalone_up_admission(
         sys.exit(1)
 
 
-def verify_started_up_target(identity: ComposeIdentity | None) -> None:
+@contextmanager
+def volume_teardown_admission(project_name: str) -> Iterator[None]:
+    """Serialize a volume teardown with startup admission for the namespace."""
+    try:
+        with _compose_start_lock.first_start_lock(project_name):
+            yield
+    except _compose_start_lock.NamespaceBusy as error:
+        click.secho(
+            f"❌ Error: {error}. No Docker resources were changed; wait for the "
+            "other operation to settle before retrying.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+
+
+@contextmanager
+def volume_teardown_mutation(project_name: str) -> Iterator[None]:
+    """Leave settlement evidence if a teardown Docker mutation is uncertain."""
+    try:
+        with _compose_start_lock.record_docker_effect(project_name):
+            yield
+    except OSError as error:
+        click.secho(
+            f"❌ Error: {error}. Docker resources were left untouched; confirm "
+            "earlier operations have settled before retrying.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+
+
+def verify_started_up_target(
+    identity: ComposeIdentity | None, *, reset: bool = False
+) -> None:
     """Refuse a standalone migration when the started cluster changed."""
     if identity is None or not _require_declared_database(identity):
+        return
+    if reset:
+        # The admitted reset replaces the recorded target after this start;
+        # comparing the new cluster with the old target would refuse it.
         return
     recorded = _compose_start_lock.namespace_owner_database(identity.project_name)
     if recorded is None:
@@ -576,14 +669,16 @@ def verify_started_up_target(identity: ComposeIdentity | None) -> None:
         sys.exit(1)
 
 
-def record_started_up_target(identity: ComposeIdentity | None) -> None:
+def record_started_up_target(
+    identity: ComposeIdentity | None, *, reset: bool = False
+) -> None:
     """Persist the started cluster as the namespace's database target."""
     if identity is None or not _require_declared_database(identity):
         return
     recorded = _compose_start_lock.namespace_owner_database(identity.project_name)
     database = _docker_ownership.started_database_record(identity)
     if database is None:
-        if recorded is None:
+        if recorded is None or reset:
             click.secho(
                 "❌ Error: The started database target cannot be recorded. "
                 "Migrations did not run; restore a readable PostgreSQL probe "
@@ -593,13 +688,67 @@ def record_started_up_target(identity: ComposeIdentity | None) -> None:
             )
             sys.exit(1)
         return
+    daemon = daemon_identity()
+    if daemon is None and reset:
+        # The admitted reset already proved this same daemon; a transient
+        # query failure must not wedge the recovery retry.
+        daemon = _compose_start_lock.namespace_owner_daemon(identity.project_name)
+    if daemon is None:
+        click.secho(
+            "❌ Error: The started target's Docker daemon cannot be queried. "
+            "Migrations did not run; restore Docker and retry.",
+            fg="red",
+            err=True,
+        )
+        sys.exit(1)
+    database = dict(database)
+    volume_name = database.get("storage_volume")
+    created_at = (
+        _docker_ownership.storage_volume_created_at(volume_name)
+        if isinstance(volume_name, str)
+        else None
+    )
+    if created_at is not None:
+        database["volume_created_at"] = created_at
     try:
         _compose_start_lock.claim_namespace_owner(
-            identity.project_name, Path.cwd(), database=database
+            identity.project_name,
+            Path.cwd(),
+            database=database,
+            daemon=daemon,
         )
     except OSError as error:
         click.secho(f"❌ Error: {error}", fg="red", err=True)
         sys.exit(1)
+
+
+def owner_retirement_snapshot(project_name: str) -> tuple[dict | None, str | None]:
+    """Capture the recorded target and the daemon serving this removal."""
+    return (
+        _compose_start_lock.namespace_owner_database(project_name),
+        daemon_identity(),
+    )
+
+
+def retire_removed_owner_target(
+    project_name: str,
+    project_dir: Path,
+    removed: list[str],
+    recorded: tuple[dict | None, str | None] | None,
+) -> None:
+    """Retire only the target observed before a volume removal on this daemon."""
+    if recorded is None:
+        return
+    database, daemon = recorded
+    _compose_start_lock.retire_namespace_database(
+        project_name,
+        project_dir,
+        removed_volumes=removed,
+        expected_database=database,
+        expected_daemon=daemon,
+        bound=True,
+        lock_held=True,
+    )
 
 
 def resolve_manage_identity(

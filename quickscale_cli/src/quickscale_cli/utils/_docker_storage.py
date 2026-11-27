@@ -51,6 +51,23 @@ def stock_data_directory(image: object) -> str | None:
     return None
 
 
+def equivalent_data_directory(left: object, right: object) -> bool:
+    """Return whether two data-directory names resolve to the same path.
+
+    PostgreSQL reports the configured ``PGDATA`` and Compose declarations may
+    carry a trailing slash or a repeated separator.  Admission compares the
+    normalized paths so an equivalent spelling is not mistaken for a changed
+    target; an empty or non-string value stays unproved.
+    """
+    return (
+        isinstance(left, str)
+        and isinstance(right, str)
+        and bool(left)
+        and bool(right)
+        and normpath(left) == normpath(right)
+    )
+
+
 def _command_tokens(value: object) -> list[str] | None:
     """Return one service command or entrypoint as tokens, or ``None``."""
     if isinstance(value, list):

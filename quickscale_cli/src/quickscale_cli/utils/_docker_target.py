@@ -22,7 +22,10 @@ from quickscale_cli.utils._docker_evidence import (
     _postgres_service,
     _service_environment,
 )
-from quickscale_cli.utils._docker_storage import stock_data_directory
+from quickscale_cli.utils._docker_storage import (
+    equivalent_data_directory,
+    stock_data_directory,
+)
 
 
 #: Database fields that identify the target, excluding per-restart containers.
@@ -90,13 +93,20 @@ def declared_database_directory(identity: ComposeIdentity) -> str | None:
     return _declared_model_data_directory(identity, target[0])
 
 
+def _database_field_changed(field: str, recorded: object, live: object) -> bool:
+    """Return whether one recorded database field differs from the live value."""
+    if field == "data_directory" and equivalent_data_directory(recorded, live):
+        return False
+    return live != recorded
+
+
 def _compare_database_target(
     recorded: Mapping[str, object],
     live: Mapping[str, object],
 ) -> str | None:
     """Return a reason when the live database target differs from *recorded*."""
     for field in DATABASE_TARGET_FIELDS:
-        if live.get(field) != recorded.get(field):
+        if _database_field_changed(field, recorded.get(field), live.get(field)):
             return "the database target changed since this apply started"
     return None
 
@@ -107,9 +117,9 @@ def _compare_observed_target(
 ) -> str | None:
     """Compare only the fields both observations prove."""
     for field in DATABASE_TARGET_FIELDS:
-        if field not in recorded:
+        if field not in recorded or field not in observed:
             continue
-        if field in observed and observed[field] != recorded[field]:
+        if _database_field_changed(field, recorded[field], observed[field]):
             return "the database target changed since this apply started"
     return None
 
@@ -187,7 +197,7 @@ def _container_pgdata(
     declared = _declared_model_data_directory(identity, service)
     if declared is None:
         return None, "the image's data directory cannot be proved"
-    if stored and stored != declared:
+    if stored and not equivalent_data_directory(stored, declared):
         return (
             None,
             "the PostgreSQL container was created with a different PGDATA "
@@ -267,7 +277,7 @@ def _probe_mount_conflict(
 
 def _declared_data_conflict(declared: str, live: str) -> str | None:
     """Refuse a live or stored data directory different from the declaration."""
-    if normpath(declared) == normpath(live):
+    if equivalent_data_directory(declared, live):
         return None
     return (
         f"the PostgreSQL data directory {live!r} differs from the declared "

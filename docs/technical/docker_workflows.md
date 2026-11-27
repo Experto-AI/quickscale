@@ -397,8 +397,13 @@ reported input error, then retry `quickscale down`.
 ### "The live Docker migration target cannot be proven"
 
 An untouched first-provision checkpoint can retry with the same intent if the
-namespace and named volumes are still vacant. If Docker startup was attempted
-but its target was not recorded, a plain retry refuses. After startup, apply
+namespace and named volumes are still vacant. A first provision whose startup
+was attempted without recorded target evidence refuses a plain retry. For an
+established apply, after the pending-operation procedure confirms no Docker
+operation is in flight, a same-namespace retry re-proves the recorded target or
+an admissible reset replacement (owner record, daemon, volume creation stamp,
+volume labels, storage and database identity) before it records evidence or
+migrates; an unproved target still refuses. After startup, apply
 checks the recorded Compose model, daemon, volumes and PostgreSQL connection
 before migration. The pre-start storage check proves the named PostgreSQL
 volume and the declared `PGDATA` or supported image default; a directory outside

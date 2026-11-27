@@ -588,7 +588,7 @@ except (steps._StartupRefusal, click.Abort) as error:
     else:
         denied_owner = run_from(second)
         assert denied_owner.returncode == 3, denied_owner.stderr
-        assert "claimed by another checkout" in denied_owner.stdout
+        assert "claimed by the checkout" in (denied_owner.stdout + denied_owner.stderr)
         assert not (tmp_path / "second.startup").exists()
         assert not (tmp_path / "second.mutations").exists()
         owner_admitted = run_from(first)

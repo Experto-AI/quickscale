@@ -41,6 +41,8 @@ class ApplyContext:
     delta: ConfigDelta
     has_pending_post_embed_recovery: bool = False
     had_existing_state: bool = False
+    first_provision: bool | None = None
+    docker_namespace: str | None = None
     confirm_contract_adoption: bool = False
     acknowledge_contract_vintage: bool = False
     discard_recovery: bool = False

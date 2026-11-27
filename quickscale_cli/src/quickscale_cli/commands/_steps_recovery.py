@@ -10,8 +10,10 @@ before deploy or finalization.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import ExitStack
-from typing import NoReturn
+from pathlib import Path
+from typing import Any, NoReturn
 
 import click
 
@@ -29,6 +31,74 @@ import quickscale_cli.commands._runtime as _runtime
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.utils._compose_start_lock as _compose_start_lock
 import quickscale_cli.utils._docker_evidence as _docker_evidence
+
+
+def _record_volume_created_at(
+    database: dict[str, Any], evidence: Mapping[str, Any]
+) -> None:
+    """Carry the declared volume's creation stamp into the owner target."""
+    storage_volume = database.get("storage_volume")
+    volumes = evidence.get("volumes")
+    if not isinstance(storage_volume, str) or not isinstance(volumes, list):
+        return
+    for volume in volumes:
+        if not isinstance(volume, Mapping) or volume.get("name") != storage_volume:
+            continue
+        created_at = volume.get("created_at")
+        if isinstance(created_at, str) and created_at:
+            database["volume_created_at"] = created_at
+        return
+
+
+def _verified_owner_publication(
+    evidence: Mapping[str, Any],
+) -> tuple[str, dict[str, Any], str] | None:
+    """Return the project, database and daemon a verified evidence names."""
+    database_model = evidence.get("database")
+    if not isinstance(database_model, Mapping):
+        return None
+    database = dict(database_model)
+    _record_volume_created_at(database, evidence)
+    compose = evidence.get("compose")
+    project_name = compose.get("project") if isinstance(compose, Mapping) else None
+    if not isinstance(project_name, str) or not project_name:
+        return None
+    daemon_model = evidence.get("daemon")
+    daemon_id = daemon_model.get("id") if isinstance(daemon_model, Mapping) else None
+    if not isinstance(daemon_id, str) or not daemon_id:
+        return None
+    return project_name, database, daemon_id
+
+
+def publish_verified_owner(project_path: Path, evidence: Mapping[str, Any]) -> None:
+    """Publish the verified daemon and database target before schema work."""
+    publication = _verified_owner_publication(evidence)
+    if publication is None:
+        # Current evidence always names its daemon; an older or synthetic
+        # record cannot bind a database target, so leave the record unchanged.
+        return
+    project_name, database, daemon = publication
+    if (
+        _compose_start_lock.namespace_owner_database(project_name) == database
+        and _compose_start_lock.namespace_owner_daemon(project_name) == daemon
+    ):
+        return
+    owner_conflict = _compose_start_lock.namespace_owner_conflict(
+        project_name, project_path
+    )
+    if owner_conflict is not None:
+        raise _StartupRefusal(
+            f"Cannot record the verified Docker target: {owner_conflict}"
+        )
+    try:
+        _compose_start_lock.claim_namespace_owner(
+            project_name,
+            project_path,
+            database=database,
+            daemon=daemon,
+        )
+    except OSError as error:
+        raise _StartupRefusal(str(error)) from error
 
 
 def _resolve_startup_identity(ctx: ApplyContext) -> _runtime.StaleVolumePreflight:
