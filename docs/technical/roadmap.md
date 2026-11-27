@@ -298,7 +298,7 @@ Next ready work: SA511b (Track 3)
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA511b | yes: no open dependency | yes: SA511b **Remaining (slice C)**, start at (1); A merged at `0f0f2cad9`, B retired to SA587 | change tier, CLI Docker E2E file green twice, recorded manual drill, roadmap and audit checks | into `v90` after review, serialized queue | — |
-| 4 | SA558 | in progress in `quickscale-wt-track4` (dirty tree) | yes | CLI task tier; roadmap checks | after review, serialized queue into `v91` | — |
+| 4 | SA558 | in progress in `quickscale-wt-track4` (87 commits ahead) | no: user triage of the open findings | task tier; roadmap and audit checks | after a clean review of `a8223b974..HEAD`, serialized queue into `v91` | — |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
 release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA558),
@@ -960,6 +960,9 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Publish a status matrix for success, Click usage errors, child failure, launch
   failure and interactive interruption before changing wrappers. Preserve the existing
   interrupt convention where the command already defines one.
+  **Progress** Checkpoint `6b6b235ee` on `wt-track4`, not merged; green: lint, typecheck, focused 1237; the CLI task gate has 3 pre-existing `TestUpCommandExtended` namespace failures on the clean base (4256 passed, 1 skipped, coverage 90.08%).
+  **Closure criteria** (1) the shared email redaction preserves prior masking on an address whose local part follows punctuation, while a long single-line child stream stays linear and the wrapper exits 1 with the useful stderr; (2) the nested apply regression proves the redacted email witness, original status, diagnostics and settlement guidance exactly once on stderr and not on stdout.
+  **Resume** Read `git log -1 6b6b235ee` first. The next delivery reviews `a8223b974..HEAD` as one delta, checkpoint included. The ticket has ended two cycles without a clean round, so the next dispatch is the user's triage of the two closure criteria (keep, defer or drop) before another cycle.
 
 - [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
