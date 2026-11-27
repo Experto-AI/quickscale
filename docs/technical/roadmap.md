@@ -95,7 +95,7 @@ references identify source findings, not evidence that their proposed checks hav
   other finding is a pending lead or a new deferred task, never a closure criterion. A ticket that
   ends two Adaptive-mini cycles without a clean round, counted across dispatches, salvages and
   resumes, stops: the next dispatch is the user's triage of each open finding (keep, defer or
-  drop), never a third review cycle. After the triage is recorded in the ticket, the ticket gets
+  drop), never another review cycle before that triage. After the triage is recorded in the ticket, the ticket gets
   one more cycle for the kept findings; if that cycle also ends unclean, it stops for triage again.
   Merge each slice when it reviews clean instead of holding it for a later cumulative review.
 - **Pending leads.** A non-blocking issue a task discovers is recorded under Deferred and monitored
