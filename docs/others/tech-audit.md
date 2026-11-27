@@ -328,7 +328,7 @@ No open findings.
 #### Finding 28 · Resumed first apply can attach stale Docker volumes
 
 - **ID** `apply-resume-skips-fresh-volume-guard`.
-- **Progress, still open.** In the unmerged SA511(b) candidate, a plain retry of an interrupted first provisioning preserves existing volumes, including from a checkpoint before startup. Startup failure or failed evidence capture preserves the attempt marker and blocks a plain retry before attachment or migration. Same-namespace ownership, volume instance identity and final-candidate Docker evidence remain open. The original bypass below describes the audit basis.
+- **Progress, still open.** In SA511(b) A1–A3, merged into `v90` on 2026-11-27, a plain retry of an interrupted first provisioning preserves existing volumes, including from a checkpoint before startup. Startup failure or failed evidence capture preserves the attempt marker and blocks a plain retry before attachment or migration. Same-namespace ownership and volume identity checks are merged with A3; live Docker evidence on the merged candidate remains open (SA511b slice C). The original bypass below describes the audit basis.
 - **Severity** S2. Critical × Rare. The project has pending initial deployment and same-name volumes already exist. Deployment reality is CLI.
 - **Category** II.
 - **Confidence** High. Source path and strongest plausible guard checked. Medium confidence reflects the unverified operational precondition in severity.

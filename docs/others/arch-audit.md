@@ -297,7 +297,7 @@ The prior ownership manifestations also survive. Backups' `services.py:290–318
 
 **ID** `apply-step-ids-persisted-positional`
 
-**Current disposition (SA511).** Slice (a) refused ambiguous checkpoint recovery. The unmerged slice (b) candidate verifies current-format live target evidence before retry and tests same-home exclusion through interrupted child effects with Docker mutations intercepted. Established-target support, isolated live verification and the remaining named descriptors are still open.
+**Current disposition (SA511).** Slice (a) refused ambiguous checkpoint recovery. Slice (b) A1–A3, merged into `v90` on 2026-11-27, verifies current-format live target evidence before retry, tests same-home exclusion through interrupted child effects with Docker mutations intercepted, and admits an established target through a namespace owner record and database identity checks. Isolated live verification on the merged candidate (SA511b slice C) and the remaining named descriptors (SA514) are still open.
 
 **Rank rationale** Medium × High = 6, Steep. Existing recovery can skip required migrations. The positional runtime grew from 15 to 16 registered steps and the documented resume path already uses it. **Horizon** Now, on the next interrupted Docker apply or migration failure. **Confidence** High from a concrete control-flow trace and census. **Context** Wrong regardless for the project's convergence contract.
 
