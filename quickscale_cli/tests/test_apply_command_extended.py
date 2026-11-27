@@ -3966,17 +3966,56 @@ class TestExecuteApplySteps:
     """Tests for _execute_apply_steps module-selection matrix."""
 
     @pytest.fixture(autouse=True)
-    def _isolate_project(self, tmp_path: Path) -> None:
+    def _isolate_project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Keep fresh step tests clear of recovery files from other runs."""
         self.project_path = tmp_path / "myapp"
+        monkeypatch.setenv("HOME", str(tmp_path))
 
     @pytest.fixture
     def compose_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> str:
         """Stub Compose resolution in tests that mock startup and migration."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
         digest = "a" * 64
+        identity = Mock(config_digest=digest, volumes={}, project_name="myapp")
+        evidence = {
+            "version": 2,
+            "captured_at": "2026-11-25T00:00:00+00:00",
+            "compose": {"project": "myapp", "digest": digest},
+            "daemon": {"id": "daemon-id"},
+            "volumes": [],
+            "database": {
+                "service": "db",
+                "container": "myapp_db",
+                "backend_container": "myapp_backend",
+                "backend_container_id": "backend-id",
+                "database": "myapp",
+                "system_identifier": "7412345678901234567",
+                "database_oid": "16384",
+                "user": "postgres",
+                "storage_volume": "myapp_postgres_data",
+                "storage_target": "/var/lib/postgresql",
+                "data_directory": "/var/lib/postgresql/18/docker",
+            },
+            "environment": {},
+        }
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-            Mock(return_value=Mock(config_digest=digest)),
+            "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+            Mock(return_value=identity),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+            lambda identity: None,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+            lambda *args, **kwargs: dict(evidence),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+            lambda *args, **kwargs: EvidenceCheck(
+                True, identity=identity, environment={}
+            ),
         )
         return digest
 
@@ -3994,6 +4033,10 @@ class TestExecuteApplySteps:
         monkeypatch.setattr(
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -4660,9 +4703,15 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
-            ctx.output_path, **mock_start_docker.call_args.kwargs
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
         )
         mock_display_next_steps.assert_called_once_with(
             ctx.output_path,
@@ -4976,6 +5025,9 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_not_called()
         mock_run_migrations.assert_not_called()
@@ -5059,9 +5111,15 @@ class TestExecuteApplySteps:
             False,
             compose_fingerprint=compose_fingerprint,
             compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
         )
         mock_run_migrations_in_docker.assert_called_once_with(
-            ctx.output_path, **mock_start_docker.call_args.kwargs
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
         )
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
@@ -6832,6 +6890,10 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
         )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
+        )
 
     @patch("quickscale_cli.commands._finalize._display_next_steps")
     @patch("quickscale_cli.commands._state._save_project_state")
@@ -8335,6 +8397,11 @@ def _expected_failure_summary_lines(failed_step: str, reason: str) -> list[str]:
 
 
 class TestApplyFailureSummaryParity:
+    @pytest.fixture(autouse=True)
+    def _isolated_lock_home(self, tmp_path, monkeypatch):
+        """Keep Compose namespace locks in the test's temporary directory."""
+        monkeypatch.setenv("HOME", str(tmp_path))
+
     """F12.1c Phase 3 + closeout: Failure-summary output parity for all 15 callers.
 
     The 12 unique registry-backed labels are tested via parametrized
@@ -8364,6 +8431,10 @@ class TestApplyFailureSummaryParity:
         monkeypatch.setattr(
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -8504,8 +8575,9 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "apply recovery state persistence",
-            "managed module wiring generation failed and QuickScale "
-            "could not save .quickscale/apply-recovery.yml for rerun recovery.",
+            "managed module wiring generation failed: unable to render managed "
+            "settings, URL, and integration files QuickScale could not save "
+            ".quickscale/apply-recovery.yml for rerun recovery.",
         )
         assert lines == expected, "Byte-identical output mismatch for sentinel literal"
         assert captured.err == ""
@@ -9482,8 +9554,12 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-                return_value=Mock(config_digest="a" * 64),
+                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64, project_name="myapp"),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9514,7 +9590,10 @@ class TestApplyFailureSummaryParity:
         expected = _expected_failure_summary_lines(
             "docker startup",
             "Docker auto-start failed. Run 'quickscale logs' to "
-            "inspect the failing service.",
+            "inspect the failing service. Confirm earlier Docker operations "
+            "in this Compose namespace have settled and follow the Docker "
+            "workflow guide's pending-operation procedure before any manual "
+            "change.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: docker startup"
@@ -9523,6 +9602,8 @@ class TestApplyFailureSummaryParity:
 
     def test_non_auth_database_migrations(self, capsys, tmp_path):
         """Non-auth (L2884-L2889) abort Path A: database migrations inside Docker."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
         ctx = Mock()
         ctx.existing_state = None
         ctx.output_path = tmp_path
@@ -9588,8 +9669,50 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_docker.resolve_compose_identity",
-                return_value=Mock(config_digest="a" * 64),
+                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+                return_value=Mock(
+                    config_digest="a" * 64, volumes={}, project_name="myapp"
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+                lambda self, *args, **kwargs: None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+                return_value={
+                    "version": 2,
+                    "captured_at": "2026-11-25T00:00:00+00:00",
+                    "compose": {"project": "myapp", "digest": "a" * 64},
+                    "daemon": {"id": "daemon-id"},
+                    "volumes": [],
+                    "database": {
+                        "service": "db",
+                        "container": "myapp_db",
+                        "backend_container": "myapp_backend",
+                        "backend_container_id": "backend-id",
+                        "database": "myapp",
+                        "system_identifier": "7412345678901234567",
+                        "database_oid": "16384",
+                        "user": "postgres",
+                        "storage_volume": "myapp_postgres_data",
+                        "storage_target": "/var/lib/postgresql",
+                        "data_directory": "/var/lib/postgresql/18/docker",
+                    },
+                    "environment": {},
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    True,
+                    identity=Mock(config_digest="a" * 64, volumes={}),
+                    environment={},
+                ),
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9623,8 +9746,11 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "database migrations",
-            "Migrations failed or Compose evidence changed. Reconcile prior effects "
-            "first. --discard-recovery starts a fresh apply; it undoes nothing.",
+            "Migrations failed or Compose evidence changed. Confirm earlier "
+            "Docker operations in this Compose namespace have settled and "
+            "follow the Docker workflow guide's pending-operation procedure "
+            "before any manual change. Reconcile prior effects first. "
+            "--discard-recovery starts a fresh apply; it undoes nothing.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: database migrations"

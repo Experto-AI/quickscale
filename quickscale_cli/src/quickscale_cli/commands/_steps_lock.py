@@ -1,12 +1,14 @@
 """Under-lock apply admission, source verification, gates, and intent binding.
 
 Implementation detail of :mod:`quickscale_cli.commands._steps`; the caller
-holds the shared project lock for the whole sequence.
+holds the shared project lock for the whole sequence.  A pending Docker
+recovery admits its recorded namespace before the first gate write.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from typing import Any
 
 import click
@@ -18,6 +20,9 @@ import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
+import quickscale_cli.commands._state as _state
+import quickscale_cli.commands._steps_recovery as _steps_recovery
+import quickscale_core.apply as _apply
 import quickscale_core.project_state_manager as _project_state_manager
 from quickscale_cli.commands._contract_vintage_support import (
     applied_mechanical_step_classes,
@@ -37,14 +42,17 @@ def _run_locked_apply_gates(
     split_refs_from_branches: bool,
     non_interactive: bool,
     verify_lock: Callable[[], None] | None = None,
-) -> tuple[bool, Mapping[str, str] | None]:
+    namespace_lock: ExitStack | None = None,
+    admitted_namespace: str | None = None,
+) -> tuple[bool, Mapping[str, str] | None, str | None]:
     """Run the under-lock admission and planning gates.
 
     *verify_lock* re-proves the caller still owns the admitted destination
-    immediately before each gate that writes.  Returns
-    ``(True, effective_split_refs)`` when the apply steps should run, or
-    ``(False, effective_split_refs)`` when the run ends as an adoption or
-    a settling no-op.
+    immediately before each gate that writes.  *namespace_lock* receives the
+    pending Docker recovery's namespace admission before the first gate write.
+    Returns ``(True, effective_split_refs, admitted_namespace)`` when the apply
+    steps should run, or ``(False, effective_split_refs, admitted_namespace)``
+    when the run ends as an adoption or a settling no-op.
     """
     if verify_lock is not None:
         verify_lock()
@@ -52,6 +60,28 @@ def _run_locked_apply_gates(
     # The pre-lock preflight cannot see a journal another command created
     # while this apply waited for the lock; re-read it under the lock.
     _operation_admission.enforce_project_admission(ctx.output_path, operation="apply")
+
+    # A pending Docker recovery may still have a live child that mounts this
+    # checkout.  Admit its namespace before this gate group rewrites desired
+    # state, migrates a recovery snapshot, or replaces the recovery evidence.
+    if (
+        admitted_namespace is None
+        and namespace_lock is not None
+        and getattr(ctx, "has_pending_post_embed_recovery", False) is True
+    ):
+        try:
+            pending_ledger = _state._load_apply_recovery_ledger(ctx.output_path)
+        except _apply.LedgerError as error:
+            raise click.ClickException(
+                "Failed to read .quickscale/apply-recovery.yml: "
+                f"{error}. Fix or clear the ledger and re-run 'quickscale apply'."
+            ) from error
+        try:
+            admitted_namespace = _steps_recovery._admit_pending_recovery_namespace(
+                ctx, pending_ledger, namespace_lock
+            )
+        except _steps_recovery._StartupRefusal as refusal:
+            _steps_recovery._abort_unsettled_recovery(str(refusal))
 
     # Reread the desired YAML before the intent gate can bind a recovery
     # ledger, so a source edit made while apply waited for the lock refuses
@@ -160,7 +190,7 @@ def _run_locked_apply_gates(
             "\n✅ Nothing else to do. Configuration matches applied state.",
             fg="green",
         )
-        return False, split_ref_overrides
+        return False, split_ref_overrides, admitted_namespace
 
     if not ctx.delta.has_changes and not ctx.has_pending_post_embed_recovery:
         # A normalization-only run wrote its desired state above and has no
@@ -169,9 +199,9 @@ def _run_locked_apply_gates(
             "\n✅ Nothing else to do. Configuration matches applied state.",
             fg="green",
         )
-        return False, split_ref_overrides
+        return False, split_ref_overrides, admitted_namespace
 
-    return True, split_ref_overrides
+    return True, split_ref_overrides, admitted_namespace
 
 
 def _apply_target_has_content(output_path: Any) -> bool:
@@ -208,32 +238,51 @@ def _run_locked_apply_sequence(
     non_interactive: bool,
     locked_runner: Callable[..., None],
     verify_lock: Callable[[], None] | None = None,
+    namespace_lock: ExitStack | None = None,
+    admitted_namespace: str | None = None,
 ) -> None:
-    """Run the admission gates, steps and adoption under one held lock."""
-    proceed, split_ref_overrides = _run_locked_apply_gates(
-        ctx,
-        no_modules=no_modules,
-        no_docker=no_docker,
-        split_ref_overrides=split_ref_overrides,
-        split_refs_from_branches=split_refs_from_branches,
-        non_interactive=non_interactive,
-        verify_lock=verify_lock,
-    )
-    if not proceed:
-        return
+    """Run the admission gates, steps and adoption under one held lock.
 
-    if verify_lock is not None:
-        verify_lock()
-    locked_runner(
-        ctx,
-        force,
-        no_docker,
-        no_modules,
-        verbose_docker,
-        has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
-        split_ref_overrides=split_ref_overrides,
-        non_interactive=non_interactive,
-    )
+    A caller that already admitted the pending recovery under the project lock
+    passes its scope and project name, so regeneration and the gates share one
+    acquisition.  Without one, this sequence owns the namespace scope.
+    """
+    owned_namespace: ExitStack | None = None
+    if namespace_lock is None:
+        owned_namespace = ExitStack()
+        namespace_lock = owned_namespace
+    try:
+        proceed, split_ref_overrides, admitted_namespace = _run_locked_apply_gates(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+            non_interactive=non_interactive,
+            verify_lock=verify_lock,
+            namespace_lock=namespace_lock,
+            admitted_namespace=admitted_namespace,
+        )
+        if not proceed:
+            return
+
+        if verify_lock is not None:
+            verify_lock()
+        locked_runner(
+            ctx,
+            force,
+            no_docker,
+            no_modules,
+            verbose_docker,
+            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
+            split_ref_overrides=split_ref_overrides,
+            non_interactive=non_interactive,
+            namespace_lock=namespace_lock,
+            admitted_namespace=admitted_namespace,
+        )
+    finally:
+        if owned_namespace is not None:
+            owned_namespace.close()
 
     # Record the adoption after apply's own final state write, still under
     # the lock, so the outer command never re-acquires it.  A confirmation
