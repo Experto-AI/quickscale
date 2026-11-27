@@ -220,7 +220,30 @@ a Git repository must also have a clean tracked working tree: uncommitted tracke
 the run before any mutation so the migration stays a reviewable diff on the baseline commit.
 Untracked files are allowed. Nothing is removed, so the recipient's `.git` keeps the clean
 baseline commit and the migration lands as a reviewable diff on top of it. Without `BASELINE=1`,
-the recipient directory is deleted and regenerated, `.git` included.
+the promotion journal is written beside the destination before the applied project exists, and
+the journal advances through its initializing, applying, prepared, published and discarding
+phases. The applied project is built in `.<recipient>.stage`, the previous recipient is moved
+aside to `.<recipient>.previous`, and the staged project is published into the recipient path.
+That second move is the commit point: before it, a failed or interrupted iteration restores the
+previous recipient; after it, the iteration never rolls back and the next run finishes the
+retained cleanup instead. When the final move and the restore both fail, or recovery cannot
+prove the recorded identities, the tool refuses to guess: the previous recipient may remain only
+in `.<recipient>.previous` while the recipient pathname is absent, and the retained tree, staged
+tree and journal are preserved until you reconcile the evidence and rerun. The previous recipient
+stays in `.<recipient>.previous` until the
+publish commits, with `.qs-retained-owner` as its ownership marker; the published recipient
+carries `.qs-published-owner` while the retained tree and the journal exist. The staged apply
+runs inside the journal-recorded `run` directory, whose `.qs-stage-owner` marker carries the
+run token. A staging directory without a promotion journal, empty or not, is never deleted; inspect it
+and remove it yourself. Keep the staging, run, retained, journal and all three ownership markers
+(the run's `.qs-stage-owner`, the retained `.qs-retained-owner` and the published
+`.qs-published-owner`) in place when a run blocks, and rerun the same command to recover; inspect
+the journal before removing any of them. Rerunning `make website-migrate-iterate` recovers a
+journal-backed interruption first: the tool resolves the recorded phase before it regenerates,
+restoring the previous recipient before the commit point or finishing the recorded cleanup after
+it. A `fresh-first` run has no promotion journal and no such recovery state; resume it from its
+report and `MIGRATION_PROMPT.md` continuation instead of expecting an automatic retry. The
+recipient's `.git` is replaced only when the new project is published.
 
 The iteration runs under the repository's Poetry environment, whose `quickscale` shadows the
 installed CLI, so an unreleased target version resolves its lockstep `quickscale-core` pin only
@@ -245,6 +268,13 @@ failed `pnpm build`, `poetry run pytest`, or `pnpm test` that belongs to the don
 work — appears as a failed verification result and a remaining action, not a blocker. Live-site
 Playwright and screenshot parity against the live site are manual maintainer work in the final
 iteration only; agent-run browser checks stay on local fixtures.
+
+Write a persistent JSON report with `--report-path`. The destination must be outside the
+recipient and the promotion paths; use a sibling or temporary path such as
+`../migration-report.json` or `/tmp/migration-report.json`, not `$RECIPIENT/run.json`. The
+command refuses a destination that names or walks through a promotion-owned path before it
+mutates anything, and it publishes to the resolved destination it admitted rather than
+re-resolving a link that changed during the run.
 
 ### After a fix
 
@@ -583,8 +613,8 @@ Use this when the maintainer tool is only partially implemented or stops before 
 
 1. Read this playbook, the current [v0.89.0 release note](../releases/release-v0.89.0.md), and the historical [v0.81.0 tooling note](../releases/release-v0.81.0.md) before changing the automation behavior.
 2. Treat the provided `DONOR` and `RECIPIENT` values as authoritative rather than inferring roles from directory names.
-3. Resume from the last completed deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a completed run — instead of rerunning earlier destructive steps.
-4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the phases.
+3. For an iterate run that stopped with a promotion journal (the report's regeneration phase failed, or its pending action is `rerun-to-recover-promotion`), rerun the same iterate command first. Journal recovery restores the previous recipient before the commit point or finishes the recorded cleanup after it, and only then does regeneration begin. Resume from the last completed deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a completed run — for a fresh-first run, or for an iterate run already past the promotion boundary with no journal, instead of rerunning earlier destructive steps.
+4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the phases, after any journal-backed iterate retry has completed.
 5. If a step would require guessing about module adoption, deploy timing, or secrets, stop, record the skipped work in `skipped_steps`, and leave the operator follow-up in `pending_manual_actions`.
 6. The minimum handoff payload for partial automation is `mode`, `completed_steps`, `skipped_steps`, `changed_files`, and `pending_manual_actions`.
 
