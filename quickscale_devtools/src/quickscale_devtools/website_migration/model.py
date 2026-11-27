@@ -296,6 +296,7 @@ class WebsiteMigrationReport:
     pending_manual_actions: list[PendingManualAction] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
     written_report_path: str | None = None
+    admitted_report_path: str | None = None
 
 
 def _utc_now_iso() -> str:

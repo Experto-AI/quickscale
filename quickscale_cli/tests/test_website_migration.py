@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import quickscale_core.schema as schema_module
+import quickscale_devtools.report_rendering as report_rendering
 from quickscale_core.advisory_lock import AdvisoryLock
 from quickscale_core.schema.state_schema import (
     ManagedFileRecord,
@@ -8482,6 +8483,15 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
     )
     _install_verification_success_stub(monkeypatch)
     stdout = io.StringIO()
+    report_directory = tmp_path / "report-directory"
+    report_directory.mkdir()
+
+    def fail_publication(*args: object, **kwargs: object) -> None:
+        raise OSError("simulated publication failure")
+
+    monkeypatch.setattr(
+        report_rendering, "_publish_report_atomically", fail_publication
+    )
 
     exit_code = run_website_migration_cli(
         [
@@ -8490,10 +8500,11 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
             str(donor),
             "--recipient",
             str(recipient),
-            # A directory cannot receive the JSON report, so the CLI fails closed
-            # after the execution phase already wrote the recipient prompt.
+            # The admitted report path fails at publication, so the CLI fails
+            # closed after the execution phase already wrote the recipient
+            # prompt.
             "--report-path",
-            str(recipient),
+            str(report_directory / "report.json"),
         ],
         stdout=stdout,
     )

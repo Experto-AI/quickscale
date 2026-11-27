@@ -280,11 +280,15 @@ from .project_apps import (  # noqa: F401  (re-exported module surface)
     _validate_project_app_targets,
     _write_validated_python,
 )
+from .recipient_promotion import (  # noqa: F401  (re-exported module surface)
+    _iterate_retained_dir,
+    _iterate_stage_dir,
+    _validate_iterate_retained_root,
+)
 from .regeneration import (  # noqa: F401  (re-exported module surface)
     _build_iterate_recipient_config,
     _execute_regenerate_recipient,
     _iterate_planned_actions,
-    _iterate_stage_dir,
     _plan_website_migration_iterate,
     _read_donor_config,
     _run_iterate_apply,
@@ -607,6 +611,7 @@ __all__ = [
     "_iter_donor_paths",
     "_iter_required_specs",
     "_iterate_planned_actions",
+    "_iterate_retained_dir",
     "_iterate_stage_dir",
     "_launcher_package_mismatch",
     "_legacy_config_module_references",
@@ -700,6 +705,7 @@ __all__ = [
     "_validate_existing_recipient",
     "_validate_iterate_distinct_paths",
     "_validate_iterate_recipient_root",
+    "_validate_iterate_retained_root",
     "_validate_persistent_environment_mutation",
     "_validate_project_app_targets",
     "_validate_project_root",
