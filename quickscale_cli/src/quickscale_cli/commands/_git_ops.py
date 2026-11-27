@@ -162,6 +162,7 @@ def _run_command(
             cwd=cwd,
             capture_output=capture,
             text=True,
+            errors="replace",
             check=False,
             env=env,
         )

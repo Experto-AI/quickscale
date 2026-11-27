@@ -324,7 +324,13 @@ def _run_docker_exec_command(
     if is_interactive() or not capture:
         subprocess.run(docker_cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
     else:
-        result = subprocess.run(docker_cmd, capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv list, shell disabled
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            docker_cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=True,
+        )
         if result.stdout:
             click.echo(result.stdout, nl=False)
         if result.stderr:

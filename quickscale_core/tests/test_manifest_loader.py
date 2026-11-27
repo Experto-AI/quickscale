@@ -3784,6 +3784,7 @@ class TestLoadProjectContractVintage:
             "sa470-restore-replay-marker-reconciliation": "0.90.0",
             "sa473-restore-retry-supersede": "0.90.0",
             "sa484-runtime-privilege-owner": "0.90.0",
+            "django-free-log-redaction-policy": "0.90.0",
             "core-restore-diagnostic-withholding": "0.90.0",
         }
 
