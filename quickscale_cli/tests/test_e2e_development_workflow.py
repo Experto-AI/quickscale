@@ -15,6 +15,8 @@ Note: Requires Docker to be running
 """
 
 from collections.abc import Callable
+import contextvars
+import hashlib
 import quickscale_cli.commands._types as _types
 import json
 import os
@@ -34,6 +36,7 @@ from click.testing import CliRunner
 
 from quickscale_cli.commands._runtime import _start_docker_impl
 from quickscale_cli.main import cli
+from quickscale_cli.utils._compose_start_lock import _owner_path
 from quickscale_cli.utils.docker_utils import (
     ContainerStatus,
     DockerContainerStatusError,
@@ -128,10 +131,44 @@ def _worker_resource_scope() -> str:
     return base
 
 
-def _e2e_host_ports(find_free_port: Callable[[], int]) -> tuple[str, str]:
-    """Return distinct parent-reserved app/frontend ports for one E2E lane."""
-    app_port = os.environ.get("_QS_E2E_APP_PORT") or str(find_free_port())
-    configured_frontend_port = os.environ.get("_QS_E2E_FRONTEND_PORT")
+_E2E_NODE_SCOPE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "e2e_node_resource_scope", default=None
+)
+
+
+def _node_resource_scope(base: str, node_id: str) -> str:
+    """Give one Docker test node its own namespace inside its lane scope."""
+    digest = hashlib.sha256(f"{base}\0{node_id}".encode("utf-8")).hexdigest()[:8]
+    prefix = base[: 63 - len(digest) - 1].rstrip("-_") or "e2e"
+    return f"{prefix}-{digest}"
+
+
+def _retire_namespace_owner(scope: str) -> None:
+    """Remove the namespace's owner record once its Docker resources are gone."""
+    try:
+        _owner_path(scope).unlink()
+    except FileNotFoundError:
+        return
+
+
+def _e2e_host_ports(
+    find_free_port: Callable[[], int], *, retain_resources: bool | None = None
+) -> tuple[str, str]:
+    """Return distinct app/frontend ports for one E2E lane.
+
+    A retained run keeps its Docker stack for diagnosis, so it cannot reuse
+    the runner's single reserved lane ports: the next node would collide on
+    the still-bound port. Retained runs allocate a fresh pair instead.
+    """
+    if retain_resources is None:
+        retain_resources = _retain_e2e_resources()
+    configured_app_port = (
+        None if retain_resources else os.environ.get("_QS_E2E_APP_PORT")
+    )
+    configured_frontend_port = (
+        None if retain_resources else os.environ.get("_QS_E2E_FRONTEND_PORT")
+    )
+    app_port = configured_app_port or str(find_free_port())
     frontend_port = configured_frontend_port or str(find_free_port())
     if configured_frontend_port and frontend_port == app_port:
         raise ValueError("_QS_E2E_FRONTEND_PORT must differ from _QS_E2E_APP_PORT")
@@ -217,6 +254,7 @@ def _cleanup_labelled_resources(scope: str) -> None:
             raise RuntimeError(
                 f"labelled {resource_type} resources remain in scope {scope}"
             )
+    _retire_namespace_owner(scope)
 
 
 def _prepare_e2e_resource_scope(scope: str, port: int) -> None:
@@ -575,6 +613,28 @@ def test_e2e_host_ports_retry_a_duplicate_fallback(monkeypatch):
     assert _e2e_host_ports(lambda: next(ports)) == ("43123", "45173")
 
 
+def test_e2e_host_ports_allocate_fresh_ports_when_retaining(monkeypatch):
+    """A retained stack must not pin the next node to its occupied ports."""
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "41001")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "41002")
+    ports = iter((42101, 42102))
+
+    assert _e2e_host_ports(lambda: next(ports)) == ("42101", "42102")
+
+
+def test_node_resource_scopes_are_unique_and_docker_safe():
+    """Per-node suffixes stay distinct and within Docker's scope limits."""
+    base = f"e2e-{'lane' * 16}"
+    first = _node_resource_scope(base, "tests/test_e2e.py::test_first")
+    second = _node_resource_scope(base, "tests/test_e2e.py::test_second")
+
+    assert first != second
+    for scope in (first, second):
+        assert len(scope) <= 63
+        assert re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", scope)
+
+
 @pytest.mark.e2e
 class TestDevelopmentCommandsE2E:
     """End-to-end tests for development commands with real Docker containers."""
@@ -657,8 +717,8 @@ class TestDevelopmentCommandsE2E:
 
     @staticmethod
     def _container_prefix() -> str:
-        """Return the per-lane resource prefix for this E2E run."""
-        return _worker_resource_scope()
+        """Return the per-node resource prefix for this E2E test."""
+        return _E2E_NODE_SCOPE.get() or _worker_resource_scope()
 
     def _backend_container_name(self) -> str:
         """Return the generated backend container name for this E2E lane."""
@@ -718,8 +778,37 @@ class TestDevelopmentCommandsE2E:
         print("--- End diagnostics ---\n", flush=True)
 
     @pytest.fixture(autouse=True)
-    def cleanup_before_test(self, request: pytest.FixtureRequest):
-        """Ensure this lane's containers are stopped before each test."""
+    def per_node_docker_namespace(self, request: pytest.FixtureRequest):
+        """Isolate each Docker node's namespace and retire its owner record.
+
+        Cleanup runs from fixture teardown, so a hard-killed worker can leave
+        its labelled resources and owner record behind. The node's scope is
+        deterministic, so the next run of the same node pre-cleans it, and an
+        operator can remove the exact labelled scope with the runner's
+        ``--cleanup-scope`` option.
+        """
+        if request.node.name == "test_stable_project_inputs_and_retention_mode":
+            yield
+            return
+        scope = _node_resource_scope(_worker_resource_scope(), request.node.nodeid)
+        token = _E2E_NODE_SCOPE.set(scope)
+        try:
+            yield
+        finally:
+            _E2E_NODE_SCOPE.reset(token)
+            if not _retain_e2e_resources():
+                try:
+                    _cleanup_labelled_resources(scope)
+                except Exception as error:
+                    raise RuntimeError(
+                        f"labelled per-node cleanup failed for {scope}: {error}"
+                    ) from error
+
+    @pytest.fixture(autouse=True)
+    def cleanup_before_test(
+        self, request: pytest.FixtureRequest, per_node_docker_namespace: None
+    ):
+        """Ensure this node's containers are stopped before each test."""
         if request.node.name == "test_stable_project_inputs_and_retention_mode":
             return
         container_prefix = self._container_prefix()
@@ -732,7 +821,9 @@ class TestDevelopmentCommandsE2E:
             raise RuntimeError(f"labelled pre-test cleanup failed: {error}") from error
 
     @pytest.fixture
-    def test_project(self, tmp_path, pin_generated_project_core):
+    def test_project(
+        self, tmp_path, pin_generated_project_core, per_node_docker_namespace: None
+    ):
         """Generate a test project and return its path."""
         generator = ProjectGenerator(theme="showcase_react")
         project_name = _stable_test_project_slug()
@@ -777,7 +868,7 @@ class TestDevelopmentCommandsE2E:
             pytest.skip(str(error))
 
     @pytest.fixture
-    def docker_env(self) -> dict[str, str]:
+    def docker_env(self, per_node_docker_namespace: None) -> dict[str, str]:
         """Provide isolated environment for Docker e2e commands"""
         app_port, frontend_port = _e2e_host_ports(self._get_free_port)
         return {
@@ -1407,7 +1498,10 @@ class TestDevelopmentCommandsE2E:
         try:
             result = runner.invoke(cli, ["manage"], env=docker_env)
             assert result.exit_code == 1
-            assert "Backend container is not running" in result.output
+            assert (
+                "Could not prove a running persistent 'backend' container"
+                in result.output
+            )
             assert "quickscale up" in result.output
 
         finally:
