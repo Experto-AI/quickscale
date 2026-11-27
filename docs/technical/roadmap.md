@@ -209,9 +209,8 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
+| SA558 | Normalize child failures and preserve their diagnostics | 4 | SA511b | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
-| SA566 | Validate supplied content on bodyless JSON actions | 2 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | SA573, SA397 | Optional |
@@ -271,33 +270,31 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | SA566 → QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | — | — | SA558 → SA586 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA586 → SA558 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
-Track 2: — ► — ► SA566 → QST7 … SA536
+Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: — ► — ► SA558 → SA586 … SA576
-Next ready work: SA558 (Track 4)
+Track 4: — ► — ► SA586 → SA558 … SA576
+Next ready work: SA586 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
-| 2 | SA566 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | task tier | after review, serialized queue | — |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
-| 4 | SA558 | yes: no open dependency | yes: early post-release lane into `v91` | task tier | after review, serialized queue into `v91` | — |
+| 4 | SA586 | yes: no open dependency | yes: plan-first cycle, early post-release lane into `v91` | plan review, then task tier | after review, serialized queue into `v91` | — |
 
-SA579 waits for Track 3's remaining three slots through SA513. From SA579 to
-SA397 only Track 1 has release work; Tracks 2–4 run the early post-release lane: Track 2 the developer tooling
-and JSON-action work from SA566 (QST7 and SA490 wait for SA397), Track 3 the removal/update recovery and lifecycle cleanup from SA507,
-and Track 4 SA558 and SA586. SA564 and
-SA557 wait for SA581 because all three change the module-convention tests. Publication-only work
-joins the site migrations at SA397; SA579 assembles the migration inputs, then SA476–SA448 verify
-the integrated candidate. Site migrations stay serial.
+SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
+release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA586;
+SA558 waits for SA511b because both change `development_commands.py`), and Track 2 waits for SA397.
+SA564 and SA557 wait for SA581 because all three change the module-convention tests. SA579 assembles
+the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial.
 
 ### Audit integration and sizing
 
@@ -335,15 +332,14 @@ remain verification scope with SA476 as applicable.
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
-  apply and deploy workflow, and DR internals after release. Track 4 delivered the
-  migration-verification tooling before release; after release it owns Forms, CRM, Billing, Blog,
+  apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
   Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes SA558
   (development wrappers) and SA586 (publication rollback races).
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
 - Cross-track files follow explicit edges. SA579 consumes the delivered island-output ownership
-  inventory and the migration verification and promotion work from SA500.
+  inventory and the merged migration verification and promotion work.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
   file or reads a file another task is changing, add a dependency before running them concurrently.
@@ -639,26 +635,13 @@ deletion is operator-gated.
   outcomes. Test mutually exclusive terminal outcomes and ordinary acceptance.
   **Audit** T `orgs-invite-revoke-accept-race`. **Dependencies** SA573, SA397.
   Check both race orders and assert only the winning transition changes state. Preserve the
-  already-completed or unavailable invitation responses for the losing action. Check shared
-  revoke files with SA566 and serialize or add an edge before concurrent edits.
+  already-completed or unavailable invitation responses for the losing action.
 
 - [ ] **SA529 — Make organization slug promotion atomic. Tier 2-full, Track 2.**
   After release. **Ownership** orgs promotion command and mutation helper. **Scope and acceptance**
   Keep preview read-only and apply the entire database set in one transaction. Inject failure after
   an earlier successful write and prove rollback and normal complete promotion.
   **Audit** T `orgs-promotion-atomicity`. **Dependencies** SA528, SA397.
-
-- [ ] **SA566 — Validate supplied content on bodyless JSON actions. Tier 2-full, Track 2.**
-  After release. **Ownership** orgs member removal and invitation revoke, and the shared JSON action
-  boundary. **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/_api_views.py`
-  and the shared request parser it uses. **Scope and acceptance** Accept a request with no body or valid optional JSON. Return
-  the standard unsupported-media or malformed-JSON error before mutation for invalid content.
-  Preserve authorization and normal response shapes. **Decision** D12.
-  **Audit** `module-json-action-input-policy`. **Dependencies** —.
-  An empty byte body is absent. A nonempty body, including whitespace, goes through the shared
-  media type and parser checks. Follow the shared JSON-action shape rules for decoded null,
-  arrays and scalars, and preserve the existing order of authorization and mutation checks.
-  Test unauthorized requests with invalid content so the response contract stays explicit.
 
 - [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
   After release. **Ownership** the Auth module manifest and URLconf, managed URL generation, and the standalone
@@ -956,11 +939,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   reviewed plan. Verify refusal with default configuration and keep separate D4 approval
   for any wider activation.
 
-### Track 4 — Restore path before migration, then embedded module behavior
-
-#### Migration-bound audit work
-
-- [x] **SA500 — Promote migration recipients without losing the prior one. Tier 2-full, Track 4.**
+### Track 4 — Embedded module behavior
 
 #### Post-release audit work
 
@@ -970,7 +949,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** —.
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA511b (both change `quickscale_cli/src/quickscale_cli/commands/development_commands.py`).
   Publish a status matrix for success, Click usage errors, child failure, launch
   failure and interactive interruption before changing wrappers. Preserve the existing
   interrupt convention where the command already defines one.
@@ -1176,7 +1155,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561 and SA556 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556 and SA566 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
@@ -1221,9 +1200,7 @@ SA457 above.
 `frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules
 B C D G M O R S(pending) T V, cli D E J K O R T, django-commands J, http E F H I K S T V, ui A M O P
 Q R, generated L O R, deployment B, validation M N, release U, adoption R. Continuation run: none
-scheduled; SA476 covers the changed migration seams, and SA580 recorded `packages/U` on the built
-0.90.0 candidate (generated/U complete; release/U artifact bytes verified, with remote approval and
-provenance remaining).
+scheduled; SA476 covers the changed migration seams; release/U remote approval and provenance remain.
 Hosted behavior and both site configurations need same-basis evidence.
 
 ## References
