@@ -289,7 +289,7 @@ Next ready work: SA500 (Track 4)
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
 | 2 | SA566 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (26 commits ahead) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (27 commits ahead) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
 | 4 | SA500 | yes: no open dependency | yes: slice (a) delivered; slice (b) needs a verified case-insensitive volume | task tier | after a clean review of the slice (b) delta, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
