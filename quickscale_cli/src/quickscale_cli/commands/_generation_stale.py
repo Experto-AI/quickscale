@@ -5,7 +5,8 @@ These are the exact shapes publication creates: an empty probe (or one holding
 only its empty ``source``/``destination`` children), an empty staging directory
 before its marker exists, a staging directory holding one valid owner marker,
 a staging directory holding that marker plus its rollback copy, a quarantine
-holding one of those, and a prepared FIFO.  Another filesystem type under an
+holding one of those, a quarantine holding an owner-marked prepared FIFO with
+its recorded inode, and a prepared FIFO.  Another filesystem type under an
 apply name, or a directory with any other payload, is preserved.
 """
 
@@ -22,6 +23,7 @@ import click
 
 _OWNER_MARKER_PREFIX = ".qs-owner-"
 _COPY_PAYLOAD = "copy"
+_FIFO_PAYLOAD = "fifo"
 _PROBE_NAME = re.compile(r"\.qs-probe-[0-9a-f]{16}\Z")
 _PUBLISH_NAME = re.compile(r"\.qs-publish-[0-9a-f]{16}\Z")
 _DISCARD_NAME = re.compile(r"\.qs-discard-[0-9a-f]{16}\Z")
@@ -30,6 +32,31 @@ _OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}\Z")
 _FIFO_NAME = re.compile(r"\.qs-fifo-[0-9a-f]{16}\Z")
 
 _Recognised = tuple[str, str | None, str | None]
+
+
+class _OwnerMarkerChanged(click.ClickException):
+    """The ownership marker path was replaced between inspection and read."""
+
+
+class _FdHandle:
+    """Own one descriptor until it is closed exactly once."""
+
+    def __init__(self) -> None:
+        self.descriptor = -1
+
+    def adopt(self, descriptor: int) -> None:
+        self.descriptor = descriptor
+
+    def close(self) -> str | None:
+        if self.descriptor < 0:
+            return None
+        descriptor = self.descriptor
+        self.descriptor = -1
+        try:
+            os.close(descriptor)
+        except OSError as error:
+            return str(error)
+        return None
 
 
 @dataclass(frozen=True)
@@ -51,7 +78,11 @@ class _DiscardOutcome:
 
 
 def _read_owner_marker(root: Path, marker_name: str) -> str | None:
-    """Read the private owner token, refusing a symlink or non-regular marker."""
+    """Read the private owner token, refusing a symlink or non-regular marker.
+
+    The opened descriptor must still hold the inode the path inspection saw,
+    so a marker replaced after that inspection reads as absent.
+    """
     marker = root / marker_name
     try:
         info = os.lstat(marker)
@@ -60,10 +91,19 @@ def _read_owner_marker(root: Path, marker_name: str) -> str | None:
     if not stat.S_ISREG(info.st_mode):
         return None
     try:
-        descriptor = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(
+            marker,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
     except OSError:
         return None
     try:
+        try:
+            opened = os.fstat(descriptor)
+        except OSError:
+            return None
+        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            return None
         return os.read(descriptor, 256).decode("utf-8", "replace")
     finally:
         os.close(descriptor)
@@ -200,6 +240,48 @@ def _copy_stage_marker(entry: Path) -> tuple[str, str] | None:
     return marker.name, token
 
 
+def _fifo_stage_marker(entry: Path) -> tuple[str, str] | None:
+    """Return the marker proof for one owner-marked quarantined FIFO.
+
+    The stage is proven by its written token, a complete recorded identity and
+    the two exact children: the marker and one FIFO payload.  A same-type
+    replacement is still classified so the removal proof can reject its inode;
+    a missing record, a malformed marker or another payload shape leaves the
+    directory to its owner.
+    """
+    children = _stage_children(entry)
+    markers = [child for child in children if _OWNER_NAME.fullmatch(child.name)]
+    payloads = [child for child in children if child.name == _FIFO_PAYLOAD]
+    if len(children) != 2 or len(markers) != 1 or len(payloads) != 1:
+        return None
+    marker = markers[0]
+    try:
+        marker_info = os.lstat(marker)
+        payload_info = os.lstat(payloads[0])
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not inspect the staged entry at {entry}: {error}"
+        ) from error
+    if not stat.S_ISREG(marker_info.st_mode) or not stat.S_ISFIFO(payload_info.st_mode):
+        return None
+    content = _read_owner_marker_strict(entry, marker.name)
+    token = _marker_token(content)
+    if token is None or _OWNER_TOKEN.fullmatch(token) is None:
+        return None
+    recorded = _marker_copy_identity(content)
+    if recorded is None:
+        # Without a recorded inode a retry cannot prove the payload, so the
+        # stage stays with its owner instead of deleting a replacement.
+        return None
+    if content != f"{token}\n{recorded[0]}:{recorded[1]}":
+        # Only the exact writer-emitted record proves this stage; padding or
+        # extra content keeps the directory out of retry.
+        return None
+    return marker.name, token
+
+
 def _copy_stage_token_matches(
     entry: Path,
     marker_name: str,
@@ -259,6 +341,10 @@ def _stale_apply_entry(entry: Path) -> _Recognised | None:
     copy_stage = _copy_stage_marker(entry)
     if copy_stage is not None:
         return ("copy_stage", *copy_stage)
+    if _DISCARD_NAME.fullmatch(entry.name):
+        fifo_stage = _fifo_stage_marker(entry)
+        if fifo_stage is not None:
+            return ("fifo_stage", *fifo_stage)
     if _PUBLISH_NAME.fullmatch(entry.name):
         return ("empty", None, None) if not children else None
     if _empty_apply_shape(entry):
@@ -277,23 +363,29 @@ def _stale_shape_still_matches(
         if marker_name is None or token is None:
             return False
         return _owned_marker(entry) == (marker_name, token)
-    if shape == "copy_stage":
+    if shape in {"copy_stage", "fifo_stage"}:
         if marker_name is None or token is None:
             return False
-        if _copy_stage_marker(entry) != (marker_name, token):
+        check = _copy_stage_marker if shape == "copy_stage" else _fifo_stage_marker
+        if check(entry) != (marker_name, token):
             return False
         recorded = _marker_copy_identity(_read_owner_marker_strict(entry, marker_name))
         if recorded is None:
             return False
+        payload = _COPY_PAYLOAD if shape == "copy_stage" else _FIFO_PAYLOAD
         try:
-            info = os.lstat(entry / _COPY_PAYLOAD)
+            info = os.lstat(entry / payload)
         except FileNotFoundError:
             return False
         except OSError as error:
             raise click.ClickException(
-                f"Could not inspect the staged copy at {entry}: {error}"
+                f"Could not inspect the staged payload at {entry}: {error}"
             ) from error
-        return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == recorded
+        if shape == "copy_stage":
+            matches_type = stat.S_ISREG(info.st_mode)
+        else:
+            matches_type = stat.S_ISFIFO(info.st_mode)
+        return matches_type and (info.st_dev, info.st_ino) == recorded
     if shape == "probe":
         return _empty_apply_shape(entry)
     if shape == "empty":
@@ -309,7 +401,12 @@ def _stale_shape_still_matches(
 
 
 def _read_owner_marker_strict(root: Path, marker_name: str) -> str | None:
-    """Read a marker for cleanup, raising on an actual inspection failure."""
+    """Read a marker for cleanup, raising on an inspection failure.
+
+    A marker replaced between the path inspection and the read raises
+    :class:`_OwnerMarkerChanged`, so classification preserves the stage and a
+    revocation reports the marker as not released instead of succeeding.
+    """
     marker = root / marker_name
     try:
         info = os.lstat(marker)
@@ -322,7 +419,10 @@ def _read_owner_marker_strict(root: Path, marker_name: str) -> str | None:
     if not stat.S_ISREG(info.st_mode):
         return None
     try:
-        descriptor = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(
+            marker,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
     except FileNotFoundError:
         return None
     except OSError as error:
@@ -330,6 +430,17 @@ def _read_owner_marker_strict(root: Path, marker_name: str) -> str | None:
             f"Could not open the ownership marker at {marker}: {error}"
         ) from error
     try:
+        try:
+            opened = os.fstat(descriptor)
+        except OSError as error:
+            raise click.ClickException(
+                f"Could not inspect the ownership marker at {marker}: {error}"
+            ) from error
+        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise _OwnerMarkerChanged(
+                "The ownership marker at "
+                f"{marker} changed while it was read; it was not released."
+            )
         content = os.read(descriptor, 256).decode("utf-8", "replace")
     except OSError as error:
         try:
@@ -396,22 +507,8 @@ def _empty_or_probe_matches_at(dir_fd: int, shape: str) -> bool:
     return True
 
 
-def _marker_matches_at(
-    dir_fd: int,
-    shape: str,
-    marker_name: str | None,
-    token: str | None,
-) -> bool:
-    """Re-prove a marker-owned shape, including a recorded copy inode."""
-    if marker_name is None or token is None:
-        return False
-    try:
-        names = os.listdir(dir_fd)
-    except OSError as error:
-        return _inspection_failure(error, "the staged directory")
-    expected = {marker_name} if shape == "marker" else {marker_name, _COPY_PAYLOAD}
-    if set(names) != expected:
-        return False
+def _staged_marker_content_at(dir_fd: int, marker_name: str) -> str | None:
+    """Read one staged marker through the admitted descriptor."""
     try:
         marker_info = os.stat(marker_name, dir_fd=dir_fd, follow_symlinks=False)
         marker_fd = os.open(
@@ -420,19 +517,17 @@ def _marker_matches_at(
             dir_fd=dir_fd,
         )
     except OSError as error:
-        return _inspection_failure(error, "the staged marker")
-    content: str | None = None
+        _inspection_failure(error, "the staged marker")
+        return None
     try:
         if not stat.S_ISREG(marker_info.st_mode):
-            return False
+            return None
         try:
-            content = os.read(marker_fd, 256).decode("utf-8", "replace")
+            return os.read(marker_fd, 256).decode("utf-8", "replace")
         except OSError as error:
             raise click.ClickException(
                 f"Could not read the staged marker: {error}"
             ) from error
-        if _marker_token(content) != token:
-            return False
     finally:
         try:
             os.close(marker_fd)
@@ -440,22 +535,61 @@ def _marker_matches_at(
             raise click.ClickException(
                 f"Could not close the staged marker: {error}"
             ) from error
-    if shape == "marker":
-        return True
+
+
+def _staged_payload_matches_at(
+    dir_fd: int,
+    shape: str,
+    token: str,
+    content: str,
+) -> bool:
+    """Prove the staged payload type and its marker-recorded inode."""
+    payload = _COPY_PAYLOAD if shape == "copy_stage" else _FIFO_PAYLOAD
     try:
-        copy_info = os.stat(
-            _COPY_PAYLOAD,
-            dir_fd=dir_fd,
-            follow_symlinks=False,
-        )
+        payload_info = os.stat(payload, dir_fd=dir_fd, follow_symlinks=False)
     except OSError as error:
-        return _inspection_failure(error, "the staged copy")
-    if not stat.S_ISREG(copy_info.st_mode):
+        return _inspection_failure(error, "the staged payload")
+    if shape == "copy_stage":
+        matches_type = stat.S_ISREG(payload_info.st_mode)
+    else:
+        matches_type = stat.S_ISFIFO(payload_info.st_mode)
+    if not matches_type:
         return False
     recorded = _marker_copy_identity(content)
-    if recorded is None or (copy_info.st_dev, copy_info.st_ino) != recorded:
+    if recorded is None or (payload_info.st_dev, payload_info.st_ino) != recorded:
+        return False
+    if shape == "fifo_stage" and content != f"{token}\n{recorded[0]}:{recorded[1]}":
         return False
     return True
+
+
+def _marker_matches_at(
+    dir_fd: int,
+    shape: str,
+    marker_name: str | None,
+    token: str | None,
+) -> bool:
+    """Re-prove a marker-owned shape, including a recorded payload inode."""
+    if marker_name is None or token is None:
+        return False
+    try:
+        names = os.listdir(dir_fd)
+    except OSError as error:
+        return _inspection_failure(error, "the staged directory")
+    if shape == "marker":
+        expected = {marker_name}
+    elif shape == "copy_stage":
+        expected = {marker_name, _COPY_PAYLOAD}
+    else:
+        expected = {marker_name, _FIFO_PAYLOAD}
+    if set(names) != expected:
+        return False
+    content = _staged_marker_content_at(dir_fd, marker_name)
+    if content is None or _marker_token(content) != token:
+        return False
+    if shape == "marker":
+        return True
+    return _staged_payload_matches_at(dir_fd, shape, token, content)
 
 
 def _shape_matches_at(
@@ -467,18 +601,9 @@ def _shape_matches_at(
     """Re-prove a recognised shape using descriptor-relative operations."""
     if shape in {"empty", "probe"}:
         return _empty_or_probe_matches_at(dir_fd, shape)
-    if shape in {"marker", "copy_stage"}:
+    if shape in {"marker", "copy_stage", "fifo_stage"}:
         return _marker_matches_at(dir_fd, shape, marker_name, token)
     return False
-
-
-def _unlink_at(dir_fd: int, name: str) -> bool:
-    """Unlink one entry through the admitted target descriptor."""
-    try:
-        os.unlink(name, dir_fd=dir_fd)
-    except OSError:
-        return False
-    return True
 
 
 def _bound_directory(descriptor: int) -> Path | None:
@@ -498,18 +623,3 @@ def _path_identity(path: Path) -> tuple[int, int]:
     """Return the identity of a path without following a replaced symlink."""
     info = os.stat(path, follow_symlinks=False)
     return info.st_dev, info.st_ino
-
-
-def _unlink_stale_fifo(root: Path, identity: tuple[int, int]) -> bool:
-    """Unlink a verified apply-owned FIFO without leaving a quarantine."""
-    try:
-        info = os.lstat(root)
-    except OSError:
-        return False
-    if (info.st_dev, info.st_ino) != identity or not stat.S_ISFIFO(info.st_mode):
-        return False
-    try:
-        os.unlink(root)
-    except OSError:
-        return False
-    return True
