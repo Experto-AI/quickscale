@@ -290,7 +290,7 @@ Next ready work: none ready
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
 | 2 | SA566 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | task tier | after review, serialized queue | — |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (23 commits ahead) | yes: resume note `3b6f6eda9` | A3 CLI and Core task tiers; B isolated Docker/DB | after a clean review of `c402096ce..HEAD`, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (19 commits ahead) | yes: resume note `101c90e1a` | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (19 commits ahead) | yes: slice (a) delivered; slice (b) needs a verified case-insensitive volume | task tier | after a clean review of the slice (b) delta, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
@@ -975,27 +975,32 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Define the commit point and recovery states for termination before moving the old
   recipient, between moves, and after publication. Prove retry identifies a retained owned
   directory and refuses an unexpected directory or ownership mismatch.
-  **Progress** Checkpoint `101c90e1a` on `wt-track4`, not merged, green: lint, typecheck and 234
-  focused iterate tests (1 skipped); the last CLI task suite was 3910 passed, 1 skipped at 90.10%,
-  and `make check QUIET=1` is red only on the 17 pre-existing module-convention violations
-  reproduced on `v90`. The checkpoint adds creation-root identity, resumable empty-run/run-identity
+  **Progress** Slice (a) delivered on `wt-track4` and merged into `v90`: checkpoint `101c90e1a`
+  closed a clean independent review; green: lint, typecheck and 255 focused iterate tests
+  (1 skipped), `make test-unit -- --cli` with 3931 passed, 1 skipped at 90.10%, and
+  `make check QUIET=1` is red only on the 17 pre-existing module-convention violations
+  reproduced on `v90`. The delivery adds creation-root identity, resumable empty-run/run-identity
   recovery, structured invalid-journal and pre-lock admission handling, existing-recipient journal
   validation, scratch marker-last deletion, one recipient probe, ordinary-apply TMPDIR containment
   through a token-bound `.scratch-<token>` marker, a phase-aware report journal lock, pre-lock
-  recipient refusals and a structured pre-lock enumeration refusal.
-  **Closure criteria** Re-review `35b55a3d5..HEAD` as one delta and confirm the token-bound scratch
-  handoff, the phase-aware report journal lock, the pre-lock refusals and the structured pre-lock
-  enumeration failure. Then run `make test-unit -- --cli` and `make check QUIET=1` (the 17
-  module-convention violations are pre-existing on `v90`) and merge slice (a). Slice (b): verify
-  the case-insensitive reserved-name rejection on a verified case-insensitive volume; close SA500,
-  resolve `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm.
-  **Slices** (a) Blocked in review: the corrections are checkpointed on `wt-track4` but unmerged;
-  the rows above are the next work. (b) After (a) merges, verify the case-insensitive
-  reserved-name rejection on a verified case-insensitive volume; then close SA500, resolve
-  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm the delivery.
-  **Resume** Read `git log -1 101c90e1a` first. The next delivery reviews `35b55a3d5..HEAD` as one
-  delta, checkpoint included; the `v90` merges after 35b55a3d5 are base work. Merge the current
-  `v90` before the first edit.
+  recipient refusals, a structured pre-lock enumeration refusal, promotion-owned name refusal, a
+  descriptor-bound config admission and a locked report publication. Slice (b) remains.
+  **Closure criteria** Slice (a) delivered as above against: re-review of `35b55a3d5..HEAD` as one
+  delta confirming the token-bound scratch handoff, the phase-aware report journal lock, the
+  pre-lock refusals and the structured pre-lock enumeration failure; the review loop closed with
+  no open blocking finding; `make test-unit -- --cli` and `make check QUIET=1` are green except the
+  17 pre-existing module-convention violations on `v90`. Slice (b): verify the case-insensitive
+  reserved-name rejection on a verified case-insensitive volume; close SA500, resolve
+  `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm.
+  **Slices** (a) Delivered on `wt-track4` and merged into `v90`: the independent review closed
+  clean; `make test-unit -- --cli` passed 3931 with 1 skipped at 90.10%, and `make check QUIET=1`
+  is red only on the 17 pre-existing module-convention violations. (b) Next: verify the
+  case-insensitive reserved-name rejection on a verified case-insensitive volume; then close
+  SA500, resolve `website-iterate-replace-gap` in the audit, add one CHANGELOG line and re-confirm
+  the delivery.
+  **Resume** Read `git log -1 101c90e1a` first. Slice (a) is merged into `v90`; its re-review range
+  `35b55a3d5..HEAD` is closed and the `v90` merges after 35b55a3d5 are base work. The next delivery
+  merges `v90` and runs slice (b) on a host with a verified case-insensitive volume.
 
 #### Post-release audit work
 

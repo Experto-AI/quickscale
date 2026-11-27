@@ -3,12 +3,23 @@
 from .execution import run_website_migration
 from .model import (
     WebsiteMigrationInput,
+    WebsiteMigrationReport,
     _append_blocker,
     _append_check,
     _append_completed_step,
 )
 from .planning import _build_pending_manual_actions
+from .promotion_journal import _read_promotion_journal
+from .promotion_paths import _reserved_promotion_paths
+from .recipient_promotion import (
+    PromotionLockError,
+    _iterate_promotion_journal,
+    _iterate_retained_dir,
+    _iterate_stage_dir,
+    _promotion_lock,
+)
 import argparse
+import stat
 import sys
 from ..report_rendering import (
     render_report_json,
@@ -39,7 +50,10 @@ def _add_common_arguments(subparser: argparse.ArgumentParser) -> None:
     )
     subparser.add_argument(
         "--report-path",
-        help="Optional path where the JSON report should be written",
+        help=(
+            "Optional path outside the recipient and promotion paths where the "
+            "JSON report should be written"
+        ),
     )
 
 
@@ -96,6 +110,101 @@ def parse_cli_args(argv: Sequence[str] | None = None) -> WebsiteMigrationInput:
     )
 
 
+def _promotion_journal_error(recipient: Path) -> ValueError | None:
+    """Return the error that makes a reserved-spelling journal unverifiable.
+
+    Report admission reserves the promotion journal for the recipient spelling
+    and its resolved spelling, including the resolved target of a rejected
+    recipient symlink. Publication is suppressed when any of those spellings
+    carries an unverifiable journal.
+    """
+    spellings = tuple(dict.fromkeys((recipient, recipient.resolve())))
+    for spelling in spellings:
+        error = _journal_spelling_error(spelling)
+        if error is not None:
+            return error
+    return None
+
+
+def _block_report(report: WebsiteMigrationReport, detail: str) -> None:
+    """Record a report-publication failure on the report."""
+    _append_check(report, name="write-report-file", status="failed", detail=detail)
+    _append_blocker(report, detail)
+    report.status = "blocked"
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+
+
+def _publish_report(
+    report: WebsiteMigrationReport,
+    inputs: WebsiteMigrationInput,
+    *,
+    admitted_destination: Path | None,
+) -> None:
+    """Verify the journal and publish the report under the applicable lock.
+
+    A run that already mutated the recipient calls this while holding the
+    promotion lock, so its journal-dependent reservations, journal check and
+    report write are serialized with a concurrent promotion. A run that never
+    mutated anything keeps the unlocked path so a pre-lock refusal publishes
+    without creating a lock.
+    """
+    reserved_files, reserved_dirs = _reserved_promotion_paths(inputs.recipient)
+    journal_error = _promotion_journal_error(inputs.recipient)
+    if journal_error is not None:
+        _block_report(
+            report,
+            "Refusing to write the report while the promotion journal cannot "
+            f"be verified: {journal_error}",
+        )
+        return
+    destination = (
+        admitted_destination if admitted_destination is not None else inputs.report_path
+    )
+    if destination is None:
+        raise ValueError("A report path is required to publish the report.")
+    try:
+        written_path = write_report_file(
+            report,
+            destination,
+            reserved_paths=reserved_files,
+            reserved_directories=(*reserved_dirs, inputs.recipient),
+            expected_destination=admitted_destination,
+        )
+    except (OSError, ValueError) as exc:
+        _block_report(report, f"Failed to write report to {inputs.report_path}: {exc}")
+    else:
+        _append_completed_step(
+            report,
+            step="write-report-file",
+            detail=f"Wrote JSON report to {written_path}",
+        )
+
+
+def _journal_spelling_error(recipient: Path) -> ValueError | None:
+    """Return the error that makes one recipient spelling's journal unverifiable."""
+    journal_path = _iterate_promotion_journal(recipient)
+    try:
+        info = journal_path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return ValueError(f"Could not inspect the promotion journal: {exc}")
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        return ValueError(
+            f"the promotion journal path {journal_path} is not a regular file"
+        )
+    try:
+        _read_promotion_journal(
+            journal_path,
+            recipient=recipient,
+            retained_dir=_iterate_retained_dir(recipient),
+            stage_dir=_iterate_stage_dir(recipient),
+        )
+    except ValueError as exc:
+        return exc
+    return None
+
+
 def run_website_migration_cli(
     argv: Sequence[str] | None = None,
     *,
@@ -104,25 +213,40 @@ def run_website_migration_cli(
     """Execute the website migration CLI."""
     output_stream = stdout if stdout is not None else sys.stdout
     inputs = parse_cli_args(argv)
-    report = run_website_migration(inputs)
+    try:
+        report = run_website_migration(inputs)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
-    if inputs.report_path is not None:
-        try:
-            written_path = write_report_file(report, inputs.report_path)
-        except OSError as exc:
-            detail = f"Failed to write report to {inputs.report_path}: {exc}"
-            _append_check(
-                report, name="write-report-file", status="failed", detail=detail
-            )
-            _append_blocker(report, detail)
-            report.status = "blocked"
-            report.pending_manual_actions = _build_pending_manual_actions(report)
+    if inputs.report_path is not None and not any(
+        check.name == "report-path" and check.status == "failed"
+        for check in report.preflight_checks
+    ):
+        admitted_destination = (
+            Path(report.admitted_report_path)
+            if report.admitted_report_path is not None
+            else None
+        )
+        admitted_mutation = not inputs.dry_run and (
+            bool(report.changed_files)
+            or report.phase
+            in {
+                "fresh-first-executed",
+                "fresh-first-partial",
+                "iterate-regeneration-failed",
+            }
+        )
+        if admitted_mutation:
+            try:
+                with _promotion_lock(inputs.recipient):
+                    _publish_report(
+                        report, inputs, admitted_destination=admitted_destination
+                    )
+            except PromotionLockError as exc:
+                _block_report(report, f"Could not inspect the promotion journal: {exc}")
         else:
-            _append_completed_step(
-                report,
-                step="write-report-file",
-                detail=f"Wrote JSON report to {written_path}",
-            )
+            _publish_report(report, inputs, admitted_destination=admitted_destination)
 
     _append_completed_step(
         report,
