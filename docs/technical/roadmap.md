@@ -289,8 +289,8 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA500 and SA513 land | task tier on the integrated candidate | into `v90` after review, serialized queue | SA500, SA513 |
 | 2 | SA566 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | task tier | after review, serialized queue | — |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (20 commits ahead) | yes: resume note `8c241427836c090699e2b4ea54e4879db92c5542` | A3 CLI and Core task tiers; B isolated Docker/DB | after a clean review of `c402096ce..HEAD` and the full task gate, serialized queue | — |
-| 4 | SA500 | in progress in `quickscale-wt-track4` (16 commits ahead) | yes: resume note `101c90e1a` | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `8c241427836c090699e2b4ea54e4879db92c5542` | A3 CLI and Core task tiers; B isolated Docker/DB | after a clean review of `c402096ce..HEAD` and the full task gate, serialized queue | — |
+| 4 | SA500 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note `101c90e1a` | task tier | after a clean review of 35b55a3d5..HEAD, serialized queue | — |
 
 SA579 waits for SA500 and for Track 3's remaining three slots through SA513.
 Track 4 holds the migration-verification tooling before release. From SA579 to
