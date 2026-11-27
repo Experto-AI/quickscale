@@ -46,7 +46,7 @@ import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import yaml
 
@@ -294,9 +294,32 @@ class RecoveryLedger:
             Absent in pre-SA347 ledgers; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
-        docker_evidence: Optional Compose digest and bounded interpolation
-            metadata recorded at startup. Diagnostic only; neither field
-            identifies a live Docker daemon, volume or database.
+        docker_evidence: Optional versioned evidence identifying the live
+            Docker target: the effective Compose identity, the Docker daemon,
+            the exact Compose volume labels and, once migrations are reached,
+            the PostgreSQL cluster/database identity.  A Docker-enabled resume
+            verifies this evidence against the live target before it attaches
+            volumes or runs migrations; legacy `{fingerprint, environment}`
+            records are readable but never authorize a retry.
+            **Kept as the fifth positional argument.**
+        first_provision: Whether this apply is still provisioning the project
+            for the first time.  A fresh bind records ``True`` when no
+            authoritative state existed; the flag stays durable across
+            checkpoints until the Docker startup evidence confirms the live
+            target, so a resume keeps the first-start volume guard even though
+            the post-embed snapshot has already written ``state.yml``.
+            ``None`` means an older ledger predates the marker; a plain
+            Docker retry from such a ledger is refused rather than guessed.
+        docker_startup_attempted: Whether startup was dispatched before its
+            target evidence was recorded; an unproven attempt refuses a retry.
+        docker_namespace: Compose project of the Docker attempt this ledger
+            last recorded.  It binds the attempt to the namespace whose
+            settlement marker must clear before a retry can rewrite the
+            checkout or replace this record, even when the retry resolves a
+            different namespace from its own environment.  Absent in older
+            ledgers; current evidence supplies the project, and an attempt with
+            neither binding nor current evidence refuses retry and discard
+            rather than guessing from the retry's environment.
     """
 
     git_index_checkpoint: str
@@ -304,6 +327,9 @@ class RecoveryLedger:
     step_progress: dict[str, StepProgress] | None = field(default=None)
     intent: ApplyIntentRecord | None = field(default=None)
     docker_evidence: dict[str, Any] | None = field(default=None)
+    first_provision: bool | None = field(default=None)
+    docker_startup_attempted: bool = field(default=False)
+    docker_namespace: str | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -315,8 +341,17 @@ class RecoveryLedger:
         if self.intent is not None:
             data["intent"] = self.intent.to_dict()
 
+        if self.first_provision is not None:
+            data["first_provision"] = self.first_provision
+
+        if self.docker_startup_attempted:
+            data["docker_startup_attempted"] = True
+
         if self.docker_evidence is not None:
             data["docker_evidence"] = self.docker_evidence
+
+        if self.docker_namespace is not None:
+            data["docker_namespace"] = self.docker_namespace
 
         if self.step_progress:
             data["step_progress"] = [
@@ -334,6 +369,25 @@ class RecoveryLedger:
 
 _LEDGER_FILENAME = "apply-recovery.yml"
 _LEDGER_TMP_FILENAME = "apply-recovery.tmp"
+
+#: Current Docker evidence format.  Version 1 (the legacy
+#: ``{fingerprint, environment}`` shape) stays readable for diagnostics but is
+#: never accepted as a retry authorization.
+DOCKER_EVIDENCE_VERSION = 2
+_DOCKER_EVIDENCE_KEYS = frozenset(
+    {
+        "version",
+        "compose",
+        "daemon",
+        "volumes",
+        "database",
+        "environment",
+        "captured_at",
+    }
+)
+_DOCKER_EVIDENCE_REQUIRED_KEYS = frozenset(
+    {"version", "compose", "daemon", "volumes", "environment", "captured_at"}
+)
 
 
 class LedgerManager:
@@ -510,28 +564,169 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
             f"got {raw_gic!r}"
         )
 
+    first_provision = raw.get("first_provision")
+    if first_provision is not None and not isinstance(first_provision, bool):
+        raise LedgerError("Invalid first_provision marker")
+
+    startup_attempted = raw.get("docker_startup_attempted", False)
+    if not isinstance(startup_attempted, bool):
+        raise LedgerError("Invalid docker_startup_attempted marker")
+
     evidence = raw.get("docker_evidence")
     if evidence is not None:
-        if (
-            not isinstance(evidence, dict)
-            or set(evidence) != {"fingerprint", "environment"}
-            or not isinstance(evidence["fingerprint"], str)
-            or not evidence["fingerprint"]
-            or not isinstance(evidence["environment"], dict)
-            or not all(
-                isinstance(key, str) and isinstance(value, str)
-                for key, value in evidence["environment"].items()
+        evidence = validate_docker_evidence(evidence)
+
+    docker_namespace = raw.get("docker_namespace")
+    if docker_namespace is not None and (
+        not isinstance(docker_namespace, str) or not docker_namespace
+    ):
+        raise LedgerError("Invalid docker_namespace marker")
+    if (
+        docker_namespace is not None
+        and isinstance(evidence, dict)
+        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
+    ):
+        recorded_project = evidence.get("compose", {}).get("project")
+        if recorded_project != docker_namespace:
+            raise LedgerError(
+                "docker_namespace disagrees with the recorded Docker evidence"
             )
-        ):
-            raise LedgerError("Invalid Docker recovery evidence")
 
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,
         step_progress=step_progress,
         intent=intent,
+        first_provision=first_provision,
+        docker_startup_attempted=startup_attempted,
         docker_evidence=evidence,
+        docker_namespace=docker_namespace,
         git_index_checkpoint=raw_gic,
     )
+
+
+def _validated_nonempty_string(value: Any, label: str) -> str:
+    """Return a non-empty string, refusing every other shape."""
+    if not isinstance(value, str) or not value:
+        raise LedgerError(f"Invalid Docker recovery evidence: {label}")
+    return value
+
+
+def _invalid_evidence(label: str) -> NoReturn:
+    """Raise the shared evidence refusal."""
+    raise LedgerError(f"Invalid Docker recovery evidence: {label}")
+
+
+def _validate_compose_evidence(value: Any) -> None:
+    """Validate the recorded effective Compose identity."""
+    if not isinstance(value, dict) or set(value) != {"project", "digest"}:
+        _invalid_evidence("compose")
+    _validated_nonempty_string(value["project"], "compose project")
+    _validated_nonempty_string(value["digest"], "compose digest")
+
+
+def _validate_daemon_evidence(value: Any) -> None:
+    """Validate the recorded Docker daemon identity."""
+    if not isinstance(value, dict) or set(value) != {"id"}:
+        _invalid_evidence("daemon")
+    _validated_nonempty_string(value["id"], "daemon id")
+
+
+def _validate_volume_evidence(value: Any) -> None:
+    """Validate the recorded owned volume identities."""
+    if not isinstance(value, list):
+        _invalid_evidence("volumes")
+    seen_keys: set[str] = set()
+    seen_names: set[str] = set()
+    for volume in value:
+        if not isinstance(volume, dict) or set(volume) != {
+            "key",
+            "name",
+            "created_at",
+            "driver",
+        }:
+            _invalid_evidence("volume entry")
+        key = _validated_nonempty_string(volume["key"], "volume key")
+        name = _validated_nonempty_string(volume["name"], "volume name")
+        _validated_nonempty_string(volume["created_at"], "volume creation time")
+        _validated_nonempty_string(volume["driver"], "volume driver")
+        if key in seen_keys or name in seen_names:
+            _invalid_evidence("duplicate volume")
+        seen_keys.add(key)
+        seen_names.add(name)
+
+
+def _validate_database_evidence(value: Any) -> None:
+    """Validate the recorded migration connection identity."""
+    if not isinstance(value, dict) or set(value) != {
+        "service",
+        "container",
+        "backend_container",
+        "database",
+        "system_identifier",
+        "database_oid",
+        "user",
+        "storage_volume",
+        "storage_target",
+        "data_directory",
+        "backend_container_id",
+    }:
+        _invalid_evidence("database")
+    for field_name in (
+        "service",
+        "container",
+        "backend_container",
+        "database",
+        "system_identifier",
+        "database_oid",
+        "user",
+        "storage_volume",
+        "storage_target",
+        "data_directory",
+        "backend_container_id",
+    ):
+        _validated_nonempty_string(value[field_name], f"database {field_name}")
+
+
+def _validate_evidence_environment(value: Any) -> None:
+    """Validate the bounded interpolation overlay."""
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    ):
+        _invalid_evidence("environment")
+
+
+def validate_docker_evidence(evidence: Any) -> dict[str, Any]:
+    """Validate one Docker evidence record.
+
+    Version 2 is the retry-authorizing shape.  The legacy version 1 record
+    keeps loading so an older interrupted run can still be read and
+    explicitly discarded, but it never identifies the live target.
+    """
+    if not isinstance(evidence, dict):
+        raise LedgerError("Invalid Docker recovery evidence")
+
+    if evidence.get("version") != DOCKER_EVIDENCE_VERSION:
+        if set(evidence) == {"fingerprint", "environment"}:
+            _validated_nonempty_string(evidence["fingerprint"], "fingerprint")
+            _validate_evidence_environment(evidence["environment"])
+            return evidence
+        raise LedgerError("Invalid Docker recovery evidence")
+
+    if set(evidence) - _DOCKER_EVIDENCE_KEYS:
+        raise LedgerError("Invalid Docker recovery evidence")
+    if _DOCKER_EVIDENCE_REQUIRED_KEYS - set(evidence):
+        raise LedgerError("Invalid Docker recovery evidence")
+
+    _validate_compose_evidence(evidence["compose"])
+    _validate_daemon_evidence(evidence["daemon"])
+    _validate_volume_evidence(evidence["volumes"])
+    database = evidence.get("database")
+    if database is not None:
+        _validate_database_evidence(database)
+    _validate_evidence_environment(evidence["environment"])
+    _validated_nonempty_string(evidence["captured_at"], "capture time")
+
+    return evidence
 
 
 def _parse_step_progress(raw_sp: Any) -> dict[str, StepProgress]:
@@ -593,6 +788,8 @@ def _parse_resume_checkpoint(raw_rc: Any) -> ResumeCheckpoint:
 
 
 __all__ = [
+    "DOCKER_EVIDENCE_VERSION",
+    "validate_docker_evidence",
     "LedgerError",
     "LedgerManager",
     "RecoveryLedger",

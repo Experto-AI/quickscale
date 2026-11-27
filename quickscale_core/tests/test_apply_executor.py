@@ -827,3 +827,18 @@ class TestAF5Phase3FaultInjection:
                 make_safe_step_fn(),
                 fail_at_step_id="nonexistent-step",
             )
+
+
+# ===========================================================================
+# Docker evidence and first-provision checkpoints
+# ===========================================================================
+
+
+def _ledger_evidence() -> dict[str, Any]:
+    return {
+        "version": 2,
+        "compose": {"project": "demo", "digest": "a" * 64},
+        "daemon": {"id": "daemon-id"},
+        "volumes": [{"key": "postgres_data", "name": "demo_postgres_data"}],
+        "environment": {},
+    }

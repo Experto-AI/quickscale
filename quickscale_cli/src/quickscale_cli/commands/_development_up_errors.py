@@ -3,15 +3,72 @@
 from __future__ import annotations
 
 import re
+import os
 import subprocess
 from pathlib import Path
 
 import click
 
+from quickscale_cli.utils._docker_evidence import DOCKER_EVIDENCE_ENV_VAR
 from quickscale_cli.utils.docker_utils import (
     ComposeIdentity,
     find_stale_project_volumes,
 )
+
+
+def _show_port_recovery_guidance(port: int | str) -> None:
+    """Offer inspection without presuming authority over the port holder."""
+    click.echo(
+        f"Inspect the port holder with 'lsof -i :{port}'. Before changing either "
+        "Compose project, check for an interrupted apply in both namespaces "
+        "and confirm its Docker operations have settled. Follow the Docker "
+        "workflow guide's pending-operation procedure.",
+        err=True,
+    )
+
+
+def _show_manage_recovery_hint(*, standalone_tip: bool = True) -> None:
+    """Keep apply-owned failures from suggesting a separate Docker mutation.
+
+    ``standalone_tip`` keeps the historical startup suggestion for an ordinary
+    ``manage`` lookup failure.  Paths that can also report an apply-owned child
+    pass ``False`` so a standalone failure gains no new advice while an apply
+    child still gets the settlement guidance.
+    """
+    if DOCKER_EVIDENCE_ENV_VAR in os.environ:
+        click.echo(
+            "Confirm Docker operations in this Compose namespace have settled "
+            "and follow the Docker workflow guide's pending-operation procedure "
+            "before making any manual change.",
+            err=True,
+        )
+    elif standalone_tip:
+        click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+
+
+def _report_manage_failure(error: subprocess.CalledProcessError) -> None:
+    """Report a failed ``manage`` exec without advising a manual mutation."""
+    if error.returncode == 1:
+        click.secho(
+            "❌ Error: Container not running or command failed", fg="red", err=True
+        )
+        _show_manage_recovery_hint()
+    else:
+        click.secho(
+            f"❌ Error: Command failed (exit code: {error.returncode})",
+            fg="red",
+            err=True,
+        )
+        # A non-1 exit (125, 137, ...) can leave an apply-owned Docker effect
+        # in flight; never suggest a manual change without the settlement
+        # procedure. Standalone manage gains no new advice.
+        _show_manage_recovery_hint(standalone_tip=False)
+
+
+def _report_manage_interruption() -> None:
+    """Report an interrupted apply-owned exec without implying a safe mutation."""
+    click.echo("\n⚠️  Interrupted by user")
+    _show_manage_recovery_hint(standalone_tip=False)
 
 
 def _handle_up_error(error: subprocess.CalledProcessError) -> None:
@@ -33,15 +90,7 @@ def _handle_up_error(error: subprocess.CalledProcessError) -> None:
             fg="red",
             err=True,
         )
-        click.echo(
-            f"\n💡 To resolve this issue, try one of the following:\n"
-            f"   1. Stop existing containers: quickscale down\n"
-            f"   2. Remove orphaned containers: docker compose down --remove-orphans\n"
-            f"   3. Find and kill the process: lsof -ti:{conflict_port} | xargs kill -9\n"
-            f"   4. Find process details: sudo lsof -i:{conflict_port}\n"
-            f"   5. Or use: sudo fuser -k {conflict_port}/tcp",
-            err=True,
-        )
+        _show_port_recovery_guidance(conflict_port)
     else:
         click.secho(
             f"❌ Error: Failed to start services (exit code: {error.returncode})",

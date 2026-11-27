@@ -53,6 +53,8 @@ class ApplyContext:
     # runner adopts this one acquisition instead of taking a second lock, so
     # publication, Git initialization and every step share one ownership scope.
     late_apply_lock: Any = None
+    first_provision: bool | None = None
+    docker_namespace: str | None = None
 
 
 @dataclass
