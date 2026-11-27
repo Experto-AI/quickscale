@@ -40,6 +40,7 @@ from quickscale_core.schema.state_schema import (
 )
 import quickscale_devtools.website_migration.cli as website_migration_cli
 import quickscale_devtools.website_migration.execution as execution
+import quickscale_devtools.website_migration.preflight as preflight
 import quickscale_devtools.website_migration.promotion_filesystem as promotion_filesystem
 import quickscale_devtools.website_migration.promotion_paths as promotion_paths
 import quickscale_devtools.website_migration.promotion_recovery as promotion_recovery
@@ -6047,8 +6048,9 @@ def test_iterate_cli_overlapping_publications_leave_one_complete_report(
     """Two successful CLI invocations publish one complete report, not a prefix mix."""
     donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
     template = _generate_project(tmp_path / "template-root", "iterate-donor")
-    recipient = tmp_path / "recipient"
-    _write_previous_recipient(recipient)
+    recipients = [tmp_path / "recipient-a", tmp_path / "recipient-b"]
+    for recipient in recipients:
+        _write_previous_recipient(recipient)
     report_path = tmp_path / "report.json"
     _install_subprocess_stub(monkeypatch, template=template)
     barrier = threading.Barrier(2)
@@ -6067,7 +6069,7 @@ def test_iterate_cli_overlapping_publications_leave_one_complete_report(
     exit_codes: list[int] = []
     errors: list[BaseException] = []
 
-    def invoke() -> None:
+    def invoke(recipient: Path) -> None:
         try:
             exit_codes.append(
                 run_website_migration_cli(
@@ -6086,7 +6088,9 @@ def test_iterate_cli_overlapping_publications_leave_one_complete_report(
         except BaseException as exc:  # pragma: no cover - asserted empty below
             errors.append(exc)
 
-    threads = [threading.Thread(target=invoke) for _ in range(2)]
+    threads = [
+        threading.Thread(target=invoke, args=(recipient,)) for recipient in recipients
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -7334,7 +7338,7 @@ def test_iterate_reports_a_lock_acquisition_failure_structured(
     def fail_flock(descriptor: int, operation: int) -> None:
         raise OSError(37, "No locks available")
 
-    monkeypatch.setattr(fcntl, "flock", fail_flock)
+    monkeypatch.setattr(recipient_promotion, "_flock", fail_flock)
     report = run_website_migration(
         WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
     )
@@ -7922,6 +7926,17 @@ def test_iterate_recovers_a_pre_identity_scratch_interruption(
     assert json.loads(journal.read_text())["scratch_identity"] is None
     monkeypatch.setattr(regeneration, "_write_promotion_journal", original_write)
     _install_subprocess_stub(monkeypatch, template=template)
+    blocked = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert blocked.status == "blocked"
+    assert any(
+        "it is empty and no identity is recorded" in b for b in blocked.blockers
+    ), blocked.blockers
+    assert scratch_root.is_dir()
+    assert journal.is_file()
+    scratch_root.rmdir()
     report = run_website_migration(
         WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
     )
@@ -8851,42 +8866,93 @@ def test_iterate_report_publication_does_not_lock_a_rejected_recipient(
         assert not report_path.exists()
 
 
-def test_cli_journal_check_waits_for_a_concurrent_journal_transition(
+def test_cli_report_waits_for_a_concurrent_journal_transition(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The report check serializes with a run that removes the journal."""
+    """A report after a committed promotion serializes with the promotion lock."""
+    donor = _write_donor(tmp_path)
     recipient = tmp_path / "recipient"
     _write_previous_recipient(recipient)
-    journal = recipient_promotion._iterate_promotion_journal(recipient)
-    journal.write_text("{}\n")
+    report_path = tmp_path / "report.json"
+    inputs = WebsiteMigrationInput(
+        mode="iterate",
+        donor=donor,
+        recipient=recipient,
+        report_path=report_path,
+    )
+    report = _make_report(inputs, phase="fresh-first-execution-pending")
+    report.status = "blocked"
+    report.changed_files = [str(recipient)]
+    monkeypatch.setattr(
+        website_migration_cli, "run_website_migration", lambda _inputs: report
+    )
+
+    def assert_lock_held(recipient_path: Path) -> None:
+        lock_path = recipient_promotion._iterate_promotion_lock(recipient_path)
+        descriptor = os.open(lock_path, os.O_RDWR)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(descriptor)
+
     called = threading.Event()
     observed: list[bool] = []
     original = website_migration_cli._promotion_journal_error
 
-    def recording(recipient: Path) -> ValueError | None:
+    def recording(recipient_path: Path) -> ValueError | None:
+        assert_lock_held(recipient_path)
         called.set()
-        observed.append(journal.exists())
-        return original(recipient)
+        observed.append(
+            recipient_promotion._iterate_promotion_journal(recipient_path).exists()
+        )
+        return original(recipient_path)
 
+    original_reserved = website_migration_cli._reserved_promotion_paths
+
+    def observed_reserved(recipient_path: Path) -> object:
+        assert_lock_held(recipient_path)
+        return original_reserved(recipient_path)
+
+    monkeypatch.setattr(
+        website_migration_cli, "_reserved_promotion_paths", observed_reserved
+    )
     monkeypatch.setattr(website_migration_cli, "_promotion_journal_error", recording)
-    started = threading.Event()
-    results: list[ValueError | None] = []
+    original_write = website_migration_cli.write_report_file
 
-    def check() -> None:
+    def observed_write(report_arg: object, path: Path, **kwargs: object) -> Path:
+        assert_lock_held(recipient)
+        return original_write(report_arg, path, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(website_migration_cli, "write_report_file", observed_write)
+    argv = [
+        "iterate",
+        "--donor",
+        str(donor),
+        "--recipient",
+        str(recipient),
+        "--report-path",
+        str(report_path),
+    ]
+    exit_codes: list[int] = []
+    started = threading.Event()
+
+    def run_cli() -> None:
         started.set()
-        results.append(website_migration_cli._locked_promotion_journal_error(recipient))
+        exit_codes.append(run_website_migration_cli(argv, stdout=io.StringIO()))
 
     with recipient_promotion._promotion_lock(recipient):
-        thread = threading.Thread(target=check)
+        thread = threading.Thread(target=run_cli)
         thread.start()
         assert started.wait(2)
         assert not called.wait(0.5)
-        journal.unlink()
     thread.join(timeout=5)
 
     assert not thread.is_alive()
-    assert results == [None]
+    assert called.is_set()
     assert observed == [False]
+    assert exit_codes == [1]
+    assert report_path.exists()
 
 
 def test_iterate_scratch_marker_matches_the_cli_contract() -> None:
@@ -8909,7 +8975,7 @@ def test_iterate_refuses_an_unlistable_recipient_before_the_lock(
             raise PermissionError(13, "Permission denied")
         return original_iterdir(path)
 
-    monkeypatch.setattr(Path, "iterdir", denied)
+    monkeypatch.setattr(preflight, "_list_directory", denied)
     report = run_website_migration(
         WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
     )
@@ -8919,3 +8985,732 @@ def test_iterate_refuses_an_unlistable_recipient_before_the_lock(
         report.blockers
     )
     assert not lock.exists()
+
+
+def test_iterate_refuses_a_recipient_spelling_that_traverses_the_moved_recipient(
+    tmp_path: Path,
+) -> None:
+    """A '..' through the recipient is refused before any promotion artifact."""
+    donor = _write_donor(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    recipient = work / "site"
+    _write_previous_recipient(recipient)
+    spelling = work / "site" / ".." / "site"
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=spelling)
+    )
+
+    assert report.status == "blocked"
+    assert any("stable parent path" in b for b in report.blockers), report.blockers
+    assert (recipient / "quickscale.yml").is_file()
+    assert not (work / ".site.previous").exists()
+    assert not (work / ".site.stage").exists()
+    assert not (work / ".site.promotion.json").exists()
+    assert not (work / ".site.promotion.lock").exists()
+
+
+def test_iterate_defers_a_recipient_that_disappears_during_prelock_enumeration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient pre-lock disappearance defers to the under-lock check."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    original_iterdir = Path.iterdir
+    failed = False
+
+    def transient(path: Path) -> object:
+        nonlocal failed
+        if path == recipient and not failed:
+            failed = True
+            raise FileNotFoundError(2, "No such file or directory")
+        return original_iterdir(path)
+
+    monkeypatch.setattr(preflight, "_list_directory", transient)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+    assert failed
+
+
+def test_iterate_refuses_a_symlinked_parent_that_traverses_the_moved_recipient(
+    tmp_path: Path,
+) -> None:
+    """A symlinked parent that passes through the recipient is refused."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "site"
+    _write_previous_recipient(recipient)
+    alias = tmp_path / "via"
+    alias.symlink_to(Path("site") / "..")
+    spelling = alias / "site"
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=spelling)
+    )
+
+    assert report.status == "blocked"
+    assert any("stable parent path" in b for b in report.blockers), report.blockers
+    assert (recipient / "quickscale.yml").is_file()
+    assert not (tmp_path / ".site.previous").exists()
+
+
+def test_iterate_accepts_a_stable_dotdot_parent_spelling(tmp_path: Path) -> None:
+    """A '..' through an ordinary sibling does not depend on the moved recipient."""
+    donor = _write_donor(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    inputs = WebsiteMigrationInput(
+        mode="iterate", donor=donor, recipient=tools / ".." / "recipient"
+    )
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_existing_recipient_accepts_a_dotdot_spelling(tmp_path: Path) -> None:
+    """An in-place run does not move the recipient, so its spelling is not constrained."""
+    donor = _write_donor(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    inputs = WebsiteMigrationInput(
+        mode="iterate",
+        donor=donor,
+        recipient=tools / ".." / "recipient",
+        existing_recipient=True,
+    )
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_defers_a_recipient_retained_after_prelock_enumeration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retention rename after the pre-lock listing defers to the lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    original_iterdir = Path.iterdir
+    moved = False
+
+    def retain(path: Path) -> object:
+        nonlocal moved
+        if path == recipient and not moved:
+            moved = True
+            entries = list(original_iterdir(path))
+            recipient.rename(retained)
+            return iter(entries)
+        return original_iterdir(path)
+
+    monkeypatch.setattr(preflight, "_list_directory", retain)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+    assert moved
+    assert retained.is_dir()
+
+
+def test_iterate_refuses_a_parent_that_traverses_the_retained_recipient(
+    tmp_path: Path,
+) -> None:
+    """A retry spelling that depends on the retained directory is refused."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "site"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    recipient.rename(retained)
+    alias = tmp_path / "via"
+    alias.symlink_to(Path(".site.previous") / "..")
+    spelling = alias / "site"
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=spelling)
+    )
+
+    assert report.status == "blocked"
+    assert any("stable parent path" in b for b in report.blockers), report.blockers
+    assert retained.is_dir()
+
+
+def test_iterate_config_check_is_bound_to_the_enumerated_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recipient config is read through the enumerated directory handle."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    config_path = recipient / "quickscale.yml"
+    original_is_file = Path.is_file
+
+    def refuse_path_probe(candidate: Path) -> bool:
+        if candidate == config_path:
+            raise AssertionError("the config probe must use the enumerated handle")
+        return original_is_file(candidate)
+
+    monkeypatch.setattr(Path, "is_file", refuse_path_probe)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+@pytest.mark.parametrize("pause_after_enumeration", [False, True])
+def test_iterate_second_run_waits_through_retention_at_enumeration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pause_after_enumeration: bool
+) -> None:
+    """The second invocation waits through retention at either enumeration edge."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    project_dir = _iterate_stage_dir(recipient) / "run" / "iterate-donor"
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_list = preflight._list_directory
+    original_rename = recipient_promotion._rename_path
+    original_flock = recipient_promotion._flock
+    second_paused = threading.Event()
+    retained_event = threading.Event()
+    second_contended = threading.Event()
+    thread_ids: dict[str, int] = {}
+    reports: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def observed_list(directory: Path) -> object:
+        entries = list(original_list(directory))
+        if (
+            directory == recipient
+            and threading.get_ident() == thread_ids.get("second")
+            and not second_paused.is_set()
+        ):
+            second_paused.set()
+            assert retained_event.wait(10)
+            if not pause_after_enumeration:
+                return original_list(directory)
+        return iter(entries)
+
+    def observed_rename(source: Path, destination: Path) -> None:
+        if (
+            source == recipient
+            and destination == retained
+            and not retained_event.is_set()
+        ):
+            assert second_paused.wait(10)
+            original_rename(source, destination)
+            retained_event.set()
+            assert second_contended.wait(10)
+            return
+        if source == project_dir and threading.get_ident() == thread_ids.get("first"):
+            raise OSError("simulated final-move failure")
+        original_rename(source, destination)
+
+    def observed_flock(descriptor: int, operation: int) -> None:
+        if (
+            threading.get_ident() == thread_ids.get("second")
+            and not second_contended.is_set()
+        ):
+            try:
+                original_flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                second_contended.set()
+            else:
+                original_flock(descriptor, fcntl.LOCK_UN)
+                pytest.fail("the second invocation acquired the lock before contention")
+        original_flock(descriptor, operation)
+
+    monkeypatch.setattr(preflight, "_list_directory", observed_list)
+    monkeypatch.setattr(recipient_promotion, "_rename_path", observed_rename)
+    monkeypatch.setattr(recipient_promotion, "_flock", observed_flock)
+
+    def invoke(name: str) -> None:
+        thread_ids[name] = threading.get_ident()
+        try:
+            reports[name] = run_website_migration(
+                WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+            )
+        except BaseException as exc:  # pragma: no cover - asserted empty below
+            errors.append(exc)
+
+    first = threading.Thread(target=invoke, args=("first",))
+    first.start()
+    second = threading.Thread(target=invoke, args=("second",))
+    second.start()
+    first.join(timeout=180)
+    second.join(timeout=180)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert errors == []
+    assert reports["first"].status == "blocked"  # type: ignore[union-attr]
+    assert reports["second"].status == "ready"  # type: ignore[union-attr]
+    assert not retained.exists()
+    assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_second_run_waits_at_the_lock_after_retention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second invocation defers a retained recipient and waits at the lock."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    project_dir = _iterate_stage_dir(recipient) / "run" / "iterate-donor"
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_rename = recipient_promotion._rename_path
+    original_flock = recipient_promotion._flock
+    retained_event = threading.Event()
+    second_contended = threading.Event()
+    thread_ids: dict[str, int] = {}
+    reports: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def observed_rename(source: Path, destination: Path) -> None:
+        if (
+            source == recipient
+            and destination == retained
+            and not retained_event.is_set()
+        ):
+            original_rename(source, destination)
+            retained_event.set()
+            assert second_contended.wait(10)
+            return
+        if source == project_dir and threading.get_ident() == thread_ids.get("first"):
+            raise OSError("simulated final-move failure")
+        original_rename(source, destination)
+
+    def observed_flock(descriptor: int, operation: int) -> None:
+        if (
+            threading.get_ident() == thread_ids.get("second")
+            and not second_contended.is_set()
+        ):
+            try:
+                original_flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                second_contended.set()
+            else:
+                original_flock(descriptor, fcntl.LOCK_UN)
+                pytest.fail("the second invocation acquired the lock before contention")
+        original_flock(descriptor, operation)
+
+    monkeypatch.setattr(recipient_promotion, "_rename_path", observed_rename)
+    monkeypatch.setattr(recipient_promotion, "_flock", observed_flock)
+
+    def invoke(name: str) -> None:
+        thread_ids[name] = threading.get_ident()
+        try:
+            reports[name] = run_website_migration(
+                WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+            )
+        except BaseException as exc:  # pragma: no cover - asserted empty below
+            errors.append(exc)
+
+    first = threading.Thread(target=invoke, args=("first",))
+    first.start()
+    assert retained_event.wait(30)
+    second = threading.Thread(target=invoke, args=("second",))
+    second.start()
+    first.join(timeout=180)
+    second.join(timeout=180)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert errors == []
+    assert reports["first"].status == "blocked"  # type: ignore[union-attr]
+    assert reports["second"].status == "ready"  # type: ignore[union-attr]
+    assert not retained.exists()
+    assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_second_run_defers_a_superseded_recipient_after_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-lock inspection of the old recipient defers after publication."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    (recipient / "prior").mkdir()
+    (recipient / "prior" / "config.yml").write_text("previous\n")
+    (recipient / "quickscale.yml").unlink()
+    (recipient / "quickscale.yml").symlink_to(recipient / "prior" / "config.yml")
+    (template / "prior").write_text("new template prior\n")
+    retained = _iterate_retained_dir(recipient)
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_open = preflight._open_directory
+    original_rename = recipient_promotion._rename_path
+    original_stat = preflight._stat_config_entry
+    original_cleanup = recipient_promotion._remove_retained_copy
+    second_opened = threading.Event()
+    published_renamed = threading.Event()
+    second_probed = threading.Event()
+    retention_started = threading.Event()
+    config_errors: list[BaseException] = []
+    thread_ids: dict[str, int] = {}
+    reports: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def observed_open(path: Path, flags: int, *args: object, **kwargs: object) -> int:
+        descriptor = original_open(path, flags, *args, **kwargs)
+        if (
+            path == recipient
+            and threading.get_ident() == thread_ids.get("second")
+            and not second_opened.is_set()
+        ):
+            second_opened.set()
+            assert published_renamed.wait(30)
+        return descriptor
+
+    def observed_rename(source: Path, destination: Path) -> None:
+        if (
+            source == recipient
+            and destination == retained
+            and not retention_started.is_set()
+        ):
+            retention_started.set()
+            assert second_opened.wait(30)
+            original_rename(source, destination)
+            return
+        original_rename(source, destination)
+
+    def observed_stat(*args: object, **kwargs: object) -> object:
+        try:
+            return original_stat(*args, **kwargs)
+        except OSError as exc:
+            config_errors.append(exc)
+            if isinstance(exc, NotADirectoryError):
+                second_probed.set()
+            raise
+
+    def observed_cleanup(*args: object, **kwargs: object) -> None:
+        published_renamed.set()
+        assert second_probed.wait(30)
+        original_cleanup(*args, **kwargs)
+
+    monkeypatch.setattr(preflight, "_open_directory", observed_open)
+    monkeypatch.setattr(preflight, "_stat_config_entry", observed_stat)
+    monkeypatch.setattr(recipient_promotion, "_rename_path", observed_rename)
+    monkeypatch.setattr(recipient_promotion, "_remove_retained_copy", observed_cleanup)
+
+    def invoke(name: str) -> None:
+        thread_ids[name] = threading.get_ident()
+        try:
+            reports[name] = run_website_migration(
+                WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+            )
+        except BaseException as exc:  # pragma: no cover - asserted empty below
+            errors.append(exc)
+
+    first = threading.Thread(target=invoke, args=("first",))
+    first.start()
+    second = threading.Thread(target=invoke, args=("second",))
+    second.start()
+    first.join(timeout=180)
+    second.join(timeout=180)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert errors == []
+    assert reports["first"].status == "ready"  # type: ignore[union-attr]
+    assert reports["second"].status == "ready"  # type: ignore[union-attr]
+    assert any(isinstance(exc, NotADirectoryError) for exc in config_errors)
+    assert not retained.exists()
+    assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_refuses_a_parent_that_traverses_a_staging_creation_root(
+    tmp_path: Path,
+) -> None:
+    """Both writer-produced creation-root spellings are refused."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "site"
+    _write_previous_recipient(recipient)
+    token = "a" * 32
+    for index, name in enumerate(
+        (f"..site.stage.init-{token}", f"..site.stage.init-{token}.new")
+    ):
+        creation_root = tmp_path / name
+        creation_root.mkdir()
+        alias = tmp_path / f"via-{index}"
+        alias.symlink_to(Path(name) / "..")
+        spelling = alias / "site"
+        report = run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=spelling)
+        )
+
+        assert report.status == "blocked"
+        assert any("stable parent path" in b for b in report.blockers), report.blockers
+        assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_accepts_a_stable_parent_with_a_similar_promotion_name(
+    tmp_path: Path,
+) -> None:
+    """An ordinary ancestor whose name starts like a promotion path is accepted."""
+    donor = _write_donor(tmp_path)
+    parent = tmp_path / ".site.stage-backups"
+    parent.mkdir()
+    recipient = parent / "site"
+    _write_previous_recipient(recipient)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_defers_a_config_round_trip_before_a_settled_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retain/restore around the config probe defers instead of refusing."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    original_stat = preflight._stat_config_entry
+    moved = False
+
+    def round_trip(*args: object, **kwargs: object) -> object:
+        nonlocal moved
+        if not moved:
+            moved = True
+            recipient.rename(retained)
+            retained.rename(recipient)
+            raise FileNotFoundError(2, "No such file or directory")
+        return original_stat(*args, **kwargs)
+
+    monkeypatch.setattr(preflight, "_stat_config_entry", round_trip)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+    assert moved
+    assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_accepts_a_parent_named_like_the_stage(tmp_path: Path) -> None:
+    """The recipient's parent may share the owned stage's exact basename."""
+    donor = _write_donor(tmp_path)
+    parent = tmp_path / ".site.stage"
+    parent.mkdir()
+    recipient = parent / "site"
+    _write_previous_recipient(recipient)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+@pytest.mark.parametrize("spelling", ["new", "creation"])
+def test_iterate_refuses_a_journaled_creation_root_spelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    """A real writer interruption is refused through its own creation spelling."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    stage = _iterate_stage_dir(recipient)
+    if spelling == "new":
+        original_write = regeneration._write_promotion_journal
+
+        def stop_after_creation_identity(journal_path: Path, **kwargs: object) -> None:
+            original_write(journal_path, **kwargs)
+            if (
+                kwargs.get("creation_identity") is not None
+                and kwargs.get("run_identity") is None
+                and kwargs.get("stage_identity") is None
+            ):
+                raise SystemExit("simulated termination after the creation identity")
+
+        monkeypatch.setattr(
+            regeneration, "_write_promotion_journal", stop_after_creation_identity
+        )
+    else:
+        original_rename = regeneration._rename_path
+
+        def stop_before_stage_rename(source: Path, destination: Path) -> None:
+            if destination == stage and source.name.startswith(f".{stage.name}.init-"):
+                raise SystemExit("simulated termination before the stage rename")
+            original_rename(source, destination)
+
+        monkeypatch.setattr(regeneration, "_rename_path", stop_before_stage_rename)
+
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    token = json.loads(journal.read_text())["token"]
+    creation_root = tmp_path / (
+        f"..{recipient.name}.stage.init-{token}"
+        if spelling == "creation"
+        else f"..{recipient.name}.stage.init-{token}.new"
+    )
+    assert creation_root.is_dir()
+    journal_bytes = journal.read_bytes()
+    root_identity = recipient_promotion._stable_identity(creation_root)
+    root_contents = sorted(
+        str(path.relative_to(creation_root)) for path in creation_root.rglob("*")
+    )
+    prior_identity = recipient_promotion._directory_identity(recipient)
+    prior_entries = sorted(path.name for path in recipient.iterdir())
+    prior_config_bytes = (recipient / "quickscale.yml").read_bytes()
+    prior_text_bytes = (recipient / "prior.txt").read_bytes()
+    monkeypatch.undo()
+    lock_path = recipient_promotion._iterate_promotion_lock(recipient)
+    lock_path.unlink(missing_ok=True)
+    alias = tmp_path / "via"
+    alias.symlink_to(Path(creation_root.name) / "..")
+    traversal = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=alias / recipient.name
+        )
+    )
+
+    assert traversal.status == "blocked"
+    assert any("stable parent path" in b for b in traversal.blockers), (
+        traversal.blockers
+    )
+    assert not lock_path.exists()
+    assert journal.read_bytes() == journal_bytes
+    assert recipient_promotion._stable_identity(creation_root) == root_identity
+    assert (
+        sorted(
+            str(path.relative_to(creation_root)) for path in creation_root.rglob("*")
+        )
+        == root_contents
+    )
+    assert recipient_promotion._directory_identity(recipient) == prior_identity
+    assert sorted(path.name for path in recipient.iterdir()) == prior_entries
+    assert (recipient / "quickscale.yml").read_bytes() == prior_config_bytes
+    assert (recipient / "prior.txt").read_bytes() == prior_text_bytes
+
+    _install_subprocess_stub(monkeypatch, template=template)
+    recovered = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert recovered.status == "ready"
+    assert not journal.exists()
+    assert not creation_root.exists()
+    assert (recipient / "MIGRATION_PROMPT.md").is_file()
+
+
+def test_iterate_refuses_an_unproven_empty_creation_root(tmp_path: Path) -> None:
+    """An empty creation root with no identity is preserved, not adopted."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    token = "c" * 32
+    stage = _iterate_stage_dir(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    recipient_promotion._write_promotion_journal(
+        journal,
+        recipient=recipient,
+        project_dir=stage / "run" / "recipient",
+        retained_dir=_iterate_retained_dir(recipient),
+        recipient_identity=recipient_promotion._stable_identity(recipient),
+        recipient_was_empty=False,
+        staged_identity=None,
+        token=token,
+        phase="initializing",
+    )
+    creation_root = tmp_path / f"..recipient.stage.init-{token}.new"
+    creation_root.mkdir()
+    journal_bytes = journal.read_bytes()
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "it is empty and no creation-root identity is recorded" in b
+        for b in report.blockers
+    ), report.blockers
+    assert creation_root.is_dir()
+    assert journal.read_bytes() == journal_bytes
+    assert (recipient / "quickscale.yml").is_file()
+
+
+def test_iterate_report_admission_defers_a_disappearing_reserved_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marker removed before the identity comparison is not an alias."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    marker = _iterate_stage_dir(recipient) / "run" / promotion_filesystem._STAGE_MARKER
+    marker.parent.mkdir(parents=True)
+    marker.write_text("a" * 32)
+    report_path = tmp_path / "report.json"
+    report_path.write_text("{}\n")
+    original_samefile = Path.samefile
+    removed = False
+
+    def samefile(candidate: Path, other: Path) -> bool:
+        nonlocal removed
+        if not removed and Path(other) == marker:
+            removed = True
+            marker.unlink()
+            raise FileNotFoundError(2, "No such file or directory")
+        return original_samefile(candidate, other)
+
+    monkeypatch.setattr(Path, "samefile", samefile)
+    admitted = promotion_paths._validate_report_path(
+        WebsiteMigrationInput(
+            mode="iterate",
+            donor=donor,
+            recipient=recipient,
+            report_path=report_path,
+        )
+    )
+
+    assert admitted == report_path
+    assert removed
+
+
+def test_iterate_public_run_survives_a_disappearing_reserved_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A public run completes when a reserved marker disappears at admission."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    stage = _iterate_stage_dir(recipient)
+    marker = stage / "run" / promotion_filesystem._STAGE_MARKER
+    marker.parent.mkdir(parents=True)
+    marker.write_text("a" * 32)
+    report_path = tmp_path / "report.json"
+    report_path.write_text("{}\n")
+    original_samefile = Path.samefile
+    removed = False
+
+    def samefile(candidate: Path, other: Path) -> bool:
+        nonlocal removed
+        if not removed and Path(other) == marker:
+            removed = True
+            shutil.rmtree(stage)
+            raise FileNotFoundError(2, "No such file or directory")
+        return original_samefile(candidate, other)
+
+    monkeypatch.setattr(Path, "samefile", samefile)
+    _install_subprocess_stub(monkeypatch, template=template)
+    exit_code = run_website_migration_cli(
+        [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ],
+        stdout=io.StringIO(),
+    )
+
+    assert exit_code == 0
+    assert removed
+    assert json.loads(report_path.read_text())["status"] == "ready"
+    assert not stage.exists()

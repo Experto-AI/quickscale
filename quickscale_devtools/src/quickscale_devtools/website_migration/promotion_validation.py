@@ -7,6 +7,8 @@ from .promotion_filesystem import (
     _stable_identity,
 )
 from .promotion_journal import PromotionJournal
+import os
+import stat
 from pathlib import Path
 
 
@@ -50,13 +52,13 @@ def _marker_temporary_carries_token(entry: Path, token: str) -> bool:
 def _validate_creation_directory(
     directory: Path, journal_path: Path, label: str
 ) -> bool:
-    """Validate one token-owned directory in its empty-only pre-identity window.
+    """Validate one token-owned directory in its pre-identity window.
 
     The tool creates the directory, records its identity and only then writes
-    its content or ownership marker. A genuine interruption before the identity
-    is recorded can therefore leave only an empty directory. Anything else is a
-    foreign tree and is preserved together with the journal. Returns True when
-    the directory exists.
+    its content or ownership marker. Before that identity exists, an empty
+    directory is indistinguishable from an unrelated one, so it is preserved
+    with the journal instead of being adopted and deleted. Returns True only
+    for an identity-matched directory; the caller handles that branch.
     """
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         raise ValueError(
@@ -67,7 +69,10 @@ def _validate_creation_directory(
         return False
     entries = list(directory.iterdir())
     if not entries:
-        return True
+        raise ValueError(
+            f"Refusing to discard the {label} {directory}: it is empty and no "
+            f"identity is recorded in {journal_path}; the journal is preserved."
+        )
     raise ValueError(
         f"Refusing to discard the {label} {directory}: it holds content without a "
         f"recorded identity; the journal at {journal_path} is preserved."
@@ -243,6 +248,12 @@ def _validate_creation_paths(
             "Refusing to remove the staging creation directory "
             f"{creation_paths[0]}: it holds content but no creation-root identity "
             f"is recorded in {journal_path}; the journal is preserved."
+        )
+    else:
+        raise ValueError(
+            "Refusing to remove the staging creation directory "
+            f"{creation_paths[0]}: it is empty and no creation-root identity is "
+            f"recorded in {journal_path}; the journal is preserved."
         )
     _validate_temporary_stage(
         creation_paths[0],
@@ -621,3 +632,130 @@ def _validate_discarding_state(journal: PromotionJournal, journal_path: Path) ->
             f"{journal.recipient} carries a different published ownership marker "
             f"from the one recorded in {journal_path}."
         )
+
+
+def _prefix_hits_promotion(
+    path: Path, promotion_targets: list[tuple[Path, str]]
+) -> str | None:
+    """Return the promotion label a literal or resolved path prefix reaches."""
+    for promotion, label in promotion_targets:
+        if path == promotion or path.is_relative_to(promotion):
+            return label
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved == promotion or resolved.is_relative_to(promotion):
+            return label
+    return None
+
+
+def _input_path_traversal(
+    input_path: Path,
+    promotion_targets: list[tuple[Path, str]],
+    *,
+    reserved_names: tuple[str, ...] = (),
+    creation_prefix: str = "",
+    promotion_parent: Path | None = None,
+) -> str | None:
+    """Return the promotion path label an input's raw component walk hits.
+
+    The walk keeps the original components, descends through directory links
+    and checks every literal and resolved prefix before lexical normalization,
+    so a `recipient/..` or `via -> recipient/..` hop is not hidden. A repeated
+    link is a loop only when the same remaining path is walked again; the same
+    link reached with a different remainder is followed, so a chain that
+    traverses a promotion path after reusing a directory link is still refused.
+    ``reserved_names`` matches exact writer-produced names and
+    ``creation_prefix`` matches a token-named creation root (optionally its
+    ``.new`` spelling), but only directly inside ``promotion_parent``, so a
+    creation root is refused before its token is read from the journal without
+    reserving an unrelated ancestor with the same basename. A walk that cannot
+    complete fails closed.
+    """
+
+    def _same_parent(parent: Path) -> bool:
+        if promotion_parent is None:
+            return True
+        try:
+            return parent.resolve() == promotion_parent.resolve()
+        except OSError:
+            return False
+
+    def _reserved_name(name: str, parent: Path) -> bool:
+        if not _same_parent(parent):
+            return False
+        if name in reserved_names:
+            return True
+        if not creation_prefix or not name.startswith(creation_prefix):
+            return False
+        token = name[len(creation_prefix) :]
+        if token.endswith(".new"):
+            token = token[: -len(".new")]
+        return len(token) == 32 and all(
+            character in "0123456789abcdef" for character in token
+        )
+
+    if not input_path.is_absolute():
+        input_path = Path.cwd() / input_path
+    current = Path(input_path.anchor)
+    pending = list(input_path.parts[1:])
+    visited: set[tuple[tuple[int, int], tuple[str, ...]]] = set()
+    linked = 0
+    while pending:
+        part = pending.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        next_path = current / part
+        if _reserved_name(next_path.name, next_path.parent):
+            return "promotion-owned path"
+        hit = _prefix_hits_promotion(next_path, promotion_targets)
+        if hit is not None:
+            return hit
+        try:
+            info = os.lstat(next_path)
+        except OSError:
+            current = next_path
+            continue
+        if not stat.S_ISLNK(info.st_mode):
+            current = next_path
+            continue
+        linked += 1
+        identity = (info.st_dev, info.st_ino)
+        state = (identity, tuple(pending))
+        if state in visited:
+            raise ValueError(
+                f"the input path link chain loops at {next_path}; refusing to "
+                "trust an unverified path"
+            )
+        if linked > 64:
+            raise ValueError(
+                "the input path link chain exceeds 64 symbolic links at "
+                f"{next_path}; refusing to trust an unverified path"
+            )
+        visited.add(state)
+        try:
+            raw_target = os.readlink(next_path)
+        except OSError as exc:
+            raise ValueError(
+                f"the input path link at {next_path} could not be read: {exc}"
+            ) from exc
+        target = Path(raw_target)
+        if not target.is_absolute():
+            target = next_path.parent / target
+        if not target.parts:
+            raise ValueError(f"the input path link at {next_path} has an empty target")
+        prefix = Path(target.parts[0])
+        for target_part in target.parts[1:]:
+            prefix = prefix / target_part
+            if _reserved_name(prefix.name, prefix.parent):
+                return "promotion-owned path"
+            hit = _prefix_hits_promotion(prefix, promotion_targets)
+            if hit is not None:
+                return hit
+        current = Path(target.parts[0])
+        pending = list(target.parts[1:]) + pending
+    return None

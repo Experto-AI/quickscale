@@ -20,6 +20,7 @@ from .promotion_filesystem import (
 )
 from .promotion_journal import _read_promotion_journal
 from .promotion_staging import _quarantine_path
+from .promotion_validation import _input_path_traversal
 from .recipient_promotion import (
     _iterate_promotion_journal,
     _iterate_promotion_lock,
@@ -377,6 +378,11 @@ def _reject_reserved_file_aliases(
                     "REPORT_PATH must not refer to the same file as a reserved "
                     f"promotion path: {report_path}"
                 )
+        except FileNotFoundError:
+            # A cooperating run can remove a promotion marker between the
+            # existence check and the identity comparison. It cannot be an alias
+            # at that point; the locked admission pass revalidates.
+            continue
         except OSError as exc:
             raise ReportPathOperationalError(
                 f"Could not verify the report path against {reserved_path}: {exc}"
@@ -477,107 +483,19 @@ def _validate_report_path(
     return destination
 
 
-def _prefix_hits_promotion(
-    path: Path, promotion_targets: list[tuple[Path, str]]
-) -> str | None:
-    """Return the promotion label a literal or resolved path prefix reaches."""
-    for promotion, label in promotion_targets:
-        if path == promotion or path.is_relative_to(promotion):
-            return label
-        try:
-            resolved = path.resolve()
-        except OSError:
-            continue
-        if resolved == promotion or resolved.is_relative_to(promotion):
-            return label
-    return None
-
-
-def _donor_input_traversal(
-    donor_input: Path, promotion_targets: list[tuple[Path, str]]
-) -> str | None:
-    """Return the promotion path label a donor input's raw component walk hits.
-
-    The walk keeps the original components, descends through directory links
-    and checks every literal and resolved prefix before lexical normalization,
-    so a `recipient/..` or `via -> recipient/..` hop is not hidden. A repeated
-    link is a loop only when the same remaining path is walked again; the same
-    link reached with a different remainder is followed, so a chain that
-    traverses a promotion path after reusing a directory link is still refused.
-    A walk that cannot complete fails closed.
-    """
-    if not donor_input.is_absolute():
-        donor_input = Path.cwd() / donor_input
-    current = Path(donor_input.anchor)
-    pending = list(donor_input.parts[1:])
-    visited: set[tuple[tuple[int, int], tuple[str, ...]]] = set()
-    linked = 0
-    while pending:
-        part = pending.pop(0)
-        if part in ("", "."):
-            continue
-        if part == "..":
-            current = current.parent
-            continue
-        next_path = current / part
-        hit = _prefix_hits_promotion(next_path, promotion_targets)
-        if hit is not None:
-            return hit
-        try:
-            info = os.lstat(next_path)
-        except OSError:
-            current = next_path
-            continue
-        if not stat.S_ISLNK(info.st_mode):
-            current = next_path
-            continue
-        linked += 1
-        identity = (info.st_dev, info.st_ino)
-        state = (identity, tuple(pending))
-        if state in visited:
-            raise ValueError(
-                f"the DONOR input link chain loops at {next_path}; refusing to "
-                "trust an unverified path"
-            )
-        if linked > 64:
-            raise ValueError(
-                "the DONOR input link chain exceeds 64 symbolic links at "
-                f"{next_path}; refusing to trust an unverified path"
-            )
-        visited.add(state)
-        try:
-            raw_target = os.readlink(next_path)
-        except OSError as exc:
-            raise ValueError(
-                f"the DONOR input link at {next_path} could not be read: {exc}"
-            ) from exc
-        target = Path(raw_target)
-        if not target.is_absolute():
-            target = next_path.parent / target
-        if not target.parts:
-            raise ValueError(f"the DONOR input link at {next_path} has an empty target")
-        prefix = Path(target.parts[0])
-        for target_part in target.parts[1:]:
-            prefix = prefix / target_part
-            hit = _prefix_hits_promotion(prefix, promotion_targets)
-            if hit is not None:
-                return hit
-        current = Path(target.parts[0])
-        pending = list(target.parts[1:]) + pending
-    return None
-
-
 def _validate_iterate_recipient_spelling(
-    report: WebsiteMigrationReport,
-    *,
-    path: Path,
+    report: WebsiteMigrationReport, *, path: Path, stable_parent: bool = True
 ) -> bool:
     """Refuse an invalid recipient spelling with one recipient type probe.
 
     A single ``lstat`` is the only probe of the recipient itself, so a
     legitimate rename between separate checks cannot make an existing directory
     look missing, symbolic, or non-directory. The parent probe is immutable
-    admission input for the lock and the promotion.
+    admission input for the lock and the promotion. When the promotion moves the
+    recipient, its parent spelling must stay valid after the move: a ``..`` or
+    symlink traversal through the recipient, the staging directory or the
+    retained directory is refused before the type probe, while an ordinary
+    stable spelling is accepted.
     """
     if not path.is_absolute():
         detail = f"RECIPIENT must be an absolute path: {path}"
@@ -590,6 +508,42 @@ def _validate_iterate_recipient_spelling(
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
         _append_blocker(report, detail)
         return False
+
+    if stable_parent:
+        promotion_targets = [
+            (path.resolve(), "RECIPIENT"),
+            (
+                _iterate_retained_dir(path).resolve(),
+                "retained prior-recipient directory",
+            ),
+            (_iterate_stage_dir(path).resolve(), "staging directory"),
+        ]
+        try:
+            traversed = _input_path_traversal(
+                path.parent,
+                promotion_targets,
+                reserved_names=(
+                    f".{path.name}.stage",
+                    f".{path.name}.previous",
+                    f".{path.name}.promotion.json",
+                    f".{path.name}.promotion.lock",
+                ),
+                creation_prefix=f"..{path.name}.stage.init-",
+                promotion_parent=path.parent,
+            )
+        except ValueError as exc:
+            detail = f"Could not verify the RECIPIENT parent path {path.parent}: {exc}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+        if traversed is not None:
+            detail = (
+                "RECIPIENT must use a stable parent path that does not traverse "
+                f"a promotion-owned path: {path}"
+            )
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
 
     try:
         recipient_info = path.lstat()
@@ -749,7 +703,7 @@ def _validate_iterate_distinct_paths(
         except OSError:
             continue
         try:
-            traversed = _donor_input_traversal(donor_path, promotion_targets)
+            traversed = _input_path_traversal(donor_path, promotion_targets)
         except ValueError as exc:
             detail = f"DONOR {donor_name} could not be verified: {exc}."
             _append_check(report, name="distinct-paths", status="failed", detail=detail)

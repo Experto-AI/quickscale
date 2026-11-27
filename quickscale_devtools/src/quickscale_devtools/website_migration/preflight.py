@@ -25,6 +25,7 @@ from .model import (
 from .project_apps import _project_app_migration_labels
 from .promotion_filesystem import _RETAINED_MARKER
 from .promotion_recovery import _proven_marker_only_recipient
+import os
 from pathlib import Path
 import stat
 from quickscale_core.utils.git_errors import GitError
@@ -37,6 +38,11 @@ from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
     validate_theme_preflight,
 )
+
+
+_open_directory = os.open
+_stat_config_entry = os.stat
+_list_directory = Path.iterdir
 
 
 def _validate_project_root(
@@ -327,7 +333,13 @@ def _validate_replaceable_recipient_shape(
     if not stat.S_ISDIR(info.st_mode):
         return True
     try:
-        entries = {entry.name for entry in path.iterdir()}
+        entries = {entry.name for entry in _list_directory(path)}
+    except FileNotFoundError:
+        # The recipient can disappear between the type probe and enumeration
+        # when a cooperating run moves it under the promotion lock. Defer to
+        # the under-lock revalidation instead of treating the transition as a
+        # permanent inspection failure.
+        return True
     except OSError as exc:
         detail = f"Could not inspect RECIPIENT path {path}: {exc}"
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
@@ -335,19 +347,89 @@ def _validate_replaceable_recipient_shape(
         return False
     if not entries:
         return True
-    if (path / "quickscale.yml").is_file():
+    try:
+        descriptor = _open_directory(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        # The recipient disappeared after it was listed, for example when a
+        # cooperating run retained it under the promotion lock. Defer to the
+        # under-lock revalidation instead of refusing a transient absence.
         return True
-    if entries == {_RETAINED_MARKER} and (
-        not require_proven_marker_only or _proven_marker_only_recipient(path)
-    ):
-        return True
-    detail = (
-        "Refusing to replace a non-QuickScale RECIPIENT directory: "
-        f"{path} is non-empty and has no quickscale.yml."
-    )
-    _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
-    _append_blocker(report, detail)
-    return False
+    except OSError as exc:
+        detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+    try:
+        descriptor_info = os.fstat(descriptor)
+        if (descriptor_info.st_dev, descriptor_info.st_ino) != (
+            info.st_dev,
+            info.st_ino,
+        ):
+            return True
+        config_error: OSError | None = None
+        try:
+            config_info = _stat_config_entry(
+                "quickscale.yml", dir_fd=descriptor, follow_symlinks=True
+            )
+        except FileNotFoundError:
+            has_config = False
+        except OSError as exc:
+            has_config = False
+            config_error = exc
+        else:
+            has_config = stat.S_ISREG(config_info.st_mode)
+        if has_config:
+            return True
+        if entries == {_RETAINED_MARKER} and (
+            not require_proven_marker_only or _proven_marker_only_recipient(path)
+        ):
+            return True
+        # The descriptor anchors the enumerated tree, but a cooperating run can
+        # replace or remove the path while this inspection runs. Confirm the
+        # path still names the same directory before refusing; a missing or
+        # different directory is a transition to revalidate under the lock.
+        try:
+            final_info = path.lstat()
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+        if (final_info.st_dev, final_info.st_ino) != (info.st_dev, info.st_ino):
+            return True
+        if config_error is not None:
+            detail = f"Could not inspect RECIPIENT path {path}: {config_error}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+        # A retaining run can break an absolute config symlink's target while
+        # the descriptor still anchors the directory, then restore it. Re-probe
+        # once after the path identity is confirmed.
+        try:
+            config_info = _stat_config_entry(
+                "quickscale.yml", dir_fd=descriptor, follow_symlinks=True
+            )
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            detail = f"Could not inspect RECIPIENT path {path}: {exc}"
+            _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+            _append_blocker(report, detail)
+            return False
+        else:
+            if stat.S_ISREG(config_info.st_mode):
+                return True
+        detail = (
+            "Refusing to replace a non-QuickScale RECIPIENT directory: "
+            f"{path} is non-empty and has no quickscale.yml."
+        )
+        _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        return False
+    finally:
+        os.close(descriptor)
 
 
 def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool:

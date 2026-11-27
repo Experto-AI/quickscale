@@ -135,12 +135,12 @@ def _stage_holds_quick_scale_project(stage_dir: Path) -> bool:
 
 
 def _validate_iterate_recipient_root(
-    report: WebsiteMigrationReport,
-    *,
-    path: Path,
+    report: WebsiteMigrationReport, *, path: Path, stable_parent: bool = True
 ) -> bool:
     """Validate the throwaway recipient path before any regeneration."""
-    if not _validate_iterate_recipient_spelling(report, path=path):
+    if not _validate_iterate_recipient_spelling(
+        report, path=path, stable_parent=stable_parent
+    ):
         return False
 
     if not _validate_replaceable_recipient_shape(
@@ -190,8 +190,9 @@ def _create_stage_run_dir(
     run exists, and only then are the run and its marker built inside it. The
     root is renamed into place together with the staging directory, so the
     staging path only ever appears with its ownership-marked run inside. A retry
-    can therefore tell a genuine empty-only pre-identity interruption (the
-    temporary root before its run) from an unexpected empty replacement.
+    refuses an empty root without a recorded identity because a genuine
+    pre-identity interruption and an unexpected empty replacement are
+    indistinguishable; the root and journal are preserved for inspection.
     """
     creation_dir = stage_dir.parent / f".{stage_dir.name}.init-{token}"
     temporary_root = stage_dir.parent / f".{stage_dir.name}.init-{token}.new"
@@ -640,7 +641,9 @@ def _validate_iterate_path_shapes(
 ) -> None:
     """Validate immutable path shapes, safe before the admission lock."""
     donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
-    recipient_ok = _validate_iterate_recipient_spelling(report, path=inputs.recipient)
+    recipient_ok = _validate_iterate_recipient_spelling(
+        report, path=inputs.recipient, stable_parent=not inputs.existing_recipient
+    )
     if recipient_ok:
         recipient_ok = _validate_replaceable_recipient_shape(
             report, inputs.recipient, require_proven_marker_only=False
@@ -663,7 +666,9 @@ def _validate_iterate_paths(
     """Validate donor, recipient, stage, retained paths and the journal."""
     donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
     try:
-        recipient_ok = _validate_iterate_recipient_root(report, path=inputs.recipient)
+        recipient_ok = _validate_iterate_recipient_root(
+            report, path=inputs.recipient, stable_parent=not inputs.existing_recipient
+        )
     except OSError as exc:
         detail = f"Failed to inspect RECIPIENT path {inputs.recipient}: {exc}"
         _append_check(report, name="RECIPIENT-path", status="failed", detail=detail)

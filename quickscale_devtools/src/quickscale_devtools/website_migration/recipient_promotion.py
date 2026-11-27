@@ -68,6 +68,9 @@ from pathlib import Path
 from typing import Literal
 
 
+_flock = fcntl.flock
+
+
 PromotionKind = Literal[
     "completed",
     "stale",
@@ -136,7 +139,7 @@ def _promotion_lock(recipient: Path) -> Iterator[int]:
         ) from exc
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            _flock(descriptor, fcntl.LOCK_EX)
         except OSError as exc:
             raise PromotionLockError(
                 f"Could not acquire the promotion lock at {lock_path}: {exc}"
