@@ -350,6 +350,15 @@ def _private_temp_parent(parent: Path) -> Path:
     return parent
 
 
+def _report_fifo_cleanup_warning(message: str) -> None:
+    """Write a FIFO cleanup warning without replacing the handled failure."""
+    try:
+        click.echo(f"⚠️ {message}", err=True)
+    except OSError, ValueError:
+        # A failed report is secondary; the original failure still propagates.
+        pass
+
+
 def _install_fifo_copy(
     source: Path,
     dest: Path,
@@ -406,18 +415,16 @@ def _install_fifo_copy(
                 try:
                     outcome = _unlink_stale_fifo(temporary, identity)
                 except BaseException as cleanup_error:
-                    click.echo(
-                        "⚠️ Could not clean up an apply-owned FIFO copy: "
-                        f"{cleanup_error}. The original failure is preserved.",
-                        err=True,
+                    _report_fifo_cleanup_warning(
+                        "Could not clean up an apply-owned FIFO copy: "
+                        f"{cleanup_error}. The original failure is preserved."
                     )
                 else:
                     if not outcome.removed:
                         retained = outcome.retained or temporary
-                        click.echo(
-                            "⚠️ Could not remove an apply-owned FIFO copy; the "
-                            f"retained copy is at {retained}.",
-                            err=True,
+                        _report_fifo_cleanup_warning(
+                            "Could not remove an apply-owned FIFO copy; the "
+                            f"retained copy is at {retained}."
                         )
             raise
     raise OSError(

@@ -5287,6 +5287,299 @@ def test_f120_unlink_stale_fifo_refuses_unproven_entries(tmp_path: Path) -> None
     assert not list(tmp_path.glob(".qs-discard-*"))
 
 
+def test_f120_fifo_stage_name_collision_is_retried(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: an occupied stage name is skipped and exhausts to a refusal."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    collision = output / ".qs-discard-aaaaaaaaaaaaaaaa"
+    collision.mkdir()
+    monkeypatch.setattr(
+        _generation_stale_fifo.secrets,
+        "token_hex",
+        lambda _size: "a" * 16,
+    )
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "could not create a private FIFO quarantine" in (outcome.cause or "")
+    assert collision.is_dir()
+    assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
+
+
+def test_f120_fifo_inspection_error_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a FIFO lstat error is reported as an owned inspection failure."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    real_lstat = os.lstat
+
+    def fail_fifo_lstat(path: object, *args: object, **kwargs: object) -> object:
+        if Path(path) == fifo:
+            raise OSError(errno.EIO, "injected lstat failure")
+        return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "lstat", fail_fifo_lstat)
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not inspect the prepared FIFO" in (outcome.cause or "")
+    assert "injected lstat failure" in (outcome.cause or "")
+
+
+@pytest.mark.parametrize("stage_removed", [True, False])
+def test_f120_fifo_disappearing_before_quarantine_is_retryable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    stage_removed: bool,
+) -> None:
+    """F-120: a source that vanishes before the move leaves a retryable stage."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    real_unlink = os.unlink
+
+    def disappear(source: object, _destination: object) -> None:
+        real_unlink(source)  # type: ignore[arg-type]
+        raise FileNotFoundError(errno.ENOENT, "injected disappearance")
+
+    monkeypatch.setattr(_generation_rename, "_rename_no_replace", disappear)
+    if not stage_removed:
+        monkeypatch.setattr(
+            _generation_stale_fifo,
+            "_remove_empty_stage",
+            lambda *_args: False,
+        )
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    if stage_removed:
+        assert outcome.removed is True
+        assert not list(output.glob(".qs-discard-*"))
+    else:
+        assert outcome.removed is False
+        assert "the FIFO disappeared before its quarantine" in (outcome.cause or "")
+        assert len(list(output.glob(".qs-discard-*"))) == 1
+
+
+@pytest.mark.parametrize("stage_removed", [True, False])
+def test_f120_fifo_quarantine_error_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    stage_removed: bool,
+) -> None:
+    """F-120: a failed quarantine rename names the retained location."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+
+    def fail_quarantine(_source: Path, _destination: Path) -> None:
+        raise OSError(errno.EIO, "injected quarantine failure")
+
+    monkeypatch.setattr(_generation_rename, "_rename_no_replace", fail_quarantine)
+    if not stage_removed:
+        monkeypatch.setattr(
+            _generation_stale_fifo,
+            "_remove_empty_stage",
+            lambda *_args: False,
+        )
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not quarantine the prepared FIFO" in (outcome.cause or "")
+    assert "injected quarantine failure" in (outcome.cause or "")
+    if stage_removed:
+        assert outcome.retained == fifo
+        assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
+    else:
+        stages = list(output.glob(".qs-discard-*"))
+        assert len(stages) == 1
+        assert outcome.retained == stages[0]
+
+
+def test_f120_quarantined_fifo_disappearing_before_proof_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a quarantined FIFO that vanishes before its proof is retained."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    real_lstat = os.lstat
+
+    def fail_payload_lstat(path: object, *args: object, **kwargs: object) -> object:
+        candidate = Path(path)  # type: ignore[arg-type]
+        if candidate.name == "fifo" and candidate.parent.name.startswith(
+            ".qs-discard-"
+        ):
+            raise FileNotFoundError(errno.ENOENT, "injected proof disappearance")
+        return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "lstat", fail_payload_lstat)
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "the quarantined FIFO disappeared before its proof" in (outcome.cause or "")
+    assert not os.path.lexists(fifo)
+    assert list(output.glob(".qs-discard-*"))
+
+
+def test_f120_quarantined_fifo_unlink_error_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a failed unlink of the quarantined FIFO keeps the stage."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    real_unlink = os.unlink
+
+    def fail_payload_unlink(path: object, *args: object, **kwargs: object) -> None:
+        candidate = Path(path)  # type: ignore[arg-type]
+        if candidate.name == "fifo" and candidate.parent.name.startswith(
+            ".qs-discard-"
+        ):
+            raise OSError(errno.EIO, "injected payload unlink failure")
+        real_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "unlink", fail_payload_unlink)
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not remove the quarantined FIFO" in (outcome.cause or "")
+    stages = list(output.glob(".qs-discard-*"))
+    assert len(stages) == 1
+    assert stat.S_ISFIFO(os.lstat(stages[0] / "fifo").st_mode)
+
+
+def test_f120_fifo_stage_removal_error_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: an empty stage that cannot be removed keeps its real location."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    monkeypatch.setattr(
+        _generation_stale_fifo,
+        "_remove_empty_stage",
+        lambda *_args: False,
+    )
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not remove the private FIFO quarantine" in (outcome.cause or "")
+    stages = list(output.glob(".qs-discard-*"))
+    assert len(stages) == 1
+    assert not list(stages[0].glob("fifo"))
+
+
+def test_f120_fifo_marker_close_retention_names_the_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-120: a marker close error that cannot remove its stage retains it."""
+    output = tmp_path / "myapp"
+    output.mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    info = fifo.lstat()
+    real_open = os.open
+    real_close = os.close
+    marker_fds: set[int] = set()
+
+    def record_marker_open(
+        path: object,
+        flags: int,
+        *args: object,
+        **kwargs: object,
+    ) -> int:
+        descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(path).name.startswith(".qs-owner-"):  # type: ignore[arg-type]
+            marker_fds.add(descriptor)
+        return descriptor
+
+    def fail_marker_close(descriptor: int) -> None:
+        is_marker = descriptor in marker_fds
+        marker_fds.discard(descriptor)
+        real_close(descriptor)
+        if is_marker:
+            raise OSError(errno.EIO, "injected marker close failure")
+
+    monkeypatch.setattr(os, "open", record_marker_open)
+    monkeypatch.setattr(os, "close", fail_marker_close)
+    monkeypatch.setattr(
+        _generation_stale_fifo,
+        "_remove_empty_stage",
+        lambda *_args: False,
+    )
+
+    outcome = _generation_stale_fifo._unlink_stale_fifo(
+        fifo,
+        (info.st_dev, info.st_ino),
+    )
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "closing its marker failed" in (outcome.cause or "")
+    assert len(list(output.glob(".qs-discard-*"))) == 1
+
+
 _REAL_UNLINK = os.unlink
 
 
@@ -5576,6 +5869,55 @@ def test_install_fifo_copy_keeps_publication_refusal_on_cleanup_close_fault(
     assert len(leftovers) == 1
 
 
+@pytest.mark.parametrize("cleanup", ["raise", "retain"])
+def test_install_fifo_copy_preserves_the_original_failure_on_a_failed_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cleanup: str,
+) -> None:
+    """F-120: an unwritable cleanup warning never replaces the original failure."""
+    source = tmp_path / "pipe"
+    os.mkfifo(source)
+    target = tmp_path / "target"
+    target.mkdir()
+
+    def refuse_publication(_source: Path, _destination: Path) -> None:
+        raise OSError(errno.EIO, "injected publication failure")
+
+    if cleanup == "raise":
+
+        def raise_cleanup(_path: Path, _identity: tuple[int, int]) -> object:
+            raise OSError(errno.EIO, "injected cleanup failure")
+
+        monkeypatch.setattr(_generation_private, "_unlink_stale_fifo", raise_cleanup)
+    else:
+
+        def retain_cleanup(_path: Path, _identity: tuple[int, int]) -> object:
+            return _generation_stale._DiscardOutcome(
+                False,
+                _path,
+                owned=True,
+                cause="simulated cleanup failure",
+            )
+
+        monkeypatch.setattr(_generation_private, "_unlink_stale_fifo", retain_cleanup)
+
+    def reject_report(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, "diagnostic sink full")
+
+    monkeypatch.setattr(_generation_private.click, "echo", reject_report)
+    monkeypatch.setattr(_generation_rename, "_rename_no_replace", refuse_publication)
+
+    with pytest.raises(click.ClickException, match="changed while apply prepared"):
+        _generation_private._install_fifo_copy(
+            source,
+            target / "pipe",
+            [],
+            source.lstat(),
+        )
+
+
 def test_f120_fifo_stage_survives_vacant_and_occupied_sources(
     tmp_path: Path,
 ) -> None:
@@ -5821,6 +6163,7 @@ def test_f120_interrupted_marker_creation_leaves_a_readable_marker(
             _generation_stale_cleanup, "_bound_directory", lambda _fd: None
         )
     real_open = os.open
+    real_close = os.close
     interrupted: list[int] = []
 
     def open_then_interrupt(
@@ -5832,13 +6175,14 @@ def test_f120_interrupted_marker_creation_leaves_a_readable_marker(
         descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
         if Path(path).name.startswith(".qs-owner-") and not interrupted:  # type: ignore[arg-type]
             interrupted.append(1)
+            real_close(descriptor)
             raise KeyboardInterrupt
         return descriptor
 
     monkeypatch.setattr(os, "open", open_then_interrupt)
     previous = os.umask(0o477)
     try:
-        with pytest.raises(click.ClickException):
+        with pytest.raises(KeyboardInterrupt):
             _generation_files._remove_stale_apply_staging(output)
     finally:
         os.umask(previous)
@@ -5846,13 +6190,66 @@ def test_f120_interrupted_marker_creation_leaves_a_readable_marker(
     monkeypatch.setattr(os, "open", real_open)
     assert interrupted
     stages = list(output.glob(".qs-discard-*"))
-    assert len(stages) == 1
-    marker = next(stages[0].glob(".qs-owner-*"))
-    assert stat.S_IMODE(marker.lstat().st_mode) & stat.S_IRUSR
+    if fallback:
+        # The descriptor binding cannot remove the stage while the marker path
+        # exists; it stays readable for the retry.
+        assert len(stages) == 1
+        marker = next(stages[0].glob(".qs-owner-*"))
+        assert stat.S_IMODE(marker.lstat().st_mode) & stat.S_IRUSR
+    else:
+        assert stages == []
     _generation_files._remove_stale_apply_staging(output)
 
-    assert not stages[0].exists()
+    assert not list(output.glob(".qs-discard-*"))
     assert not os.path.lexists(fifo)
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_f120_stage_setup_cancellation_keeps_the_interruption(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fallback: bool,
+) -> None:
+    """F-120: a cancellation before the marker write remains an interruption."""
+    if not fallback and not _alias_usable(tmp_path):
+        pytest.skip("no traversable /dev/fd alias on this host")
+    output = tmp_path / "myapp"
+    output.mkdir()
+    (output / ".quickscale").mkdir()
+    fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+    os.mkfifo(fifo)
+    if fallback:
+        monkeypatch.setattr(
+            _generation_stale_cleanup, "_bound_directory", lambda _fd: None
+        )
+    real_chmod = os.chmod
+    interrupted: list[int] = []
+
+    def chmod_then_interrupt(
+        path: object,
+        mode: int,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        if Path(path).name.startswith(".qs-discard-") and not interrupted:
+            interrupted.append(1)
+            raise KeyboardInterrupt
+        real_chmod(path, mode, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "chmod", chmod_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation_files._remove_stale_apply_staging(output)
+
+    monkeypatch.setattr(os, "chmod", real_chmod)
+    assert interrupted
+    assert os.path.lexists(fifo)
+
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not os.path.lexists(fifo)
+    assert not list(output.glob(".qs-discard-*"))
 
 
 def test_f120_descriptor_cancellation_closes_the_stage(
@@ -6170,7 +6567,75 @@ def test_f120_marker_restore_cancellation_closes_the_marker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-120: a cancellation during umask restoration closes the marker FD."""
+    """F-120: a cancellation during umask restoration closes the marker once."""
+    real_open = os.open
+    real_umask = os.umask
+    real_close = os.close
+    previous_umask = real_umask(0o022)
+    marker_fds: list[int] = []
+    marker_closes: list[int] = []
+    umask_calls: list[int] = []
+    try:
+        output = tmp_path / "myapp"
+        output.mkdir()
+        (output / ".quickscale").mkdir()
+        fifo = output / ".qs-fifo-aaaaaaaaaaaaaaaa"
+        os.mkfifo(fifo)
+        monkeypatch.setattr(
+            _generation_stale_cleanup, "_bound_directory", lambda _fd: None
+        )
+
+        def record_marker_open(
+            path: object,
+            flags: int,
+            *args: object,
+            **kwargs: object,
+        ) -> int:
+            descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+            if Path(path).name.startswith(".qs-owner-"):  # type: ignore[arg-type]
+                marker_fds.append(descriptor)
+            return descriptor
+
+        def record_marker_close(descriptor: int) -> None:
+            if descriptor in marker_fds:
+                marker_closes.append(descriptor)
+            real_close(descriptor)
+
+        def umask_then_interrupt(value: int) -> int:
+            previous = real_umask(value)
+            umask_calls.append(value)
+            if len(umask_calls) == 4:
+                raise KeyboardInterrupt
+            return previous
+
+        monkeypatch.setattr(os, "open", record_marker_open)
+        monkeypatch.setattr(os, "umask", umask_then_interrupt)
+        monkeypatch.setattr(os, "close", record_marker_close)
+        with pytest.raises(KeyboardInterrupt):
+            _generation_files._remove_stale_apply_staging(output)
+    finally:
+        monkeypatch.setattr(os, "open", real_open)
+        monkeypatch.setattr(os, "umask", real_umask)
+        monkeypatch.setattr(os, "close", real_close)
+        real_umask(previous_umask)
+
+    assert len(marker_fds) == 1
+    assert marker_closes == marker_fds
+    with pytest.raises(OSError):
+        os.fstat(marker_fds[0])
+
+
+@pytest.mark.parametrize("seam", ["rename", "handoff"])
+@pytest.mark.parametrize("sink", ["writable", "unwritable"])
+def test_f120_cancelled_fifo_cleanup_reports_a_stage_close_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    seam: str,
+    sink: str,
+) -> None:
+    """F-120: a cancelled cleanup reports a close fault, or keeps unwinding."""
     output = tmp_path / "myapp"
     output.mkdir()
     (output / ".quickscale").mkdir()
@@ -6178,39 +6643,79 @@ def test_f120_marker_restore_cancellation_closes_the_marker(
     os.mkfifo(fifo)
     monkeypatch.setattr(_generation_stale_cleanup, "_bound_directory", lambda _fd: None)
     real_open = os.open
-    real_umask = os.umask
-    marker_fds: list[int] = []
-    umask_calls: list[int] = []
+    real_close = os.close
+    stage_fds: set[int] = set()
+    closed: list[int] = []
 
-    def record_marker_open(
+    def record_stage_open(
         path: object,
         flags: int,
         *args: object,
         **kwargs: object,
     ) -> int:
         descriptor = real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
-        if Path(path).name.startswith(".qs-owner-"):  # type: ignore[arg-type]
-            marker_fds.append(descriptor)
+        if (
+            isinstance(path, str)
+            and path.startswith(".qs-discard-")
+            and flags & os.O_DIRECTORY
+        ):
+            stage_fds.add(descriptor)
         return descriptor
 
-    def umask_then_interrupt(value: int) -> int:
-        previous = real_umask(value)
-        umask_calls.append(value)
-        if len(umask_calls) == 4 and value != 0:
-            raise KeyboardInterrupt
-        return previous
+    def fail_stage_close(descriptor: int) -> None:
+        is_stage = descriptor in stage_fds
+        stage_fds.discard(descriptor)
+        real_close(descriptor)
+        if is_stage:
+            closed.append(descriptor)
+            raise OSError(errno.EIO, "injected stage close failure")
 
-    monkeypatch.setattr(os, "open", record_marker_open)
-    monkeypatch.setattr(os, "umask", umask_then_interrupt)
+    if seam == "rename":
+
+        def interrupt_rename(*_args: object) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(
+            _generation_descriptor,
+            "_rename_no_replace_at",
+            interrupt_rename,
+        )
+    else:
+
+        def interrupt_handoff(*_args: object, **_kwargs: object) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(
+            _generation_descriptor,
+            "_quarantine_fifo_at",
+            interrupt_handoff,
+        )
+
+    monkeypatch.setattr(os, "open", record_stage_open)
+    monkeypatch.setattr(os, "close", fail_stage_close)
+    if sink == "unwritable":
+
+        def reject_report(*_args: object, **_kwargs: object) -> None:
+            raise OSError(errno.ENOSPC, "diagnostic sink full")
+
+        monkeypatch.setattr(_generation_stale_fifo.click, "echo", reject_report)
 
     with pytest.raises(KeyboardInterrupt):
         _generation_files._remove_stale_apply_staging(output)
 
-    monkeypatch.setattr(os, "open", real_open)
-    monkeypatch.setattr(os, "umask", real_umask)
-    assert marker_fds
-    with pytest.raises(OSError):
-        os.fstat(marker_fds[0])
+    monkeypatch.undo()
+    assert closed
+    error_output = capsys.readouterr().err
+    if sink == "writable":
+        assert "Could not close the private FIFO quarantine" in error_output
+        assert "injected stage close failure" in error_output
+        assert "The original failure is preserved" in error_output
+    assert os.path.lexists(fifo)
+
+    _generation_files._remove_stale_apply_staging(output)
+
+    assert not os.path.lexists(fifo)
+    assert not list(output.glob(".qs-discard-*"))
 
 
 @pytest.mark.parametrize("fallback", [False, True])

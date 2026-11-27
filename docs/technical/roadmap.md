@@ -216,11 +216,10 @@ operation or failed release proof that requires early delivery.
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | — | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA507 | Optional |
-| SA586 | Harden publication rollback against concurrent replacement | 4 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA558 | Normalize child failures and preserve their diagnostics | 4 | SA511b | Optional |
+| SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -283,29 +282,29 @@ a join and reads the merged files.
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA511b → SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | — | — | SA586 → SA558 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA558 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
-Track 4: — ► — ► SA586 → SA558 … SA576
-Next ready work: SA511b (Track 3)
+Track 4: — ► — ► SA558 → SA530 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA511b | yes: no open dependency | yes: SA511b **Remaining (slice C)**, start at (1); A merged at `0f0f2cad9`, B retired to SA587 | change tier, CLI Docker E2E file green twice, recorded manual drill, roadmap and audit checks | into `v90` after review, serialized queue | — |
-| 4 | SA586 | in progress in `quickscale-wt-track4` (73 commits ahead) | yes: closure criteria (1), (2) and (5) from resume note `dbbdaead1`; (3) and (4) moved to SA588 | CLI task tier; roadmap checks | after a clean review of `291544a01..HEAD`, serialized queue into `v91` | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA511b **Remaining (slice C)**, start at (1); A merged at `0f0f2cad9`, B retired to SA587 | change tier, CLI Docker E2E file green twice, recorded manual drill, roadmap and audit checks | into `v90` after review, serialized queue | — |
+| 4 | SA558 | in progress in `quickscale-wt-track4` (dirty tree) | yes | CLI task tier; roadmap checks | after review, serialized queue into `v91` | — |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
-release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA586;
-SA558 waits for SA511b because both change `development_commands.py`), and Track 2 waits for SA397.
-SA564 and SA557 wait for SA581 because all three change the module-convention tests. SA579 assembles
-the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial.
+release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA558),
+and Track 2 waits for SA397. SA564 and SA557 wait for SA581 because all three change the
+module-convention tests. SA579 assembles the migration inputs, then SA476–SA448 verify the
+integrated candidate. Site migrations stay serial.
 
 ### Audit integration and sizing
 
@@ -344,8 +343,8 @@ remain verification scope with SA476 as applicable.
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
-  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes SA558
-  (development wrappers), SA586 (publication rollback races) and its deferred remainder SA588.
+  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes
+  SA558 (development wrappers) and SA586's deferred remainder SA588.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -957,25 +956,12 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
   output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
   Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** SA511b (both change `quickscale_cli/src/quickscale_cli/commands/development_commands.py`).
+  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** —. The merged SA511b slices changed `development_commands.py`; its remaining harness and documentation slice does not, so the shared-file edge no longer applies.
   Publish a status matrix for success, Click usage errors, child failure, launch
   failure and interactive interruption before changing wrappers. Preserve the existing
   interrupt convention where the command already defines one.
 
-- [ ] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
-  After release. **Plan first.** **Ownership** the `_generation_*` publication, rollback and stale cleanup modules in `quickscale_cli/src/quickscale_cli/commands/`. **Scope** The races the frozen SA505+SA582 review set aside, where another process replaces an entry between an ownership check and the action on it; drop a case that does not reproduce. **Acceptance** Each kept finding has a regression that failed before the fix; cleanup keeps and reports any entry it cannot prove it owns. **Dependencies** —. **Gate** Task tier.
-  **Threat model** Interruption at any step, then a re-run; in scope, a same-uid non-cooperating writer at the two recorded helper windows; out of scope, a different-uid writer and the remaining windows recorded as a lead.
-  **Plan** (reproduced on `291544a01`; `15de96fac` recorded F-008–F-010 as the 800-line note, the FIFO assertion and the marker-reader symlink; the 800-line note is dropped — `_generation.py` is 780 lines):
-  1. FIFO (`_generation_stale._unlink_stale_fifo` 503-515, `_generation_stale_cleanup._remove_fifo_entry` 173-221): a replacement after the lstat is unlinked (control: `os.unlink` after the lstat). Move the verified FIFO into a fresh `.qs-discard-<16 hex>` stage whose owner marker records its `(st_dev, st_ino)`; re-prove the moved inode, then remove. Retry, under the existing locked cleanup, classifies a `fifo_stage` and removes only a matching inode; a same-type replacement, missing record or malformed marker is preserved and reported. Add that shape to `_copy_stage_marker`/`_stale_shape_still_matches`, `_shape_matches_at`, the copy branch of `_marker_matches_at`, and `_remove_directory_entry`'s marker mapping; update `implementation_contract.md:55`.
-  2. FIFO outcome: return removed/owned/foreign/uncertain plus the real retained name; `_remove_fifo_entry` maps it to `_raise_retained_stage` and keeps the admitted descriptor on the no-alias branch; `_install_fifo_copy` keeps its original exception and reports the retained path. A moved FIFO whose inode does not match is never put back to the reserved `.qs-fifo-*` name: keep the `.qs-discard-*` stage and report its actual location, so a later apply re-proves the mismatch and preserves it. On the no-alias branch use `_shape_matches_at` and the descriptor-relative `_put_back_location_at`/`_rename_no_replace_at`, never the path-only `_put_back_location`; test a vacant source followed by plain apply (same inode survives) and an occupied source (both survive).
-  3. Marker (`_generation_stale._read_owner_marker` 53-69, `_read_owner_marker_strict` 311-354): a same-shape file swapped after the lstat is read (control: `os.open` after the lstat). Compare the opened descriptor's `(st_dev, st_ino)` with the lstat identity; the lenient reader returns None, and the strict reader reports a distinct mismatch so classification preserves the stage and revocation says "not released", not success.
-  4. Tests: add the FIFO survival assertion (`regular.read_text() == "user\n"`) to `test_f120_unlink_stale_fifo_refuses_unproven_entries` (5134) and point `test_f120_stale_marker_reader_fails_closed` (5083) at a readable valid-token target; add controls hooking both the baseline `os.unlink` of the original name and the fixed quarantine move so the injection proves the replacement occurred on either tree, covering both FIFO bindings and both readers and asserting survival, the retained location, the "not released" diagnostic, matching and mismatched `fifo_stage` retries under both bindings, a same-type foreign FIFO surviving a second plain apply, and the vacant/occupied-source outcomes; rewrite `test_f002_interrupted_fifo_cleanup_is_retryable` to interrupt at the quarantine move. Keep the strengthened tests distinct.
-  5. `_generation_stale._marker_matches_at`'s marker stat→open proof stays out of scope and joins the lead; verify with the focused file, `make lint`, `make typecheck`, `make test-unit -- --cli`, the roadmap checks and a CHANGELOG line.
-  **Stop** Drop an action that cannot be bound without changing the lock, admission or rename-fallback contracts; record it as a lead and never weaken an existing refusal.
-  **Progress** Plan steps 1-5 are implemented in checkpoint `dbbdaead1` on `wt-track4`, not merged, green on the change tier (lint, typecheck, focused 194). The plan cycle is reviewed clean and merged; implementation review reached cycle 2 round 4 without a clean round.
-  **Triage** (user decision 2026-11-27, under **Review convergence**) The four blocking findings of cycle 2 round 4 were triaged: criteria (1), (2) and (5) stay; (3) the inherited default-ACL marker and (4) the foreign-mode restoration fall outside the two recorded helper windows and moved to SA588.
-  **Closure criteria** (1) a cancelled FIFO cleanup reports a stage-close failure without masking the cancellation, at both the handoff and rename boundaries; (2) the marker-restore cancellation regression is independent of the ambient umask and asserts exactly one marker close; (5) the implementation-contract retry wording matches the verified behavior. Then the CLI task gate and a clean review of `291544a01..HEAD`. A new finding blocks only under **Review convergence**. The next delivery is this ticket's one post-triage cycle: if it ends without a clean round, stop and record the open findings for user triage instead of opening another cycle.
-  **Resume** Read `git log -1 dbbdaead1` first. The next delivery closes criteria (1), (2) and (5), then reviews `291544a01..HEAD` as one delta, checkpoint included.
+- [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
@@ -1138,7 +1124,7 @@ in generated projects.
 | SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with SA446 or the N5 backups rename |
 | SA457 | **Track 3.** Coherence `core-module-name-references` remainder: orgs declares its tombstone lookup through the purge-history registrar (`register_purge_history_table`); `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception (Tier 2-full). | v0.90 released; earlier on a second purge consumer |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself lands in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
-| SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). | SA586; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
+| SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked).
 Before promoting any slice, record the pre-freeze and new baselines and the compatibility or
@@ -1210,6 +1196,7 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - Replacement admission accepts a changed same-name volume's later creation stamp as proof of an interrupted reset. Narrowing that claim to the replacement's own labels, storage and database identity was part of retired slice B and moves to SA587, together with a durable reset authorization if a between-run same-checkout replacement must be refused rather than adopted. (found in SA511b)
 - Older CLI E2E workflow nodes reuse one durable Compose owner namespace across temporary checkouts; fixture cleanup removes Docker resources but not the owner record, so a later apply from a different checkout can be refused. This lead is a confirmed `v90` regression and SA511b slice C item (1) fixes it. (found in SA511b)
 - A migration-only retry compares each volume's daemon-recorded creation time with the CLI host's capture time, so a daemon clock more than a second ahead of the host (a remote daemon, or a desktop VM after sleep) refuses a legitimate retry; it fails closed and `--discard-recovery` remains. The unreviewed fix and its tests are on `archive/sa511b-b` (`_docker_evidence._verify_volume_identities`); SA587 owns it. (found in SA511b)
+- `make test-unit -- --cli` fails `TestUpCommandExtended.test_up_resolves_the_effective_compose_identity_once` on clean `v91`: the test expects five positional arguments while `_run_up_services` is called with `pending_claim=(True, None)`; repair it in the owning Track 3 CLI delivery. (found in SA586)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

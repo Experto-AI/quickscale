@@ -2,9 +2,10 @@
 
 Implementation detail of :mod:`quickscale_cli.commands._generation_stale`.
 Creation clears the process umask around the stage directory and its marker,
-so an interruption at any step leaves a readable empty stage or an empty,
-readable marker that plain retry removes.  A verified FIFO moves into the
-marker-recorded stage and its inode is re-proved before removal.
+so an interruption before the ownership record is written leaves an empty
+stage or empty marker that plain retry removes.  A verified FIFO moves into the
+marker-recorded stage and its inode is re-proved before removal; an incomplete,
+unreadable or mismatched record is preserved and reported.
 """
 
 from __future__ import annotations
@@ -61,7 +62,6 @@ def _create_fifo_stage(
                 continue
         finally:
             os.umask(previous)
-        created = False
         try:
             os.chmod(stage, 0o700)
             previous = os.umask(0)
@@ -73,7 +73,6 @@ def _create_fifo_stage(
                         0o600,
                     )
                 )
-                created = True
             finally:
                 os.umask(previous)
             os.fchmod(marker.descriptor, 0o600)
@@ -85,7 +84,10 @@ def _create_fifo_stage(
                     str(stage),
                 )
         except BaseException as error:
-            if created and _remove_empty_stage(stage, marker_name):
+            removed = _remove_empty_stage(stage, marker_name)
+            if removed or not isinstance(error, Exception):
+                # A cancellation always propagates; a stage that could not be
+                # removed is an ordinary failure the retry reports.
                 raise
             raise _FifoStageRetained(stage, str(error)) from error
         close_error = marker.close()
@@ -122,6 +124,27 @@ def _remove_empty_stage(stage: Path, marker_name: str) -> bool:
     except OSError:
         return False
     return True
+
+
+def _close_fifo_handles_during_unwind(*handles: _FdHandle) -> None:
+    """Close every handle, reporting a failure without masking the unwind."""
+    failures: list[str] = []
+    for handle in handles:
+        failure = handle.close()
+        if failure is not None:
+            failures.append(failure)
+    if not failures:
+        return
+    detail = "; ".join(failures)
+    try:
+        click.echo(
+            "⚠️ Could not close the private FIFO quarantine while cancelling "
+            f"cleanup: {detail}. The original failure is preserved.",
+            err=True,
+        )
+    except OSError, ValueError:
+        # A failed report is secondary; the interruption still propagates.
+        pass
 
 
 def _unlink_stale_fifo(root: Path, identity: tuple[int, int]) -> _DiscardOutcome:

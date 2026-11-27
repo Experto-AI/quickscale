@@ -25,7 +25,10 @@ from quickscale_cli.commands._generation_stale import (
     _FdHandle,
     _shape_matches_at,
 )
-from quickscale_cli.commands._generation_stale_fifo import _FifoStageRetained
+from quickscale_cli.commands._generation_stale_fifo import (
+    _FifoStageRetained,
+    _close_fifo_handles_during_unwind,
+)
 import quickscale_cli.commands._generation_tree as _tree
 
 _RENAME_NOREPLACE = 1
@@ -225,20 +228,21 @@ def _create_fifo_stage_at(
                 except OSError:
                     pass
             removed = False
-            if stage.descriptor >= 0:
-                if created:
-                    removed = _remove_empty_fifo_stage_at(
-                        dir_fd,
-                        stage_name,
-                        marker_name,
-                    )
-                else:
-                    try:
-                        os.rmdir(stage_name, dir_fd=dir_fd)
-                        removed = True
-                    except OSError:
-                        removed = False
-            if removed:
+            if created:
+                removed = _remove_empty_fifo_stage_at(
+                    dir_fd,
+                    stage_name,
+                    marker_name,
+                )
+            else:
+                try:
+                    os.rmdir(stage_name, dir_fd=dir_fd)
+                    removed = True
+                except OSError:
+                    removed = False
+            if removed or not isinstance(error, Exception):
+                # A cancellation always propagates; a stage that could not be
+                # removed is an ordinary failure the retry reports.
                 raise
             raise _FifoStageRetained(Path(stage_name), str(error)) from error
         close_error = marker.close()
@@ -485,6 +489,9 @@ def _discard_fifo_at(
             marker_name,
             stage,
         )
+    except BaseException:
+        _close_fifo_handles_during_unwind(marker, stage)
+        raise
     finally:
         marker.close()
         stage.close()
