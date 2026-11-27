@@ -287,7 +287,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA511b | in progress in `quickscale-wt-track3` (41 commits ahead) | yes: resume note `a95daec51` | CLI and Core task tiers; isolated Docker/DB drill | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
+| 3 | SA511b | in progress in `quickscale-wt-track3` (42 commits ahead) | yes: resume note `a95daec51` | CLI and Core task tiers; isolated Docker/DB drill | after a clean review of `f37192ff4..HEAD`, serialized queue | — |
 | 4 | SA586 | in progress in `quickscale-wt-track4` (dirty tree) | yes: plan-first cycle, early post-release lane into `v91` | plan review, then task tier | after review, serialized queue into `v91` | — |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
