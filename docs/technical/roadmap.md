@@ -280,7 +280,7 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: SA511b → SA512 … SA513 ► — ► SA507 → SA508 … SA578
 Track 4: — ► — ► SA586 → SA558 … SA576
-Next ready work: SA586 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -288,7 +288,7 @@ Next ready work: SA586 (Track 4)
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA511b | in progress in `quickscale-wt-track3` (dirty tree) | yes: B next | B isolated Docker/DB drill; cumulative task gate | after B's cumulative clean review, serialized queue | — |
-| 4 | SA586 | yes: no open dependency | yes: plan-first cycle, early post-release lane into `v91` | plan review, then task tier | after review, serialized queue into `v91` | — |
+| 4 | SA586 | in progress in `quickscale-wt-track4` (64 commits ahead) | yes: plan-first cycle, early post-release lane into `v91` | plan review, then task tier | after review, serialized queue into `v91` | — |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
 release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA586;
