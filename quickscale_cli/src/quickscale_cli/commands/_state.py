@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import os
 import stat
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -486,6 +487,8 @@ def _merge_legacy_recovery_state(
 def _bind_apply_intent(
     output_path: Path,
     intent: _apply.ApplyIntentRecord,
+    *,
+    first_provision: bool = False,
 ) -> bool:
     """Write a fresh recovery ledger bound to *intent*.
 
@@ -493,7 +496,9 @@ def _bind_apply_intent(
     prefix bound to the desired inputs and execution choices that produced it.
     The ledger carries no resume checkpoint or progress; a stop immediately
     after this write re-runs the workflow from the first step under the same
-    intent.
+    intent.  *first_provision* records that this run started without
+    authoritative state, so a later resume keeps the first-start volume guard
+    even after the post-embed snapshot writes ``state.yml``.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
@@ -501,6 +506,7 @@ def _bind_apply_intent(
             _apply.RecoveryLedger(
                 git_index_checkpoint="pending",
                 intent=intent,
+                first_provision=first_provision,
             )
         )
         return True
@@ -534,22 +540,9 @@ def _save_apply_recovery_state(
 
         # Carry forward the on-disk pointer/progress so AF5 metadata is
         # preserved across recovery rewrites.
-        existing_ledger = mgr.load()
         normalized_tree_id = checkpoint_tree_id or "pending"
-
-        ledger = _apply.RecoveryLedger(
-            resume_checkpoint=(
-                existing_ledger.resume_checkpoint
-                if existing_ledger is not None
-                else None
-            ),
-            step_progress=(
-                existing_ledger.step_progress if existing_ledger is not None else None
-            ),
-            intent=(existing_ledger.intent if existing_ledger is not None else None),
-            docker_evidence=(
-                existing_ledger.docker_evidence if existing_ledger is not None else None
-            ),
+        ledger = replace(
+            mgr.load() or _apply.RecoveryLedger(git_index_checkpoint="pending"),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)
@@ -588,19 +581,12 @@ def _mark_apply_in_progress(
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
-        existing_ledger = mgr.load()
         normalized_tree_id = checkpoint_tree_id or "pending"
-        ledger = _apply.RecoveryLedger(
+        ledger = replace(
+            mgr.load() or _apply.RecoveryLedger(git_index_checkpoint="pending"),
             resume_checkpoint=_apply.ResumeCheckpoint(
                 resume_step_id=resume_step_id,
                 checkpoint_tree_id=normalized_tree_id,
-            ),
-            step_progress=(
-                existing_ledger.step_progress if existing_ledger is not None else None
-            ),
-            intent=(existing_ledger.intent if existing_ledger is not None else None),
-            docker_evidence=(
-                existing_ledger.docker_evidence if existing_ledger is not None else None
             ),
             git_index_checkpoint=normalized_tree_id,
         )
@@ -648,6 +634,18 @@ def _clear_apply_recovery_state(output_path: Path) -> None:
         mgr.ledger_file.unlink()
     except OSError as e:
         click.secho(f"⚠️  Failed to clear apply recovery state: {e}", fg="yellow")
+
+
+def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) -> None:
+    """Clear a failed embed's cursor only if first provisioning is not pending."""
+    # Like the intent binder, this distinguishes real applies from loose mocks.
+    ledger = (
+        _load_apply_recovery_ledger(output_path)
+        if isinstance(config, QuickScaleConfig)
+        else None
+    )
+    if ledger is None or ledger.first_provision is False:
+        _clear_apply_recovery_state(output_path)
 
 
 def _save_project_state(

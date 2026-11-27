@@ -297,7 +297,7 @@ The prior ownership manifestations also survive. Backups' `services.py:290–318
 
 **ID** `apply-step-ids-persisted-positional`
 
-**Current disposition (SA511(a)).** The original failure below describes the audit basis: plain Docker checkpoint recovery now refuses before startup or migration. Proving prerequisites for verified retry and migrating the remaining stages to named descriptors stay open.
+**Current disposition (SA511).** Slice (a) refused ambiguous checkpoint recovery. The unmerged slice (b) candidate verifies current-format live target evidence before retry and tests same-home exclusion through interrupted child effects with Docker mutations intercepted. Established-target support, isolated live verification and the remaining named descriptors are still open.
 
 **Rank rationale** Medium × High = 6, Steep. Existing recovery can skip required migrations. The positional runtime grew from 15 to 16 registered steps and the documented resume path already uses it. **Horizon** Now, on the next interrupted Docker apply or migration failure. **Confidence** High from a concrete control-flow trace and census. **Context** Wrong regardless for the project's convergence contract.
 

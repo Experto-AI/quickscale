@@ -215,16 +215,6 @@ _REVIEWED_PROMPTS = (
         "Declining stops the auth embed; the failed embed aborts apply.",
         "test_apply_terminal_decline_exits_aborted",
     ),
-    ReviewedPrompt(
-        "apply",
-        "_runtime.py",
-        "_preflight_stale_docker_volumes",
-        "'Remove these volumes and start from a clean database?'",
-        1,
-        _TERMINAL,
-        "Declining stops Docker startup through the post-embed failure abort.",
-        "test_apply_terminal_decline_exits_aborted",
-    ),
     # -- update -----------------------------------------------------------
     ReviewedPrompt(
         "update",

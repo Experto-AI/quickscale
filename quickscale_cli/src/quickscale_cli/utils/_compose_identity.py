@@ -297,6 +297,11 @@ class ComposeIdentityUnavailableError(RuntimeError):
 
 DISCARD_DOCKER_RECOVERY = "--discard-recovery starts a fresh apply; it undoes nothing."
 DOCKER_RECOVERY_GUIDANCE = f"Reconcile prior effects first. {DISCARD_DOCKER_RECOVERY}"
+PENDING_OPERATION_GUIDANCE = (
+    "Confirm earlier Docker operations in this Compose namespace have settled "
+    "and follow the Docker workflow guide's pending-operation procedure before "
+    "any manual change."
+)
 COMPOSE_CONFIG_DIGEST_REFUSAL = (
     f"Compose inputs changed after the volume check. {DOCKER_RECOVERY_GUIDANCE}"
 )

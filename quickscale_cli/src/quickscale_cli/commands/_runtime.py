@@ -7,12 +7,12 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 import click
 
@@ -27,19 +27,17 @@ from quickscale_core.schema.config_schema import (
 
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import (
-    ApplyContext,
     _UNSAFE_GITIGNORE_GLOB_CHARACTERS,
     _UNSAFE_GITIGNORE_LEADING_CHARACTERS,
 )
 
-import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
 import quickscale_cli.utils.docker_utils as _docker_utils
+import quickscale_cli.utils._docker_evidence as _docker_evidence
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
-import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -93,71 +91,20 @@ def _run_migrations(project_path: Path) -> bool:
     return True
 
 
-def _carry_census_environment(
-    child_environment: dict[str, str],
-    compose_environment: Mapping[str, str],
-) -> None:
-    """Copy the census's Compose values into a nested CLI environment.
-
-    The nested CLI keeps its own import path and other prepared values; only
-    the values that resolve the effective Compose model come from the census.
-    """
-    for key in (
-        _docker_utils.IMAGE_REFERENCE_ENV_VAR,
-        _docker_utils.IMAGE_DIGEST_ENV_VAR,
-        _docker_utils.RESOURCE_PREFIX_ENV_VAR,
-    ):
-        value = compose_environment.get(key)
-        if value is not None:
-            child_environment[key] = value
-
-
-def _mark_generated_prefix(child_environment: dict[str, str]) -> None:
-    """Mark a checkout-derived resource prefix for the child's own lookup.
-
-    The prefix still reaches Compose interpolation, while a generated marker
-    tells the nested command not to treat it as an operator constraint.  Both
-    the census and the no-census startup paths set the same marker.
-    """
-    if (
-        os.environ.get(_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR) == "1"
-        or os.environ.get(_docker_utils.RESOURCE_PREFIX_ENV_VAR) is None
-    ):
-        child_environment[_docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR] = "1"
-    else:
-        child_environment.pop(
-            _docker_utils.GENERATED_RESOURCE_PREFIX_ENV_VAR,
-            None,
-        )
-
-
-def _pin_census_digest(
-    child_environment: dict[str, str],
-    fingerprint: str | None,
-) -> None:
-    """Hand the census digest to a child CLI without changing its interpolation.
-
-    ``COMPOSE_PROJECT_NAME`` is deliberately not injected: Compose's own frozen
-    configuration names the project, and pinning the variable could change any
-    dotenv value that interpolates it.
-    """
-    child_environment.pop(_docker_utils.COMPOSE_CONFIG_DIGEST_ENV_VAR, None)
-    if fingerprint is not None:
-        child_environment[_docker_utils.COMPOSE_CONFIG_DIGEST_ENV_VAR] = fingerprint
-
-
 def _run_migrations_in_docker_impl(
     project_path: Path,
     *,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
 ) -> bool:
     """Original implementation used as callback for core step body.
 
     When the volume census resolved a model, migrations may run only while
     that exact model still resolves.  The child CLI receives the census
-    digest and the checked interpolation values, resolves the model again,
-    and validates the digest before it addresses a container.
+    digest, the checked interpolation values and the verified Docker evidence,
+    resolves the model again, and validates both before it addresses a
+    container.
     """
     if compose_fingerprint is not None:
         current_identity = _docker_utils.resolve_compose_identity(
@@ -180,9 +127,15 @@ def _run_migrations_in_docker_impl(
             return False
     child_environment = _apply_support._build_quickscale_env()
     if compose_environment is not None:
-        _carry_census_environment(child_environment, compose_environment)
-    _mark_generated_prefix(child_environment)
-    _pin_census_digest(child_environment, compose_fingerprint)
+        _docker_evidence.carry_census_environment(
+            child_environment, compose_environment
+        )
+    _docker_evidence.mark_generated_prefix(child_environment)
+    _docker_evidence.pin_census_digest(child_environment, compose_fingerprint)
+    if docker_evidence is not None:
+        child_environment[_docker_evidence.DOCKER_EVIDENCE_ENV_VAR] = (
+            _docker_evidence.serialize_evidence(docker_evidence)
+        )
     return _git_ops._run_command(
         [sys.executable, "-m", "quickscale_cli.main", "manage", "migrate"],
         project_path,
@@ -196,6 +149,7 @@ def _run_migrations_in_docker(
     *,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
 ) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2).
 
@@ -207,6 +161,7 @@ def _run_migrations_in_docker(
             path,
             compose_fingerprint=compose_fingerprint,
             compose_environment=compose_environment,
+            docker_evidence=docker_evidence,
         )
 
     step_ctx = _types_2.StepContext(output_path=project_path)
@@ -240,15 +195,6 @@ def _run_local_migrations(project_path: Path) -> bool:
     return outcome.success
 
 
-def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
-    """Return whether this apply is provisioning a project's database anew.
-
-    Docker checkpoint recovery is refused before reaching this check; the
-    applied snapshot alone cannot prove ownership after an interruption.
-    """
-    return not ctx.had_existing_state
-
-
 @dataclass(frozen=True, slots=True)
 class StaleVolumePreflight:
     """Result of the pre-start volume census.
@@ -262,160 +208,7 @@ class StaleVolumePreflight:
     identity: _docker_utils.ComposeIdentity | None = None
     fingerprint: str | None = None
     environment: Mapping[str, str] | None = None
-
-
-def _preflight_stale_docker_volumes(
-    project_path: Path,
-    *,
-    non_interactive: bool = False,
-) -> StaleVolumePreflight:
-    """Handle leftover Compose volumes before a new project starts Docker.
-
-    Compose names volumes after its effective project name, so a freshly
-    generated project whose resolved namespace matches an earlier project
-    reuses that project's volumes.  The stale database still carries its
-    migration history, and Django then aborts with
-    ``InconsistentMigrationHistory`` — an error that says nothing about the
-    real cause.  Detect it first and let the operator remove the leftovers;
-    non-interactive mode takes the prompt's declared default, which removes
-    them.
-
-    Returns:
-        A result whose ``safe`` flag is True when it is safe to continue and
-        False when the operator declined, the census failed, or the model
-        cannot be resolved.
-    """
-    try:
-        environment = _docker_utils.build_backend_compose_environment(project_path)
-    except (_docker_utils.BackendImageIdentityError, ValueError) as error:
-        click.secho(
-            f"❌ Error: Could not build this project's Docker identity: {error}",
-            fg="red",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-
-    identity = _docker_utils.resolve_compose_identity(
-        project_path,
-        environment=environment,
-    )
-    if identity is None:
-        if _docker_utils.compose_project_present(project_path):
-            click.secho(
-                "❌ Error: Could not resolve this project's effective Compose "
-                "configuration.",
-                fg="red",
-                err=True,
-            )
-            click.echo(
-                "💡 Run 'docker compose config' in the project directory, fix "
-                f"the reported error. {DOCKER_RECOVERY_GUIDANCE}",
-                err=True,
-            )
-            return StaleVolumePreflight(False)
-        return StaleVolumePreflight(True)
-
-    fingerprint = identity.config_digest
-    stale_volumes = _docker_utils.find_stale_project_volumes(
-        project_path,
-        identity=identity,
-    )
-    if stale_volumes is None:
-        click.secho(
-            "❌ Error: Could not inspect this project's Docker volumes.",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            f"💡 Make sure Docker is running. {DOCKER_RECOVERY_GUIDANCE}",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-    if not stale_volumes:
-        return StaleVolumePreflight(True, identity, fingerprint, environment)
-
-    click.echo("")
-    click.secho(
-        "⚠️  Leftover Docker volumes found for this Compose project",
-        fg="yellow",
-        bold=True,
-    )
-    for _logical_key, physical_name in stale_volumes:
-        click.echo(f"  • {physical_name}")
-    click.echo(
-        "\nThis project was just generated, so these volumes predate its "
-        "first\nstart.  Compose names volumes after the project namespace "
-        "(the directory\nname by default), so an earlier project with the "
-        "same namespace left\nthem behind.  Starting on top of that old "
-        "database makes migrations fail\nwith 'InconsistentMigrationHistory'."
-    )
-
-    if _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS:
-        return StaleVolumePreflight(True, identity, fingerprint, environment)
-
-    click.echo("")
-    if not _interaction.confirm(
-        "Remove these volumes and start from a clean database?",
-        default=True,
-        non_interactive=non_interactive,
-    ):
-        click.secho(
-            "\n❌ Keeping the existing volumes. Docker startup would fail on "
-            "the stale database.",
-            fg="yellow",
-        )
-        click.echo(
-            "💡 Keep Docker available and run 'quickscale down --volumes'; it\n"
-            "   removes only volumes whose Compose project, logical key and\n"
-            f"   physical name are proven. {DOCKER_RECOVERY_GUIDANCE}"
-        )
-        return StaleVolumePreflight(False)
-
-    current_identity = _docker_utils.resolve_compose_identity(
-        project_path,
-        environment=environment,
-    )
-    if current_identity is None or current_identity.config_digest != fingerprint:
-        click.secho(
-            "❌ Error: Compose inputs changed while the volume prompt was open.",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            DOCKER_RECOVERY_GUIDANCE,
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-
-    # Containers left over from the earlier project keep its volumes
-    # attached; release them first so removal can succeed.  Both steps use
-    # the identity and environment resolved above.
-    _docker_utils.compose_down(
-        project_path,
-        identity=identity,
-        environment=environment,
-    )
-
-    removed, failed = _docker_utils.remove_volumes(
-        identity.project_name,
-        stale_volumes,
-    )
-    for volume in removed:
-        click.secho(f"✅ Removed volume: {volume}", fg="green")
-    if failed:
-        click.secho(
-            "❌ Could not remove: " + ", ".join(failed),
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 A volume still in use, or one no longer labelled for this "
-            "Compose\n   project, cannot be removed.  Release its containers "
-            "first:\n   quickscale down  # or: docker compose down",
-            err=True,
-        )
-        return StaleVolumePreflight(False)
-    return StaleVolumePreflight(True, identity, fingerprint, environment)
+    evidence: dict[str, Any] | None = None
 
 
 def _start_docker_impl(
@@ -425,6 +218,9 @@ def _start_docker_impl(
     *,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+    skip_migrations: bool = False,
+    first_start: bool = False,
 ) -> bool:
     """Original implementation used as callback for core step body."""
     cmd = [sys.executable, "-m", "quickscale_cli.main", "up"]
@@ -433,13 +229,15 @@ def _start_docker_impl(
     try:
         child_environment = _apply_support._build_quickscale_env()
         if compose_environment is not None:
-            _carry_census_environment(child_environment, compose_environment)
+            _docker_evidence.carry_census_environment(
+                child_environment, compose_environment
+            )
         else:
             child_environment = _docker_utils.build_backend_compose_environment(
                 project_path,
                 base_environment=child_environment,
             )
-        _mark_generated_prefix(child_environment)
+        _docker_evidence.mark_generated_prefix(child_environment)
     except (_docker_utils.BackendImageIdentityError, ValueError) as error:
         click.secho(
             f"❌ Error: Could not build this project's Docker identity: {error}",
@@ -466,7 +264,15 @@ def _start_docker_impl(
                 err=True,
             )
             return False
-    _pin_census_digest(child_environment, compose_fingerprint)
+    _docker_evidence.pin_census_digest(child_environment, compose_fingerprint)
+    if docker_evidence is not None:
+        child_environment[_docker_evidence.DOCKER_EVIDENCE_ENV_VAR] = (
+            _docker_evidence.serialize_evidence(docker_evidence)
+        )
+    if skip_migrations:
+        child_environment[_docker_evidence.SKIP_STARTUP_MIGRATIONS_ENV_VAR] = "1"
+    if first_start:
+        child_environment[_docker_evidence.FIRST_START_ENV_VAR] = "1"
     if verbose:
         click.echo("⏳ Starting Docker services (showing build output)...")
         click.echo("=" * 50)
@@ -509,6 +315,9 @@ def _start_docker(
     *,
     compose_fingerprint: str | None = None,
     compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+    skip_migrations: bool = False,
+    first_start: bool = False,
 ) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2)."""
     step_ctx = _types_2.StepContext(output_path=project_path, verbose_docker=verbose)
@@ -521,6 +330,9 @@ def _start_docker(
             verbose=verbose,
             compose_fingerprint=compose_fingerprint,
             compose_environment=compose_environment,
+            docker_evidence=docker_evidence,
+            skip_migrations=skip_migrations,
+            first_start=first_start,
         ),
     )
     return outcome.success

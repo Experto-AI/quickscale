@@ -48,11 +48,13 @@ from quickscale_core.apply.intent import (
     classify_intent,
 )
 from quickscale_core.apply.ledger import (
+    DOCKER_EVIDENCE_VERSION,
     LedgerError,
     LedgerManager,
     RecoveryLedger,
     ResumeCheckpoint,
     StepProgress,
+    validate_docker_evidence,
 )
 from quickscale_core.apply.step import APPLY_STEPS, ApplyStep, step_by_id
 from quickscale_core.apply.steps import (
@@ -88,6 +90,7 @@ from quickscale_core.apply.steps import (
 
 __all__ = [
     "APPLY_STEPS",
+    "DOCKER_EVIDENCE_VERSION",
     "INTENT_FORMAT_VERSION",
     "ApplyExecutor",
     "ApplyIntent",
@@ -133,4 +136,5 @@ __all__ = [
     "step_start_docker",
     "step_sync_dependencies",
     "sync_env_example_blocks",
+    "validate_docker_evidence",
 ]

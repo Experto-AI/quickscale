@@ -344,7 +344,7 @@ def _abort_after_post_embed_failure(
     _print_apply_failure_summary(
         failed_step="apply recovery state persistence",
         reason=(
-            f"{failed_step} failed and QuickScale could not save "
+            f"{failed_step} failed: {reason} QuickScale could not save "
             f".quickscale/{_APPLY_RECOVERY_FILENAME} for rerun recovery."
         ),
     )

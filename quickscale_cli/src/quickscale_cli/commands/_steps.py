@@ -1,18 +1,15 @@
 """Top-level apply step execution and recovery checkpointing.
 
-Implementation detail of :mod:`quickscale_cli.commands.apply_command`;
-collaborators are resolved through the sibling modules that define
-them (decisions.md, Split-Facade Seams).
+Implementation detail of :mod:`quickscale_cli.commands.apply_command`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from typing import Any
 
 import click
-
-
 from quickscale_core.apply import (
     ApplyStep,
 )
@@ -22,6 +19,9 @@ from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
 from quickscale_cli.commands._steps_docker import (
     _run_docker_startup_step as _run_docker_startup_step,
     _run_migration_step as _run_migration_step,
+)
+from quickscale_cli.commands._steps_recovery import (
+    _resume_first_unsatisfied_step as _resume_first_unsatisfied_step,
 )
 
 import quickscale_cli.commands._apply_intent as _apply_intent
@@ -34,10 +34,10 @@ import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._steps_lock as _steps_lock
+import quickscale_cli.commands._steps_recovery as _steps_recovery
 import quickscale_cli.commands._embedding as _embedding
 import quickscale_cli.commands._runtime as _runtime
 from quickscale_cli.utils._compose_identity import (
-    DISCARD_DOCKER_RECOVERY,
     DOCKER_RECOVERY_GUIDANCE,
 )
 from quickscale_cli.commands._steps_helpers import (
@@ -61,6 +61,11 @@ def _execute_apply_steps(
     click.echo("\n" + "=" * 50)
     click.echo("🔧 Starting apply process...")
     click.echo("=" * 50)
+
+    # A pending Docker effect may still have a live child that mounts this
+    # checkout.  Refuse before regeneration or any gate write can replace the
+    # recovery evidence or rewrite those inputs.
+    _steps_recovery._refuse_unsettled_recovery(ctx)
 
     # A pending recovery without authoritative state must be explicitly
     # discarded before regeneration can delete its record and local edits.
@@ -96,28 +101,43 @@ def _execute_apply_steps(
                 ctx.output_path, operation="apply"
             )
             _state._refresh_regeneration_snapshot(ctx)
-            _apply_intent.enforce_pending_recovery_before_regeneration(ctx)
-            _generation._verify_publication_lock(lock, ctx.output_path)
-            _generation._prepare_apply_project(
-                ctx,
-                force,
-                apply_lock=lock,
-                require_empty=prelock_publishable_empty,
-            )
-            _steps_lock._run_locked_apply_sequence(
-                ctx,
-                force,
-                no_docker,
-                no_modules,
-                verbose_docker,
-                split_ref_overrides=split_ref_overrides,
-                split_refs_from_branches=split_refs_from_branches,
-                non_interactive=non_interactive,
-                locked_runner=_execute_apply_steps_locked,
-                verify_lock=lambda: _generation._verify_publication_lock(
-                    lock, ctx.output_path
-                ),
-            )
+            # The pre-lock probe cannot see a binding a concurrent startup
+            # writes afterwards.  Admit the re-read namespace under this
+            # project lock before regeneration, normalization or discard can
+            # replace the record or a surviving child's mounted inputs.
+            namespace_scope = ExitStack()
+            try:
+                admitted_namespace = (
+                    _steps_recovery._admit_recovery_before_regeneration(
+                        ctx, namespace_scope
+                    )
+                )
+                _apply_intent.enforce_pending_recovery_before_regeneration(ctx)
+                _generation._verify_publication_lock(lock, ctx.output_path)
+                _generation._prepare_apply_project(
+                    ctx,
+                    force,
+                    apply_lock=lock,
+                    require_empty=prelock_publishable_empty,
+                )
+                _steps_lock._run_locked_apply_sequence(
+                    ctx,
+                    force,
+                    no_docker,
+                    no_modules,
+                    verbose_docker,
+                    split_ref_overrides=split_ref_overrides,
+                    split_refs_from_branches=split_refs_from_branches,
+                    non_interactive=non_interactive,
+                    locked_runner=_execute_apply_steps_locked,
+                    verify_lock=lambda: _generation._verify_publication_lock(
+                        lock, ctx.output_path
+                    ),
+                    namespace_lock=namespace_scope,
+                    admitted_namespace=admitted_namespace,
+                )
+            finally:
+                namespace_scope.close()
         finally:
             lock.release()
         return
@@ -127,7 +147,11 @@ def _execute_apply_steps(
     # its staged move and returns that held lock; this run adopts it so the
     # same ownership covers Git initialization and the step runner.
     lock = None
+    namespace_scope = ExitStack()
     try:
+        admitted_namespace = _steps_recovery._admit_recovery_before_regeneration(
+            ctx, namespace_scope
+        )
         _generation._prepare_apply_project(
             ctx, force, require_empty=prelock_publishable_empty
         )
@@ -165,8 +189,11 @@ def _execute_apply_steps(
             verify_lock=lambda: _generation._verify_publication_lock(
                 lock, ctx.output_path
             ),
+            namespace_lock=namespace_scope,
+            admitted_namespace=admitted_namespace,
         )
     finally:
+        namespace_scope.close()
         if lock is not None:
             lock.release()
         elif isinstance(ctx, ApplyContext):
@@ -174,45 +201,6 @@ def _execute_apply_steps(
             if pending is not None:
                 pending.release()
                 ctx.late_apply_lock = None
-
-
-def _resume_first_unsatisfied_step(
-    executor: _apply.ApplyExecutor,
-    *,
-    require_record: bool = True,
-    auto_docker: bool = False,
-) -> ApplyStep:
-    """Return the recovery checkpoint's first unsatisfied step.
-
-    A valid ledger with no checkpoint starts from step 1.  A ledger that
-    cannot be read or parsed refuses before any step runs instead of being
-    mistaken for a missing checkpoint.  *require_record* is false only for
-    loose test doubles that simulate a pending recovery without a real file.
-    """
-    try:
-        ledger = executor.load_ledger()
-        if ledger is None:
-            if require_record:
-                raise click.ClickException(
-                    "The apply recovery ledger .quickscale/apply-recovery.yml "
-                    "disappeared while apply waited for the lock. Re-run "
-                    "'quickscale apply'."
-                )
-            return _apply.resolve_resume_step(None)
-        if auto_docker and ledger.resume_checkpoint is not None:
-            # Older runners could continue after a failed checkpoint write,
-            # even before startup. No saved pointer proves what Docker did.
-            raise click.ClickException(
-                "The live Docker migration target cannot be proven from this "
-                "checkpoint. Reconcile the Compose project, volumes and migration "
-                f"state first. {DISCARD_DOCKER_RECOVERY}"
-            )
-        return _apply.resolve_resume_step(ledger.resume_checkpoint)
-    except _apply.LedgerError as error:
-        raise click.ClickException(
-            "Failed to read .quickscale/apply-recovery.yml: "
-            f"{error}. Fix or clear the ledger and re-run 'quickscale apply'."
-        ) from error
 
 
 def _embed_modules_for_apply(
@@ -271,7 +259,7 @@ def _embed_modules_for_apply(
             ),
         )
         raise click.Abort()
-    _state._clear_apply_recovery_state(ctx.output_path)
+    _state._finish_partial_embed_recovery(ctx.output_path, ctx.qs_config)
     _finalize._print_apply_failure_summary(
         failed_step=_FAILED_STEP["module embedding"],
         reason=f"required module '{embed_result.failed_module}' failed to embed",
@@ -530,6 +518,8 @@ def _execute_apply_steps_locked(
     has_pending_post_embed_recovery: bool = False,
     split_ref_overrides: Mapping[str, str] | None = None,
     non_interactive: bool = False,
+    namespace_lock: ExitStack | None = None,
+    admitted_namespace: str | None = None,
 ) -> None:
     """Execute the apply steps while holding the advisory lock.
 
@@ -538,11 +528,26 @@ def _execute_apply_steps_locked(
     step from the recovery ledger's ``resume_checkpoint`` and skips
     already-completed non-destructive steps.  After each step executes, a
     checkpoint is written to the recovery ledger.
+
+    A pending Docker recovery admits its recorded Compose namespace before any
+    step can rewrite the checkout, and a checkpoint that already completed the
+    Docker stages re-proves the live target before deploy or finalization
+    trusts it.  *namespace_lock* and *admitted_namespace* carry the locked
+    gate sequence's held admission into the Docker steps.
     """
     executor = _apply.ApplyExecutor(ctx.output_path)
     mutable_config = _apply.APPLY_STEPS[10]
     auto_docker, local_migrations = _dependency_setup_flags(ctx, no_docker=no_docker)
     first_step: ApplyStep | None = None
+    docker_ledger: _apply.RecoveryLedger | None = None
+    if auto_docker or has_pending_post_embed_recovery:
+        try:
+            docker_ledger = executor.load_ledger()
+        except _apply.LedgerError as error:
+            raise click.ClickException(
+                "Failed to read .quickscale/apply-recovery.yml: "
+                f"{error}. Fix or clear the ledger and re-run 'quickscale apply'."
+            ) from error
     if has_pending_post_embed_recovery:
         first_step = _resume_first_unsatisfied_step(
             executor,
@@ -550,6 +555,16 @@ def _execute_apply_steps_locked(
             is True,
             auto_docker=auto_docker,
         )
+        if local_migrations and docker_ledger is not None:
+            local_migrations = docker_ledger.first_provision is not True
+    namespace_lock, admitted_namespace = _steps_recovery._admit_recovery_before_steps(
+        ctx,
+        docker_ledger,
+        first_step,
+        namespace_lock=namespace_lock,
+        admitted_namespace=admitted_namespace,
+        auto_docker=auto_docker,
+    )
 
     def _should_run(step_order: int) -> bool:
         """Return ``True`` when the step at *step_order* should execute
@@ -558,11 +573,24 @@ def _execute_apply_steps_locked(
             return True
         return step_order >= first_step.order
 
+    def _mark_startup_attempted(project_name: str) -> None:
+        """Persist the pre-start marker and its namespace before attachment."""
+        try:
+            executor.mark_docker_startup_attempted(project_name)
+        except _apply.LedgerError as error:
+            raise click.ClickException(
+                "Could not record the Docker startup attempt in "
+                ".quickscale/apply-recovery.yml; Docker was not started. "
+                "Check that QuickScale can write the recovery file and directory."
+            ) from error
+
     def _checkpoint_step(
         step: ApplyStep,
         *,
         checkpoint_tree_id: str | None = None,
         docker_evidence: dict[str, Any] | None = None,
+        first_provision: bool | None = None,
+        docker_startup_attempted: bool | None = None,
     ) -> None:
         """Write checkpoint progress for a completed step.
 
@@ -571,12 +599,18 @@ def _execute_apply_steps_locked(
             checkpoint_tree_id: Optional git tree id to seed the
                 recovery ledger with the real post-embed checkpoint
                 instead of a placeholder (AF5-CR-002).
+            docker_evidence: Optional versioned evidence identifying the
+                live Docker target reached by this step.
+            first_provision: Optional first-provision marker.  The Docker
+                startup checkpoint clears it once the target is confirmed.
         """
         try:
             executor.checkpoint_step(
                 step,
                 checkpoint_tree_id=checkpoint_tree_id,
                 docker_evidence=docker_evidence,
+                first_provision=first_provision,
+                docker_startup_attempted=docker_startup_attempted,
             )
         except _apply.LedgerError as error:
             if docker_evidence is not None:
@@ -686,17 +720,12 @@ def _execute_apply_steps_locked(
     # again after the run.
     _context._enforce_post_write_adoption(ctx)
 
-    # ------------------------------------------------------------------
     # Late confirmation gate — destructive/remote phase (steps 11-16)
-    # ------------------------------------------------------------------
     # AF5 Phase 4: All destructive and remote operations — Docker startup,
     # database migrations (local and Docker), Railway deploy — are grouped
     # into this separately-confirmable phase so the operator can inspect
     # the non-destructive results of steps 1-10 before committing to
     # operations that touch the database, Docker, or external services.
-    #
-    # When ``_AF5_DESTRUCTIVE_CONFIRM_BYPASS`` is ``True`` (test mode),
-    # the gate is silently skipped without printing or prompting.
     _finalize._confirm_destructive_remote_phase(
         should_auto_start_docker=auto_docker,
         should_run_local_migrations=local_migrations,
@@ -706,27 +735,46 @@ def _execute_apply_steps_locked(
     _run_mutable_config_step(
         ctx, should_run=_should_run, checkpoint_step=_checkpoint_step
     )
-    docker_started, docker_preflight = _run_docker_startup_step(
-        ctx,
-        post_embed_state=post_embed_state,
-        checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=auto_docker,
-        verbose_docker=verbose_docker,
-        should_run=_should_run,
-        checkpoint_step=_checkpoint_step,
-        non_interactive=non_interactive,
+    saved_evidence = (
+        docker_ledger.docker_evidence if docker_ledger is not None else None
     )
-    _run_migration_step(
-        ctx,
-        post_embed_state=post_embed_state,
-        checkpoint_tree_id=checkpoint_tree_id,
-        should_auto_start_docker=auto_docker,
-        docker_started=docker_started,
-        should_run_local_migrations=local_migrations,
-        should_run=_should_run,
-        checkpoint_step=_checkpoint_step,
-        compose_preflight=docker_preflight,
+    startup_attempted = (
+        docker_ledger.docker_startup_attempted if docker_ledger is not None else False
     )
+    with ExitStack() as docker_scope:
+        # A caller-held admission covers the Docker stages; without one the
+        # startup's acquisition lives here through migration.
+        docker_namespace = (
+            namespace_lock if namespace_lock is not None else docker_scope
+        )
+        docker_started, docker_preflight = _run_docker_startup_step(
+            ctx,
+            post_embed_state=post_embed_state,
+            checkpoint_tree_id=checkpoint_tree_id,
+            should_auto_start_docker=auto_docker,
+            verbose_docker=verbose_docker,
+            should_run=_should_run,
+            checkpoint_step=_checkpoint_step,
+            namespace_lock=docker_namespace,
+            saved_evidence=saved_evidence,
+            startup_attempted=startup_attempted,
+            mark_startup_attempted=_mark_startup_attempted,
+            admitted_namespace=admitted_namespace,
+        )
+        _run_migration_step(
+            ctx,
+            post_embed_state=post_embed_state,
+            checkpoint_tree_id=checkpoint_tree_id,
+            should_auto_start_docker=auto_docker,
+            docker_started=docker_started,
+            should_run_local_migrations=local_migrations,
+            should_run=_should_run,
+            checkpoint_step=_checkpoint_step,
+            compose_preflight=docker_preflight,
+            saved_evidence=saved_evidence,
+            namespace_lock=docker_namespace,
+            admitted_namespace=admitted_namespace,
+        )
     _run_final_apply_steps(
         ctx,
         post_embed_state=post_embed_state,
