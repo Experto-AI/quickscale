@@ -15,6 +15,7 @@ import click
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
 import quickscale_cli.commands._operation_admission as _operation_admission
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import (
     QuickScaleState,
@@ -56,9 +57,19 @@ def _generation_staging_parent(output_path: Path) -> Path:
 
 
 def _check_output_directory(
-    output_path: Path, existing_state: QuickScaleState | None, force: bool
+    output_path: Path,
+    existing_state: QuickScaleState | None,
+    force: bool,
+    *,
+    first_provision_retry: bool = False,
 ) -> None:
-    """Check if output directory is valid and handle existing content."""
+    """Check if output directory is valid and handle existing content.
+
+    *first_provision_retry* admits a non-empty target whose pending ledger
+    carries an intent and whose module prefixes are verified completed
+    embeds; its generation already ran, so a plain retry must not require
+    ``--force`` and must not replace it.
+    """
     if output_path.is_symlink():
         raise click.ClickException(
             f"The apply target is a symbolic link: {output_path}"
@@ -70,6 +81,10 @@ def _check_output_directory(
         )
     if not output_path.exists() or not any(output_path.iterdir()):
         click.echo(f"\n📁 Output directory: {output_path}")
+        return
+
+    if first_provision_retry:
+        click.echo(f"\n📁 Resuming interrupted first-provision apply: {output_path}")
         return
 
     if existing_state is not None:
@@ -327,3 +342,30 @@ def _display_config_summary(qs_config: QuickScaleConfig) -> None:
     click.echo(
         f"   Docker: start={qs_config.docker.start}, build={qs_config.docker.build}"
     )
+
+
+def _refuse_unresolved_module_prefixes(output_path: Path) -> None:
+    """Refuse generation when Git module evidence cannot be proved."""
+    tracked_names = _module_checkpoints.tracked_module_names(output_path)
+    if tracked_names is None:
+        raise click.ClickException(
+            "The project's Git module census could not be read. Reconcile "
+            "the repository before apply; --force does not replace this "
+            "target."
+        )
+    unresolved_prefixes = [
+        module_name
+        for module_name in tracked_names
+        if _module_checkpoints.classify_embed_checkpoint(
+            output_path, module_name
+        ).status
+        is _module_checkpoints.EmbedCheckpointStatus.AMBIGUOUS
+    ]
+    if unresolved_prefixes:
+        raise click.ClickException(
+            "The project has module paths that cannot be proven from local "
+            "checkpoint evidence: "
+            + ", ".join(unresolved_prefixes)
+            + ". Reconcile or remove them before apply; --force does not "
+            "replace this target."
+        )

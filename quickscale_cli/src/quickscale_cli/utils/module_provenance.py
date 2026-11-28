@@ -166,6 +166,7 @@ def _find_subtree_squash_commit(
         project_path,
         [
             "log",
+            "--topo-order",
             "--format=%H",
             "--fixed-strings",
             f"--grep={_SUBTREE_SPLIT_TRAILER}{commit_sha}",

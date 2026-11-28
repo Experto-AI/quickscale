@@ -403,11 +403,15 @@ def _exec_step_post_embed_snapshot(
     ctx: ApplyContext,
     embedded_modules: list[str],
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None,
+    *,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> tuple[QuickScaleState | None, str | None]:
     """Adapter for step 2 (post-embed state snapshot + git index capture).
 
-    Returns ``(post_embed_state, checkpoint_tree_id)`` on success, or
-    ``(None, None)`` and raises ``click.Abort`` on failure.
+    *verified_commit_shas* carries refs proved from local checkpoint evidence
+    for modules a retry did not re-add.  Returns ``(post_embed_state,
+    checkpoint_tree_id)`` on success, or ``(None, None)`` and raises
+    ``click.Abort`` on failure.
     """
     step_ctx = _context._build_step_context(ctx, embedded_modules=embedded_modules)
 
@@ -419,6 +423,7 @@ def _exec_step_post_embed_snapshot(
             embedded_modules,
             ctx.delta,
             provenance_payloads=provenance_payloads,
+            verified_commit_shas=verified_commit_shas,
         )
 
     def _capture_index() -> GitIndexSnapshot | None:

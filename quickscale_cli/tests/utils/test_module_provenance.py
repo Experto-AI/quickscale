@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_cli.utils.module_provenance as _module_provenance
+from quickscale_cli.utils.module_checkpoints import (
+    EmbedCheckpointStatus,
+    FirstProvisionVerification,
+    classify_embed_checkpoint,
+    first_provision_retry_verified,
+    tracked_module_names,
+    verify_first_provision_embeds,
+)
 from quickscale_cli.utils.module_provenance import (
     detect_module_content_drift,
     find_local_module_ref,
@@ -337,3 +348,208 @@ def test_find_local_ref_refuses_without_local_witness(tmp_path: Path) -> None:
 
     assert found is None
     assert "no local git-subtree-split" in (reason or "")
+
+
+def _commit_add_module_checkpoint(project: Path, module_name: str = "auth") -> None:
+    """Commit QuickScale's completed-embed checkpoint marker."""
+    _run_git(
+        project,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        f"Add module: {module_name}",
+    )
+
+
+def test_classify_embed_checkpoint_reports_a_completed_embed(tmp_path: Path) -> None:
+    """A checkpoint, local trailer pair and clean worktree prove completion."""
+    project, commit_sha = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.COMPLETED
+    assert state.commit_sha == commit_sha
+    assert state.reason is None
+
+
+def test_classify_embed_checkpoint_reports_an_absent_prefix(tmp_path: Path) -> None:
+    """A module directory that does not exist leaves embedding pending."""
+    project = tmp_path / "project"
+    project.mkdir()
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.ABSENT
+    assert state.commit_sha is None
+
+
+def test_classify_embed_checkpoint_refuses_a_prefix_without_a_checkpoint(
+    tmp_path: Path,
+) -> None:
+    """A subtree merge without QuickScale's checkpoint is not a completion."""
+    project, _ = _write_project_with_subtree(tmp_path)
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.AMBIGUOUS
+    assert "Add module: auth" in (state.reason or "")
+
+
+def test_classify_embed_checkpoint_refuses_uncommitted_module_changes(
+    tmp_path: Path,
+) -> None:
+    """A dirty module path refuses before an embed can overwrite it."""
+    project, _ = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+    (project / _MODULE_PREFIX / "src" / "auth.py").write_text("ANSWER = 9\n")
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.AMBIGUOUS
+    assert "changes" in (state.reason or "")
+
+
+def test_classify_embed_checkpoint_refuses_committed_module_edits(
+    tmp_path: Path,
+) -> None:
+    """A committed hand edit also differs from the verified split tree."""
+    project, _ = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+    (project / _MODULE_PREFIX / "src" / "auth.py").write_text("ANSWER = 9\n")
+    _commit_all(project, "hand edit")
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.AMBIGUOUS
+    assert "local edits inside modules/auth" in (state.reason or "")
+
+
+def test_classify_embed_checkpoint_refuses_a_tracked_missing_prefix(
+    tmp_path: Path,
+) -> None:
+    """A directory removed without committing its deletion stays ambiguous."""
+    project, _ = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+    shutil.rmtree(project / _MODULE_PREFIX)
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.AMBIGUOUS
+    assert "missing while Git still records it" in (state.reason or "")
+
+
+def test_classify_embed_checkpoint_requires_a_checkpoint_after_the_reimport(
+    tmp_path: Path,
+) -> None:
+    """A removed and re-added module needs its own completed checkpoint."""
+    project, commit_sha = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+    _run_git(project, "rm", "-r", "-q", _MODULE_PREFIX)
+    _run_git(project, "commit", "-qm", "Remove module auth")
+    run_git_subtree_add(
+        prefix=_MODULE_PREFIX,
+        remote=str(tmp_path / "source"),
+        branch=commit_sha,
+        squash=True,
+        path=project,
+    )
+
+    state = classify_embed_checkpoint(project, "auth")
+
+    assert state.status is EmbedCheckpointStatus.AMBIGUOUS
+    assert "after its local 'Add module: auth' checkpoint" in (state.reason or "")
+
+    _commit_add_module_checkpoint(project)
+
+    completed = classify_embed_checkpoint(project, "auth")
+
+    assert completed.status is EmbedCheckpointStatus.COMPLETED
+    assert completed.commit_sha == commit_sha
+
+
+def test_tracked_module_names_allows_an_unborn_head(tmp_path: Path) -> None:
+    """A repository created before its first commit still has a readable census."""
+    project = tmp_path / "project"
+    project.mkdir()
+    _init_git_repo(project)
+
+    assert tracked_module_names(project) == []
+
+    module = project / _MODULE_PREFIX
+    module.mkdir(parents=True)
+    (module / "module.yml").write_text('name: auth\nversion: "0.90.0"\n')
+    _run_git(project, "add", "-A")
+
+    assert tracked_module_names(project) == ["auth"]
+
+
+def test_tracked_module_names_refuses_a_failed_tree_with_a_readable_head(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A readable HEAD with an unreadable tree is not an unborn repository."""
+    project, _ = _write_project_with_subtree(tmp_path)
+    original_run_git = _module_checkpoints._run_git
+
+    def _failing_run_git(path, arguments, *, index_file=None):
+        if "ls-tree" in arguments:
+            return subprocess.CompletedProcess(
+                args=arguments,
+                returncode=128,
+                stdout=b"",
+                stderr=b"",
+            )
+        return original_run_git(path, arguments, index_file=index_file)
+
+    monkeypatch.setattr(_module_checkpoints, "_run_git", _failing_run_git)
+
+    assert tracked_module_names(project) is None
+
+
+def test_verify_first_provision_accepts_completed_embeds(tmp_path: Path) -> None:
+    """Intent-bearing retry evidence requires every present prefix to prove out."""
+    project, commit_sha = _write_project_with_subtree(tmp_path)
+    _commit_add_module_checkpoint(project)
+
+    verification = verify_first_provision_embeds(project, ["auth"])
+
+    assert verification is not None
+    assert dict(verification.module_shas) == {"auth": commit_sha}
+
+
+def test_verify_first_provision_refuses_ambiguous_or_unexpected_prefixes(
+    tmp_path: Path,
+) -> None:
+    """An unproven prefix or a directory outside the desired set refuses."""
+    project, _ = _write_project_with_subtree(tmp_path)
+    assert verify_first_provision_embeds(project, ["auth"]) is None
+
+    _commit_add_module_checkpoint(project)
+    extra = project / "modules" / "extra"
+    extra.mkdir()
+    (extra / "module.yml").write_text('name: extra\nversion: "0.90.0"\n')
+
+    assert verify_first_provision_embeds(project, ["auth"]) is None
+
+
+def test_verify_first_provision_refuses_a_non_git_target(tmp_path: Path) -> None:
+    """Without generation's Git commit, no retry admission is proved."""
+    project = tmp_path / "plain"
+    (project / "modules" / "auth").mkdir(parents=True)
+
+    assert verify_first_provision_embeds(project, ["auth"]) is None
+
+
+def test_first_provision_retry_flag_accepts_only_the_verification_type() -> None:
+    """Loose truthy attributes cannot authorize the retry admission."""
+    verified = SimpleNamespace(
+        first_provision_retry=FirstProvisionVerification(module_shas={})
+    )
+
+    assert first_provision_retry_verified(verified) is True
+    assert (
+        first_provision_retry_verified(SimpleNamespace(first_provision_retry=True))
+        is False
+    )
+    assert first_provision_retry_verified(SimpleNamespace()) is False

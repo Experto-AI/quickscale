@@ -196,8 +196,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA513 | Preserve provenance and keep recovery files out of commits | 3 | — | Required |
-| SA579 | Check both migration shapes at the update boundary | 1 | SA513 | Required |
+| SA579 | Check both migration shapes at the update boundary | 1 | — | Required |
 | SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
@@ -215,7 +214,7 @@ operation or failed release proof that requires early delivery.
 | SA507 | Give removal a durable recovery record | 3 | — | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA507 | Optional |
 | SA586 | Harden publication rollback against concurrent replacement | 4 | — | Optional |
-| SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
+| SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
 | SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
@@ -280,26 +279,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
+| 3 | — | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | — | — | SA586 → SA558 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: SA513 ► — ► SA507 → SA508 … SA578
+Track 3: — ► — ► SA507 → SA508 … SA578
 Track 4: — ► — ► SA586 → SA558 … SA576
-Next ready work: SA513 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
+| 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | SA513 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA513 | yes: no open dependency | yes: no open dependency | task tier | into `v90` after review, serialized queue | — |
+| 3 | SA507 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA586 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: closure criteria (1), (2) and (5) from resume note `dbbdaead1`; (3) and (4) moved to SA588 | CLI task tier; roadmap checks | after a clean review of `291544a01..HEAD`, serialized queue into `v91` | — |
 
-SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
+SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
 release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA586),
 and Track 2 waits for SA397.
 SA564 and SA557 wait for SA581 because all three change the module-convention tests. SA579 assembles
@@ -312,7 +311,7 @@ the migration inputs, then SA476–SA448 verify the integrated candidate. Site m
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
-| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511b delivered the live-target retry and migration-stage schema ownership. SA512 protects the effective module set; SA513 preserves provenance. SA514 moves the remaining stage consumers onto the same contract. |
+| `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511b delivered the live-target retry and migration-stage schema ownership. SA512 protects the effective module set; SA513 preserves provenance and reconciles a restart. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA507 and SA508 add command-specific recovery evidence to the project lock owner. |
 | `independently-rebuilt-release-candidates` · Release artifacts | SA397's closeout check re-attests the released bytes on the tag. |
 
@@ -427,7 +426,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
   workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
   inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** SA513.
+  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** —.
   **Handoff** For each fixture record donor revision and supported migration route, initial
   distribution pins, module set, launcher/override ownership, candidate SHA, and the command and
   result for Compose isolation, publication recovery, deploy admission and interrupted apply.
@@ -729,29 +728,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [x] **SA512 — Use the applied module set when embedding is skipped. Tier 2-full, Track 3.**
 
-- [ ] **SA513 — Preserve provenance and keep recovery files out of commits. Tier 2-full, Track 3.**
-  Before migration. **Ownership** CLI embedding, state and checkpoint staging.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_embedding.py`, `_git_ops.py`,
-  `_state.py`, and `_apply_intent.py` in the same directory. **Scope and
-  acceptance** Use the owned checkpoint path set and carry verified partial embed refs into state.
-  Accept already tracked legacy journals without erasing user history, and refuse unverified refs.
-  Exercise interrupted multi-module embeds and inspect the commit.
-  **Audit** T `apply-commits-transient-recovery-ledger`,`apply-drops-partial-embed-provenance` `apply-step-ids-persisted-positional`.
-  **Dependencies** —.
-  Name the stage-owned checkpoint paths and provenance evidence before changing staging.
-  Accept an already-tracked legacy journal without deleting its history. Keep its transient
-  updates and unrelated staged edits out of the embed commit. Prove recovery uses immutable
-  local evidence for each successful partial embed.
-  **Threat model** Interruption at any apply step then a re-run; one apply per project under the existing lock. No concurrent writer is in scope (SA587 owns concurrent-apply hardening); out of scope: remote ref movement after resolution and history rewrites.
-  **Plan** (planning cycle, no product code; deliver as two sequential slices: (a) staging, untracking, returned-failure provenance and repair; (b) restart reconciliation and first-provision admission). **Files** the four above plus coupled `apply_command.py`, `_context.py`, `_generation.py`, `_generation_target.py`, `_steps.py`, `utils/module_provenance.py` and `quickscale_core/src/quickscale_core/apply/steps/embedding.py`. **Tests** in `quickscale_cli/tests/test_apply_command_extended.py`, `test_apply_recovery_intent.py`, `commands/test_operation_admission.py` and `quickscale_core/tests/test_apply_embedding_steps.py`: the `Add module`/`Partial module` commit file lists; a stop after the first `Add module` checkpoint followed by a re-run that does not re-add that module, records its exact SHA in `state.yml` and embeds the next; a first-provision stop before the snapshot that resumes through the public command with the preflight intact, without regenerating and without `--force` or `--discard-recovery`; a dirty failed-module cleanup refused as ambiguous with the completed checkpoint preserved for the resolved retry; an ambiguous existing prefix refused; a tracked legacy ledger whose untracking commit leaves its old blob in history and lets the following real subtree add succeed; repair from local evidence with a moved branch; and a no-local-witness refusal.
-  **Progress** Slice (a) (plan steps 1–3 and 6) delivered; slice (b) (steps 4–5) remains.
-  **Steps** (1) Pass the module to the commit callback and stage the per-module `Add module`/`Partial module` commits with the owned set (`_PRE_EMBED_AUTHORITATIVE_GIT_PATHS` plus `modules/<module>`), excluding `.quickscale/apply-recovery*` and every unrelated staged edit; an unchanged owned set is a successful no-op, and `git add -A` stays only on the initial generation commit.
-  (2) Before the first subtree add, when `.quickscale/apply-recovery.yml` is git-tracked, commit only its removal from the index (`git rm --cached`) so Git's own unfiltered `diff-index` cleanliness check accepts the untracked live file; the parent commit keeps the old blob and the worktree file keeps its transient content.
-  (3) Return the core-accumulated provenance in the CLI failure result so `state.yml` records each successful module's resolved `commit_sha`; record a ref only when `module_provenance` verifies the local split object or matching subtree trailer, otherwise refuse it with a warning.
-  (4) Classify every scheduled module before the pre-embed dirty gate: completed only when its local `Add module` checkpoint and matching subtree trailer are present and its worktree matches (carry the verified SHA and do not re-add); any other existing prefix or dirty module path refuses as ambiguous before mutation, keeping earlier checkpoints in local history for the resolved retry.
-  (5) A first-provision retry without `state.yml` is admitted only when a pending apply ledger has an intent and every existing prefix is verified completed with no ambiguous module path; the public preflight passes that verification to `_check_output_directory` (no `--force`, no state fabrication, no generation), `enforce_pending_recovery_before_regeneration` and generation's unrecorded-prefix check consume it, and generation is skipped rather than repeated. Any unverified prefix or legacy ledger keeps the existing refusal.
-  (6) Repair a missing SHA from the newest local `git-subtree-split`/`git-subtree-dir` pair for `modules/<module>`, never from a re-resolved branch tip, and refuse when no local evidence exists.
-  **Stop** if an embed output needs a transient file to stay green, or if tracked-ledger or first-provision admission needs a history rewrite or a user decision.
+- [x] **SA513 — Preserve provenance and keep recovery files out of commits. Tier 2-full, Track 3.**
 
 #### Post-release audit work
 
@@ -833,7 +810,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   there, before any code. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
   recover each necessary postcondition.
-  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA507, SA508, SA513, SA397.
+  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA507, SA508, SA397.
 
 - [ ] **SA584 — Define migration and replay writer authority contracts. Tier 2-full, Track 3.**
   After release. **Plan first** (this ticket is the planning cycle). **Ownership**

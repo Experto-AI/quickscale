@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import click
@@ -15,7 +17,11 @@ from quickscale_core.apply import (
 )
 
 # AF6 Phase 2 — core step bodies
-from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
+from quickscale_cli.commands._types import (
+    ApplyContext,
+    EmbedModulesResult,
+    _FAILED_STEP,
+)
 from quickscale_cli.commands._steps_docker import (
     _run_docker_startup_step as _run_docker_startup_step,
     _run_migration_step as _run_migration_step,
@@ -37,6 +43,7 @@ import quickscale_cli.commands._steps_lock as _steps_lock
 import quickscale_cli.commands._steps_recovery as _steps_recovery
 import quickscale_cli.commands._embedding as _embedding
 import quickscale_cli.commands._runtime as _runtime
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 from quickscale_cli.utils._compose_identity import (
     DOCKER_RECOVERY_GUIDANCE,
 )
@@ -207,6 +214,91 @@ def _execute_apply_steps(
                 ctx.late_apply_lock = None
 
 
+def _split_scheduled_embeds(
+    output_path: Path,
+    modules: list[str],
+) -> tuple[list[str], dict[str, str]]:
+    """Split scheduled modules into pending embeds and verified completions.
+
+    Classification runs before the pre-embed dirty-tree gate: a module whose
+    local checkpoint, subtree trailer and worktree all prove completion is
+    carried into state without re-adding it, while any other existing prefix
+    refuses as ambiguous before a subtree operation can touch it.
+    """
+    states = {
+        module_name: _module_checkpoints.classify_embed_checkpoint(
+            output_path, module_name
+        )
+        for module_name in modules
+    }
+    ambiguous = {
+        module_name: state
+        for module_name, state in states.items()
+        if state.status is _module_checkpoints.EmbedCheckpointStatus.AMBIGUOUS
+    }
+    if ambiguous:
+        click.secho(
+            "\n❌ Cannot continue module embedding: an existing module path "
+            "cannot be proven a completed QuickScale embed:",
+            fg="red",
+            err=True,
+        )
+        for module_name in sorted(ambiguous):
+            reason = ambiguous[module_name].reason or (
+                "the module path cannot be verified"
+            )
+            click.echo(f"  • {module_name}: {reason}", err=True)
+        click.echo(
+            "\nThe completed module checkpoints stay in local history. Repair "
+            "or remove the named module path(s) and re-run 'quickscale apply'.",
+            err=True,
+        )
+        raise click.Abort()
+
+    completed = {
+        module_name: state.commit_sha
+        for module_name, state in states.items()
+        if state.status is _module_checkpoints.EmbedCheckpointStatus.COMPLETED
+        and state.commit_sha is not None
+    }
+    pending = [
+        module_name
+        for module_name in modules
+        if states[module_name].status
+        is _module_checkpoints.EmbedCheckpointStatus.ABSENT
+    ]
+    return pending, completed
+
+
+def _with_verified_embeds(
+    result: EmbedModulesResult,
+    completed: dict[str, str],
+) -> EmbedModulesResult:
+    """Carry a retry's verified completed embeds into the step result.
+
+    The modules were embedded before the interruption; leaving them out
+    would drop their refs from the post-embed snapshot, while re-adding them
+    would collide with the existing subtree prefix.  Their verified split
+    refs travel with the newly embedded modules' provenance into state.yml.
+    """
+    if not completed:
+        return result
+    embedded_modules = [
+        *completed,
+        *(
+            module_name
+            for module_name in result.embedded_modules
+            if module_name not in completed
+        ),
+    ]
+    verified = {**completed, **(result.verified_commit_shas or {})}
+    return replace(
+        result,
+        embedded_modules=embedded_modules,
+        verified_commit_shas=verified,
+    )
+
+
 def _embed_modules_for_apply(
     ctx: ApplyContext,
     *,
@@ -214,22 +306,43 @@ def _embed_modules_for_apply(
     split_ref_overrides: Mapping[str, str] | None,
 ) -> Any:
     """Run step 1 and fail closed with the partial-embed summary on error."""
-    modules_to_embed = (
+    scheduled_modules = (
         ctx.delta.modules_to_add
         if ctx.existing_state
         else list(ctx.qs_config.modules.keys())
     )
+    pending_modules = scheduled_modules
+    completed_commit_shas: dict[str, str] = {}
+    if not no_modules and scheduled_modules:
+        retry_verification = _module_checkpoints.first_provision_retry_verification(ctx)
+        if ctx.existing_state is not None:
+            # An existing project restarts by classifying its scheduled
+            # prefixes against local checkpoint evidence.
+            pending_modules, completed_commit_shas = _split_scheduled_embeds(
+                ctx.output_path, scheduled_modules
+            )
+        elif retry_verification is not None:
+            # The preflight verified every prefix on this stateless retry
+            # under the project lock; carry its completed refs without a
+            # second classification.  Any other stateless target with module
+            # paths was refused before generation could be skipped.
+            completed_commit_shas = dict(retry_verification.module_shas)
+            pending_modules = [
+                module_name
+                for module_name in scheduled_modules
+                if module_name not in completed_commit_shas
+            ]
 
     # For existing projects, commit any pending QuickScale config changes
     # (e.g. quickscale.yml updated by `quickscale plan`) before embedding
     # modules, so git subtree has a clean working directory to operate on.
-    if ctx.existing_state is not None and modules_to_embed:
+    if ctx.existing_state is not None and scheduled_modules:
         _git_ops._commit_pending_config_changes(ctx.output_path)
 
     if split_ref_overrides:
         embed_result = _embedding._embed_modules_step(
             ctx.output_path,
-            modules_to_embed,
+            pending_modules,
             no_modules,
             ctx.existing_state,
             split_ref_overrides,
@@ -237,10 +350,11 @@ def _embed_modules_for_apply(
     else:
         embed_result = _embedding._embed_modules_step(
             ctx.output_path,
-            modules_to_embed,
+            pending_modules,
             no_modules,
             ctx.existing_state,
         )
+    embed_result = _with_verified_embeds(embed_result, completed_commit_shas)
 
     if embed_result.success:
         return embed_result
@@ -264,6 +378,7 @@ def _embed_modules_for_apply(
         embed_result.embedded_modules,
         ctx.delta,
         provenance_payloads=embed_result.provenance_payloads,
+        verified_commit_shas=embed_result.verified_commit_shas,
     ):
         _finalize._print_apply_failure_summary(
             failed_step=_FAILED_STEP["authoritative state persistence"],
@@ -299,6 +414,7 @@ def _resume_post_embed_state(
             ctx,
             embed_result.embedded_modules,
             embed_result.provenance_payloads,
+            verified_commit_shas=embed_result.verified_commit_shas,
         )
     recovery_ledger = executor.load_ledger()
     if ctx.existing_state is None:

@@ -38,6 +38,7 @@ from quickscale_core.project_state import (
 from quickscale_core.apply.steps.types import StepOutcome
 from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.project_state_drift as _project_state_drift
 import quickscale_core.apply.steps.types as _types
@@ -215,8 +216,14 @@ def _build_project_state_snapshot(
     delta: ConfigDelta,
     *,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> QuickScaleState:
-    """Build the state snapshot used for success or retry recovery."""
+    """Build the state snapshot used for success or retry recovery.
+
+    *verified_commit_shas* supplies refs proved from local checkpoint evidence
+    for a module a retry carried instead of re-adding; a provenance payload
+    still takes precedence because it records the same resolved ref.
+    """
     timestamp = datetime.now().isoformat()
 
     if existing_state is None:
@@ -254,11 +261,13 @@ def _build_project_state_snapshot(
         # available.  The provenance source_ref is the exact commit SHA
         # resolved once during apply embed (Phase 1 seam).
         provenance = (provenance_payloads or {}).get(module_name)
-        commit_sha = (
-            provenance.source_ref
-            if provenance is not None
-            else (existing_module_state.commit_sha if existing_module_state else None)
-        )
+        commit_sha: str | None = None
+        if provenance is not None:
+            commit_sha = provenance.source_ref
+        elif verified_commit_shas:
+            commit_sha = verified_commit_shas.get(module_name)
+        if commit_sha is None and existing_module_state is not None:
+            commit_sha = existing_module_state.commit_sha
         new_state.modules[module_name] = _state_schema.ModuleState(
             name=module_name,
             version=existing_module_state.version if existing_module_state else None,
@@ -360,6 +369,20 @@ def _refresh_regeneration_snapshot(ctx: Any) -> None:
     if loaded_state is not None:
         ctx.existing_state = loaded_state
     ctx.has_pending_post_embed_recovery = recovery_ledger is not None
+    ctx.first_provision_retry = None
+    if (
+        loaded_state is None
+        and recovery_ledger is not None
+        and recovery_ledger.intent is not None
+        and isinstance(getattr(ctx, "qs_config", None), QuickScaleConfig)
+        and isinstance(getattr(ctx, "output_path", None), Path)
+    ):
+        # Re-prove the admission under the project lock: the preflight ran
+        # before the lock, and the module prefixes must still be the ones it
+        # classified before generation can be skipped.
+        ctx.first_provision_retry = _module_checkpoints.verify_first_provision_embeds(
+            ctx.output_path, list(ctx.qs_config.modules)
+        )
 
 
 def _load_legacy_ledger_state(project_path: Path) -> QuickScaleState | None:
@@ -657,6 +680,7 @@ def _save_project_state(
     *,
     state_snapshot: QuickScaleState | None = None,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> bool:
     """Save project state to .quickscale/state.yml.
 
@@ -675,6 +699,7 @@ def _save_project_state(
             embedded_modules,
             delta,
             provenance_payloads=provenance_payloads,
+            verified_commit_shas=verified_commit_shas,
         )
 
         state_manager.save(new_state)

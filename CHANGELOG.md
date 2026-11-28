@@ -428,13 +428,15 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Interrupted applies resume only for the same intent.** `quickscale apply` binds the
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
-    reviewed fresh apply and rolls back no local or remote effect.
+    reviewed fresh apply and rolls back no local or remote effect, and refuses to reuse a
+    generated scaffold or an unresolved module prefix under a changed intent.
   - **Module embeds keep recovery state and partial refs honest.** Each embed checkpoint commits
     only the module subtree and the authoritative QuickScale files, leaving the transient
     `.quickscale/apply-recovery*` ledger untracked and removing an already-tracked legacy copy
     from the index without rewriting its history. A module's split commit is recorded only when
-    local subtree evidence proves it, and a missing recorded ref is repaired from that evidence
-    rather than a moving branch.
+    local subtree evidence proves it, a missing recorded ref is repaired from that evidence
+    rather than a moving branch, and a retry carries each completed embed's verified ref into
+    `state.yml` instead of re-adding it, refusing any scheduled module prefix it cannot prove.
   - **Docker apply resumes verified checkpoints and separates startup from migrations.**
     `quickscale apply` with Docker enabled runs startup without schema work, so the migration
     stage is the only apply schema owner; a migration-only retry re-proves matching Compose,

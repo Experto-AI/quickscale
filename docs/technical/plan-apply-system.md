@@ -251,10 +251,15 @@ quickscale apply
 
 When `quickscale apply` runs:
 
-1. Generate the project (first time)
+1. Generate the project (first time); a first provision interrupted before its
+   state snapshot resumes without regenerating when the recovery ledger names an
+   intent and every present module prefix is a verified completed embed
 2. Initialize git + initial commit (first time)
 3. For each module:
-   - Embed module with config
+   - Reuse a scheduled module whose local `Add module` checkpoint, subtree
+     trailer and clean worktree prove the earlier embed (carry its verified ref);
+     refuse any other existing module path as ambiguous
+   - Otherwise embed module with config
    - Stage the authoritative QuickScale files and `modules/<module>`, then commit
      (the transient `.quickscale/apply-recovery*` ledger and unrelated staged
      edits stay out; an already-tracked legacy ledger is untracked first)
@@ -271,8 +276,11 @@ When `quickscale apply` runs:
 
 | Scenario | Behavior |
 |----------|----------|
-| Directory exists | Error without `--force`; `--force` stages the new generation and swaps it in with rollback |
-| Module already embedded | Skip (no change) |
+| Directory exists, no `state.yml` | A verified first-provision retry (an intent-bearing ledger and every present prefix proven complete) resumes without `--force` and without regenerating; any other nonempty target refuses without `--force`, while an eligible stateless target without embedded module evidence is staged and swapped with `--force` (an unrecorded module directory refuses even with `--force`) |
+| Directory exists, with `state.yml` | Apply resumes incrementally; `--force` does not replace an applied project or override recovery and unrecorded-module refusals |
+| Module recorded in `state.yml` | The delta leaves it alone; its recorded tracking is reused and it is not re-embedded |
+| Scheduled module prefix | Reuse a verified completed embed and carry its exact ref; refuse an existing path that cannot be proven (dirty, partially cleaned, or tracked but missing from the worktree) |
+| Changed intent with `--discard-recovery` and a generated scaffold or an unresolved module prefix | Refuse before the recovery pointer changes; re-run with the original intent, or reconcile and remove the scaffold or prefix. Omitting a module from the desired YAML does not reconcile its interrupted prefix. |
 | Immutable config changed | Error + suggest remove/re-embed |
 | Legacy or non-canonical auth keys in `quickscale.yml` | Error + show the canonical auth desired-config contract before sanitization |
 | `notifications` targets live Resend delivery with the placeholder sender or a missing API-key env-var reference | Error + refuse apply rather than silently keep production on the console backend |

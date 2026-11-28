@@ -13,6 +13,7 @@ from typing import Any
 
 
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
+from quickscale_cli.utils.module_checkpoints import FirstProvisionVerification
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
@@ -55,6 +56,18 @@ class ApplyContext:
     late_apply_lock: Any = None
     first_provision: bool | None = None
     docker_namespace: str | None = None
+    # Local evidence that admits a first-provision retry whose state.yml is
+    # missing: the pending ledger carries an intent and every present module
+    # prefix is a completed embed.  Recomputed under the project lock.
+    first_provision_retry: FirstProvisionVerification | None = None
+    # Completed embeds this run will carry into state without re-adding:
+    # the verified first-provision map, or an existing project's scheduled
+    # modules classified under the lock.  None means not computed yet.
+    scheduled_embed_carries: dict[str, str] | None = None
+    # Whether a generated stateless scaffold or any scheduled module prefix
+    # exists.  A changed-intent discard must not replace the recovery pointer
+    # while this evidence would otherwise be reused or refused.
+    scheduled_embed_has_prefixes: bool = False
 
 
 @dataclass
@@ -65,6 +78,9 @@ class EmbedModulesResult:
     embedded_modules: list[str]
     failed_module: str | None = None
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None
+    # Split refs proved completed by local checkpoint evidence on this run.
+    # A retry carries these into state.yml without re-adding the module.
+    verified_commit_shas: dict[str, str] | None = None
     commit_failure: bool = False
     failure_message: str | None = None
 

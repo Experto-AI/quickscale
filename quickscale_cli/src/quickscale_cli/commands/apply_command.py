@@ -160,6 +160,7 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._steps as _steps
 
@@ -193,7 +194,10 @@ import quickscale_cli.commands._steps as _steps
     help=(
         "Discard an interrupted apply's recovery pointer and run a fresh "
         "apply from the first step. Review the project first; no local or "
-        "remote effect is rolled back."
+        "remote effect is rolled back. A changed desired configuration or "
+        "split-ref selection is refused while a generated scaffold or "
+        "an unresolved module prefix would be reused; re-run with the original "
+        "intent or reconcile it first."
     ),
 )
 @click.option(
@@ -415,8 +419,15 @@ def apply(
     except _interaction.NoChangesRequired:
         _interaction.exit_success()
 
-    # Check output directory
-    _generation._check_output_directory(ctx.output_path, ctx.existing_state, force)
+    # Check output directory.  A verified first-provision retry already
+    # generated its target; admit it without --force so the interrupted run
+    # resumes instead of replacing it.
+    _generation._check_output_directory(
+        ctx.output_path,
+        ctx.existing_state,
+        force,
+        first_provision_retry=_module_checkpoints.first_provision_retry_verified(ctx),
+    )
 
     show_docker_output = _apply_support._confirm_apply(
         ctx,
