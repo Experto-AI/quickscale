@@ -77,6 +77,8 @@ from quickscale_cli.commands._development_up import (
 
 from quickscale_cli.commands._development_up_errors import (
     _command_contains as _command_contains,
+    _echo_captured_child_output,
+    _echo_redacted_text,
     _handle_up_error as _handle_up_error,
     _handle_up_process_error as _handle_up_process_error,
     _is_inconsistent_migration_history as _is_inconsistent_migration_history,
@@ -515,7 +517,11 @@ def down(volumes: bool) -> None:
     "-c", "--command", "cmd", help="Run a single command instead of interactive shell"
 )
 def shell(cmd: str | None) -> None:
-    """Open an interactive bash shell in the backend container."""
+    """Open an interactive bash shell in the backend container.
+
+    A failed command inside the container exits 1 and names the child's
+    original status in the redacted diagnostic; a QuickScale usage error exits 2.
+    """
     _validate_project_and_docker()
 
     try:
@@ -533,7 +539,11 @@ def shell(cmd: str | None) -> None:
                 subprocess.run(docker_cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
             else:
                 result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                    docker_cmd, capture_output=True, text=True, check=True
+                    docker_cmd,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    check=True,
                 )
                 if result.stdout:
                     click.echo(result.stdout, nl=False)
@@ -543,18 +553,15 @@ def shell(cmd: str | None) -> None:
             _run_docker_exec_command(container_name, ["bash"])
 
     except subprocess.CalledProcessError as e:
-        if e.returncode == 1:
-            click.secho("❌ Error: Container not running", fg="red", err=True)
-            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
-        else:
-            click.secho(
-                f"❌ Error: Command failed (exit code: {e.returncode})",
-                fg="red",
-                err=True,
-            )
-        sys.exit(e.returncode)
+        click.secho(
+            f"❌ Error: Command failed (exit code: {e.returncode})",
+            fg="red",
+            err=True,
+        )
+        _echo_captured_child_output(e)
+        sys.exit(1)
     except KeyboardInterrupt:
-        click.echo("\n⚠️  Exited shell")
+        _echo_redacted_text("\n⚠️  Exited shell\n", err=False)
         sys.exit(0)
 
 
@@ -603,7 +610,9 @@ def manage(args: tuple) -> None:
 
     With no command or --help, list the project's Django management commands,
     grouped by app, through manage.py help. Outside a project, --help shows
-    this command's own help.
+    this command's own help. A failed child command exits 1 and names the
+    child's original status in the redacted diagnostic; a QuickScale usage
+    error exits 2.
     """
     wants_help = not args or args in {("--help",), ("-h",)}
     if wants_help and args and not is_in_quickscale_project():
@@ -615,12 +624,18 @@ def manage(args: tuple) -> None:
 
     if wants_help:
         try:
-            container_name = _manage_backend_container()
-        except ProjectContainerNotFoundError as error:
-            click.secho(f"❌ Error: {error}", fg="red", err=True)
-            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
-            sys.exit(1)
-        list_django_commands(_run_docker_exec_command, container_name)
+            try:
+                container_name = _manage_backend_container()
+            except ProjectContainerNotFoundError as error:
+                click.secho(f"❌ Error: {error}", fg="red", err=True)
+                click.echo(
+                    "💡 Tip: Start services with 'quickscale up' first", err=True
+                )
+                sys.exit(1)
+            list_django_commands(_run_docker_exec_command, container_name)
+        except KeyboardInterrupt:
+            _report_manage_interruption()
+            sys.exit(130)
         return
 
     try:
@@ -640,7 +655,7 @@ def manage(args: tuple) -> None:
 
     except subprocess.CalledProcessError as e:
         _report_manage_failure(e)
-        sys.exit(e.returncode)
+        sys.exit(1)
     except KeyboardInterrupt:
         _report_manage_interruption()
         sys.exit(130)

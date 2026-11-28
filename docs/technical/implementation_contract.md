@@ -158,7 +158,23 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
   confirmation declares "no"; unattended removal still uses `--force`.
 - The CLI exits `0` on success, `1` when the operator cancels a prompt or the
   command fails, and `2` on a usage error. A cancellation is not reported as
-  success.
+  success. `quickscale shell` and `quickscale manage` report a failed child
+  command as a command failure (`1`) even when the child exits `2`, and keep the
+  child's original status in the redacted diagnostic.
+- A captured child failure prints the child's output once through the shared
+  redaction policy; output the child already streamed to the terminal is not
+  repeated. The policy covers email addresses, URL query strings and
+  token-shaped path segments; it does not redact other credential formats.
+
+The development wrappers apply the exit contract as follows:
+
+| Situation | `quickscale shell` | `quickscale manage` |
+|---|---|---|
+| Success | `0` | `0` |
+| QuickScale usage error | `2` | `2` |
+| Child command failure | `1`, original status named | `1`, original status named |
+| Launch or project preflight failure | `1` | `1` |
+| Interactive interruption | `0` (`Exited shell`) | `130` |
 
 **Primary Workflow:**
 - `quickscale plan <project>` - Create configuration interactively, or take the

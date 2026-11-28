@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
+import time
 import types
 import uuid
 
@@ -806,6 +807,14 @@ class TestLogRedaction:
             f"https://host/{self.sample}/?x=1 person@example.com"
         )
         assert facade.redact_sensitive_text(once) == once
+
+    def test_redacts_a_long_single_line_without_quadratic_work(self) -> None:
+        """A long child diagnostic must not stall the redaction scan."""
+        text = "ab12" * (128 * 1024 // 4)
+        started = time.perf_counter()
+        redacted = facade.redact_sensitive_text(text)
+        assert time.perf_counter() - started < 2.0
+        assert redacted == "<redacted>"
 
     def test_filter_rewrites_the_record_message_and_args(self) -> None:
         record = logging.LogRecord(

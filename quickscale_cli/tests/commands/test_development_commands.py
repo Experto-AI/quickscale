@@ -869,8 +869,8 @@ class TestErrorHandling:
                             assert result.exit_code == 1
                             assert "Failed to stop services" in result.output
 
-    def test_shell_container_not_running(self):
-        """Test shell command when container is not running."""
+    def test_shell_child_failure_reports_the_original_status(self):
+        """A stopped or failing child is a command failure with its own status."""
         runner = CliRunner()
 
         with patch(
@@ -887,13 +887,14 @@ class TestErrorHandling:
                         mock_docker.return_value = True
                         mock_container.return_value = "myproject-backend-1"
                         mock_run.side_effect = subprocess.CalledProcessError(
-                            1, "docker"
+                            1, "docker", stderr="container is not running"
                         )
 
                         result = runner.invoke(shell)
 
                         assert result.exit_code == 1
-                        assert "Container not running" in result.output
+                        assert "Command failed (exit code: 1)" in result.output
+                        assert "container is not running" in result.output
 
     def test_manage_container_fails(self):
         """Test manage command when container operation fails."""
@@ -913,12 +914,14 @@ class TestErrorHandling:
                         mock_docker.return_value = True
                         mock_container.return_value = "myproject-backend-1"
                         mock_run.side_effect = subprocess.CalledProcessError(
-                            1, "docker"
+                            1, "docker", stderr="command failed"
                         )
 
                         result = runner.invoke(manage, ["migrate"])
 
                         assert result.exit_code == 1
+                        assert "Command failed (exit code: 1)" in result.output
+                        assert "command failed" in result.output
 
     def test_logs_docker_compose_fails(self):
         """Test logs command when docker compose fails."""

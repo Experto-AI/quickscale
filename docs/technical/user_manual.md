@@ -99,6 +99,12 @@ quickscale manage collectstatic
 # Equivalent to: docker exec <container> python manage.py <command>
 ```
 
+`quickscale shell` and `quickscale manage` report a failed command inside the
+container as a command failure with the child's original status in the redacted
+diagnostic, keep QuickScale usage errors distinct, and show captured child
+output once. The [CLI command contract](implementation_contract.md#cli-command-matrix)
+owns the full exit behavior.
+
 **Typical Development Workflow**:
 ```bash
 # Create new project
