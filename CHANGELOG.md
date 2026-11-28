@@ -436,6 +436,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     missing or unsettled target refuses and names the settlement procedure. A first provision that
     attempted startup without saved evidence keeps its vacancy guard, and `--discard-recovery`
     rolls back no effect.
+  - **Apply wires only the installed module set.** `quickscale apply --no-modules` publishes
+    a fresh project and regenerates managed wiring from the modules recorded in
+    `.quickscale/state.yml`, so a module that is only in `quickscale.yml` stays pending instead of
+    reaching generated settings, URLs, or project scaffolding.
   - **An unconfirmed volume teardown keeps its settlement marker.** `quickscale down --volumes`
     keeps the namespace `.pending` marker and refuses a same-namespace start when Docker does not
     confirm a removal, while a confirmed rejection clears it.

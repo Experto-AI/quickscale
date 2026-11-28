@@ -605,6 +605,10 @@ quickscale apply --confirm-contract-adoption
 quickscale apply --yes
 ```
 
+`--no-modules` skips embedding without claiming the skipped modules are installed: managed
+wiring is regenerated from the modules recorded in `.quickscale/state.yml`, and a module listed
+only in `quickscale.yml` stays pending in `quickscale status` until a later apply embeds it.
+
 `plan`, `apply`, `update`, and `remove` accept `--yes` (alias
 `--non-interactive`). A prompt's declared default is used, so a new prompt with
 a default cannot change an unattended run. `remove`'s deletion confirmation

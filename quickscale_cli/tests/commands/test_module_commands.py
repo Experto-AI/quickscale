@@ -3843,7 +3843,7 @@ class TestApplyAllModulesManagedWiringAcceptance:
             # _build_step_context -> step_regenerate_wiring -> _wiring_fn ->
             # regenerate_managed_wiring.
             success = _regenerate_managed_wiring_for_apply(
-                ctx, embedded_modules=self.ALL_MODULES
+                ctx, effective_modules=self.ALL_MODULES
             )
 
             assert success, (

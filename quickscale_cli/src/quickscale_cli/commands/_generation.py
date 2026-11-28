@@ -7,11 +7,11 @@ A fresh target is published only after destination admission under the lock.
 
 from __future__ import annotations
 
-import os
 import shutil
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import click
 
@@ -20,9 +20,14 @@ from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
 
+from quickscale_cli.commands._generation_render import (
+    _generate_project as _generate_project,
+)
+
 # AF6 Phase 2 — core step bodies
 
 import quickscale_cli.commands._apply_intent as _apply_intent
+import quickscale_cli.commands._context_wiring as _context_wiring
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._config_write as _config_write
@@ -44,89 +49,17 @@ from quickscale_cli.commands._generation_target import (
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
-import quickscale_cli.utils._dependency_io as _dependency_io
-import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
-import quickscale_core.generator as _generator
-from quickscale_core.generator.runtime_pins import QS_CORE_PIN, QS_UI_PIN
 
 
-def _generate_project(config: QuickScaleConfig, output_path: Path) -> bool:
-    """Generate project using ProjectGenerator
-
-    Fresh-generation only. ``selected_modules`` is forwarded from
-    ``config.modules.keys()`` so the React theme gating sees the same module
-    selection the user declared in ``quickscale.yml``. Existing-project apply
-    paths do not call this function, so the legacy ``selected_modules=None``
-    behavior of :class:`ProjectGenerator` remains reachable for them.
-    """
-    try:
-        click.echo(
-            f"⏳ Generating project: {config.project.slug} "
-            f"(package: {config.project.package})..."
-        )
-
-        generator = _generator.ProjectGenerator(
-            theme=config.project.theme,
-            selected_modules=list(config.modules.keys()),
-        )
-        # An available wheelhouse (explicit or staged beside an installed CLI)
-        # is an acceptance input: apply's dependency step replaces the lockstep
-        # pins with those candidate wheels and its post-generation step runs the
-        # authoritative lock. Defer generation's own lock so it cannot chase
-        # the unpublished release pins, and restore the caller's setting.
-        wheelhouse = _dependency_io._resolve_wheelhouse_dir()
-        if (
-            wheelhouse is not None
-            and not _dependency_sync_ops.lockstep_wheels_available(
-                wheelhouse,
-                {"quickscale-core": QS_CORE_PIN, "quickscale-ui": QS_UI_PIN},
-            )
-        ):
-            # An explicit wheelhouse is a required candidate input; refuse it
-            # before generation writes the scaffold. An incomplete, ambiguous
-            # or incompatible implicit install wheelhouse falls back to the
-            # ordinary lock path.
-            if os.environ.get("QS_LOCAL_WHEELHOUSE"):
-                raise _dependency_io.DependencySyncError(
-                    "QS_LOCAL_WHEELHOUSE must contain exactly one version-"
-                    "compatible quickscale-core wheel and one version-compatible "
-                    f"quickscale-ui wheel; {wheelhouse} does not."
-                )
-            wheelhouse = None
-        previous_skip = os.environ.get("QS_SKIP_POETRY_LOCK")
-        if wheelhouse is not None:
-            os.environ["QS_SKIP_POETRY_LOCK"] = "1"
-        try:
-            # mypy can resolve an older installed quickscale-core signature here.
-            generate_project = cast(Any, generator.generate)
-            generate_project(
-                config.project.slug,
-                output_path,
-                package_name=config.project.package,
-            )
-        finally:
-            if wheelhouse is not None:
-                if previous_skip is None:
-                    os.environ.pop("QS_SKIP_POETRY_LOCK", None)
-                else:
-                    os.environ["QS_SKIP_POETRY_LOCK"] = previous_skip
-
-        click.secho(f"✅ Project generated: {output_path}", fg="green")
-        return True
-    except FileExistsError:
-        click.secho(
-            f"❌ Directory already exists: {output_path}",
-            fg="red",
-            err=True,
-        )
-        click.echo("   Use --force to overwrite or choose a different name", err=True)
-        return False
-    except ValueError as e:
-        click.secho(f"❌ Invalid project configuration: {e}", fg="red", err=True)
-        return False
-    except Exception as e:
-        click.secho(f"❌ Failed to generate project: {e}", fg="red", err=True)
-        return False
+def _generate_with_selection(
+    config: QuickScaleConfig,
+    output_path: Path,
+    selected_modules: list[str] | None,
+) -> bool:
+    """Generate with an explicit selection, preserving the default call shape."""
+    if selected_modules is None:
+        return _generate_project(config, output_path)
+    return _generate_project(config, output_path, selected_modules=selected_modules)
 
 
 def _generate_new_project(
@@ -142,6 +75,7 @@ def _generate_new_project(
     | None = None,
     pre_publish_check: Callable[[], None] | None = None,
     on_lock: Callable[[Any], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> Any | None:
     """Generate a new project and return any lock acquired for publication.
 
@@ -151,10 +85,11 @@ def _generate_new_project(
     is published; *post_generation_check* runs under that lock after generation
     proves its prerequisites and before any backup or staged move;
     *pre_publish_check* validates the desired snapshot immediately before a
-    staged move.  *on_lock* receives a newly acquired lock as soon as it is
-    held, before any publication return boundary, so an outer cancellation
-    handler owns it even if the return value never arrives.  The returned lock
-    is held; the caller releases it.
+    staged move.  *selected_modules* is the effective module selection for this
+    generation (``None`` uses the desired configuration).  *on_lock* receives a
+    newly acquired lock as soon as it is held, before any publication return
+    boundary, so an outer cancellation handler owns it even if the return value
+    never arrives.  The returned lock is held; the caller releases it.
     """
     # A pre-created empty destination is admitted and populated under the
     # lock, and preserved if rendering is cancelled.  Nothing is removed here;
@@ -170,6 +105,7 @@ def _generate_new_project(
         post_generation_check=post_generation_check,
         pre_publish_check=pre_publish_check,
         on_lock=on_lock,
+        selected_modules=selected_modules,
     )
 
 
@@ -186,6 +122,7 @@ def _publish_staged_project(
     | None,
     pre_publish_check: Callable[[], None] | None,
     on_lock: Callable[[Any], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> Any | None:
     """Admit the actual destination under the lock before publication."""
     if pre_publish_check is not None:
@@ -219,6 +156,7 @@ def _publish_staged_project(
                 preserve_config=preserve_config,
                 post_generation_check=post_generation_check,
                 pre_publish_check=pre_publish_check,
+                selected_modules=selected_modules,
             )
             return None
 
@@ -253,6 +191,7 @@ def _publish_staged_project(
                 preserve_config=preserve_config,
                 post_generation_check=post_generation_check,
                 pre_publish_check=pre_publish_check,
+                selected_modules=selected_modules,
             )
         except BaseException:
             lock.release()
@@ -265,6 +204,7 @@ def _publish_staged_project(
         post_generation_check=post_generation_check,
         pre_publish_check=pre_publish_check,
         on_lock=on_lock,
+        selected_modules=selected_modules,
     )
 
 
@@ -279,6 +219,7 @@ def _publish_existing_project(
     post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
     | None = None,
     pre_publish_check: Callable[[], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> None:
     """Publish into an existing target while its lock is held.
 
@@ -302,7 +243,11 @@ def _publish_existing_project(
             qs_config,
             output_path,
             apply_lock=apply_lock,
-            generate=_generate_project,
+            generate=(
+                _generate_project
+                if selected_modules is None
+                else partial(_generate_project, selected_modules=selected_modules)
+            ),
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
         )
@@ -320,6 +265,7 @@ def _publish_existing_project(
             apply_lock=apply_lock,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
+            selected_modules=selected_modules,
         )
     elif force:
         _swap_generated_project(
@@ -329,11 +275,12 @@ def _publish_existing_project(
             apply_lock=apply_lock,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
+            selected_modules=selected_modules,
         )
     else:
         if apply_lock is not None:
             _verify_publication_lock(apply_lock, output_path)
-        if not _generate_project(qs_config, output_path):
+        if not _generate_with_selection(qs_config, output_path, selected_modules):
             raise click.Abort()
 
 
@@ -346,6 +293,7 @@ def _publish_new_target(
     | None = None,
     pre_publish_check: Callable[[], None] | None = None,
     on_lock: Callable[[Any], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> Any:
     """Stage a new target, validate, then publish it under its own lock."""
     import tempfile
@@ -356,7 +304,7 @@ def _publish_new_target(
     created_identity: tuple[int, int] | None = None
     try:
         try:
-            staged = _generate_project(qs_config, temp_project)
+            staged = _generate_with_selection(qs_config, temp_project, selected_modules)
         except BaseException:
             shutil.rmtree(temp_dir, ignore_errors=True)
             raise
@@ -445,13 +393,16 @@ def _prepare_apply_project(
     *,
     apply_lock: Any | None = None,
     require_empty: bool = False,
+    no_modules: bool = False,
 ) -> bool:
     """Generate and initialize a new apply target, or report an existing one.
 
     *apply_lock* is the caller's held lock for an existing target.  For a new
     target, generation runs beside the destination and the published target
     holds the shared lock; the context stores that lock so the step runner
-    adopts the same acquisition.
+    adopts the same acquisition.  *no_modules* publishes a fresh project
+    generated for the empty effective module set, so a desired-only module never
+    reaches the scaffold while it stays pending.
     """
     if (
         require_empty
@@ -465,6 +416,22 @@ def _prepare_apply_project(
     if ctx.existing_state is not None:
         click.echo("⏭️  Skipping project generation (project already exists)")
         return False
+
+    # Replacement is not proof of the applied set.  A target that carries
+    # embedded module directories without recoverable state refuses before a
+    # forced publication can move that evidence; a target without module
+    # evidence keeps its force replacement path.
+    unrecorded_modules = _context_wiring._unrecorded_embedded_modules(
+        ctx.output_path, []
+    )
+    if unrecorded_modules:
+        raise click.ClickException(
+            "The project has embedded module directories ("
+            + ", ".join(unrecorded_modules)
+            + ") but no recoverable applied state. Restore .quickscale/state.yml "
+            "or remove those module directories before apply; --force does not "
+            "replace this target."
+        )
 
     def _admit() -> None:
         _operation_admission.enforce_project_admission(
@@ -505,6 +472,7 @@ def _prepare_apply_project(
         post_generation_check=_normalize,
         pre_publish_check=_pre_publish,
         on_lock=_register_late_lock,
+        selected_modules=[] if no_modules and ctx.qs_config.modules else None,
     )
     ctx.late_apply_lock = late_lock
     publication_lock = late_lock if late_lock is not None else apply_lock
@@ -531,6 +499,7 @@ def _generate_with_existing_config(
     post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
     | None = None,
     pre_publish_check: Callable[[], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> None:
     """Generate a project when the selected configuration already exists.
 
@@ -547,6 +516,7 @@ def _generate_with_existing_config(
             apply_lock=apply_lock,
             post_generation_check=post_generation_check,
             pre_publish_check=pre_publish_check,
+            selected_modules=selected_modules,
         )
         return
 
@@ -555,7 +525,7 @@ def _generate_with_existing_config(
     temp_project = temp_dir / qs_config.project.slug
 
     try:
-        staged = _generate_project(qs_config, temp_project)
+        staged = _generate_with_selection(qs_config, temp_project, selected_modules)
     except BaseException:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
@@ -594,6 +564,7 @@ def _swap_generated_project(
     post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
     | None = None,
     pre_publish_check: Callable[[], None] | None = None,
+    selected_modules: list[str] | None = None,
 ) -> None:
     """Stage a fresh generation, then swap it in with a recovery-checked rollback.
 
@@ -618,7 +589,7 @@ def _swap_generated_project(
     temp_project = temp_dir / qs_config.project.slug
 
     try:
-        staged = _generate_project(qs_config, temp_project)
+        staged = _generate_with_selection(qs_config, temp_project, selected_modules)
     except BaseException:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise

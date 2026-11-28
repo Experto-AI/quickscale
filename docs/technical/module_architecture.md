@@ -58,6 +58,7 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ❌ NEVER re-execute already-applied modules
 - ✅ Skip modules that are already embedded
 - ✅ Only embed modules that appear in desired state but not in applied state
+- ✅ Managed wiring is generated from the module set recorded in applied state, so a module present only in desired state while embedding is skipped (`--no-modules`) stays pending and does not reach generated settings, URLs, or project generation output; the later `.env.example` sync still follows desired configuration
 - ✅ Remove modules that were applied but no longer appear in desired state
 
 ### **State Integrity**
