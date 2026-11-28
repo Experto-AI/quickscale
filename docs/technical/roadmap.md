@@ -218,7 +218,6 @@ operation or failed release proof that requires early delivery.
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA513, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA589 | Make the email redaction scan linear on long lines that contain an @ | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -281,14 +280,14 @@ a join and reads the merged files.
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | SA512 → SA513 | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | — | — | SA589 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: SA512 → SA513 ► — ► SA507 → SA508 … SA578
-Track 4: — ► — ► SA589 → SA530 … SA576
+Track 4: — ► — ► SA530 → SA531 … SA576
 Next ready work: none ready
 ```
 
@@ -297,13 +296,13 @@ Next ready work: none ready
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA512 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v90` after review, serialized queue | — |
-| 4 | SA589 | in progress in `quickscale-wt-track4` (95 commits ahead) | yes: no open dependency | task tier | after review, serialized queue into `v91` | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier | after review, serialized queue into `v91` | SA397, SA573 |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
-release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA589),
-and Track 2 waits for SA397. SA564 and SA557 wait for SA581 because all three change the
-module-convention tests. SA579 assembles the migration inputs, then SA476–SA448 verify the
-integrated candidate. Site migrations stay serial.
+release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507), and Tracks 2 and 4
+wait for SA397. SA564 and SA557 wait for SA581 because all three change the module-convention
+tests. SA579 assembles the migration inputs, then SA476–SA448 verify the integrated candidate. Site
+migrations stay serial.
 
 ### Audit integration and sizing
 
@@ -343,7 +342,7 @@ remain verification scope with SA476 as applicable.
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
   Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes
-  SA589 (shared log redaction) and SA586's deferred remainder SA588.
+  SA586's deferred remainder SA588.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -942,13 +941,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [x] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 4.**
 
-- [ ] **SA589 — Make the email redaction scan linear on long lines that contain an @. Tier 2-full, Track 4.**
-  After release. **Ownership** the shared log-redaction policy and its tests. **Scope and acceptance**
-  Keep the current masking: an address whose local part follows punctuation, e.g.
-  `x,victor@example.com` and `(a.b@ex.io)`, still becomes `<email>`. Make the scan linear on a
-  long single-line child stream that contains `@`; on the SA558 checkpoint a line with an `@` took
-  about 0.28s at 20k characters, 1.1s at 40k and 4.5s at 80k. A bounded or lookbehind matcher was
-  already rejected because it masked fewer addresses. **Dependencies** —. **Gate** Task tier.
+- [x] **SA589 — Make the email redaction scan linear on long lines that contain an @. Tier 2-full, Track 4.**
 
 - [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
