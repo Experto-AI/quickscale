@@ -8,7 +8,6 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import os
-import traceback
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Mapping
@@ -20,7 +19,6 @@ import click
 from quickscale_core.manifest import ModuleManifest
 
 # Core step bodies shared with the apply executor.
-from quickscale_core.apply.steps.types import StepContext
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
 import quickscale_cli.commands._apply_intent as _apply_intent
@@ -32,8 +30,6 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
 import quickscale_core.schema.delta as _delta
 import quickscale_cli.commands._types as _types
-import quickscale_core.apply.steps as _steps
-import quickscale_core.apply.steps.types as _types_2
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.utils.theme_validation as _theme_validation
 from quickscale_cli.commands._contract_vintage_support import (
@@ -51,7 +47,6 @@ import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
-import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
 import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
@@ -60,6 +55,11 @@ from quickscale_cli.commands._context_contract import (
 )
 from quickscale_cli.commands._delta_gate import (
     _handle_delta_and_existing_state as _handle_delta_and_existing_state,
+)
+
+from quickscale_cli.commands._context_wiring import (
+    _build_step_context as _build_step_context,
+    _regenerate_managed_wiring_for_apply as _regenerate_managed_wiring_for_apply,
 )
 
 
@@ -304,61 +304,6 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     )
 
 
-def _regenerate_managed_wiring_for_apply(
-    ctx: ApplyContext,
-    embedded_modules: list[str],
-) -> bool:
-    """Thin wrapper delegating to the core step body."""
-
-    def _wiring_fn(
-        output_path: Path,
-        module_names: list[str],
-        qs_config: Any,
-        existing_state: Any | None,
-        delta: Any | None,
-    ) -> tuple[bool, str]:
-        try:
-            del module_names, existing_state, delta
-            selected = sorted(qs_config.modules.keys())
-            options = {
-                module_name: dict(module_config.options or {})
-                for module_name, module_config in qs_config.modules.items()
-            }
-            return _module_wiring_manager.regenerate_managed_wiring(
-                output_path,
-                module_names=selected,
-                option_overrides=options,
-                project_package=qs_config.project.package,
-            )
-        except Exception as exc:
-            # Reducing the exception to str(exc) discards the traceback, which
-            # is why installed-context failures like a managed-wiring NameError
-            # have stayed undiagnosable across cycles. Surface the full
-            # traceback to stderr when QS_DEBUG is set so the actual raising
-            # frame can be captured; default behavior (and the returned
-            # message) is unchanged.
-            if os.environ.get("QS_DEBUG"):
-                click.echo(traceback.format_exc(), err=True)
-            return False, str(exc)
-
-    step_ctx = _build_step_context(ctx, embedded_modules=embedded_modules)
-    outcome = _steps.step_regenerate_wiring(
-        step_ctx,
-        embedded_modules=embedded_modules,
-        regenerate_wiring_fn=_wiring_fn,
-    )
-
-    if outcome.success:
-        if step_ctx.reporter:
-            step_ctx.reporter("Managed module wiring regenerated", ok=True)
-        return True
-
-    click.secho(
-        f"❌ Managed wiring regeneration failed: {outcome.message}", fg="red", err=True
-    )
-    return False
-
-
 def _context_had_existing_state(ctx: Any) -> bool:
     """Safely determine whether apply started from authoritative state."""
     value = getattr(ctx, "had_existing_state", False)
@@ -504,28 +449,6 @@ def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
         ) from error
 
 
-def _build_step_context(
-    ctx: ApplyContext,
-    *,
-    state_snapshot: Any = None,
-    embedded_modules: list[str] | None = None,
-    no_docker: bool = False,
-    verbose_docker: bool = False,
-) -> StepContext:
-    """Build a core-safe :class:`StepContext` from the CLI-level :class:`ApplyContext`."""
-    return _types_2.StepContext(
-        output_path=ctx.output_path,
-        qs_config=ctx.qs_config,
-        existing_state=getattr(ctx, "existing_state", None),
-        state_snapshot=state_snapshot,
-        manifests=getattr(ctx, "manifests", {}),
-        delta=getattr(ctx, "delta", None),
-        embedded_modules=embedded_modules or [],
-        no_docker=no_docker,
-        verbose_docker=verbose_docker,
-    )
-
-
 def _resolve_apply_preflight(config_path: Path) -> Path:
     """Validate themes before apply performs any operational mutation."""
     resolve_root = _apply_support._resolve_apply_raw_root(config_path)
@@ -583,8 +506,8 @@ def _regenerate_and_record_adoption(
     the plain run.  Without it, the confirmation records the same verified set
     and reports any failing target without recording it.
     """
-    embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
-    if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
+    applied_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
+    if not _regenerate_managed_wiring_for_apply(ctx, applied_modules):
         click.secho(
             "\n❌ Contract adoption not recorded: managed wiring regeneration failed.",
             fg="red",

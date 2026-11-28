@@ -5913,7 +5913,7 @@ class TestGenerateWithExistingConfig:
         mock_config.project.slug = "myapp"
 
         # Mock _generate_project to create project structure in temp dir
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -5951,7 +5951,7 @@ class TestGenerateWithExistingConfig:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -6007,7 +6007,7 @@ class TestGenerateWithExistingConfig:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             (path / "new_file.py").touch()
@@ -6066,7 +6066,7 @@ class TestGenerateWithExistingConfig:
             captured_kwargs.append(dict(kwargs))
             return real_mkdtemp(**kwargs)
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -6104,7 +6104,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").write_text("# new")
             (path / "new_file.py").write_text("# new")
@@ -6140,7 +6140,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             (path / "new_file.py").touch()
@@ -6176,7 +6176,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True)
             (path / "manage.py").touch()
             return True
@@ -6265,7 +6265,12 @@ class TestManagedSocialApplyRegression:
             ),
         }
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
         assert frontend_page.read_text() == expected_frontend_page
         assert public_template.read_text() == expected_public_template
 
@@ -6344,7 +6349,12 @@ class TestManagedAnalyticsApplyRegression:
             "orgs": Mock(options={}),
         }
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
         assert package_json.read_text() == expected_package_json
         assert main_file.read_text() == expected_main_file
         assert app_file.read_text() == expected_app_file
@@ -6401,7 +6411,7 @@ class TestManagedDesignLayerApplyRegression:
         ctx.qs_config.project.package = project_name
         ctx.qs_config.modules = {}
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert _regenerate_managed_wiring_for_apply(ctx, effective_modules=[]) is True
 
         actual_design = {
             path.relative_to(output_path): path.read_bytes()

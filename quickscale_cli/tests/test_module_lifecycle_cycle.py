@@ -181,7 +181,9 @@ def _write_project_with_modules_non_consolidated(
     project_path.mkdir()
     (project_path / "manage.py").write_text("# manage")
 
-    inventory = _write_complete_module_manifest_inventory(project_path)
+    inventory = _write_source_derived_module_manifest_inventory(
+        project_path, module_names
+    )
 
     _write_quickscale_config_with_modules(project_path, module_names)
     _write_non_consolidated_state_with_modules(project_path, module_names)
@@ -913,7 +915,10 @@ def test_apply_updates_blog_enable_rss_for_existing_embedded_project() -> None:
             'python = "^3.12"\n'
         )
 
-        inventory = _write_complete_module_manifest_inventory(project_path)
+        inventory = _write_source_derived_module_manifest_inventory(
+            project_path,
+            ["auth", "orgs", "notifications", "storage", "blog"],
+        )
         _assert_physical_module_manifest_names(project_path, inventory)
 
         # quickscale.yml: blog with rss_enabled=False; auth and orgs are
