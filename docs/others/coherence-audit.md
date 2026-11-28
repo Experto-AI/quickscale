@@ -202,8 +202,8 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": "module-enabled-switch", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["ambiguity"], "members_affected": ["Notifications configured provider profile"], "rule_ref": "Module Conventions rule 1", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": null, "last_verified": "2026-11-20", "confidence": "medium", "reopened": true, "regressed": false},
     {"id": "cli-compose-target-identity", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "A", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["direct Compose with a renamed checkout"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-20", "last_verified": "2026-11-23", "verification_basis": "SA509 resolves the effective Compose identity through Compose's own config output and uses it for up, apply, down, logs, ps, shell and manage. Census resolution: the resolved model supplies the project name, service container names, fixed host ports and volume identities; the volume census, ownership validation, port probe and teardown consume it, and only matching project/logical/physical volumes are removed. Child digest validation: the apply child up and the step-13 migration child validate the parent's resolved digest before container lookup and refuse a mismatch. Launch name pin: up passes the checked project name with --project-name and replays the frozen config JSON on stdin with -f -, disabling dotenv and stripping orphan/env-file selectors. Teardown, including the apply stale-volume preflight, requires the frozen model, stops only declared services and keeps its managed-network cleanup (external networks are retained), and fails closed when the model cannot be resolved. Focused CLI, Docker-utility and Compose-replay tests cover renamed and same-slug checkouts, the digest handoff, unreadable image inputs, declared/empty/failed-model teardown and the PORT preflight; hosted wrappers were not executed", "confidence": "high"},
     {"id": "module-json-action-input-policy", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "H", "population": "http", "cost": ["ambiguity"], "members_affected": ["two orgs JSON actions"], "rule_ref": "Module Conventions rule 9", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-26", "verification_basis": "SA566 routes both bodyless orgs JSON actions through the shared OrgApiBaseView JSON policy before mutation: an empty byte body is valid, a nonempty unsupported media type answers 415, malformed JSON answers 400, an oversized JSON body answers the shared 413 error, and decoded null, arrays and scalars answer the shared object-shape 400; the supplied bytes are read from the effective request boundary, including a terminated WSGI stream without a Content-Length, so a supplied body is not mistaken for an absent one, and the role denial answers before the handler body check under CSRF enforcement while payload-consuming org actions keep the parser answer. The orgs-scoped manual contract step sa566-bodyless-json-input-policy-v2 records the embedded-module adoption. Focused tests cover both actions, each refusal without mutation, the terminated-WSGI-body cases, the oversized-body and media-precedence cases, the anonymous 401 challenge and the CSRF-enforced 403 precedence", "confidence": "high"},
-    {"id": "cli-development-child-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["ambiguity"], "members_affected": ["shell", "manage"], "rule_ref": "Implementation Contract, exit codes", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
-    {"id": "cli-container-failure-diagnostics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["noninteractive shell", "noninteractive manage"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
+    {"id": "cli-development-child-exit-contract", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["ambiguity"], "members_affected": ["shell", "manage"], "rule_ref": "Implementation Contract, exit codes", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-28", "verification_basis": "SA558 makes the shell and manage failure paths return 1 for a child failure with the original status in the redacted diagnostics, keeps wrapper usage errors at 2, and records the status matrix for automation; focused CLI tests cover success, child status 2, usage status 2, launch failure and the supported interactive interrupts.", "confidence": "high"},
+    {"id": "cli-container-failure-diagnostics", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["noninteractive shell", "noninteractive manage"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-28", "verification_basis": "SA558 replays captured child stdout and stderr once on stderr through the shared redaction policy, never repeats already streamed TTY output, and preserves the original failure status; the nested apply and CLI diagnostics tests cover both streams, redaction, encoding and the settlement guidance.", "confidence": "high"},
     {"id": "cli-remove-keep-data-option-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "O", "population": "cli", "cost": ["ambiguity", "tax"], "members_affected": ["remove keep-data option help"], "rule_ref": "Implementation Contract module removal", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
     {"id": "starter-rendering-guides-current", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "O", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["implementation matrix", "user manual", "generated README", "Forms manifest", "CRM readme"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-25", "verification_basis": "SA560 aligns current starter guidance with Django templates and declared islands, dates legacy React guidance, and records informational README adoption; existing project-owned copies remain outside automatic update", "confidence": "high"},
     {"id": "forms-required-control-semantics", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["ambiguity", "tax"], "members_affected": ["select", "radio", "textarea"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-20", "last_verified": "2026-11-20", "confidence": "high"},
@@ -326,13 +326,13 @@ The fenced JSON uses the JSON subset of YAML. Older population identifiers retai
     {"id": 78, "state": "open", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "remedy": "implemented", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache", "note": "SA495 makes readiness check the effective database cache table the pre-deploy bootstrap creates; the focused runtime-facade and generator template controls cover missing, present and Redis selections"}
   ],
-  "counts": {"unique_confirmed_needing_work": 21, "cost_classes": {"defect": 10, "ambiguity": 12, "tax": 9, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 11, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 20, "decided": 1, "resolved": 89, "superseded": 3, "accepted": 1}}
+  "counts": {"unique_confirmed_needing_work": 19, "cost_classes": {"defect": 10, "ambiguity": 10, "tax": 8, "collision": 1}, "prior_ids": 76, "prior_unverified": 49, "open_enforcement_gaps": 11, "coverage_states": {"complete": 7, "partial": 39, "pending": 1, "inert": 3}, "items_by_lifecycle": {"open": 18, "decided": 1, "resolved": 91, "superseded": 3, "accepted": 1}}
 }
 ```
 
 ## 3. Summary table
 
-**21 confirmed current items need work.** Cost classes overlap: 10 defect, 1 collision, 9 contributor tax and 12 ambiguity. 11 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
+**19 confirmed current items need work.** Cost classes overlap: 10 defect, 1 collision, 8 contributor tax and 10 ambiguity. 11 enforcement gaps remain. All 76 prior IDs were reconciled, including 49 whose prior lifecycle is retained with verification unknown.
 
 The remaining collision concerns duplicate authentication route ownership.
 
@@ -352,9 +352,6 @@ The remaining collision concerns duplicate authentication route ownership.
 | 24 · [`workspace-static-roster-scope`](#workspace-static-roster-scope) | rule-violation | N / validation | ambiguity, tax | 3/4 contexts omit one eligible package, all inherit fixed dispatch | open / high |
 | 25 · [`core-module-name-references`](#core-module-name-references) | rule-violation | C / modules | ambiguity, tax | 0 unlisted / 13 prior scoped sites | decided / high |
 | 26 · [`module-enabled-switch`](#module-enabled-switch) | rule-violation | B / modules | ambiguity | 1/12 adapter families, configured profile | open / medium |
-| 28 · [`module-json-action-input-policy`](#module-json-action-input-policy) | rule-violation | H / http | ambiguity | 2 actions compared with body-consuming peers | resolved / high |
-| 29 · [`cli-development-child-exit-contract`](#cli-development-child-exit-contract) | rule-violation | J / cli | ambiguity | 2/6 development wrappers | open / high |
-| 30 · [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics) | drift | K / cli | ambiguity, tax | 2/4 captured backend command contexts | open / high |
 | 31 · [`cli-remove-keep-data-option-contract`](#cli-remove-keep-data-option-contract) | rule-violation | O / cli | ambiguity, tax | 1/2 help variants | open / high |
 | 33 · [`forms-required-control-semantics`](#forms-required-control-semantics) | drift | P / ui | ambiguity, tax | 3/9 comparable visible scalar controls | open / high |
 | 34 · [`module-snapshot-scalar-coercion`](#module-snapshot-scalar-coercion) | rule-violation | B / modules | tax | 4/5 snapshot producers | open / high source, medium cost |
@@ -571,7 +568,7 @@ Prior unverified IDs and remaining pairs appear in §§10 and 12.
 | --- | --- | --- | --- |
 | partial | 19 leaves and 3 groups enumerated. Six dev wrappers, six prompt workflows and four DR commands examined. | implementation_contract.md:139–175, test_help_tree.py:38–92 | Remaining exceptional exits and cancellation/signal handling. |
 
-**Qualifying differences.** [`cli-development-child-exit-contract`](#cli-development-child-exit-contract)
+**Qualifying differences.** None in this checked scope.
 
 **Unknowns and scope.** Remaining exceptional exits and cancellation/signal handling.
 
@@ -595,9 +592,9 @@ Prior unverified IDs and remaining pairs appear in §§10 and 12.
 
 | State | Observed effective contract | Source anchors | Coverage or exception |
 | --- | --- | --- | --- |
-| partial | Four captured child contexts compared. Two preserve useful child diagnostics and two discard them. Interactive streams have a distinct path. | development_commands.py:508–551,565–591,621–642, _development_up_errors.py:110–123, _dr_adapter.py:45–65 | Broader vendor and log consumers remain. |
+| partial | Four captured child contexts compared. The up, shell and manage paths preserve useful child diagnostics; shell and manage replay captured output on stderr through the shared redaction policy, and the DR adapter emits its classified failure message while withholding unmarked raw output. Interactive streams have a distinct path. | development_commands.py:561,657, _development_up_errors.py:71–101, _dr_adapter.py:45–65,101–119 | Broader vendor and log consumers remain. |
 
-**Qualifying differences.** [`cli-container-failure-diagnostics`](#cli-container-failure-diagnostics)
+**Qualifying differences.** None in this checked scope.
 
 **Unknowns and scope.** Broader vendor and log consumers remain.
 
@@ -1457,29 +1454,33 @@ Scope two mounted explicit bodyless Org JSON actions, other Org POSTs and Billin
 
 ### Item 29 — Disambiguate child failure from wrapper usage errors
 
-`cli-development-child-exit-contract` · rule-violation · open · [cli / J](#cli-j) · 2/6 development wrappers · high confidence.
+`cli-development-child-exit-contract` · rule-violation · resolved · [cli / J](#cli-j) · 2/6 development wrappers · high confidence.
 
 **Authority.** Implementation Contract, exit codes. **Cost.** ambiguity.
 
-Six wrappers, four normalize failure to 1 (up/down/logs/ps), two pass raw status (shell/manage including manage help). development_commands.py:421–426,496–505,581–594,633–642,678–706; cli_help.py:193–205. test_development_commands_extended.py:1088–1110 asserts operational child exit 2, implementation_contract.md:155–157 defines 2 as usage. Pass-through arguments deliberate with no declared child-status exception. Ambiguity for CI. Preserve raw status separately in diagnostics if normalizing, or explicitly scope pass-through if compatibility calls for existing behavior. Test statuses 0, operational 2, invalid wrapper usage. High, technical hand-off. Signals separately pending: up/down/manage 130, shell/logs 0, ps framework. Interactive session/follow may legitimately end normally, one-shot -c and logs inherit the behavior without that justification.
+Before SA558, six wrappers, four normalized failure to 1 (up/down/logs/ps), and two passed the raw status (shell/manage including manage help). development_commands.py:421–426,496–505,581–594,633–642,678–706; cli_help.py:193–205. test_development_commands_extended.py:1088–1110 asserts operational child exit 2, implementation_contract.md:155–157 defines 2 as usage. Pass-through arguments were deliberate with no declared child-status exception. Ambiguity for CI. Preserve raw status separately in diagnostics if normalizing, or explicitly scope pass-through if compatibility calls for existing behavior. Test statuses 0, operational 2, invalid wrapper usage. High, technical hand-off. Signals separately pending: up/down/manage 130, shell/logs 0, ps framework. Interactive session/follow may legitimately end normally, one-shot -c and logs inherit the behavior without that justification.
 
 **Conformance rule.** CLI exit status must distinguish operational failure from wrapper usage. Any deliberate raw child status pass-through must be declared.
 
-**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+**Resolution.** SA558 returns 1 for a child failure in the shell and manage wrappers while preserving the child's original status in the redacted diagnostics, keeps wrapper usage errors at 2, and documents the status matrix for automation. The focused CLI tests cover success, child status 2, usage status 2, launch failure and the supported interactive interrupts.
+
+**Evidence state.** Existing controls are source-observed. New controls are source-observed and locally exercised. **Responsibility.** Maintainers of the cited surface.
 
 <a id="cli-container-failure-diagnostics"></a>
 
 ### Item 30 — Preserve useful captured child diagnostics
 
-`cli-container-failure-diagnostics` · drift · open · [cli / K](#cli-k) · 2/4 captured backend command contexts · high confidence.
+`cli-container-failure-diagnostics` · drift · resolved · [cli / K](#cli-k) · 2/4 captured backend command contexts · high confidence.
 
 **Authority.** Shared operator workflow. **Cost.** ambiguity, tax.
 
-Four captured non-TTY backend contexts. Up prints child stderr (_development_up_errors.py:110–123), DR adapter sanitizes and emits child diagnostics (_dr_adapter.py:45–65). Shell -c and manage capture and check=True but ignore captured failed child output (development_commands.py:508–551,565–591,621–642). TTY streams. Manage generic message for 1 and absent message otherwise, shell calls child return 1 container not running. Tax/ambiguity. Preserve sanitized helpful stderr on failed child without duplicates on streamed path and distinguish actual stopped container.
+Before SA558, four captured non-TTY backend contexts. Up printed child stderr (_development_up_errors.py:110–123), the DR adapter sanitized and emitted its classified child message (_dr_adapter.py:45–65), and shell -c and manage captured and checked the child but ignored captured failed output (development_commands.py:508–551,565–591,621–642). SA558 replays the shell and manage streams once on stderr through the shared redaction policy (development_commands.py:561,657; _development_up_errors.py:71–101), and the DR adapter keeps its classified-message path and withholds unmarked raw output (_dr_adapter.py:101–119). TTY streams remain distinct. Manage retains its generic stopped-container message; shell returns 1 and names the child's status in the diagnostic. Tax/ambiguity.
 
 **Conformance rule.** A captured child failure must preserve useful redacted diagnostics. Already streamed TTY output should not repeat.
 
-**Evidence state.** Existing controls are source-observed. New controls are proposed. **Responsibility.** Maintainers of the cited surface.
+**Resolution.** SA558 replays a captured child's stdout and stderr once on stderr through the shared redaction policy, never repeats already streamed TTY output, and preserves the original failure status. The nested apply and CLI diagnostics tests cover both streams, redaction, encoding and the settlement guidance.
+
+**Evidence state.** Existing controls are source-observed. New controls are source-observed and locally exercised. **Responsibility.** Maintainers of the cited surface.
 
 <a id="cli-remove-keep-data-option-contract"></a>
 
@@ -1751,7 +1752,7 @@ No new aspect was needed. This run has 7 complete scoped pairs, 39 partial pairs
 ## 11. Questions that would change a rule
 
 1. ~~Must hosted TestPyPI succeed before production upload?~~ Settled by D6 and SA547: the hosted TestPyPI upload is blocking, `verify-testpypi` reconciles the candidate filenames and SHA-256 there, and `publish-pypi` waits for that check and the isolated install smoke; the manual production-only path keeps its verified-candidate check and approval.
-2. Should shell and manage preserve raw child status as an explicit exception? Two of six wrappers preserve it and automation has to interpret exit 2 differently.
+2. ~~Should shell and manage preserve raw child status as an explicit exception?~~ Settled by D13 and SA558: the shell and manage wrappers return 1 for a child failure and name the child's original status in the redacted diagnostic; wrapper usage errors stay 2.
 3. Is the auxiliary Notifications provider map intentionally volatile on disable? A supported non-default profile loses that setting and the default-only check does not encounter it.
 4. Does the public metadata rule classify anonymous auth as noindex? Five of seven audited public page families lack metadata on inspected representatives.
 

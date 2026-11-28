@@ -548,6 +548,7 @@ up.is_interactive = lambda: False
         assert "Migration traceback" not in captured.out
         assert "Command failed (exit code: 2)" not in captured.out
         assert "alice@example.com" not in captured.out
+        assert "Confirm Docker operations" not in captured.out
         assert "codec can't decode" not in captured.err
         assert "Unexpected error" not in captured.err
 
