@@ -65,6 +65,8 @@ class EmbedModulesResult:
     embedded_modules: list[str]
     failed_module: str | None = None
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None
+    commit_failure: bool = False
+    failure_message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -127,3 +129,14 @@ def _get_pre_embed_checkpoint_paths(paths: list[str]) -> list[str]:
     """Return authoritative paths that belong in the synthetic pre-embed commit."""
     path_set = set(paths)
     return [path for path in _PRE_EMBED_AUTHORITATIVE_GIT_PATHS if path in path_set]
+
+
+def _get_module_checkpoint_paths(module_name: str) -> list[str]:
+    """Return the owned paths for one module's embed checkpoint commit.
+
+    The set is the authoritative QuickScale files plus that module's subtree.
+    Transient apply-recovery files and every unrelated staged edit stay out of
+    the commit, so a recovery ledger that existed before the embed cannot enter
+    project history.
+    """
+    return [*_PRE_EMBED_AUTHORITATIVE_GIT_PATHS, f"modules/{module_name}"]

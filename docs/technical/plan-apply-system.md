@@ -255,7 +255,9 @@ When `quickscale apply` runs:
 2. Initialize git + initial commit (first time)
 3. For each module:
    - Embed module with config
-   - `git add -A && git commit`
+   - Stage the authoritative QuickScale files and `modules/<module>`, then commit
+     (the transient `.quickscale/apply-recovery*` ledger and unrelated staged
+     edits stay out; an already-tracked legacy ledger is untracked first)
 4. Refresh the lockfile and install dependencies
 5. If an existing project will not be served by Docker (`docker.start: false` or `--no-docker`), run migrations and the cache-table bootstrap under the one-shot privileged command mode (`DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
 6. If `docker.start: true` and `--no-docker` is not set, start Docker services and run migrations in the backend container

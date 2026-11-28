@@ -64,7 +64,10 @@ from quickscale_cli.commands._git_ops import (
     _init_git,
     _init_git_with_config,
     _run_command,
+    _untrack_tracked_apply_recovery_ledger,
 )
+from quickscale_cli.commands._module_embed import _record_embed_provenance
+from quickscale_core.utils.git_subtree import run_git_subtree_add
 from quickscale_cli.commands._finalize import (
     _display_next_steps,
     _finalize_apply_state,
@@ -92,6 +95,7 @@ from quickscale_cli.commands._runtime import (
     _sync_notifications_env_example,
 )
 from quickscale_cli.commands._steps import (
+    _embed_modules_for_apply,
     _execute_apply_steps,
     _execute_apply_steps_locked,
 )
@@ -115,6 +119,8 @@ from quickscale_cli.commands.apply_command import (
 
 
 from quickscale_cli.commands._module_update import _update_single_module
+import quickscale_cli.commands._git_ops as _git_ops
+import quickscale_cli.utils.module_provenance as _module_provenance
 from quickscale_core.schema.state_schema import (
     ModuleState,
     ProjectState,
@@ -419,6 +425,73 @@ def _install_failing_pre_commit_hook(project_path: Path) -> None:
     hook_path = project_path / ".git" / "hooks" / "pre-commit"
     hook_path.write_text("#!/bin/sh\nexit 1\n")
     hook_path.chmod(0o755)
+
+
+def _seed_local_subtree_evidence(
+    project_path: Path,
+    module_name: str,
+    split_sha: str,
+    *,
+    manifest: bool = True,
+) -> None:
+    """Commit a local squash record for a module's subtree evidence."""
+    module_dir = project_path / "modules" / module_name
+    module_dir.mkdir(parents=True, exist_ok=True)
+    if manifest:
+        (module_dir / "module.yml").write_text(
+            f'name: {module_name}\nversion: "0.83.0"\n'
+        )
+    else:
+        (module_dir / "content.txt").write_text("module content\n")
+    _run_git(project_path, "add", "-A")
+    _run_git(
+        project_path,
+        "commit",
+        "-qm",
+        f"Add module '{module_name}' from {split_sha}\n\n"
+        f"git-subtree-dir: modules/{module_name}\n"
+        f"git-subtree-split: {split_sha}",
+    )
+
+
+def _seed_local_subtree_trailer(
+    project_path: Path,
+    module_name: str,
+    split_sha: str,
+) -> None:
+    """Commit an empty local squash trailer without adding the module tree."""
+    _run_git(
+        project_path,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        f"Add module '{module_name}' from {split_sha}\n\n"
+        f"git-subtree-dir: modules/{module_name}\n"
+        f"git-subtree-split: {split_sha}",
+    )
+
+
+def _assert_real_subtree_add_succeeds(project_path: Path, tmp_path: Path) -> None:
+    """Add a real source module after the project's ledger is untracked."""
+    source = tmp_path / "source"
+    source.mkdir()
+    _run_git(source, "init")
+    _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+    _run_git(source, "config", "user.name", "QuickScale Tests")
+    (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+    _run_git(source, "add", "-A")
+    _run_git(source, "commit", "-qm", "module content")
+    split_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+    run_git_subtree_add(
+        prefix="modules/auth",
+        remote=str(source),
+        branch=split_sha,
+        squash=True,
+        path=project_path,
+    )
+
+    assert (project_path / "modules" / "auth" / "module.yml").exists()
 
 
 # ============================================================================
@@ -881,6 +954,52 @@ class TestEmbedModule:
         """Test exception during module embedding"""
         mock_embed.side_effect = RuntimeError("oops")
         assert _embed_module(Path("/tmp/proj"), "auth") is False
+
+    def test_record_provenance_accepts_verified_local_evidence(self, tmp_path):
+        """A ref with a local split object or matching trailer is recorded."""
+        _init_apply_git_repo(tmp_path)
+        split_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", split_sha)
+        provenance = ModuleEmbedProvenance(
+            module_name="auth",
+            prefix="modules/auth",
+            tracking_branch="splits/auth-module",
+            source_ref=split_sha,
+            installed_version="0.83.0",
+        )
+        sink: list[ModuleEmbedProvenance] = []
+
+        _record_embed_provenance(
+            True,
+            provenance,
+            sink,
+            project_path=tmp_path,
+        )
+
+        assert sink == [provenance]
+
+    def test_record_provenance_refuses_an_unverified_ref(self, tmp_path, capsys):
+        """A ref with no local witness never becomes applied state."""
+        provenance = ModuleEmbedProvenance(
+            module_name="auth",
+            prefix="modules/auth",
+            tracking_branch="splits/auth-module",
+            source_ref="e" * 40,
+            installed_version="0.83.0",
+        )
+        sink: list[ModuleEmbedProvenance] = []
+
+        _record_embed_provenance(
+            True,
+            provenance,
+            sink,
+            project_path=tmp_path,
+        )
+
+        assert sink == []
+        output = capsys.readouterr().out
+        assert "Not recording embed provenance for module 'auth'" in output
+        assert "no local split object or matching subtree trailer" in output
 
 
 # ============================================================================
@@ -2579,17 +2698,25 @@ class TestEmbedModulesStep:
 
     @patch("quickscale_cli.commands._git_ops._git_commit")
     @patch("quickscale_cli.commands._embedding._embed_module")
-    def test_successful_embed_aborts_when_checkpoint_commit_fails(
+    def test_successful_embed_reports_checkpoint_commit_failure(
         self, mock_embed, mock_commit
     ):
-        """Apply must hard-stop when a module checkpoint commit fails."""
+        """A failed checkpoint returns the partial state for the runner to persist."""
         mock_embed.return_value = True
         mock_commit.return_value = False
 
-        with pytest.raises(click.Abort):
-            _embed_modules_step(Path("/tmp"), ["auth"], False, None)
+        result = _embed_modules_step(Path("/tmp"), ["auth"], False, None)
 
-        mock_commit.assert_called_once_with(Path("/tmp"), "Add module: auth")
+        assert result.success is False
+        assert result.commit_failure is True
+        assert result.embedded_modules == []
+        assert result.provenance_payloads is None
+        assert "checkpoint commit" in (result.failure_message or "")
+        mock_commit.assert_called_once_with(
+            Path("/tmp"),
+            "Add module: auth",
+            module_name="auth",
+        )
 
     @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
     @patch("quickscale_cli.commands._git_ops._git_commit")
@@ -2609,20 +2736,23 @@ class TestEmbedModulesStep:
     @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
     @patch("quickscale_cli.commands._git_ops._git_commit")
     @patch("quickscale_cli.commands._embedding._embed_module")
-    def test_failed_embed_aborts_when_partial_checkpoint_commit_fails(
+    def test_failed_embed_reports_partial_checkpoint_commit_failure(
         self, mock_embed, mock_commit, mock_clean
     ):
-        """Apply must hard-stop when the partial embed checkpoint cannot be committed."""
+        """A failed partial checkpoint returns the failure for the runner to stop on."""
         mock_embed.return_value = False
         mock_clean.return_value = False
         mock_commit.return_value = False
 
-        with pytest.raises(click.Abort):
-            _embed_modules_step(Path("/tmp"), ["auth"], False, None)
+        result = _embed_modules_step(Path("/tmp"), ["auth"], False, None)
 
+        assert result.success is False
+        assert result.commit_failure is True
+        assert "partial module checkpoint commit" in (result.failure_message or "")
         mock_commit.assert_called_once_with(
             Path("/tmp"),
             "Partial module: auth (incomplete)",
+            module_name="auth",
         )
 
     @patch("quickscale_cli.commands._git_ops._git_commit")
@@ -2675,6 +2805,46 @@ class TestEmbedModulesStep:
         assert (
             result.provenance_payloads["blog"].tracking_branch == "splits/blog-module"
         )
+
+    @patch(
+        "quickscale_core.utils.git_repo.is_working_directory_clean",
+        return_value=False,
+    )
+    @patch("quickscale_cli.commands._git_ops._git_commit", return_value=True)
+    @patch("quickscale_cli.commands._embedding._embed_module")
+    def test_failed_second_embed_forwards_the_first_provenance(
+        self, mock_embed, mock_commit, mock_clean
+    ):
+        """A later module failure must not discard the earlier verified ref."""
+        del mock_commit, mock_clean
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del path, skip_auth_migration_check
+            if module_name == "auth":
+                if provenance_sink is not None:
+                    provenance_sink.append(
+                        ModuleEmbedProvenance(
+                            module_name="auth",
+                            prefix="modules/auth",
+                            tracking_branch="splits/auth-module",
+                            source_ref="c" * 40,
+                            installed_version="0.82.0",
+                        )
+                    )
+                return True
+            return False
+
+        mock_embed.side_effect = _fake_embed
+        result = _embed_modules_step(Path("/tmp"), ["auth", "blog"], False, None)
+
+        assert result.success is False
+        assert result.embedded_modules == ["auth"]
+        assert result.failed_module == "blog"
+        assert result.provenance_payloads is not None
+        assert result.provenance_payloads["auth"].source_ref == "c" * 40
+        assert "blog" not in result.provenance_payloads
 
     @patch("quickscale_cli.commands._git_ops._git_commit", return_value=True)
     @patch("quickscale_cli.commands._embedding._embed_module", return_value=True)
@@ -6218,6 +6388,857 @@ class TestGitCheckpointRestoration:
         assert "?? modules/" in status_output
 
 
+class TestModuleCheckpointStaging:
+    """Regression coverage for owned-path module embed commits."""
+
+    def test_module_checkpoint_paths_are_the_owned_set(self) -> None:
+        """The staged set is authoritative state plus the module subtree."""
+        assert _types._get_module_checkpoint_paths("auth") == [
+            "quickscale.yml",
+            ".quickscale/state.yml",
+            ".quickscale/config.yml",
+            "modules/auth",
+        ]
+
+    def test_add_module_commit_contains_only_owned_paths(self, tmp_path):
+        """An embed checkpoint never commits the ledger or unrelated staged work."""
+        _init_apply_git_repo(tmp_path)
+
+        recovery_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        recovery_path.write_text("transient: ledger\n")
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+
+        (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
+        quickscale_path = tmp_path / "quickscale.yml"
+        quickscale_path.write_text(quickscale_path.read_text() + "modules:\n  auth:\n")
+        state_path = tmp_path / ".quickscale" / "state.yml"
+        state_path.write_text(state_path.read_text() + "# module checkpoint\n")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        staged_paths = _run_git(tmp_path, "diff", "--cached", "--name-only").stdout
+        status_output = _run_git(tmp_path, "status", "--short").stdout.splitlines()
+
+        assert commit_paths == {
+            "quickscale.yml",
+            ".quickscale/state.yml",
+            ".quickscale/config.yml",
+            "modules/auth/module.yml",
+        }
+        assert ".quickscale/apply-recovery.yml" not in commit_paths
+        assert staged_paths.splitlines() == ["notes.txt"]
+        assert "?? .quickscale/apply-recovery.yml" in status_output
+
+    def test_unchanged_owned_set_is_a_successful_noop(self, tmp_path):
+        """A repeated checkpoint creates no empty commit, even with ledger dirt."""
+        _init_apply_git_repo(tmp_path)
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        head_after_add = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+
+        (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
+            "transient: ledger\n"
+        )
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout == head_after_add
+
+    def test_tracked_recovery_ledger_is_untracked_before_subtree_add(self, tmp_path):
+        """The legacy ledger leaves the index but its blob and live file stay."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("tracked: old\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+        ledger_path.write_text("live: transient\n")
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: transient\n"
+        assert (
+            _run_git(project, "ls-files", ".quickscale/apply-recovery.yml").stdout == ""
+        )
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_interrupted_ledger_untracking_is_completed_on_retry(self, tmp_path):
+        """A stop between index removal and commit resumes the untracking commit."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("tracked: old\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+        ledger_path.write_text("live: transient\n")
+
+        # Simulate a stop after ``git rm --cached`` and before its commit.
+        _run_git(project, "rm", "--cached", "-q", ".quickscale/apply-recovery.yml")
+        assert _run_git(
+            project, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == [".quickscale/apply-recovery.yml"]
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: transient\n"
+        assert _run_git(project, "diff", "--cached", "--name-only").stdout == ""
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_ignored_owned_path_is_not_force_staged(self, tmp_path):
+        """An ignored local state file is skipped, not force-added or fatal."""
+        _init_apply_git_repo(tmp_path)
+        _run_git(tmp_path, "rm", "--cached", "-q", ".quickscale/state.yml")
+        _run_git(tmp_path, "commit", "-qm", "keep state local")
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + ".quickscale/state.yml\n")
+        assert (tmp_path / ".quickscale" / "state.yml").exists()
+
+        head_before = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout == head_before
+
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {"modules/auth/module.yml"}
+        assert _run_git(tmp_path, "ls-files", ".quickscale/state.yml").stdout == ""
+
+    def test_staged_authoritative_deletion_is_committed(self, tmp_path):
+        """A staged authoritative-file deletion is part of the module checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        state_path = tmp_path / ".quickscale" / "state.yml"
+        state_before = state_path.read_text()
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + ".quickscale/state.yml\n")
+        _run_git(tmp_path, "rm", "--cached", "-q", ".quickscale/state.yml")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "D\t.quickscale/state.yml",
+            "A\tmodules/auth/module.yml",
+        }
+        assert state_path.read_text() == state_before
+        assert _run_git(tmp_path, "ls-files", ".quickscale/state.yml").stdout == ""
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", ".quickscale/state.yml"],
+            cwd=tmp_path,
+            check=False,
+        )
+        assert ignored.returncode == 0
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_excluded_module_directory_still_commits_tracked_files(self, tmp_path):
+        """An ignore rule on the module directory cannot block a checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        source = tmp_path / "source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "module content")
+        split_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        run_git_subtree_add(
+            prefix="modules/auth",
+            remote=str(source),
+            branch=split_sha,
+            squash=True,
+            path=tmp_path,
+        )
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + "/modules/auth/\n")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.write_text(module_file.read_text() + "# embedded\n")
+        ignored_child = tmp_path / "modules" / "auth" / "scratch.tmp"
+        ignored_child.write_text("ignored\n")
+        (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {
+            ".quickscale/config.yml",
+            "modules/auth/module.yml",
+        }
+        assert _run_git(tmp_path, "ls-files", "modules/auth/scratch.tmp").stdout == ""
+
+    def test_staged_subtree_deletion_is_committed(self, tmp_path):
+        """A deletion staged before an interruption is published by the checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        head_before = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        _run_git(tmp_path, "rm", "-q", "modules/auth/module.yml")
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == [
+            "modules/auth/module.yml",
+            "notes.txt",
+        ]
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout != head_before
+        head_status = _run_git(
+            tmp_path,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\tmodules/auth/module.yml"]
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_mixed_subtree_modification_and_deletion_commit_together(self, tmp_path):
+        """A surviving owned file must not hide an interrupted staged deletion."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        (module_dir / "obsolete.py").write_text("OLD = 1\n")
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        (module_dir / "module.yml").write_text(
+            (module_dir / "module.yml").read_text() + "# changed\n"
+        )
+        _run_git(tmp_path, "rm", "-q", "modules/auth/obsolete.py")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "M\tmodules/auth/module.yml",
+            "D\tmodules/auth/obsolete.py",
+        }
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_staged_modified_legacy_ledger_is_untracked_on_retry(self, tmp_path):
+        """A ledger with three differing versions is still removed from the index."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("old: ledger\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+
+        ledger_path.write_text("staged: ledger\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        ledger_path.write_text("live: rebound\n")
+        assert (
+            "MM"
+            in _run_git(
+                project,
+                "status",
+                "--short",
+                "--",
+                ".quickscale/apply-recovery.yml",
+            ).stdout
+        )
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: rebound\n"
+        assert _run_git(project, "diff", "--cached", "--name-only").stdout == ""
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_checkpoint_pathspecs_are_literal(self, tmp_path):
+        """A metacharacter in a tracked name must not match an ignored sibling."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        tracked_file = module_dir / "banner[1].txt"
+        tracked_file.write_text("tracked\n")
+        _run_git(tmp_path, "--literal-pathspecs", "add", "modules/auth/banner[1].txt")
+        _run_git(tmp_path, "commit", "-qm", "tracked bracketed file")
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(
+            exclude_path.read_text() + "/modules/auth/banner1.txt\n"
+        )
+        sibling = module_dir / "banner1.txt"
+        sibling.write_text("ignored sibling\n")
+        tracked_file.write_text("changed\n")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {"modules/auth/banner[1].txt"}
+        assert _run_git(tmp_path, "ls-files", "modules/auth/banner1.txt").stdout == ""
+        assert sibling.read_text() == "ignored sibling\n"
+
+    def test_ignored_local_copy_does_not_replace_a_staged_deletion(self, tmp_path):
+        """A staged deletion wins over an ignored worktree copy."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        local_file = module_dir / "local.txt"
+        local_file.write_text("local bytes\n")
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + "/modules/auth/local.txt\n")
+        _run_git(tmp_path, "rm", "--cached", "-q", "modules/auth/local.txt")
+        (module_dir / "module.yml").write_text(
+            (module_dir / "module.yml").read_text() + "# changed\n"
+        )
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "M\tmodules/auth/module.yml",
+            "D\tmodules/auth/local.txt",
+        }
+        assert local_file.read_text() == "local bytes\n"
+        assert _run_git(tmp_path, "ls-files", "modules/auth/local.txt").stdout == ""
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_partial_embed_commits_real_local_provenance(self, tmp_path):
+        """A failure after one embed commits real evidence and persists its SHA."""
+        _init_apply_git_repo(tmp_path)
+        source = tmp_path / "source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "module content")
+        auth_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        run_git_subtree_add(
+            prefix="modules/auth",
+            remote=str(source),
+            branch=auth_sha,
+            squash=True,
+            path=tmp_path,
+        )
+        auth_module = tmp_path / "modules" / "auth" / "module.yml"
+        auth_module.write_text(auth_module.read_text() + "# embedded\n")
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del skip_auth_migration_check
+            if module_name == "auth":
+                if provenance_sink is not None:
+                    _record_embed_provenance(
+                        True,
+                        ModuleEmbedProvenance(
+                            module_name="auth",
+                            prefix="modules/auth",
+                            tracking_branch="splits/auth-module",
+                            source_ref=auth_sha,
+                            installed_version="0.83.0",
+                        ),
+                        provenance_sink,
+                        project_path=path,
+                    )
+                return True
+            blog_dir = path / "modules" / "blog"
+            blog_dir.mkdir(parents=True, exist_ok=True)
+            (blog_dir / "module.yml").write_text('name: blog\nversion: "0.83.0"\n')
+            return False
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {"auth": Mock(options={}), "blog": Mock(options={})}
+        delta = Mock()
+        delta.config_deltas = {}
+        delta.modules_to_add = ["auth", "blog"]
+        ctx = ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=None,
+            manifests={},
+            delta=delta,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=_fake_embed,
+            ),
+            pytest.raises(click.Abort),
+        ):
+            _embed_modules_for_apply(ctx, no_modules=False, split_ref_overrides=None)
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["auth"].commit_sha == auth_sha
+        assert "blog" not in saved.modules
+
+        assert (
+            _run_git(tmp_path, "log", "-1", "--format=%s", "HEAD").stdout.strip()
+            == "Partial module: blog (incomplete)"
+        )
+        assert (
+            _run_git(tmp_path, "log", "-1", "--format=%s", "HEAD~1").stdout.strip()
+            == "Add module: auth"
+        )
+        add_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD~1",
+            ).stdout.splitlines()
+        )
+        partial_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert "modules/auth/module.yml" in add_paths
+        assert "modules/blog/module.yml" in partial_paths
+        assert _run_git(tmp_path, "diff", "--cached", "--name-only").stdout == ""
+
+    def test_checkpoint_failure_persists_earlier_verified_provenance(self, tmp_path):
+        """A later checkpoint failure keeps the first module and its verified ref."""
+        _init_apply_git_repo(tmp_path)
+        auth_sha = "a" * 40
+        blog_sha = "b" * 40
+        _seed_local_subtree_trailer(tmp_path, "auth", auth_sha)
+        _seed_local_subtree_trailer(tmp_path, "blog", blog_sha)
+
+        hook_path = tmp_path / ".git" / "hooks" / "pre-commit"
+        hook_path.write_text(
+            "#!/bin/sh\n"
+            'counter="$(git rev-parse --git-dir)/qs-commit-attempts"\n'
+            "attempts=0\n"
+            '[ -f "$counter" ] && attempts=$(cat "$counter")\n'
+            "attempts=$((attempts + 1))\n"
+            'printf "%s\\n" "$attempts" > "$counter"\n'
+            '[ "$attempts" -lt 2 ]\n'
+        )
+        hook_path.chmod(0o755)
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del skip_auth_migration_check
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "0.83.0"\n'
+            )
+            if provenance_sink is not None:
+                _record_embed_provenance(
+                    True,
+                    ModuleEmbedProvenance(
+                        module_name=module_name,
+                        prefix=f"modules/{module_name}",
+                        tracking_branch=f"splits/{module_name}-module",
+                        source_ref=(auth_sha if module_name == "auth" else blog_sha),
+                        installed_version="0.83.0",
+                    ),
+                    provenance_sink,
+                    project_path=path,
+                )
+            return True
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {"auth": Mock(options={}), "blog": Mock(options={})}
+        delta = Mock()
+        delta.config_deltas = {}
+        delta.modules_to_add = ["auth", "blog"]
+        ctx = ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=None,
+            manifests={},
+            delta=delta,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=_fake_embed,
+            ),
+            pytest.raises(click.Abort),
+        ):
+            _embed_modules_for_apply(ctx, no_modules=False, split_ref_overrides=None)
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert set(saved.modules) == {"auth"}
+        assert saved.modules["auth"].commit_sha == auth_sha
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert "modules/auth/module.yml" in commit_paths
+        assert "modules/blog/module.yml" not in commit_paths
+        assert _run_git(tmp_path, "diff", "--cached", "--name-only").stdout == ""
+        status_output = _run_git(tmp_path, "status", "--short").stdout.splitlines()
+        assert any(line.startswith("?? modules/blog/") for line in status_output)
+
+
+class TestCheckpointGitFailurePaths:
+    """Failure handling for the module-checkpoint Git helpers."""
+
+    def test_git_index_has_changes_reports_git_failure(self) -> None:
+        """An unavailable or unexpected Git diff is a refusal, not a no-op."""
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            side_effect=OSError("git unavailable"),
+        ):
+            assert _git_ops._git_index_has_changes(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            return_value=Mock(returncode=2, stdout="", stderr="boom"),
+        ):
+            assert _git_ops._git_index_has_changes(Path("/tmp"), ["a"]) is None
+
+    def test_git_path_names_reports_git_failure(self) -> None:
+        """An unavailable or unexpected Git query never looks like no paths."""
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            side_effect=OSError("git unavailable"),
+        ):
+            assert _git_ops._git_path_names(Path("/tmp"), ["ls-files"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            return_value=Mock(returncode=2, stdout="", stderr="boom"),
+        ):
+            assert _git_ops._git_path_names(Path("/tmp"), ["ls-files"]) is None
+
+    def test_checkpoint_path_groups_reports_lookup_failures(self) -> None:
+        """A failed tracked, untracked or HEAD lookup refuses the checkpoint."""
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            return_value=None,
+        ):
+            assert _git_ops._checkpoint_path_groups(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            side_effect=[{"a"}, None],
+        ):
+            assert _git_ops._checkpoint_path_groups(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            side_effect=[set(), set(), None],
+        ):
+            assert (
+                _git_ops._checkpoint_path_groups(Path("/tmp"), ["modules/auth"]) is None
+            )
+
+    def test_commit_module_index_reports_each_step_failure(self) -> None:
+        """A temporary-index preparation, stage, removal or commit may fail."""
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            return_value=(False, ""),
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a", "b"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+    def test_commit_module_checkpoint_reports_early_failures(self) -> None:
+        """A failed path group, snapshot, stage or commit stops the checkpoint."""
+        with patch(
+            "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+            return_value=None,
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+            return_value=([], []),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is True
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=None,
+            ),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._run_command",
+                return_value=(False, ""),
+            ),
+            patch("quickscale_cli.commands._git_ops._restore_failed_apply_checkpoint"),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._run_command",
+                return_value=(True, ""),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._git_index_has_changes",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._commit_module_index",
+                return_value=False,
+            ),
+            patch("quickscale_cli.commands._git_ops._restore_failed_apply_checkpoint"),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+    def test_diff_failure_restores_the_real_index(self, tmp_path):
+        """A failed cached diff must roll the real index back after staging."""
+        _init_apply_git_repo(tmp_path)
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        index_tree_before = _run_git(tmp_path, "write-tree").stdout.strip()
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_index_has_changes",
+            return_value=None,
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(
+                    tmp_path,
+                    "Add module: auth",
+                    "auth",
+                )
+                is False
+            )
+
+        assert _run_git(tmp_path, "write-tree").stdout.strip() == index_tree_before
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+        assert module_file.exists()
+
+
 class TestManagedSocialApplyRegression:
     """Regression coverage for existing-project managed social apply behavior."""
 
@@ -7399,10 +8420,9 @@ class TestPhase3NoOpProvenanceRepair:
 
     def test_successful_repair_writes_state_and_second_apply_is_noop(self, tmp_path):
         """Phase 3 checkpoint: successful repair writes state, second apply is true no-op."""
-        # Create a minimal module manifest
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "b" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # Build state with missing commit_sha
         existing_state = QuickScaleState(
@@ -7448,15 +8468,14 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref to return a SHA
-        resolved_sha = "b" * 40
         with patch(
             "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
+            return_value="9" * 40,
+        ) as mock_remote:
             _attempt_provenance_repair_if_needed(ctx)
+        mock_remote.assert_not_called()
 
-        # Verify state was written with repaired commit_sha
+        # Verify state was written with the local subtree evidence
         state_path = tmp_path / ".quickscale" / "state.yml"
         assert state_path.exists()
 
@@ -7473,9 +8492,9 @@ class TestPhase3NoOpProvenanceRepair:
         # Verify delta was refreshed to show no changes
         assert ctx.delta.has_changes is False
 
-    def test_failed_repair_warns_and_preserves_noop(self, tmp_path):
+    def test_failed_repair_warns_and_preserves_noop(self, tmp_path, capsys):
         """Phase 3 checkpoint: failed repair warns, does not write state, preserves no-op."""
-        # Create a minimal module manifest
+        # Create a minimal module manifest without any local Git evidence.
         module_dir = tmp_path / "modules" / "auth"
         module_dir.mkdir(parents=True)
         (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
@@ -7524,14 +8543,9 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref to raise an error
-        from quickscale_core.utils.git_utils import GitError
+        _attempt_provenance_repair_if_needed(ctx)
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            side_effect=GitError("Network error"),
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        assert "Cannot repair auth" in capsys.readouterr().out
 
         # Verify state was NOT written
         state_path = tmp_path / ".quickscale" / "state.yml"
@@ -7546,8 +8560,15 @@ class TestPhase3NoOpProvenanceRepair:
 
     def test_incomplete_manifest_repair_keeps_state_unchanged(self, tmp_path):
         """Best-effort repair must not partially mutate state on loader failure."""
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
+        _run_git(tmp_path, "init")
+        _run_git(tmp_path, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(tmp_path, "config", "user.name", "QuickScale Tests")
+        _seed_local_subtree_evidence(
+            tmp_path,
+            "auth",
+            "b" * 40,
+            manifest=False,
+        )
         existing_state = QuickScaleState(
             version="1",
             project=ProjectState(
@@ -7580,11 +8601,7 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value="b" * 40,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         module_state = existing_state.modules["auth"]
         assert module_state.commit_sha is None
@@ -7630,10 +8647,11 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref - should NOT be called
-        with patch("quickscale_core.utils.git_repo.resolve_remote_ref") as mock_resolve:
+        with patch(
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref"
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
-            mock_resolve.assert_not_called()
+            mock_find.assert_not_called()
 
     def test_no_repair_attempted_when_delta_has_changes(self, tmp_path):
         """Phase 3: repair is skipped when delta has changes (not a no-op)."""
@@ -7674,10 +8692,11 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref - should NOT be called
-        with patch("quickscale_core.utils.git_repo.resolve_remote_ref") as mock_resolve:
+        with patch(
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref"
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
-            mock_resolve.assert_not_called()
+            mock_find.assert_not_called()
 
 
 # ============================================================================
@@ -7735,11 +8754,10 @@ class TestProvenanceTripleConsistency:
     def test_noop_repair_backfills_full_triple(self, tmp_path):
         """No-op repair: _attempt_provenance_repair_if_needed backfills
         version, commit_sha, and embedded_at for modules with missing
-        commit_sha."""
-        # Create a minimal module manifest
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        commit_sha from local subtree evidence."""
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # Build state with missing commit_sha and no embedded_at
         existing_state = QuickScaleState(
@@ -7785,12 +8803,7 @@ class TestProvenanceTripleConsistency:
             had_existing_state=True,
         )
 
-        resolved_sha = "c" * 40
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         # Verify full triple was backfilled
         state_path = tmp_path / ".quickscale" / "state.yml"
@@ -8006,10 +9019,12 @@ class TestCallerParityAcrossProvenancePaths:
     """F2.7 tests: all provenance-writing callers follow the same pattern.
 
     Caller parity means:
-    1. Each path resolves the source ref exactly once per module.
+    1. Apply and update resolve the source ref exactly once per module; the
+       no-op repair reads the newest local subtree pair once per module.
     2. For apply and update, the resolved SHA drives both the git subtree
-       operation and state persistence.  No-op repair resolves once and
-       backfills authoritative state but performs no git operation.
+       operation and state persistence.  The no-op repair recovers the ref
+       from local subtree evidence and performs no remote lookup or git
+       operation.
     3. All convergent paths persist the full provenance triple
        (version, commit_sha, embedded_at).
     4. Standalone and apply both resolve their selected refs to SHAs before
@@ -8156,12 +9171,13 @@ class TestCallerParityAcrossProvenancePaths:
         assert result.version == "0.83.0"
         assert result.branch == "splits/auth-module"
 
-    def test_noop_repair_resolves_source_ref_once_and_persists_triple(self, tmp_path):
-        """No-op repair: _attempt_provenance_repair_if_needed resolves
-        remote_ref once and backfills the full triple."""
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+    def test_noop_repair_uses_local_subtree_evidence_and_persists_triple(
+        self, tmp_path
+    ):
+        """No-op repair reads the local subtree record once and backfills the triple."""
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         existing_state = QuickScaleState(
             version="1",
@@ -8206,17 +9222,17 @@ class TestCallerParityAcrossProvenancePaths:
             had_existing_state=True,
         )
 
-        resolved_sha = "c" * 40
+        real_find = _module_provenance.find_local_module_ref
         with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ) as mock_resolve:
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref",
+            wraps=real_find,
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
 
-        # Source ref resolved exactly once.
-        mock_resolve.assert_called_once()
+        # The local subtree record is read exactly once per module.
+        mock_find.assert_called_once_with(tmp_path, "auth")
 
-        # Full triple persisted from the resolved source_ref.
+        # Full triple persisted from the local split ref.
         state_manager = StateManager(tmp_path)
         saved_state = state_manager.load()
         assert saved_state is not None
@@ -8232,11 +9248,9 @@ class TestCallerParityAcrossProvenancePaths:
         This test proves structural parity: apply, update, and no-op repair
         all persist version, commit_sha, and embedded_at as non-empty values.
         """
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
-
+        _init_apply_git_repo(tmp_path)
         resolved_sha = "d" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # --- Apply path ---
         config = Mock()
@@ -8312,11 +9326,7 @@ class TestCallerParityAcrossProvenancePaths:
             had_existing_state=True,
         )
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         state_manager = StateManager(tmp_path)
         repair_state = state_manager.load()

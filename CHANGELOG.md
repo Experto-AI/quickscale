@@ -429,6 +429,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     canonical desired configuration and invocation options before the first step and refuses a
     changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
     reviewed fresh apply and rolls back no local or remote effect.
+  - **Module embeds keep recovery state and partial refs honest.** Each embed checkpoint commits
+    only the module subtree and the authoritative QuickScale files, leaving the transient
+    `.quickscale/apply-recovery*` ledger untracked and removing an already-tracked legacy copy
+    from the index without rewriting its history. A module's split commit is recorded only when
+    local subtree evidence proves it, and a missing recorded ref is repaired from that evidence
+    rather than a moving branch.
   - **Docker apply resumes verified checkpoints and separates startup from migrations.**
     `quickscale apply` with Docker enabled runs startup without schema work, so the migration
     stage is the only apply schema owner; a migration-only retry re-proves matching Compose,
