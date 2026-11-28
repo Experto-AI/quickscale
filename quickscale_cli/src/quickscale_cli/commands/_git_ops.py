@@ -7,7 +7,9 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 import click
@@ -18,6 +20,9 @@ from quickscale_cli.commands._types import _GitIndexTreeSnapshot
 
 import quickscale_cli.commands._types as _types
 import quickscale_core.utils.git_repo as _git_repo
+
+
+_APPLY_RECOVERY_LEDGER_RELATIVE_PATH = f".quickscale/{_types._APPLY_RECOVERY_FILENAME}"
 
 
 def _capture_git_index_snapshot(project_path: Path) -> _GitIndexTreeSnapshot | None:
@@ -133,6 +138,359 @@ def _stage_and_commit_with_index_restore(
     return False
 
 
+def _git_index_has_changes(project_path: Path, paths: list[str]) -> bool | None:
+    """Return whether the index differs from ``HEAD`` under *paths*.
+
+    ``None`` means the comparison could not be made, so the caller must treat
+    the checkpoint as failed rather than silently committing or skipping.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "--literal-pathspecs", "diff", "--cached", "--quiet", "--", *paths],  # noqa: S607 - PATH-resolved executable by design
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to inspect staged apply paths: {error}",
+            fg="red",
+            err=True,
+        )
+        return None
+    if result.returncode == 0:
+        return False
+    if result.returncode == 1:
+        return True
+
+    click.secho(
+        "❌ Failed to inspect staged apply paths.",
+        fg="red",
+        err=True,
+    )
+    if result.stderr:
+        click.echo(result.stderr.strip(), err=True)
+    return None
+
+
+def _checkpoint_path_groups(
+    project_path: Path,
+    owned_paths: list[str],
+) -> tuple[list[str], list[str]] | None:
+    """Return the checkpoint's owned files and the ones the worktree can stage.
+
+    Directories are expanded to their concrete files so an ignore rule on the
+    module directory cannot reject a pathspec that names it.  A file recorded
+    only in ``HEAD`` is included for the commit (an interrupted staged
+    deletion) but not staged again.
+    """
+    tracked = _git_path_names(project_path, ["ls-files", "-z", "--", *owned_paths])
+    if tracked is None:
+        return None
+    untracked = _git_path_names(
+        project_path,
+        ["ls-files", "--others", "--exclude-standard", "-z", "--", *owned_paths],
+    )
+    if untracked is None:
+        return None
+
+    candidates: set[str] = set()
+    stageable: set[str] = set()
+    for path in owned_paths:
+        if path in tracked or path in untracked:
+            candidates.add(path)
+            stageable.add(path)
+            continue
+
+        tracked_children = {child for child in tracked if child.startswith(f"{path}/")}
+        untracked_children = {
+            child for child in untracked if child.startswith(f"{path}/")
+        }
+        candidates.update(tracked_children | untracked_children)
+        stageable.update(tracked_children | untracked_children)
+
+        head_children = _git_path_names(
+            project_path,
+            ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", path],
+        )
+        if head_children is None:
+            return None
+        candidates.update(head_children)
+        stageable.update(
+            child for child in head_children if child in tracked or child in untracked
+        )
+
+    return sorted(candidates), sorted(stageable)
+
+
+def _git_path_names(project_path: Path, arguments: list[str]) -> set[str] | None:
+    """Return the NUL-delimited path names from one read-only Git query."""
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "--literal-pathspecs", *arguments],  # noqa: S607 - PATH-resolved executable by design
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to inspect QuickScale apply paths: {error}",
+            fg="red",
+            err=True,
+        )
+        return None
+    if result.returncode != 0:
+        click.secho(
+            "❌ Failed to inspect QuickScale apply paths.",
+            fg="red",
+            err=True,
+        )
+        if result.stderr:
+            click.echo(result.stderr.strip(), err=True)
+        return None
+    return {path for path in result.stdout.split("\0") if path}
+
+
+def _commit_module_index(
+    project_path: Path,
+    message: str,
+    candidates: list[str],
+    stageable: list[str],
+) -> bool:
+    """Commit the checkpoint from a temporary index built on ``HEAD``.
+
+    A path-limited ``git commit`` reads worktree bytes for its pathspec, which
+    would recommit a local copy whose deletion is already staged.  Building the
+    commit from a temporary index keeps those staged deletions, applies the
+    stageable worktree files, and leaves every unrelated staged edit out of the
+    commit.
+    """
+    stageable_set = set(stageable)
+    head_only = [path for path in candidates if path not in stageable_set]
+
+    with tempfile.TemporaryDirectory(prefix="quickscale-apply-commit-") as temp_dir:
+        environment = {
+            **os.environ,
+            "GIT_INDEX_FILE": str(Path(temp_dir) / "index"),
+        }
+        prepared, _ = _run_command(
+            ["git", "read-tree", "HEAD"],
+            project_path,
+            "Preparing the module checkpoint index",
+            env=environment,
+        )
+        if not prepared:
+            return False
+
+        if stageable:
+            staged, _ = _run_command(
+                ["git", "--literal-pathspecs", "add", "-A", "-f", "--", *stageable],
+                project_path,
+                "Staging apply-owned module files",
+                env=environment,
+            )
+            if not staged:
+                return False
+
+        if head_only:
+            removed, _ = _run_command(
+                [
+                    "git",
+                    "--literal-pathspecs",
+                    "rm",
+                    "--cached",
+                    "-f",
+                    "--",
+                    *head_only,
+                ],
+                project_path,
+                "Recording owned module deletions",
+                env=environment,
+            )
+            if not removed:
+                return False
+
+        committed, _ = _run_command(
+            ["git", "commit", "-m", message],
+            project_path,
+            f"Committing: {message}",
+            env=environment,
+        )
+        return committed
+
+
+def _commit_module_checkpoint(
+    project_path: Path,
+    message: str,
+    module_name: str,
+) -> bool:
+    """Commit one module's embed checkpoint with its owned path set.
+
+    The owned set is the authoritative QuickScale files plus
+    ``modules/<module>``.  The transient recovery ledger and unrelated staged
+    edits are never staged, and an unchanged owned set succeeds without
+    creating an empty commit.
+    """
+    owned_paths = _types._get_module_checkpoint_paths(module_name)
+    groups = _checkpoint_path_groups(project_path, owned_paths)
+    if groups is None:
+        return False
+    candidates, stageable = groups
+    if not candidates:
+        return True
+
+    snapshot = _capture_git_index_snapshot(project_path)
+    if snapshot is None:
+        return False
+
+    if stageable:
+        staged, _ = _run_command(
+            ["git", "--literal-pathspecs", "add", "-A", "-f", "--", *stageable],
+            project_path,
+            f"Staging apply-owned module files for: {message}",
+        )
+        if not staged:
+            _restore_failed_apply_checkpoint(project_path, snapshot)
+            return False
+
+    has_changes = _git_index_has_changes(project_path, candidates)
+    if has_changes is None:
+        _restore_failed_apply_checkpoint(project_path, snapshot)
+        return False
+    if not has_changes:
+        return True
+
+    if _commit_module_index(project_path, message, candidates, stageable):
+        return True
+
+    _restore_failed_apply_checkpoint(project_path, snapshot)
+    return False
+
+
+def _untrack_tracked_apply_recovery_ledger(project_path: Path) -> bool:
+    """Commit the index removal of an already-tracked apply recovery ledger.
+
+    An older QuickScale release could commit the transient ledger into project
+    history.  Git's own unfiltered subtree cleanliness check then refuses the
+    first ``git subtree add`` while the live worktree copy differs from the
+    tracked blob.  Removing only the index entry keeps the old blob in history,
+    leaves the transient worktree file in place, and lets the real subtree add
+    proceed.  The removal is its own commit before the first embed.  A retry
+    after a stop between the index removal and its commit resumes that same
+    commit rather than mistaking the staged deletion for completed work.
+    """
+    ledger_path = _APPLY_RECOVERY_LEDGER_RELATIVE_PATH
+    try:
+        probe = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "rev-parse", "--git-dir"],  # noqa: S607 - PATH-resolved executable by design
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to inspect the git repository before embedding: {error}",
+            fg="red",
+            err=True,
+        )
+        return False
+    if probe.returncode != 0:
+        # Not a repository: embed validation refuses later with its own message.
+        return True
+
+    tracked = _git_path_names(project_path, ["ls-files", "-z", "--", ledger_path])
+    if tracked is None:
+        return False
+    index_tracks = bool(tracked)
+
+    head_probe = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "cat-file", "-e", f"HEAD:{ledger_path}"],  # noqa: S607 - PATH-resolved executable by design
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    head_tracks = head_probe.returncode == 0
+
+    if not head_tracks:
+        if not index_tracks:
+            return True
+        # Merely staged, never committed: dropping the index entry needs no
+        # history entry, and the worktree file stays transient.
+        staged_only, _ = _run_command(
+            ["git", "rm", "--cached", "-f", "--", ledger_path],
+            project_path,
+            "Untracking transient apply recovery ledger",
+        )
+        return staged_only
+
+    snapshot = _capture_git_index_snapshot(project_path)
+    if snapshot is None:
+        return False
+
+    if index_tracks:
+        # ``-f`` discards only the transient ledger's staged index copy.  The
+        # worktree record and the committed blob stay untouched; without it an
+        # older apply that staged a ledger update before stopping leaves three
+        # differing versions and blocks the subtree add.
+        staged, _ = _run_command(
+            ["git", "rm", "--cached", "-f", "--", ledger_path],
+            project_path,
+            "Untracking transient apply recovery ledger",
+        )
+        if not staged:
+            _restore_failed_apply_checkpoint(project_path, snapshot)
+            return False
+    # Otherwise a previous attempt stopped after ``git rm --cached`` and before
+    # its commit.  The staged deletion below is still the work to publish.
+
+    # The removal is the only history change: a separate checkpoint must not
+    # absorb unrelated staged edits.  The pre-embed gate already refuses those,
+    # so a difference here means the assumption was broken.
+    diff_result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "diff", "--cached", "--name-only", "-z"],  # noqa: S607 - PATH-resolved executable by design
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if diff_result.returncode != 0:
+        click.secho(
+            "❌ Failed to inspect staged changes before untracking the apply "
+            "recovery ledger.",
+            fg="red",
+            err=True,
+        )
+        if diff_result.stderr:
+            click.echo(diff_result.stderr.strip(), err=True)
+        _restore_failed_apply_checkpoint(project_path, snapshot)
+        return False
+    staged_paths = {path for path in diff_result.stdout.split("\0") if path}
+    if staged_paths != {ledger_path}:
+        click.secho(
+            "❌ Cannot untrack the legacy apply recovery ledger because "
+            "unrelated staged changes are present.",
+            fg="red",
+            err=True,
+        )
+        _restore_failed_apply_checkpoint(project_path, snapshot)
+        return False
+
+    committed, _ = _run_command(
+        ["git", "commit", "-m", "Untrack transient apply recovery ledger"],
+        project_path,
+        "Committing transient apply recovery ledger untracking",
+    )
+    if committed:
+        return True
+
+    _restore_failed_apply_checkpoint(project_path, snapshot)
+    return False
+
+
 def _run_command(
     cmd: list[str],
     cwd: Path,
@@ -191,8 +549,22 @@ def _init_git(project_path: Path) -> bool:
     return success
 
 
-def _git_commit(project_path: Path, message: str) -> bool:
-    """Create a git commit"""
+def _git_commit(
+    project_path: Path,
+    message: str,
+    *,
+    module_name: str | None = None,
+) -> bool:
+    """Create a git commit.
+
+    A fresh project's initial commit carries every generated file.  A module
+    embed checkpoint passes *module_name* and commits only that module's owned
+    paths, so the transient recovery ledger and unrelated staged edits stay out
+    of project history.
+    """
+    if module_name is not None:
+        return _commit_module_checkpoint(project_path, message, module_name)
+
     return _stage_and_commit_with_index_restore(
         project_path,
         stage_cmd=["git", "add", "-A"],

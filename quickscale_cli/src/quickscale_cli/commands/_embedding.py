@@ -83,6 +83,14 @@ def _embed_modules_step(
             click.echo("⏭️  No new modules to embed")
         return _types_2.EmbedModulesResult(success=True, embedded_modules=[])
 
+    # An older release could commit the transient recovery ledger.  Git's
+    # unfiltered subtree cleanliness check then refuses the first subtree add
+    # while the live file differs from the tracked blob.  Remove only the
+    # index entry before embedding, leaving the blob in history and the live
+    # transient file in the worktree.
+    if not _git_ops._untrack_tracked_apply_recovery_ledger(output_path):
+        raise click.Abort()
+
     step_ctx = _types.StepContext(
         output_path=output_path,
         existing_state=existing_state,
@@ -127,15 +135,16 @@ def _embed_modules_step(
             ),
         )
 
-    # Failure path — distinguish hard-stop (commit failure) from soft-stop
-    # (embed failure) to match historical behavior expected by tests.
-    if step_ctx.embed_commit_failure:
-        raise click.Abort()
-
+    # Both failure kinds return the collected partial state so the apply
+    # runner can persist the successful modules' verified provenance before it
+    # stops.  A checkpoint-commit failure is not a rollback instruction.
     return _types_2.EmbedModulesResult(
         success=False,
         embedded_modules=step_ctx.embedded_modules,
         failed_module=step_ctx.embed_failed_module,
+        provenance_payloads=(step_ctx.provenance_payloads or None),
+        commit_failure=step_ctx.embed_commit_failure,
+        failure_message=outcome.message if step_ctx.embed_commit_failure else None,
     )
 
 

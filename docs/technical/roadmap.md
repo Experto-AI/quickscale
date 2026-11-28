@@ -289,14 +289,14 @@ Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: SA513 ► — ► SA507 → SA508 … SA578
 Track 4: — ► — ► SA586 → SA558 … SA576
-Next ready work: SA513 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | after SA513 lands | task tier on the integrated candidate | into `v90` after review, serialized queue | SA513 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA513 | yes: no open dependency | yes: no open dependency | task tier | into `v90` after review, serialized queue | — |
+| 3 | SA513 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: no open dependency | task tier | into `v90` after review, serialized queue | — |
 | 4 | SA586 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: closure criteria (1), (2) and (5) from resume note `dbbdaead1`; (3) and (4) moved to SA588 | CLI task tier; roadmap checks | after a clean review of `291544a01..HEAD`, serialized queue into `v91` | — |
 
 SA579 waits for Track 3's remaining slots through SA513. From SA579 to SA397 only Track 1 has
@@ -744,6 +744,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   local evidence for each successful partial embed.
   **Threat model** Interruption at any apply step then a re-run; one apply per project under the existing lock. No concurrent writer is in scope (SA587 owns concurrent-apply hardening); out of scope: remote ref movement after resolution and history rewrites.
   **Plan** (planning cycle, no product code; deliver as two sequential slices: (a) staging, untracking, returned-failure provenance and repair; (b) restart reconciliation and first-provision admission). **Files** the four above plus coupled `apply_command.py`, `_context.py`, `_generation.py`, `_generation_target.py`, `_steps.py`, `utils/module_provenance.py` and `quickscale_core/src/quickscale_core/apply/steps/embedding.py`. **Tests** in `quickscale_cli/tests/test_apply_command_extended.py`, `test_apply_recovery_intent.py`, `commands/test_operation_admission.py` and `quickscale_core/tests/test_apply_embedding_steps.py`: the `Add module`/`Partial module` commit file lists; a stop after the first `Add module` checkpoint followed by a re-run that does not re-add that module, records its exact SHA in `state.yml` and embeds the next; a first-provision stop before the snapshot that resumes through the public command with the preflight intact, without regenerating and without `--force` or `--discard-recovery`; a dirty failed-module cleanup refused as ambiguous with the completed checkpoint preserved for the resolved retry; an ambiguous existing prefix refused; a tracked legacy ledger whose untracking commit leaves its old blob in history and lets the following real subtree add succeed; repair from local evidence with a moved branch; and a no-local-witness refusal.
+  **Progress** Slice (a) (plan steps 1–3 and 6) delivered; slice (b) (steps 4–5) remains.
   **Steps** (1) Pass the module to the commit callback and stage the per-module `Add module`/`Partial module` commits with the owned set (`_PRE_EMBED_AUTHORITATIVE_GIT_PATHS` plus `modules/<module>`), excluding `.quickscale/apply-recovery*` and every unrelated staged edit; an unchanged owned set is a successful no-op, and `git add -A` stays only on the initial generation commit.
   (2) Before the first subtree add, when `.quickscale/apply-recovery.yml` is git-tracked, commit only its removal from the index (`git rm --cached`) so Git's own unfiltered `diff-index` cleanliness check accepts the untracked live file; the parent commit keeps the old blob and the worktree file keeps its transient content.
   (3) Return the core-accumulated provenance in the CLI failure result so `state.yml` records each successful module's resolved `commit_sha`; record a ref only when `module_provenance` verifies the local split object or matching subtree trailer, otherwise refuse it with a warning.

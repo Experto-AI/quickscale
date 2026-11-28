@@ -45,8 +45,8 @@ from quickscale_cli.commands.contract_vintage import (
 )
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
+import quickscale_cli.utils.module_provenance as _module_provenance
 import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
@@ -84,9 +84,11 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     """Phase 3: Attempt bounded provenance repair for no-op scenarios.
 
     When delta.has_changes is False but some installed modules have missing
-    commit_sha, attempt one bounded resolve_remote_ref() using existing
-    tracking metadata. If successful, write authoritative state once. If
-    resolution fails, warn and preserve no-op behavior.
+    commit_sha, recover the ref from the newest local
+    ``git-subtree-split``/``git-subtree-dir`` pair for that module.  A mutable
+    branch tip is never consulted.  If a module has no local witness, warn and
+    preserve no-op behavior.  A successful repair writes authoritative state
+    once.
 
     .. note::
        This function writes to ``.quickscale/state.yml`` and MUST only be
@@ -117,19 +119,17 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     repair_timestamp = datetime.now().isoformat()
     for module_name in modules_needing_repair:
         module_state = ctx.existing_state.modules[module_name]
-        if module_state.branch is None:
+        local_sha, refusal = _module_provenance.find_local_module_ref(
+            ctx.output_path, module_name
+        )
+        if local_sha is None:
             click.secho(
-                f"⚠️  Cannot repair {module_name}: missing tracking branch metadata",
+                f"⚠️  Cannot repair {module_name}: {refusal}",
                 fg="yellow",
             )
             continue
 
-        # Use the default QuickScale remote URL
-        remote = "https://github.com/Experto-AI/quickscale.git"
-        branch = module_state.branch
-
         try:
-            resolved_sha = _git_repo.resolve_remote_ref(remote, branch)
             manifest = _loader.get_manifest_for_module(ctx.output_path, module_name)
             repaired_version = module_state.version
             if manifest is not None:
@@ -141,14 +141,17 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
             # Commit the complete repair only after every lookup succeeds.
             # An incomplete embedded module must not leave partially repaired
             # state that can later be persisted.
-            module_state.commit_sha = resolved_sha
+            module_state.commit_sha = local_sha
             module_state.embedded_at = repair_timestamp
             module_state.version = repaired_version
             repaired_any = True
-            click.secho(f"✅ Repaired {module_name}: {resolved_sha[:8]}", fg="green")
+            click.secho(
+                f"✅ Repaired {module_name}: {local_sha[:8]} (local subtree evidence)",
+                fg="green",
+            )
         except Exception as e:
             click.secho(
-                f"⚠️  Could not resolve {module_name} from {branch}: {e}",
+                f"⚠️  Could not repair {module_name}: {e}",
                 fg="yellow",
             )
 

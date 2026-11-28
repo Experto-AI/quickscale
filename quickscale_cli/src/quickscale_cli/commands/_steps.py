@@ -245,7 +245,18 @@ def _embed_modules_for_apply(
     if embed_result.success:
         return embed_result
 
-    # Persist successful partial embeds (explicit no-rollback contract).
+    if embed_result.commit_failure is True:
+        observed_reason = embed_result.failure_message or (
+            "QuickScale could not create a module checkpoint commit"
+        )
+    else:
+        observed_reason = (
+            f"required module '{embed_result.failed_module}' failed to embed"
+        )
+
+    # Persist successful partial embeds (explicit no-rollback contract).  A
+    # checkpoint-commit failure keeps the modules whose checkpoints landed and
+    # the verified provenance collected before the stop.
     if not _state._save_project_state(
         ctx.output_path,
         ctx.qs_config,
@@ -257,16 +268,15 @@ def _embed_modules_for_apply(
         _finalize._print_apply_failure_summary(
             failed_step=_FAILED_STEP["authoritative state persistence"],
             reason=(
-                f"required module '{embed_result.failed_module}' failed to embed, "
-                "and QuickScale could not save partial authoritative state to "
-                ".quickscale/state.yml."
+                f"{observed_reason.rstrip('.')}, and QuickScale could not save "
+                "partial authoritative state to .quickscale/state.yml."
             ),
         )
         raise click.Abort()
     _state._finish_partial_embed_recovery(ctx.output_path, ctx.qs_config)
     _finalize._print_apply_failure_summary(
         failed_step=_FAILED_STEP["module embedding"],
-        reason=f"required module '{embed_result.failed_module}' failed to embed",
+        reason=observed_reason,
     )
     raise click.Abort()
 

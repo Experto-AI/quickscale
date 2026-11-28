@@ -1333,6 +1333,10 @@ class TestEmbedModule:
         assert result is True
         configurator.assert_called_once_with(non_interactive=True)
 
+    @patch(
+        "quickscale_cli.commands._module_embed._module_provenance.verify_local_module_ref",
+        return_value=True,
+    )
     @patch("quickscale_core.utils.git_tags.resolve_remote_tag")
     @patch("quickscale_cli.commands._module_embed._perform_module_embed")
     @patch("quickscale_cli.commands._module_shared._check_auth_module_migrations")
@@ -1348,9 +1352,14 @@ class TestEmbedModule:
         mock_auth_check,
         mock_perform,
         mock_resolve,
+        mock_verify,
         tmp_path,
     ):
-        """Phase 1 seam: apply resolves source_ref once and forwards provenance."""
+        """Phase 1 seam: apply resolves source_ref once and forwards provenance.
+
+        The verifier is stubbed because this unit test mocks the embed itself;
+        the local-evidence acceptance and refusal are covered separately.
+        """
         mock_git_env.return_value = True
         mock_not_exists.return_value = True
         mock_remote.return_value = True
