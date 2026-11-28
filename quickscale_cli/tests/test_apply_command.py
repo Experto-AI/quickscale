@@ -1312,7 +1312,7 @@ class TestApplyManagedWiringStrictContext:
         ctx = _make_apply_context(project)
 
         assert (
-            _regenerate_managed_wiring_for_apply(ctx, embedded_modules=["auth"])
+            _regenerate_managed_wiring_for_apply(ctx, effective_modules=["auth"])
             is False
         )
 
@@ -1341,7 +1341,7 @@ class TestApplyManagedWiringStrictContext:
         ctx = _make_apply_context(project)
 
         assert (
-            _regenerate_managed_wiring_for_apply(ctx, embedded_modules=["auth"])
+            _regenerate_managed_wiring_for_apply(ctx, effective_modules=["auth"])
             is False
         )
 
@@ -1377,7 +1377,7 @@ class TestApplyManagedWiringStrictContext:
         ):
             assert (
                 _regenerate_managed_wiring_for_apply(
-                    ctx, embedded_modules=["auth", "notifications", "orgs"]
+                    ctx, effective_modules=["auth", "notifications", "orgs"]
                 )
                 is False
             )

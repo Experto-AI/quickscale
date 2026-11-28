@@ -119,6 +119,7 @@ def _execute_apply_steps(
                     force,
                     apply_lock=lock,
                     require_empty=prelock_publishable_empty,
+                    no_modules=no_modules,
                 )
                 _steps_lock._run_locked_apply_sequence(
                     ctx,
@@ -153,7 +154,10 @@ def _execute_apply_steps(
             ctx, namespace_scope
         )
         _generation._prepare_apply_project(
-            ctx, force, require_empty=prelock_publishable_empty
+            ctx,
+            force,
+            require_empty=prelock_publishable_empty,
+            no_modules=no_modules,
         )
         late_lock = (
             getattr(ctx, "late_apply_lock", None)
@@ -330,7 +334,6 @@ def _checkpoint_post_embed_steps(
 def _run_managed_artifact_steps(
     ctx: ApplyContext,
     *,
-    embedded_modules: Any,
     post_embed_state: Any,
     checkpoint_tree_id: Any,
     should_run: Callable[[int], bool],
@@ -338,7 +341,12 @@ def _run_managed_artifact_steps(
 ) -> None:
     """Run steps 3 and 4: managed wiring and managed-file hash capture."""
     if should_run(3):
-        if not _context._regenerate_managed_wiring_for_apply(ctx, embedded_modules):
+        # Step 3 wires the applied set the post-embed snapshot just recorded,
+        # not the desired configuration: a module that embedding skipped
+        # (--no-modules) stays out of managed wiring until a later apply
+        # embeds it, while existing applied modules still regenerate.
+        effective_modules = sorted(post_embed_state.modules)
+        if not _context._regenerate_managed_wiring_for_apply(ctx, effective_modules):
             _finalize._abort_after_post_embed_failure(
                 ctx,
                 checkpoint_tree_id=checkpoint_tree_id,
@@ -635,7 +643,6 @@ def _execute_apply_steps_locked(
     embed_result = _embed_modules_for_apply(
         ctx, no_modules=no_modules, split_ref_overrides=split_ref_overrides
     )
-    embedded_modules = embed_result.embedded_modules
 
     post_embed_state, checkpoint_tree_id = _resume_post_embed_state(
         ctx, executor, embed_result, should_run=_should_run(2)
@@ -684,7 +691,6 @@ def _execute_apply_steps_locked(
     )
     _run_managed_artifact_steps(
         ctx,
-        embedded_modules=embedded_modules,
         post_embed_state=post_embed_state,
         checkpoint_tree_id=checkpoint_tree_id,
         should_run=_should_run,

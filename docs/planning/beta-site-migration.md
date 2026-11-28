@@ -108,8 +108,10 @@ upgrade. `MIGRATION_PROMPT.md` is historical and is not a current completion ora
 
 ### Workflow preflight
 
-- Apply regenerates managed wiring from desired state; first preserve and investigate experto's
-  pending recovery and dirty files. Do not discard or resume the ledger as an inventory action.
+- Apply regenerates managed wiring from the [applied-set wiring rule](../technical/module_architecture.md#idempotency-requirements);
+  first preserve and investigate experto's pending recovery and dirty files. Because the analytics
+  tree is embedded on disk but absent from applied state, an apply with embedding skipped refuses
+  until that set is reconciled. Do not discard or resume the ledger as an inventory action.
 - Update consumes the applied module set and sealed module releases; compare managed drift and
   the embedded module migration identities first. Remove changes wiring and dependencies but
   retains data; inspect the affected state and recovery requirements before an operator acts.

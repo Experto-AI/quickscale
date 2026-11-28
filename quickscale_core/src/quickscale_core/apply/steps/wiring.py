@@ -31,7 +31,8 @@ def step_regenerate_wiring(
     Args:
         ctx: Core-safe step context carrying ``qs_config``, ``existing_state``,
             ``delta``, and ``output_path``.
-        embedded_modules: Modules embedded in this apply pass.
+        embedded_modules: Modules the project has applied after this run's
+            embedding decision (previously applied plus any embedded now).
         regenerate_wiring_fn: Callable that renders managed wiring files and
             returns ``(success, message)``.
 
