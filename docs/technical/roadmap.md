@@ -295,7 +295,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | SA513 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA507 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA507 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA586 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: closure criteria (1), (2) and (5) from resume note `dbbdaead1`; (3) and (4) moved to SA588 | CLI task tier; roadmap checks | after a clean review of `291544a01..HEAD`, serialized queue into `v91` | — |
 
 SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
