@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "description": "Exact commits excluded from the project-contract vintage range. An entry names one commit that is outside the reviewed contract history and a durable decision reference; it never names a rule, path or ticket, so a reviewer reads the commit itself. The recorded restore-diagnostics WIP checkpoint edited one diagnostic step's prose and changed two manual steps' evidence without new ids; its reviewed closure kept the first id with the prose-only marker and reissued the two manual ids, so a range covering both would fail on bytes no reviewed commit can change. An entry matching no commit in the checked range is inert; malformed, duplicated or empty entries fail the gate closed.",
+  "exceptions": [
+    {
+      "commit": "7169b974170115cc4eaac8544b4ade6fd63598b8",
+      "reason": "Restore-diagnostics WIP checkpoint: it edited the core diagnostic step's prose and changed two manual diagnostic steps' evidence without new ids; the reviewed closure kept the first id with the prose-only marker and reissued the two manual ids.",
+      "decision_ref": "841879780a103246b3120ced0e640709d67623e3"
+    }
+  ]
+}

@@ -44,6 +44,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Site migration intake records candidate fixtures.** The beta-site migration playbook records
     each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
     site-owned edits the migration still needs.
+  - **Site migration records each deferred protection's avoiding workflow.** The beta-site migration
+    playbook names, for every deferred protection, the avoiding workflow the site migration uses,
+    including checking apply or deploy admission rather than `quickscale status` for a pending apply
+    recovery.
+  - **Site migration records the candidate seam inventory.** The beta-site migration playbook names
+    the current candidate's routes, templates and settings for each deferred delivery seam, the
+    generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
@@ -902,6 +909,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     previous tree for recovery when publication fails, restoring it in place when it can and
     retaining it otherwise; a report destination that aliases a promotion path by case is refused
     on case-insensitive volumes.
+  - **Website migration reconciles the build-context ignore file.** A fresh-first migration rewrites
+    the scaffold project name in the recipient's `.dockerignore`, so the Docker build context no
+    longer carries the old package path.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
