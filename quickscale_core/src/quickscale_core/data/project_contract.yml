@@ -2338,3 +2338,14 @@ steps:
     title: "Adopt the Django-free log redaction policy seam"
     adoption_steps:
       - "The `quickscale_core.runtime.settings` facade keeps `redact_sensitive_text` and `RedactionFilter` at the same import path, and the installed `quickscale-core` pin already proves that public surface. The shared policy's implementation lives in the internal `quickscale_core.runtime._log_redaction` module so the standalone CLI applies it without importing Django; the generated-project API and the generated `LOGGING` filter path are unchanged. This is a package step with no project-side edit or confirmation flag."
+
+  - id: backups-restore-closed-gate-failure
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+      contains: "raise CommandError(safe_restore_failure_message(gate_error))"
+    minimum: "0.91.0"
+    title: "Adopt the backups restore closed-gate failure reporting"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded). The guarded restore command reports a closed restore gate through the command's own `CommandError` on the pre-adapter refusal path, after it attempts to record the failed attempt on a restoring artifact and warns when that record cannot be written; the operator message is unchanged. The check reads the shipped command, so a stale embedded copy leaves the step outstanding; no project-side file edit is needed."
