@@ -9,11 +9,11 @@ from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteUploader
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 
 
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import safe_report_label
 import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state

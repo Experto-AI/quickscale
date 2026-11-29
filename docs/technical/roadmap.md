@@ -209,12 +209,11 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA590 | Resolve the split-facade import gate's 35 breaches | 2 | — | Required |
 | SA591 | Green the module-conventions gate's template and command violations | 2 | — | Required |
 | SA592 | Green the quality gate's 20 fail-column findings | 2 | — | Required |
 | SA593 | Raise the per-file coverage floor on the 15 under-covered files | 2 | — | Required |
 | SA594 | Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor | 2 | — | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA590, SA591, SA592, SA593, SA594 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | SA591, SA592, SA593, SA594 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -236,29 +235,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA448 → SA395 → SA396 | SA397 | — |
-| 2 | SA590 → SA591 → SA592 → SA593 → SA594 | — | — |
+| 2 | SA591 → SA592 → SA593 → SA594 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA448 → SA395 … SA396 ► SA397 ► —
-Track 2: SA590 → SA591 … SA594 ► — ► —
+Track 2: SA591 → SA592 … SA594 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA590 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no: SA590, SA591, SA592, SA593, SA594 | yes: SA476/SA585 records in place; clears when SA590–SA594 land | release tier on the stamped candidate | into `v90` after review, serialized queue | SA590, SA591, SA592, SA593, SA594 |
-| 2 | SA590 | yes: no open dependency | yes: the worktree is synced to `v90` | task tier (generated-project lane for SA591) | into `v90` after review, serialized queue | — |
+| 1 | SA448 | no: SA591, SA592, SA593, SA594 | yes: SA476/SA585 records in place; clears when SA591–SA594 land | release tier on the stamped candidate | into `v90` after review, serialized queue | SA591, SA592, SA593, SA594 |
+| 2 | SA591 | in progress in `quickscale-wt-track2` (dirty tree) | yes: the worktree is synced to `v90` | task tier (generated-project lane for SA591) | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup (SA590–SA594) is queued on `v90` and joins at SA448; SA448 runs the
+Track 2's release-red cleanup (SA591–SA594) is queued on `v90` and joins at SA448; SA448 runs the
 M5 gates after they land. Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -356,7 +355,7 @@ code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, 
 deletion is operator-gated.
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** after SA590–SA594 and any migration-required follow-up have merged, prepare publish
+  **Scope:** after SA591–SA594 and any migration-required follow-up have merged, prepare publish
   Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
   deploy and Phase 5 seal push are operator-gated. On the stamped candidate run `make ci-e2e`, then
   `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes. Generate a project from the candidate with every module and walk its public and logged-in
@@ -372,7 +371,7 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Dependencies:** SA590, SA591, SA592, SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** SA591, SA592, SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -423,8 +422,7 @@ deletion is operator-gated.
 
 - [x] **QST13 — Green the release tier on the migration candidate. Tier 2-full, Track 2.**
 
-- [ ] **SA590 — Resolve the split-facade import gate's 35 breaches. Tier 2-full, Track 2.**
-  Before migration. **Scope** `poetry run python scripts/check_split_facade_imports.py` exits 1 on 35 private-module imports of a facade in its own distribution; import the defining sibling instead (for example `quickscale_core.dr_engine._errors` rather than `primitives`, and the sibling that defines each `apply_support` and `contract_vintage` name). **Files** `quickscale_core/src/quickscale_core/dr_engine/_capture.py`, `quickscale_core/src/quickscale_core/dr_engine/_connection.py`, `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_media.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`, `quickscale_core/src/quickscale_core/dr_engine/_policy.py`, `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_purge_replay.py`, `quickscale_core/src/quickscale_core/dr_engine/_remote.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_safe_failures.py`, `quickscale_core/src/quickscale_core/dr_engine/_sidecar.py`, `quickscale_core/src/quickscale_core/dr_engine/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_config.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_development_up_errors.py`, `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_runtime.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_docker.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_recovery.py`, and their focused tests. **Acceptance** The gate exits 0 and the focused core DR and CLI suites stay green. **Dependencies** —. **Gate** Task tier.
+- [x] **SA590 — Resolve the split-facade import gate's 35 breaches. Tier 2-full, Track 2.**
 
 - [ ] **SA591 — Green the module-conventions gate's template and command violations. Tier 2-full, Track 2.**
   Before migration. **Scope** `poetry run python scripts/check_module_conventions.py` exits 1 on 17 violations: rules 30 and 37 flag `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` in `OPERATIONS.md.j2`, `README.md.j2` and `start.sh.j2`, and rule 17 flags the restore command's `BackupConfigurationError`. Derive the serving-strip names from a module manifest declaration instead of naming them in core, keep the generated strip behavior, and report restore configuration failures as `CommandError`. **Files** `quickscale_core/src/quickscale_core/generator/templates/OPERATIONS.md.j2`, `quickscale_core/src/quickscale_core/generator/templates/README.md.j2`, `quickscale_core/src/quickscale_core/generator/templates/start.sh.j2`, `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `quickscale_modules/backups/module.yml`, `quickscale_core/src/quickscale_core/data/project_contract.yml`, `scripts/module_conventions/_settings_core_templates.py`, `scripts/module_conventions/rules_identity.py`. **Acceptance** The gate exits 0; the template change takes the generated-project lane and the vintage gate, and the restore-command change carries the backups module's adoption step. **Dependencies** —. **Gate** Task tier plus the generated-project lane for the template change.
@@ -473,6 +471,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
+- The up-command test `test_up_resolves_the_effective_compose_identity_once` still expects `_run_up_services` without its `pending_claim` argument, so it fails on the base tree. (found in SA590)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

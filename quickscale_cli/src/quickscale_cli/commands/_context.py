@@ -33,14 +33,9 @@ import quickscale_core.schema.delta as _delta
 import quickscale_cli.commands._types as _types
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.utils.theme_validation as _theme_validation
-from quickscale_cli.commands._contract_vintage_support import (
-    applied_mechanical_step_classes,
-)
+import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
 from quickscale_cli.commands.contract_vintage import (
     enforce_adoption_content,
-    pending_automatic_step_ids,
-    pending_mechanical_step_ids,
-    pending_package_step_ids,
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
@@ -553,7 +548,11 @@ def _regenerate_and_record_adoption(
         record_contract_adoption(
             current_state,
             ctx.output_path,
-            mechanical_classes=(applied_mechanical_step_classes(ctx.output_path)),
+            mechanical_classes=(
+                _contract_vintage_support.applied_mechanical_step_classes(
+                    ctx.output_path
+                )
+            ),
         )
     return True
 
@@ -601,12 +600,12 @@ def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
         return False
     output_path = getattr(ctx, "output_path", None)
     step_classes = (
-        applied_mechanical_step_classes(output_path)
+        _contract_vintage_support.applied_mechanical_step_classes(output_path)
         if isinstance(output_path, Path)
         else None
     )
     return bool(
-        pending_mechanical_step_ids(
+        _contract_vintage_support.pending_mechanical_step_ids(
             existing_state,
             step_classes=step_classes,
         )
@@ -621,7 +620,9 @@ def _context_has_pending_package_adoption(ctx: Any) -> bool:
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
         return False
-    return bool(pending_package_step_ids(existing_state, output_path))
+    return bool(
+        _contract_vintage_support.pending_package_step_ids(existing_state, output_path)
+    )
 
 
 def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
@@ -632,7 +633,11 @@ def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
     output_path = getattr(ctx, "output_path", None)
     if not isinstance(output_path, Path):
         return False
-    return bool(pending_automatic_step_ids(existing_state, output_path))
+    return bool(
+        _contract_vintage_support.pending_automatic_step_ids(
+            existing_state, output_path
+        )
+    )
 
 
 def _context_has_region_refresh(ctx: Any) -> bool:

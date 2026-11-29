@@ -13,10 +13,11 @@ from unittest.mock import patch
 
 import pytest
 
+from quickscale_core import purge_authority
 from quickscale_core.dr_engine import _archive_catalog as archive_module
 from quickscale_core.dr_engine._archive_catalog import _archive_table_rows
-from quickscale_core.dr_engine import primitives as primitives_module
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine import _primitives as primitives_module
+from quickscale_core.dr_engine._primitives import (
     BackupConfigurationError,
     BackupError,
     _BACKUP_MANIFEST_VERSION,
@@ -200,7 +201,7 @@ class TestPgDumpExclusions:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            primitives_module,
+            purge_authority,
             "registered_purge_history_tables",
             lambda: ("quickscale_orgs_purgehistory",),
         )
@@ -219,7 +220,7 @@ class TestPgDumpExclusions:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            primitives_module,
+            purge_authority,
             "registered_purge_history_tables",
             lambda: ("registered_table",),
         )
@@ -241,7 +242,7 @@ class TestPgDumpExclusions:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            primitives_module,
+            purge_authority,
             "registered_purge_history_tables",
             lambda: ("registered_table",),
         )

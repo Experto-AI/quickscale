@@ -13,7 +13,7 @@ import pytest
 
 from quickscale_core.dr_engine._purge_replay import finish_restore_attempt
 from quickscale_core.dr_engine.adapter import _run_post_restore_migration
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine._primitives import (
     RAW_DIAGNOSTIC_WITHHELD_MESSAGE,
     BackupError,
     BackupStageError,

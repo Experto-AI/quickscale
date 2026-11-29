@@ -33,9 +33,13 @@ from quickscale_cli.commands._types import (
 
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
-import quickscale_cli.utils.docker_utils as _docker_utils
 import quickscale_cli.utils._docker_evidence as _docker_evidence
-from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
+import quickscale_cli.utils._compose_identity as _compose_identity
+from quickscale_cli.utils._compose_identity import (
+    DOCKER_RECOVERY_GUIDANCE,
+    ComposeIdentity,
+)
+from quickscale_cli.utils.docker_utils import BackendImageIdentityError
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_core.contracts.resolvers as _resolvers
@@ -107,7 +111,7 @@ def _run_migrations_in_docker_impl(
     container.
     """
     if compose_fingerprint is not None:
-        current_identity = _docker_utils.resolve_compose_identity(
+        current_identity = _compose_identity.resolve_compose_identity(
             project_path,
             environment=compose_environment,
         )
@@ -205,7 +209,7 @@ class StaleVolumePreflight:
     """
 
     safe: bool
-    identity: _docker_utils.ComposeIdentity | None = None
+    identity: ComposeIdentity | None = None
     fingerprint: str | None = None
     environment: Mapping[str, str] | None = None
     evidence: dict[str, Any] | None = None
@@ -233,12 +237,16 @@ def _start_docker_impl(
                 child_environment, compose_environment
             )
         else:
-            child_environment = _docker_utils.build_backend_compose_environment(
+            from quickscale_cli.utils.docker_utils import (
+                build_backend_compose_environment,
+            )
+
+            child_environment = build_backend_compose_environment(
                 project_path,
                 base_environment=child_environment,
             )
         _docker_evidence.mark_generated_prefix(child_environment)
-    except (_docker_utils.BackendImageIdentityError, ValueError) as error:
+    except (BackendImageIdentityError, ValueError) as error:
         click.secho(
             f"❌ Error: Could not build this project's Docker identity: {error}",
             fg="red",
@@ -246,7 +254,7 @@ def _start_docker_impl(
         )
         return False
     if compose_fingerprint is not None:
-        current_identity = _docker_utils.resolve_compose_identity(
+        current_identity = _compose_identity.resolve_compose_identity(
             project_path,
             environment=child_environment,
         )

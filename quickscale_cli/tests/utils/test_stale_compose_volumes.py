@@ -821,7 +821,7 @@ class TestUpMigrationFailureRemediation:
 
         monkeypatch.setattr(f"{module}._run_migrations_after_up", _raise_migrate)
         monkeypatch.setattr(
-            "quickscale_cli.commands._development_up_errors.find_stale_project_volumes",
+            "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
             lambda path, **kwargs: [("postgres_data", "test87_postgres_data")],
         )
 
@@ -843,7 +843,7 @@ class TestUpMigrationFailureRemediation:
         )
 
         monkeypatch.setattr(
-            "quickscale_cli.commands._development_up_errors.find_stale_project_volumes",
+            "quickscale_cli.utils.docker_utils.find_stale_project_volumes",
             lambda *args, **kwargs: None,
         )
 
@@ -868,7 +868,7 @@ class TestApplyInputDrift:
             lambda *args, **kwargs: {},
         )
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: ComposeIdentity(
                 "changed",
                 project,
@@ -913,7 +913,7 @@ class TestApplyComposeModelHandoff:
             lambda: {"PYTHONPATH": "/checkout/src"},
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             _resolve,
         )
         monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
@@ -947,7 +947,7 @@ class TestApplyComposeModelHandoff:
         project = _project(tmp_path)
         changed = ComposeIdentity("changed", project, {}, {}, "changed-digest")
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: changed,
         )
         monkeypatch.setattr(
@@ -989,7 +989,7 @@ class TestApplyComposeModelHandoff:
             return True, ""
 
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: identity,
         )
         monkeypatch.setattr(
@@ -1030,7 +1030,7 @@ class TestApplyComposeModelHandoff:
             return True, ""
 
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: identity,
         )
         monkeypatch.setattr(
@@ -1162,11 +1162,11 @@ class TestApplyChildEnvironment:
         original = {key: os.environ.get(key) for key in keys}
         environment = {key: f"value-{key}" for key in keys}
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_recovery.build_backend_compose_environment",
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
             lambda *args, **kwargs: dict(environment),
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: _identity(),
         )
         preflight = _resolve_startup_identity(Mock(output_path=tmp_path))
@@ -1192,7 +1192,7 @@ class TestApplyChildEnvironment:
             lambda: {"PYTHONPATH": "/checkout/src"},
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: _identity(),
         )
         monkeypatch.setenv("QS_RESOURCE_PREFIX", "run-a")
@@ -1236,11 +1236,11 @@ class TestApplyChildEnvironment:
             "quickscale_cli.commands.apply_support._build_quickscale_env", lambda: {}
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.build_backend_compose_environment",
+            "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
             lambda *args, **kwargs: {"QS_RESOURCE_PREFIX": "generated-prefix"},
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: _identity(),
         )
         monkeypatch.delenv("QS_RESOURCE_PREFIX", raising=False)
@@ -1269,7 +1269,7 @@ class TestApplyChildEnvironment:
             lambda: {"PYTHONPATH": "/checkout/src"},
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *args, **kwargs: _identity(),
         )
         compose_environment = {
@@ -4990,13 +4990,13 @@ class TestEstablishedRunnerOwnership:
             assert namespace_owner_database("test87") is not None
             assert _owner_path("test87").read_bytes() == original_owner
             with (
-                patch.object(
-                    _runtime._docker_utils,
-                    "resolve_compose_identity",
+                patch(
+                    "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                     lambda *a, **k: identity,
                 ),
-                patch.object(
-                    _runtime._apply_support, "_build_quickscale_env", lambda: {}
+                patch(
+                    "quickscale_cli.commands.apply_support._build_quickscale_env",
+                    lambda: {},
                 ),
                 patch.object(_runtime._git_ops, "_run_command", side_effect=run_child),
             ):
@@ -5265,7 +5265,7 @@ class TestVerifiedChildHandoff:
             lambda *a, **k: {},
         )
         monkeypatch.setattr(
-            "quickscale_cli.commands._runtime._docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *a, **k: identity,
         )
 
@@ -5305,7 +5305,7 @@ class TestVerifiedChildHandoff:
             lambda: {},
         )
         monkeypatch.setattr(
-            "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             lambda *a, **k: identity,
         )
 

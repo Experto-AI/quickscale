@@ -4170,7 +4170,7 @@ class TestExecuteApplySteps:
             "environment": {},
         }
         monkeypatch.setattr(
-            "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
             Mock(return_value=identity),
         )
         monkeypatch.setattr(
@@ -10574,7 +10574,7 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                 return_value=Mock(config_digest="a" * 64, project_name="myapp"),
             ),
             patch(
@@ -10689,7 +10689,7 @@ class TestApplyFailureSummaryParity:
                 return_value=True,
             ),
             patch(
-                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                 return_value=Mock(
                     config_digest="a" * 64, volumes={}, project_name="myapp"
                 ),

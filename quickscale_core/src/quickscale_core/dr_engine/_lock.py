@@ -27,12 +27,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine._errors import (
     BackupConfigurationError,
     BackupError,
-    _database_engine_family,
-    _ensure_private_directory,
 )
+import quickscale_core.dr_engine._primitives as _primitives
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +199,7 @@ def lifecycle_lease(
     """
     lock_time = now or datetime.now(timezone.utc)
     engine = str(connection_settings.get("ENGINE") or "").strip()
-    if _database_engine_family(engine) != "postgresql":
+    if _primitives._database_engine_family(engine) != "postgresql":
         lock_directory = lifecycle_lease_directory(base_dir, connection_settings)
         lock_path = _acquire_backup_lock(
             lock_directory,
@@ -292,7 +291,7 @@ class _PostgreSQLLease:
 
 def _require_restore_lease(engine: str, lease: _PostgreSQLLease | None) -> None:
     """Prevent a PostgreSQL restore from taking the file-lease fallback."""
-    if lease is None and _database_engine_family(engine) == "postgresql":
+    if lease is None and _primitives._database_engine_family(engine) == "postgresql":
         raise BackupLockError(
             "PostgreSQL restore requires a live lifecycle lease session."
         )
@@ -468,7 +467,7 @@ def _acquire_backup_lock(
     busy_message: str = _CREATE_LOCK_BUSY_MESSAGE,
 ) -> Path:
     """Create an exclusive lock file to prevent overlapping backup runs."""
-    _ensure_private_directory(local_directory)
+    _primitives._ensure_private_directory(local_directory)
     lock_path = local_directory / lock_filename
     lock_time = now or datetime.now(timezone.utc)
 

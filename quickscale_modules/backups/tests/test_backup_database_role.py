@@ -31,8 +31,8 @@ from quickscale_core.dr_engine._connection import _resolve_backup_connection
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
     BackupPolicySnapshot,
-    _run_shell_command,
 )
+from quickscale_core.dr_engine._primitives import _run_shell_command
 from quickscale_modules_backups.services import (
     create_backup,
     restore_backup_artifact,

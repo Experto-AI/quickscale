@@ -21,7 +21,6 @@ from quickscale_core.contracts.resolvers import load_module_manifest_with_fallba
 from quickscale_core.manifest.option_validation import validate_module_options
 from quickscale_core.schema.config_schema import ConfigValidationError
 
-import quickscale_cli.commands._generation_target as _generation_target
 import quickscale_cli.commands.interaction as _interaction
 
 
@@ -78,6 +77,8 @@ def _resolve_apply_raw_root(config_path: Path) -> Path:
     slug = str(project_raw.get("slug") or "")
     if not slug:
         return parent
+    from quickscale_cli.commands import _generation_target
+
     return _generation_target._determine_output_path(config_path, slug)
 
 
