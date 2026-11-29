@@ -871,15 +871,6 @@ _PRECOMPUTE_HEAVY_NAMES = frozenset(
         "frontend",
     }
 )
-_PRECOMPUTE_STATE_SKIPS = frozenset(
-    {
-        "remove-recovery",
-        "backups",
-        "apply-recovery.yml",
-        "update-journal.yml",
-        "update-journal.yml.tmp",
-    }
-)
 
 
 def relocate_internal_symlinks(copy_root: Path, project_root: Path) -> None:
@@ -934,10 +925,10 @@ def _precompute_ignore(project_path: Path) -> Callable[[str, list[str]], set[str
         except OSError:
             is_state_root = False
         if is_state_root:
+            # Keep only applied state; every other child is transient recovery
+            # data, a local backup cache or a lock.
             ignored.update(
-                name
-                for name in names
-                if name in _PRECOMPUTE_STATE_SKIPS or name.endswith(".lock")
+                name for name in names if name not in {"state.yml", "config.yml"}
             )
         return ignored
 

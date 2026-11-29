@@ -60,15 +60,6 @@ _LOCK_REFRESH_HEAVY_NAMES = frozenset(
         "frontend",
     }
 )
-_LOCK_REFRESH_STATE_SKIPS = frozenset(
-    {
-        "remove-recovery",
-        "backups",
-        "apply-recovery.yml",
-        "update-journal.yml",
-        "update-journal.yml.tmp",
-    }
-)
 
 
 def _lock_refresh_ignore(project_path: Path) -> Callable[[str, list[str]], set[str]]:
@@ -83,10 +74,12 @@ def _lock_refresh_ignore(project_path: Path) -> Callable[[str, list[str]], set[s
         except OSError:
             is_state_root = False
         if is_state_root:
+            # Keep the applied state and the supported local-wheel cache; every
+            # other child is transient recovery data, a backup cache or a lock.
             ignored.update(
                 name
                 for name in names
-                if name in _LOCK_REFRESH_STATE_SKIPS or name.endswith(".lock")
+                if name not in {"state.yml", "config.yml", "wheels"}
             )
         return ignored
 

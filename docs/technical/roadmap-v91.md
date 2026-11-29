@@ -26,10 +26,9 @@ and pass `--base v91` to `ready` and `sync`.
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
-| SA507 | Give removal a durable recovery record | 3 | — | Optional |
-| SA508 | Recover update effects with durable ownership proof | 3 | SA507 | Optional |
-| SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA397 | Optional |
-| SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
+| SA508 | Recover update effects with durable ownership proof | 3 | — | Optional |
+| SA514 | Use named apply descriptors for the remaining stages | 3 | SA508, SA397 | Optional |
+| SA559 | Document removal’s retained data behavior | 3 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | SA573, SA397 | Optional |
@@ -89,26 +88,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | — | — | SA507 → SA508 → SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA508 → SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: — ► — ► SA507 → SA508 … SA525
+Track 3: — ► — ► SA508 → SA559 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA507 landed; `quickscale-wt-track3` synced to `v91` | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (110 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 runs SA507 in the early lane; Track 4 closed QST14 and waits for SA397 and SA573.
+Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -119,7 +118,7 @@ all three change the module-convention tests.
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. The archive, schema and replay fence is a watch (writer authority fencing) under Deferred and monitored; SA482 removes the legacy lease branches. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA476 and SA573 verify which downstream files receive the behavior. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511b delivered the live-target retry and migration-stage schema ownership. SA512 protects the effective module set; SA513 preserves provenance and reconciles a restart. SA514 moves the remaining stage consumers onto the same contract. |
-| `project-recovery-admission-procedural` · Project recovery admission | SA507 and SA508 add command-specific recovery evidence to the project lock owner. |
+| `project-recovery-admission-procedural` · Project recovery admission | SA508 adds update’s command-specific recovery evidence to the project lock owner; SA507 delivered removal’s durable record and admission. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored in `roadmap.md`. A named adjacent
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
@@ -371,33 +370,14 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   marker from unavailable evidence. Bound the normal request path to one inexpensive marker
   read and exercise both endpoint outcomes during recovery.
 
-- [ ] **SA507 — Give removal a durable recovery record. Tier 2-full, Track 3.**
-  After release. **Ownership** `quickscale_cli/src/quickscale_cli/commands/remove_command.py` and project operation admission. **Scope and
-  acceptance** Record owned preimages and intended outputs before writes. Reuse existing rollback
-  for verified owned bytes and expose interrupted removal to other mutators. Prove restart refusal
-  on ambiguous edits and exact compensation in a scratch repo. No automatic restore of ambiguous
-  files. **Decision** D2.
-  **Audit** `remove-interrupt-skips-rollback` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  Make the recovery record identify which operator continuation is available: resume
-  the intended removal, compensate verified owned changes, or reconcile ambiguous state
-  manually. Check the first mutator after an interruption and the next attempt after recovery.
-  **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing a removal and the QuickScale mutators (apply, update, remove, deploy) that admit under `.quickscale/state.lock`; non-QuickScale writers and filesystem or power failure inside a record write are out of scope.
-  **Plan**
-  - **Files:** new `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py` (closed-schema record, classifier and durable preimage store under `.quickscale/remove-recovery/`); `remove_command.py` (recovery entry, record lifecycle, interrupt rollback, continuation); `_operation_admission.py` (remove operation and sibling refusal); the `.quickscale`-child checks in `_generation_target.py`, `_generation_snapshot.py`, `_generation_files.py` and `_module_update_helpers.py`; `quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2` and `.dockerignore.j2` with their generator tests; `test_remove_command*.py`, `test_module_lifecycle_cycle.py`, `test_operation_admission.py` and `test_deploy_admission.py`; `implementation_contract.md`, `module_architecture.md`, `generated_project_structure.md`, `generated_file_ownership.md` and `user_manual.md`; both audit findings and one CHANGELOG line.
-  - **Recovery record:** stage verified preimages in the durable store under the lock before the first live write — copy files and bind the module tree's preimage path and atomic-move destination before moving it into the store; precompute and record each reachable intended output (every `state.yml` publication, each wiring file and managed directory, `.env`, `pyproject.toml` and the lockfile) and a durable phase (`prepared`, `mutating`, `finishing`, `committed`, `rolling_back`, `rolled_back`); make every live write atomic or staged — temp+replace for files and the staged swaps below for a managed directory — so each interruption leaves a preimage, an exact intended output or a recorded intermediate state; create the store owner-only and self-ignoring, reclaim it only after `committed` or `rolled_back`, and document deletion for an abandoned record.
-  - **Continuation:** a same-module retry enters the recorded recovery path before the fresh-removal membership check, while a different module's removal refuses through admission; the phase selects the continuation — `rolling_back` compensates every exact owned output, `rolled_back` verifies the restored live bytes, reclaims the store and clears the record, `prepared`/`mutating`/`finishing` resumes the intended removal when every observed path is a preimage, exact intended output or recorded intermediate state, `committed` cleans the store and clears the record, and any other evidence refuses for manual reconciliation; admission stays blocked until the record clears, no unique preimage is reclaimed before `committed` or `rolled_back`, and ambiguous bytes are never restored.
-  - **Interruption:** catch `KeyboardInterrupt` before `committed` with the same rollback, preserve exit 130 and report a rollback failure separately; write `rolled_back` only after every restored digest matches, and leave `committed` or `rolled_back` cleanup retryable instead of a second rollback; run the dependency refresh in an isolated copy and publish its verified lockfile only after the child exits under the lock; before the record is published no live byte changes, so the next invocation refuses only on the stale lock until the supported stale-lock procedure clears it and then proceeds; after it, apply/update/deploy refuse a pending removal and remove refuses pending apply/update work.
-  - **Publication:** publish a managed-directory change by renaming the live tree to a recorded staging name and then installing the fully staged, digest-verified replacement, or leaving the path absent when no managed files remain; publish a creation from the staged tree into the absent path; record `staging`, `swapped`, `published` and `cleanup` under the active phase, with absence recognized as the exact intended output, so an interrupted forward or compensation step resumes from the record; clear only after every restored or published digest matches the record.
-  - **Tests — interruption:** inject `KeyboardInterrupt` at every step in a scratch project and assert byte-for-byte restoration from the durable store before `committed`, exit 130 and a fresh process with a preimage file absent from Git; simulate a hard kill before and after the atomic module move, between every forward managed-directory publication step including the deletion path, inside the compensation swap after the live tree is renamed aside, during a file publication and after `committed` or `rolled_back` during store cleanup, and prove a fresh same-module retry continues, compensates or cleans up under the lock without treating QuickScale's own partial or staged effect as an operator edit; cover a surviving module with a missing `.env` placeholder.
-  - **Tests — coverage:** prove phase-selected resume and compensation for a mixed and a fully published state, a retry after the module left `state.yml`, and an ambiguous edit refused without restore; hold the refresh child alive after the parent dies, clear the confirmed-stale lock and prove the next process reaches admission while the child lives and cannot alter the live lockfile; cover the empty-managed-files path, the record loader's malformed/FIFO/symlink refusals, the admission matrix and the `.quickscale` child checks; name and repin `test_remove_command_extended.py:301,370,417,524,550` and `test_module_lifecycle_cycle.py:610`, keeping the two rollback fixtures on their fault points and the ledger/checkpoint fixtures byte-identical on the refusal path; prove the store is ignored by Git and Docker, that an existing project without the root `.dockerignore` rule refuses before staging, and that a fresh render carries the rule.
-  - **Stop conditions:** no durable record and verified preimage store prove a continuation, a user-owned edit is not exactly attributable, or a contract/admission change cannot land with its docs, pinned tests and sibling behavior in one slice.
+- [x] **SA507 — Give removal a durable recovery record. Tier 2-full, Track 3.**
 
 - [ ] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
   After release. **Ownership** update journal, ownership checks and finalization. **Scope and
   acceptance** Record intended digests before tracked replacement and recognize exact owned pre- or
   post-images on resume. Test legacy journals, partial mutation and later user edits. Keep manual
   reconciliation for unknown evidence. **Decision** D2.
-  **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** SA507.
+  **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** —.
   Use preexisting authoritative evidence for legacy records that lack an intended digest,
   or refuse without clearing the journal. Enumerate clearable terminal states and preserve
   unknown or user-edited files until manual reconciliation.
@@ -408,13 +388,13 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   there, before any code. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
   recover each necessary postcondition.
-  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA507, SA508, SA397.
+  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA508, SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
   the actual retained schema/data contract and verify current help, removed-app wiring and ordinary
   operators use the same words.
-  **Audit** `cli-remove-keep-data-option-contract`. **Dependencies** SA507.
+  **Audit** `cli-remove-keep-data-option-contract`. **Dependencies** —.
 
 - [ ] **SA521 — Publish local media replacements atomically. Tier 2-full, Track 3.**
   After release. **Ownership** DR local media writer. **Scope and acceptance** Stage in the
