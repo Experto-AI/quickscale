@@ -103,10 +103,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
 | 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (dirty tree) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA507 in the early lane; Track 4 closed QST14 and waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
