@@ -1729,7 +1729,7 @@ def _run_failed_restore_with_probe(
         raise BackupStageError(failure)
 
     with patch(
-        "quickscale_core.dr_engine.primitives._archive_table_names",
+        "quickscale_core.dr_engine._primitives._archive_table_names",
         return_value=archive_tables,
     ):
         with _patched_restore_target() as persist:
@@ -2648,8 +2648,7 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
                 return_value=(frozenset(), {}),
             ),
             patch(
-                "quickscale_core.dr_engine._restore._primitives"
-                "._archive_schema_object_names",
+                "quickscale_core.dr_engine._primitives._archive_schema_object_names",
                 return_value=None,
             ),
             patch(
@@ -2707,8 +2706,7 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
                 return_value=(frozenset(), {}),
             ),
             patch(
-                "quickscale_core.dr_engine._restore._primitives"
-                "._archive_schema_object_names",
+                "quickscale_core.dr_engine._primitives._archive_schema_object_names",
                 return_value=None,
             ),
             patch(
