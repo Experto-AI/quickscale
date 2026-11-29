@@ -2,6 +2,7 @@
 
 from .constants import (
     _EXEC_SHELL_WORD,
+    _RUNTIME_URL_ALIAS_ASSIGNMENT,
     _SHELL_ENV_ASSIGNMENT,
     _SHELL_TEST_CLOSE,
     _SHELL_TEST_OPEN,
@@ -532,7 +533,7 @@ def _start_sh_executable_index(tokens: list[str], command_index: int) -> int | N
             if (
                 token.startswith("-")
                 or _SHELL_ENV_ASSIGNMENT.fullmatch(token)
-                or token == "${runtime_database_url_env_name}="  # noqa: S105 - reference
+                or token == _RUNTIME_URL_ALIAS_ASSIGNMENT
             ):
                 command_index += 1
                 continue

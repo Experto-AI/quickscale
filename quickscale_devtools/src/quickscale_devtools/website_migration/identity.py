@@ -101,12 +101,6 @@ def _replace_identity_text(
 _IDENTITY_LINE_RULES: dict[
     str, tuple[tuple[re.Pattern[str], tuple[IdentityValueKind, ...]], ...]
 ] = {
-    ".dockerignore": (
-        (
-            re.compile(r"^[A-Za-z0-9_-]+/(?:settings/)?(?:settings\.ini|\.env)$"),
-            ("package",),
-        ),
-    ),
     ".env": ((re.compile(r"^\s*DATABASE_URL="), ("package",)),),
     ".env.example": (
         (
@@ -302,6 +296,35 @@ def _replace_generated_slug_slots(
     return text
 
 
+_DOCKERIGNORE_PACKAGE_LINE = re.compile(
+    r"^(?P<package>[A-Za-z0-9_-]+)/(?:(?:settings/)?(?:settings\.ini|\.env))$"
+)
+
+
+def _replace_dockerignore_identity(
+    text: str,
+    *,
+    source: ProjectIdentity,
+    target: ProjectIdentity,
+) -> str:
+    """Replace only the leading package component of a .dockerignore path line.
+
+    The fixed ``settings/`` segment and the ``settings.ini``/``.env`` filenames
+    can equal a valid package name, so a line-wide identity substitution would
+    rewrite those fixed components too and drop the local-settings exclusions
+    from the Docker build context.
+    """
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        stripped = line.rstrip("\r\n")
+        ending = line[len(stripped) :]
+        match = _DOCKERIGNORE_PACKAGE_LINE.fullmatch(stripped)
+        if match is None or match.group("package") != source.package:
+            continue
+        lines[index] = f"{target.package}{stripped[len(source.package) :]}{ending}"
+    return "".join(lines)
+
+
 def _replace_identity_fields_for_path(
     text: str,
     *,
@@ -310,6 +333,8 @@ def _replace_identity_fields_for_path(
     target: ProjectIdentity,
 ) -> str:
     """Rewrite only generated fields that structurally carry project identity."""
+    if relative_path == ".dockerignore":
+        return _replace_dockerignore_identity(text, source=source, target=target)
     rules = _IDENTITY_LINE_RULES.get(relative_path, ())
     lines = text.splitlines(keepends=True)
     for index, line in enumerate(lines):

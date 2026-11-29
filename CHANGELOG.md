@@ -894,6 +894,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     previous tree for recovery when publication fails, restoring it in place when it can and
     retaining it otherwise; a report destination that aliases a promotion path by case is refused
     on case-insensitive volumes.
+  - **Website migration reconciles the build-context ignore file.** A fresh-first migration rewrites
+    the scaffold project name in the recipient's `.dockerignore`, so the Docker build context no
+    longer carries the old package path.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
