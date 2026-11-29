@@ -30,7 +30,7 @@ from django.utils import timezone
 
 from quickscale_core.runtime import PurgeAuthorityError, RestoreAttempt
 
-from quickscale_core.dr_engine.primitives import _build_pg_dump_command
+from quickscale_core.dr_engine._primitives import _build_pg_dump_command
 from quickscale_core.purge_authority import PurgeHistoryRecord
 from quickscale_core.runtime import registered_purge_history_tables
 from quickscale_modules_orgs._purge_history import (
