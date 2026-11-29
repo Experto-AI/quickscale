@@ -263,7 +263,10 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `project_blocks`: `make_targets` and `make_test_env` render into the `Makefile` region,
   `ci_steps` and `ci_jobs` into the CI workflow's two regions, and `compose_env` names the
   credential options whose resolved environment-variable names the Compose backend service passes
-  through. Core renders each region generically and names no module (Module Conventions rule 37)
+  through. `serving_strip_env` names the privileged maintenance credentials the generated
+  `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
+  does not rewrite an existing launcher. Core renders each managed region and the launcher strip
+  block generically and names no module (Module Conventions rule 37)
 - ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the one
   adopted-step namespace: the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism

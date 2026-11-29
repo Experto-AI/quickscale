@@ -342,6 +342,39 @@ class TestBackupsRestoreCommand:
             )
 
     @override_settings(DEBUG=False)
+    def test_command_records_the_gate_refusal_on_a_restoring_artifact(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A dispatched child that hits the gate records its authored refusal."""
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.save(
+            update_fields=["status", "restore_error", "updated_at"]
+        )
+
+        with pytest.raises(
+            CommandError,
+            match="QS_BACKUPS_ALLOW_RESTORE=true",
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
+        assert "QS_BACKUPS_ALLOW_RESTORE=true" in (
+            postgresql_backup_artifact.restore_error
+        )
+
+    @override_settings(DEBUG=False)
     def test_command_passes_the_environment_gate_to_the_adapter(
         self,
         postgresql_backup_artifact: BackupArtifact,

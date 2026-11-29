@@ -901,6 +901,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     helpers import the sibling modules that define their collaborators, the runtime DR facade
     resolves its primitives through the private defining module as a package-only contract step,
     and `scripts/check_split_facade_imports.py` reports no private-module facade reach.
+  - **Serving credentials follow module declarations.** The generated launcher and its operator
+    guides render their serving-strip list from each module's `project_blocks.serving_strip_env`
+    declaration instead of a core template literal, and a closed backup restore gate reports
+    through `CommandError` while still recording the refusal on the artifact.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

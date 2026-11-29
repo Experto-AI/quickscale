@@ -2303,3 +2303,24 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency and CLI to this release: native `quickscale apply` migrations and the cache-table bootstrap select their one-shot privileged command modes and clear the restricted runtime URL, so schema work uses the superuser `DATABASE_URL` while ordinary serving keeps the runtime role. Django's `createcachetable` creates a table only for a database-backed cache and is a no-op for every other backend."
       - "Compare and manually adopt the generated `{package}/settings/production.py` cache-table pointer, the `.env.example` runtime-role guidance, the `OPERATIONS.md` manual cache-table command and the README's native migration and serving examples: the schema commands use the one-shot prefixes (`QS_PRIVILEGED_COMMAND=migrate` or `QS_PRIVILEGED_COMMAND=createcachetable`, with `QS_RUNTIME_DB_URL=\"\"`), and an orgs project keeps the runtime URL and serves through the provisioned restricted role. The non-serving development and test allowance (`QS_ALLOW_BYPASSRLS=1`) is for commands such as pytest, never for serving HTTP, tenant-isolation testing or production. Existing projects own these files; no other project-side edit is required."
+
+  - id: sa591-serving-strip-declaration
+    class: manual
+    content_check:
+      path: "start.sh"
+      contains: "unset QS_BACKUPS_DB_URL\nunset QS_BACKUPS_SOURCE_DB_URL"
+    minimum: "0.90.0"
+    title: "Adopt the module-declared serving-credential strip"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the generated `start.sh` keeps the same strip block, now rendered from the backups module's `project_blocks.serving_strip_env` declaration instead of a core template literal, so a module-owned maintenance credential reaches the launcher from the module manifest. The content check proves the two dedicated backup connections remain named in the generated strip block; the launcher tests pin the block's position before any Django import. No project-side file edit is needed; run `quickscale apply`, or `quickscale update` when modules are embedded, from a clean tree to record this step once the check passes."
+
+  - id: sa591-restore-gate-command-error
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+      contains: "raise CommandError(safe_restore_failure_message(gate_error))"
+    minimum: "0.90.0"
+    title: "Adopt the backup restore gate's CommandError refusal"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree: the closed destructive-restore gate now raises `django.core.management.base.CommandError` carrying the operator refusal, and a RESTORING artifact still records that authored refusal before the command exits nonzero. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

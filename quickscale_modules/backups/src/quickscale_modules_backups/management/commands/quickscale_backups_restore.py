@@ -125,6 +125,19 @@ def _record_restore_failure(artifact: Any, exc: Exception) -> None:
         pass
 
 
+def _record_failed_restore(command: BaseCommand, artifact: Any, exc: Exception) -> None:
+    """Record a failed restore, warning when the artifact cannot be updated."""
+    try:
+        _record_restore_failure(artifact, exc)
+    except Exception:
+        command.stderr.write(
+            command.style.WARNING(
+                "Warning: the backup artifact's failed status could not "
+                "be recorded; inspect the artifact before retrying."
+            )
+        )
+
+
 class Command(BaseCommand):
     """Management command for guarded restore execution."""
 
@@ -216,13 +229,20 @@ class Command(BaseCommand):
         # the child never falls back to remote materialization.
         resolution_mode = "local_only" if options["local_only"] else None
 
+        refusal = None
+        if not options["dry_run"] and not settings.DEBUG and not allow_restore:
+            refusal = restore_gate_refusal(
+                allow_production=bool(options["allow_production"])
+            )
+        if refusal is not None:
+            # A closed gate is an expected refusal: record the failed attempt
+            # under the trusted configuration message, then report it through
+            # the command's own error before any adapter work starts.
+            gate_error = BackupConfigurationError(refusal)
+            _record_failed_restore(self, artifact, gate_error)
+            raise CommandError(safe_restore_failure_message(gate_error))
+
         try:
-            if not options["dry_run"] and not settings.DEBUG and not allow_restore:
-                raise BackupConfigurationError(
-                    restore_gate_refusal(
-                        allow_production=bool(options["allow_production"])
-                    )
-                )
             result = ADAPTER_FUNCTIONS["restore_backup"](
                 artifact_id=options["artifact_id"],
                 snapshot_id=options["snapshot_id"],
@@ -235,15 +255,7 @@ class Command(BaseCommand):
                 source_lost_confirmation=options["source_lost_confirmation"],
             )
         except Exception as exc:
-            try:
-                _record_restore_failure(artifact, exc)
-            except Exception:
-                self.stderr.write(
-                    self.style.WARNING(
-                        "Warning: the backup artifact's failed status could not "
-                        "be recorded; inspect the artifact before retrying."
-                    )
-                )
+            _record_failed_restore(self, artifact, exc)
             raise CommandError(safe_restore_failure_message(exc)) from None
 
         self.stdout.write(self.style.SUCCESS(result["message"]))

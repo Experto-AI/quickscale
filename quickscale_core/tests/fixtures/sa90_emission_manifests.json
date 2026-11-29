@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
+      "module-declared-serving-strip": "Regenerated 2026-11-29 \u2014 the generated start.sh strip block and operator guidance render from the backups module's `project_blocks.serving_strip_env` declaration instead of a core template literal; the emitted start.sh and OPERATIONS.md bytes are unchanged, and README.md reflows the same strip sentence. 1 fixture hash updated per variant: README.md. All unrelated paths, hashes, and modes remain authoritative.",
       "native-schema-authority": "Regenerated 2026-11-24 \u2014 the generated README's local setup, Docker-exec and database-management schema examples select the one-shot privileged command mode and clear the restricted runtime URL while its native-serving guidance keeps the runtime role, the .env.example runtime-role guidance requires the restricted role for orgs serving and reserves the non-serving development allowance, and the production settings point to the privileged manual cache-table command documented in OPERATIONS.md. 4 fixture hashes updated per variant: .env.example, OPERATIONS.md, README.md and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-landing-metadata-classification": "Regenerated 2026-11-23 \u2014 the generated shell classifies each page's metadata through the kit's {% qs_page_metadata %} policy: the starter landing page is public with a build_seo object, the profile and settings pages are explicitly noindex, and a page with neither a public classification nor a usable seo object renders noindex instead of an indexable title-only document while a non-empty seo object without a classification keeps its own public metadata; the generated example test asserts the landing metadata, the noindex app pages, and the actual landing route rejection when its SEO construction is suppressed. 3 fixture hashes updated per variant: templates/base.html, testproject/views.py, tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-account-links-by-route": "Regenerated 2026-11-23 \u2014 the starter Profile resolves its six account links by their named routes through the runtime resolver, so a project without the Auth module emits no account cards and the template carries no /accounts/ path literal; the generated context processor docstring names the auth links. 2 fixture hashes updated per variant: templates/profile.html and testproject/context_processors.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -206,7 +207,7 @@
     },
     "README.md": {
       "mode": "644",
-      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
+      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
     },
     "db/init.sql": {
       "mode": "644",
@@ -568,7 +569,7 @@
     },
     "README.md": {
       "mode": "644",
-      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
+      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
     },
     "db/init.sql": {
       "mode": "644",
@@ -930,7 +931,7 @@
     },
     "README.md": {
       "mode": "644",
-      "sha256": "c387eda9ad972b33a8ca02efb3dfad0132ca807b459a2e55bd612e24b7db8183"
+      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
     },
     "db/init.sql": {
       "mode": "644",

@@ -21,6 +21,9 @@ from quickscale_core.generator.runtime_database import (
     runtime_db_template_context,
 )
 from quickscale_core.contracts import logging_handler_filter_problems
+from quickscale_core.generator.serving_strip_env import (
+    serving_strip_env_template_context,
+)
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
     DJANGO_CONSTRAINT,
@@ -87,6 +90,7 @@ def test_context() -> dict[str, object]:
         "quickscale_ui_pin": QS_UI_PIN,
         "local_settings_filenames": LOCAL_SETTINGS_FILENAMES,
         **runtime_db_template_context("testproject"),
+        **serving_strip_env_template_context(),
         "selected_modules": None,
         **_module_block_context(None),
     }

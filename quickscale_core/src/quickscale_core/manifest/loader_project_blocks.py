@@ -8,7 +8,9 @@ A module's ``project_blocks`` section is the single home of the behavior it
 contributes to the generated project's user-owned root files.  The generated
 ``Makefile``, ``.github/workflows/ci.yml``, and ``docker-compose.yml`` carry a
 managed region per block, so core names no module and a module release changes
-no user-owned file.
+no user-owned file.  ``serving_strip_env`` is the one block with no managed
+region: it names the privileged environment variables the generated
+``start.sh`` removes before any Django import.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ _PROJECT_BLOCK_KEYS = frozenset(
         "make_targets",
         "make_test_env",
         "compose_env",
+        "serving_strip_env",
     }
 )
 
@@ -38,6 +41,11 @@ _MAKE_TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 #: Environment-variable names a make test prefix or Compose pass-through may
 #: use.
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+#: An environment variable a module asks the generated serving launcher to
+#: remove.  QuickScale-defined variables are upper-case; a lower-case entry is
+#: a typo that would silently leave the credential in the serving process.
+_SERVING_STRIP_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*\Z")
 
 #: A make test-prefix value: one shell assignment value with no whitespace or
 #: make/comment metacharacters.
@@ -256,6 +264,43 @@ def _parse_ci_test_env(raw_env: Any, module_name: str | None) -> dict[str, str]:
     return env
 
 
+def _parse_serving_strip_env(
+    raw_names: Any, module_name: str | None
+) -> tuple[str, ...]:
+    """Parse and validate the ``serving_strip_env`` environment-name list.
+
+    The generated serving launcher removes every named variable before any
+    Django import, so the list is validated as environment-variable names and
+    refuses duplicates and an empty declaration: an inert or misspelled entry
+    would silently leave a maintenance credential in the serving process.
+    """
+    if not isinstance(raw_names, list):
+        raise ManifestError(
+            "project_blocks.serving_strip_env must be a list", module_name
+        )
+    names: list[str] = []
+    for index, name in enumerate(raw_names):
+        if not isinstance(name, str) or _SERVING_STRIP_ENV_NAME.fullmatch(name) is None:
+            raise ManifestError(
+                f"project_blocks.serving_strip_env[{index}] must be an upper-case "
+                "environment-variable name",
+                module_name,
+            )
+        if name in names:
+            raise ManifestError(
+                f"project_blocks.serving_strip_env declares duplicate name '{name}'",
+                module_name,
+            )
+        names.append(name)
+    if not names:
+        raise ManifestError(
+            "project_blocks.serving_strip_env must name at least one "
+            "environment variable",
+            module_name,
+        )
+    return tuple(names)
+
+
 def _parse_project_blocks(
     data: dict[str, Any],
     module_name: str | None,
@@ -325,6 +370,11 @@ def _parse_project_blocks(
         if "ci_test_env" in raw_section
         else {}
     )
+    serving_strip_env = (
+        _parse_serving_strip_env(raw_section["serving_strip_env"], module_name)
+        if "serving_strip_env" in raw_section
+        else ()
+    )
     return ProjectBlocks(
         ci_steps=ci_steps,
         ci_jobs=ci_jobs,
@@ -332,4 +382,5 @@ def _parse_project_blocks(
         make_test_env=make_test_env,
         compose_env=compose_env,
         ci_test_env=ci_test_env,
+        serving_strip_env=serving_strip_env,
     )

@@ -379,8 +379,8 @@ class MakeTarget:
 class ProjectBlocks:
     """A module's generated-project blocks outside its Django package.
 
-    Populated from the top-level ``project_blocks`` section.  Each field is a
-    contribution the generated project's user-owned root files carry inside
+    Populated from the top-level ``project_blocks`` section.  Most fields are
+    a contribution the generated project's user-owned root files carry inside
     one managed region, so a module owns the behavior and core names no
     module:
 
@@ -391,6 +391,11 @@ class ProjectBlocks:
       ``Makefile``;
     * ``compose_env`` names options whose resolved environment-variable names
       pass through the backend service environment in ``docker-compose.yml``.
+
+    ``serving_strip_env`` is the one field with no managed region: it names
+    the privileged environment variables the generated ``start.sh`` removes
+    before any Django import, so the module manifest is the one home of a
+    serving-strip name.
 
     Text blocks may carry the project-context tokens
     ``{package_name}``, ``{postgres_version}``,
@@ -404,6 +409,7 @@ class ProjectBlocks:
     make_test_env: dict[str, str] = field(default_factory=dict)
     compose_env: tuple[str, ...] = ()
     ci_test_env: dict[str, str] = field(default_factory=dict)
+    serving_strip_env: tuple[str, ...] = ()
 
 
 @dataclass
