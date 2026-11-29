@@ -104,7 +104,7 @@ def _empty_apply_shape(entry: Path) -> bool:
 
 def _valid_owner_token(token: str) -> bool:
     """Return whether *token* is the empty crash marker or a written token."""
-    return token == "" or _OWNER_TOKEN.fullmatch(token) is not None
+    return not token or _OWNER_TOKEN.fullmatch(token) is not None
 
 
 def _marker_token(content: str | None) -> str | None:

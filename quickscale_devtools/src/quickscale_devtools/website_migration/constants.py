@@ -58,6 +58,7 @@ FRESH_FIRST_OPTIONAL_DONOR_PACKAGE_FILES = (
 
 
 FRESH_FIRST_IDENTITY_ROOT_FILES = (
+    ".dockerignore",
     ".env",
     ".env.example",
     ".github/workflows/ci.yml",
@@ -523,6 +524,11 @@ _DYNAMIC_RUNTIME_COMMAND_MARKER = re.compile(r"\$[^\s=]*_COMMAND")
 _SHELL_ENV_ASSIGNMENT = re.compile(
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>.*)", re.DOTALL
 )
+
+
+#: The package-owned runtime URL alias must be blanked with this exact one-shot
+#: assignment token; the launcher grammar admits only this spelling.
+_RUNTIME_URL_ALIAS_ASSIGNMENT = "${runtime_database_url_env_name}="
 
 
 _STATIC_RUNTIME_COMMAND = re.compile(r"[A-Za-z0-9_-]+")
