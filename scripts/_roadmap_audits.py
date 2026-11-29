@@ -9,11 +9,12 @@ and bidirectional citation check under the governance module size threshold.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import yaml
-from _roadmap_state import Roadmap, RoadmapError, parse
+from _roadmap_state import Roadmap, RoadmapError, Upstream, open_entry_bodies, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT_FILES = {
@@ -225,10 +226,18 @@ def _audit_citations(roadmap: Roadmap, text: str) -> str:
     return "\n".join(chunks)
 
 
+def _upstream_scope(text: str) -> str:
+    """Open task bodies and the Deferred table of an upstream roadmap."""
+    return "\n".join([*open_entry_bodies(text), _deferred_table(text)])
+
+
 def check_audits(
     text: str,
     indexes: dict[str, dict[str, Any]] | None = None,
     root: Path = ROOT,
+    *,
+    upstream: Upstream | None = None,
+    upstream_texts: Iterable[str] = (),
 ) -> None:
     """
     Cross-check open audit slugs and roadmap citations against the indexes.
@@ -237,13 +246,16 @@ def check_audits(
     open task body or the Deferred and monitored table. Every backticked slug in
     an open task's ``**Audit**``/``why →`` field, the Decision and Deferred
     tables, or an audit section must exist in one of the three machine-readable
-    indexes or be a historical finding label in the audits.
+    indexes or be a historical finding label in the audits. With upstream
+    roadmaps, an open slug may instead be cited in an upstream open task body or
+    Deferred table; citations are validated only in this roadmap.
     """
-    roadmap = parse(text)
+    texts = tuple(upstream_texts)
+    roadmap = parse(text, upstream) if upstream is not None else parse(text)
     loaded = indexes if indexes is not None else audit_indexes(root)
     known, open_slugs = _audit_slugs(loaded)
     known |= _historical_slugs(root)
-    scope = _audit_scope(roadmap, text)
+    scope = "\n".join([_audit_scope(roadmap, text), *map(_upstream_scope, texts)])
     problems: list[str] = []
     for slug in dict.fromkeys(open_slugs):
         if f"`{slug}`" not in scope:

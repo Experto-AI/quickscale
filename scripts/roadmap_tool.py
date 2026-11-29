@@ -15,6 +15,13 @@ worktree has uncommitted changes or commits the base branch lacks. ``sync
 and the Track states rows; ``--check`` fails when the parts not derived from
 live worktree state are stale.
 
+Every command takes ``--roadmap PATH`` (default ``docs/technical/roadmap.md``)
+and a repeatable ``--upstream PATH``: a dependency may name a ticket an
+upstream roadmap owns, which stays open while its upstream entry is open, and
+``check-audits`` accepts an open slug cited upstream. ``ready`` and ``sync``
+take ``--base BRANCH`` to compare track worktrees with the roadmap's own
+integration branch instead of the first worktree's branch.
+
 Exit codes: 0 clean, 1 stale or invalid roadmap, 2 unreadable input or usage.
 """
 
@@ -31,10 +38,12 @@ from pathlib import Path
 
 from _roadmap_audits import check_audits
 from _roadmap_state import (
+    NO_UPSTREAM,
     TRACKS,
     Entry,
     Roadmap,
     RoadmapError,
+    Upstream,
     board_queues,
     check_sync,
     open_dependencies,
@@ -42,6 +51,7 @@ from _roadmap_state import (
     recorded_marker,
     recorded_progress,
     sync_text,
+    upstream_index,
     validate,
 )
 
@@ -56,6 +66,17 @@ FIELD_RE = re.compile(
 
 class GitError(RoadmapError):
     """A git read needed for readiness or board sync failed."""
+
+
+@dataclass(frozen=True)
+class Target:
+    """The roadmap being read: its repo-relative path and its upstream tickets."""
+
+    relative: str = ROADMAP_RELATIVE
+    upstream: Upstream = NO_UPSTREAM
+
+
+DEFAULT_TARGET = Target()
 
 
 @dataclass(frozen=True)
@@ -122,11 +143,13 @@ def worktree_for_track(track: str, worktrees: list[Worktree]) -> Worktree | None
     return matches[0] if matches else None
 
 
-def _diff_confined_to_generated(old_text: str, new_text: str) -> bool:
+def _diff_confined_to_generated(
+    old_text: str, new_text: str, upstream: Upstream = NO_UPSTREAM
+) -> bool:
     """Return True when the diff touches only generated board fields."""
     try:
-        old = parse(old_text)
-        new = parse(new_text)
+        old = parse(old_text, upstream)
+        new = parse(new_text, upstream)
     except AssertionError, RoadmapError:
         return False
     allowed_old = {*old.board_lines.values(), *old.diagram_lines.values(), old.next_line}
@@ -183,37 +206,40 @@ def _diff_confined_to_generated(old_text: str, new_text: str) -> bool:
     return True
 
 
-def _roadmap_only_generated_change(worktree: Worktree) -> bool:
+def _roadmap_only_generated_change(worktree: Worktree, target: Target = DEFAULT_TARGET) -> bool:
     """Return True when both worktree and index roadmap edits are generated-only."""
-    path = worktree.path / ROADMAP_RELATIVE
+    relative = target.relative
+    path = worktree.path / relative
     try:
-        head = _run_git(worktree.path, "show", f"HEAD:{ROADMAP_RELATIVE}")
+        head = _run_git(worktree.path, "show", f"HEAD:{relative}")
         worktree_text = path.read_text(encoding="utf-8")
-        index_text = _run_git(worktree.path, "show", f":{ROADMAP_RELATIVE}")
+        index_text = _run_git(worktree.path, "show", f":{relative}")
     except OSError, GitError:
         return False
-    if not _diff_confined_to_generated(head, worktree_text):
+    if not _diff_confined_to_generated(head, worktree_text, target.upstream):
         return False
-    return index_text == head or _diff_confined_to_generated(head, index_text)
+    return index_text == head or _diff_confined_to_generated(head, index_text, target.upstream)
 
 
-def _worktree_changes(worktree: Worktree) -> list[str]:
+def _worktree_changes(worktree: Worktree, target: Target = DEFAULT_TARGET) -> list[str]:
     """Dirty paths except a roadmap change confined to its generated regions."""
     lines = _run_git(worktree.path, "status", "--porcelain").splitlines()
     changes: list[str] = []
     for line in lines:
         path = line[3:].strip()
-        if path == ROADMAP_RELATIVE and _roadmap_only_generated_change(worktree):
+        if path == target.relative and _roadmap_only_generated_change(worktree, target):
             continue
         changes.append(line)
     return changes
 
 
-def _running_evidence(track: str, worktrees: list[Worktree], base: str) -> tuple[bool, str]:
+def _running_evidence(
+    track: str, worktrees: list[Worktree], base: str, target: Target = DEFAULT_TARGET
+) -> tuple[bool, str]:
     worktree = worktree_for_track(track, worktrees)
     if worktree is None:
         return False, "no track worktree"
-    changes = _worktree_changes(worktree)
+    changes = _worktree_changes(worktree, target)
     if changes:
         return True, (f"dirty tree ({len(changes)} path(s)) in {worktree.path}")
     ahead = _run_git(worktree.path, "rev-list", "--count", f"{base}..HEAD").strip()
@@ -222,7 +248,9 @@ def _running_evidence(track: str, worktrees: list[Worktree], base: str) -> tuple
     return False, f"idle in {worktree.path}"
 
 
-def state_markers(roadmap: Roadmap, worktrees: list[Worktree], base: str) -> dict[str, str]:
+def state_markers(
+    roadmap: Roadmap, worktrees: list[Worktree], base: str, target: Target = DEFAULT_TARGET
+) -> dict[str, str]:
     """Explicit recorded progress wins over Git evidence."""
     running: dict[str, str] = {}
     for track in TRACKS:
@@ -230,17 +258,19 @@ def state_markers(roadmap: Roadmap, worktrees: list[Worktree], base: str) -> dic
         if recorded is not None:
             running[track] = recorded
             continue
-        marker = _running_marker(track, worktrees, base)
+        marker = _running_marker(track, worktrees, base, target)
         if marker is not None:
             running[track] = marker
     return running
 
 
-def _running_marker(track: str, worktrees: list[Worktree], base: str) -> str | None:
+def _running_marker(
+    track: str, worktrees: list[Worktree], base: str, target: Target = DEFAULT_TARGET
+) -> str | None:
     worktree = worktree_for_track(track, worktrees)
     if worktree is None:
         return None
-    changes = _worktree_changes(worktree)
+    changes = _worktree_changes(worktree, target)
     if changes:
         return f"in progress in `{worktree.path.name}` (dirty tree)"
     ahead = _run_git(worktree.path, "rev-list", "--count", f"{base}..HEAD").strip()
@@ -268,8 +298,10 @@ def ready_report(
     *,
     tracked: set[str],
     worktrees: list[Worktree],
+    base: str | None = None,
+    target: Target = DEFAULT_TARGET,
 ) -> dict[str, object]:
-    base = base_branch(worktrees)
+    base = base or base_branch(worktrees)
     queues = board_queues(roadmap)
     tracks = []
     for track in TRACKS:
@@ -282,7 +314,7 @@ def ready_report(
         if recorded is not None and head is not None:
             head = roadmap.state_cells[track][1]
         deps = open_dependencies(head, roadmap) if head is not None else []
-        running, evidence = _running_evidence(track, worktrees, base)
+        running, evidence = _running_evidence(track, worktrees, base, target)
         if not running and recorded is not None:
             running, evidence = True, f"roadmap records: {recorded}"
         tracks.append(
@@ -342,36 +374,72 @@ def format_ready(report: dict[str, object]) -> str:
     return "\n".join(lines)
 
 
+def _repo_relative(path: Path) -> str:
+    """Path relative to the git checkout that holds it, for worktree probes."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        top = Path(_run_git(resolved.parent, "rev-parse", "--show-toplevel").strip())
+        return resolved.relative_to(top.resolve()).as_posix()
+
+
 def main(argv: list[str] | None = None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--roadmap",
+        type=Path,
+        default=DEFAULT_ROADMAP,
+        help="roadmap to read (default: docs/technical/roadmap.md)",
+    )
+    common.add_argument(
+        "--upstream",
+        type=Path,
+        action="append",
+        default=[],
+        help="read-only roadmap whose tickets this roadmap may depend on (repeatable)",
+    )
     parser = argparse.ArgumentParser(
         prog="roadmap_tool.py",
         description="Validate the roadmap and derive or write its live state.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("check", help="validate the schedule structure")
+    subparsers.add_parser("check", parents=[common], help="validate the schedule structure")
     subparsers.add_parser(
-        "check-audits", help="cross-check audit finding slugs against the roadmap"
+        "check-audits",
+        parents=[common],
+        help="cross-check audit finding slugs against the roadmap",
     )
-    ready_parser = subparsers.add_parser("ready", help="report track readiness")
+    ready_parser = subparsers.add_parser("ready", parents=[common], help="report track readiness")
     ready_parser.add_argument("--json", action="store_true", help="emit JSON")
-    sync_parser = subparsers.add_parser("sync", help="write the board into the roadmap")
+    ready_parser.add_argument("--base", help="integration branch track worktrees compare with")
+    sync_parser = subparsers.add_parser(
+        "sync", parents=[common], help="write the board into the roadmap"
+    )
     sync_parser.add_argument("--check", action="store_true", help="fail when the board is stale")
+    sync_parser.add_argument("--base", help="integration branch track worktrees compare with")
     args = parser.parse_args(argv)
+    roadmap_path: Path = args.roadmap
     try:
-        text = DEFAULT_ROADMAP.read_text(encoding="utf-8")
+        text = roadmap_path.read_text(encoding="utf-8")
+        upstream_texts = [path.read_text(encoding="utf-8") for path in args.upstream]
+        upstream = upstream_index(upstream_texts)
         if args.command == "check":
-            validate(text)
+            validate(text, upstream)
             print("roadmap schedule: ok")
             return 0
         if args.command == "check-audits":
-            check_audits(text)
+            check_audits(text, upstream=upstream, upstream_texts=upstream_texts)
             print("roadmap audit links: ok")
             return 0
         if args.command == "ready":
+            worktrees = list_worktrees(ROOT)
             report = ready_report(
-                parse(text),
+                parse(text, upstream),
                 tracked=tracked_files(ROOT),
-                worktrees=list_worktrees(ROOT),
+                worktrees=worktrees,
+                base=args.base,
+                target=Target(_repo_relative(roadmap_path), upstream),
             )
             print(
                 json.dumps(report, indent=2, sort_keys=True) if args.json else format_ready(report)
@@ -379,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "sync":
             if args.check:
-                status, diff = check_sync(text)
+                status, diff = check_sync(text, upstream)
                 if status:
                     print(diff)
                     print(
@@ -389,16 +457,17 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print("roadmap board: ok")
                 return status
-            roadmap = parse(text)
+            roadmap = parse(text, upstream)
             worktrees = list_worktrees(ROOT)
-            base = base_branch(worktrees)
-            running = state_markers(roadmap, worktrees, base)
-            updated = sync_text(text, running=running)
+            base = args.base or base_branch(worktrees)
+            target = Target(_repo_relative(roadmap_path), upstream)
+            running = state_markers(roadmap, worktrees, base, target)
+            updated = sync_text(text, running=running, upstream=upstream)
             if updated == text:
                 print("roadmap board: ok")
             else:
-                DEFAULT_ROADMAP.write_text(updated, encoding="utf-8")
-                print(f"updated {DEFAULT_ROADMAP}")
+                roadmap_path.write_text(updated, encoding="utf-8")
+                print(f"updated {roadmap_path}")
             return 0
     except GitError as error:
         print(f"ERROR: {error}", file=sys.stderr)
