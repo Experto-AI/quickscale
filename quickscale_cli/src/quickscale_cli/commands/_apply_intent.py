@@ -43,6 +43,7 @@ from typing import NoReturn
 import click
 
 import quickscale_cli.commands._state as _state
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.apply as _apply
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_naming as _git_naming
@@ -112,10 +113,53 @@ def enforce_apply_intent(
         return
 
     if _discards_recovery(ctx):
+        _refuse_changed_intent_carry(ctx, match)
         _discard_and_rebind(ctx, intent, previous=ledger)
         return
 
     _refuse(match)
+
+
+def _refuse_changed_intent_carry(
+    ctx: ApplyContext,
+    match: _apply.IntentMatch,
+) -> None:
+    """Refuse a changed intent while completed embeds would be carried.
+
+    The runner carries a locally verified completed prefix into state with
+    the split ref its checkpoint recorded.  Neither a first-provision retry
+    nor an incremental retry can prove that a changed desired configuration
+    or split-ref selection names that content, and rebinding the recovery
+    pointer or writing state first would make the mismatch durable.  The
+    same-intent path keeps its offline reuse; every changed-intent discard
+    refuses before the recovery pointer is replaced.
+    """
+    if match is _apply.IntentMatch.SAME:
+        return
+    carried = getattr(ctx, "scheduled_embed_carries", None)
+    has_prefixes = getattr(ctx, "scheduled_embed_has_prefixes", False) is True
+    if not has_prefixes and not _module_checkpoints.first_provision_retry_verified(ctx):
+        return
+    completed = (
+        ", ".join(sorted(carried)) if isinstance(carried, dict) and carried else ""
+    )
+    evidence = (
+        f"completed module embeds ({completed})"
+        if completed
+        else "a generated project scaffold or an unproven module prefix"
+    )
+    _abort(
+        "Cannot change the apply intent while discarding recovery with "
+        "existing project evidence",
+        "The interrupted apply already left "
+        + evidence
+        + " that this invocation would reuse or must reconcile. "
+        "--discard-recovery with a changed desired configuration or split-ref "
+        "selection cannot prove the current selection matches it before "
+        "applied state is written. Re-run with the original desired "
+        "configuration and refs, or reconcile and remove the scaffold or "
+        "module prefix before changing its selection.",
+    )
 
 
 def enforce_recorded_apply_intent(
@@ -150,6 +194,8 @@ def enforce_recorded_apply_intent(
     if match is _apply.IntentMatch.SAME:
         return
     if _discards_recovery(ctx):
+        # Refuse before the delta gate or provenance repair can write state.
+        _refuse_changed_intent_carry(ctx, match)
         return
     _refuse(match)
 
@@ -161,10 +207,15 @@ def enforce_pending_recovery_before_regeneration(ctx: ApplyContext) -> None:
     before the post-embed snapshot writes ``state.yml``.  ``--force``
     regeneration moves the existing project aside and deletes it, which would
     destroy the recovery record and any local edits before the intent gate can
-    decide.  The operator must restore the interrupted state or explicitly
-    discard the recovery.
+    decide.  A target whose pending ledger carries an intent and whose module
+    prefixes are all verified completed embeds is admitted instead: it was
+    already generated and partly embedded, so generation is skipped rather
+    than repeated.  The operator must restore any other interrupted state or
+    explicitly discard the recovery.
     """
     if ctx.existing_state is not None:
+        return
+    if _module_checkpoints.first_provision_retry_verified(ctx):
         return
     if getattr(ctx, "has_pending_post_embed_recovery", False) is not True:
         return

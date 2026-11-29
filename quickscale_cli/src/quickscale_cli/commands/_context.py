@@ -22,6 +22,7 @@ from quickscale_core.manifest import ModuleManifest
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
 import quickscale_cli.commands._apply_intent as _apply_intent
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._operation_admission as _operation_admission
@@ -45,8 +46,8 @@ from quickscale_cli.commands.contract_vintage import (
 )
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
+import quickscale_cli.utils.module_provenance as _module_provenance
 import quickscale_core.project_state_hashes as _project_state_hashes
 import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
@@ -84,9 +85,11 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     """Phase 3: Attempt bounded provenance repair for no-op scenarios.
 
     When delta.has_changes is False but some installed modules have missing
-    commit_sha, attempt one bounded resolve_remote_ref() using existing
-    tracking metadata. If successful, write authoritative state once. If
-    resolution fails, warn and preserve no-op behavior.
+    commit_sha, recover the ref from the newest local
+    ``git-subtree-split``/``git-subtree-dir`` pair for that module.  A mutable
+    branch tip is never consulted.  If a module has no local witness, warn and
+    preserve no-op behavior.  A successful repair writes authoritative state
+    once.
 
     .. note::
        This function writes to ``.quickscale/state.yml`` and MUST only be
@@ -117,19 +120,17 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     repair_timestamp = datetime.now().isoformat()
     for module_name in modules_needing_repair:
         module_state = ctx.existing_state.modules[module_name]
-        if module_state.branch is None:
+        local_sha, refusal = _module_provenance.find_local_module_ref(
+            ctx.output_path, module_name
+        )
+        if local_sha is None:
             click.secho(
-                f"⚠️  Cannot repair {module_name}: missing tracking branch metadata",
+                f"⚠️  Cannot repair {module_name}: {refusal}",
                 fg="yellow",
             )
             continue
 
-        # Use the default QuickScale remote URL
-        remote = "https://github.com/Experto-AI/quickscale.git"
-        branch = module_state.branch
-
         try:
-            resolved_sha = _git_repo.resolve_remote_ref(remote, branch)
             manifest = _loader.get_manifest_for_module(ctx.output_path, module_name)
             repaired_version = module_state.version
             if manifest is not None:
@@ -141,14 +142,17 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
             # Commit the complete repair only after every lookup succeeds.
             # An incomplete embedded module must not leave partially repaired
             # state that can later be persisted.
-            module_state.commit_sha = resolved_sha
+            module_state.commit_sha = local_sha
             module_state.embedded_at = repair_timestamp
             module_state.version = repaired_version
             repaired_any = True
-            click.secho(f"✅ Repaired {module_name}: {resolved_sha[:8]}", fg="green")
+            click.secho(
+                f"✅ Repaired {module_name}: {local_sha[:8]} (local subtree evidence)",
+                fg="green",
+            )
         except Exception as e:
             click.secho(
-                f"⚠️  Could not resolve {module_name} from {branch}: {e}",
+                f"⚠️  Could not repair {module_name}: {e}",
                 fg="yellow",
             )
 
@@ -258,6 +262,10 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         authoritative_state, legacy_state, project_path=output_path
     )
 
+    first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+        output_path, qs_config, existing_state, recovery_ledger
+    )
+
     # Load manifests for modules (needed for config change detection)
     manifests: dict[str, ModuleManifest] = {}
     if existing_state and existing_state.modules:
@@ -298,6 +306,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         docker_namespace=(
             recovery_ledger.docker_namespace if recovery_ledger is not None else None
         ),
+        first_provision_retry=first_provision_retry,
         original_config_text=desired_source,
         original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
         expected_publishable_empty=publishable_empty,
@@ -395,6 +404,15 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
         authoritative_state, legacy_state, project_path=ctx.output_path
     )
     if merged_state is None:
+        ctx.first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+            ctx.output_path, ctx.qs_config, None, recovery_ledger
+        )
+        if ctx.first_provision_retry is not None:
+            ctx.scheduled_embed_carries = dict(ctx.first_provision_retry.module_shas)
+            ctx.scheduled_embed_has_prefixes = True
+        else:
+            ctx.scheduled_embed_carries = {}
+            ctx.scheduled_embed_has_prefixes = False
         return
     if legacy_state is not None:
         if not _state._persist_state_snapshot(ctx.output_path, merged_state):
@@ -431,6 +449,12 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.docker_namespace = (
         recovery_ledger.docker_namespace if recovery_ledger is not None else None
     )
+    ctx.first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+        ctx.output_path, ctx.qs_config, authoritative_state, recovery_ledger
+    )
+    carries, has_prefixes = _apply_evidence.scheduled_embed_evidence(ctx)
+    ctx.scheduled_embed_carries = carries
+    ctx.scheduled_embed_has_prefixes = has_prefixes
 
 
 def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:

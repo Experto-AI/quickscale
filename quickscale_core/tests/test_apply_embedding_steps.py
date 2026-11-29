@@ -233,6 +233,22 @@ class TestStepEmbedModulesSuccess:
         )
         assert "auth" in commit_messages[0]
 
+    def test_commit_callback_receives_the_module_name(self) -> None:
+        ctx = _make_context()
+        commit_modules: list[str] = []
+
+        step_embed_modules(
+            ctx,
+            modules_to_embed=["auth"],
+            no_modules=False,
+            embed_one_module=lambda *a, **kw: True,
+            commit_changes=lambda *_a, **kw: (
+                commit_modules.append(kw["module_name"]) or True
+            ),
+            is_working_directory_clean_fn=lambda *a: True,
+        )
+        assert commit_modules == ["auth"]
+
 
 class TestStepEmbedModulesFailure:
     """Embed failure paths including worktree state and partial commits."""
@@ -247,7 +263,9 @@ class TestStepEmbedModulesFailure:
             modules_to_embed=["auth"],
             no_modules=False,
             embed_one_module=lambda *a, **kw: False,
-            commit_changes=lambda output_path, msg: commit_messages.append(msg) or True,
+            commit_changes=lambda output_path, msg, **_kw: (
+                commit_messages.append(msg) or True
+            ),
             is_working_directory_clean_fn=lambda *a: False,
         )
         _assert_failure(

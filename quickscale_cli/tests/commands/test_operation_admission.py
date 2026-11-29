@@ -77,6 +77,37 @@ def _seed_apply_recovery(project: Path) -> None:
     LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="a" * 40))
 
 
+def _run_git(project: Path, *args: str) -> str:
+    """Run one git command in *project* and return its stripped stdout."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _seed_local_subtree_evidence(
+    project: Path,
+    module_name: str,
+    split_sha: str,
+) -> None:
+    """Commit the local squash trailer that proves an embedded module ref."""
+    _run_git(project, "init")
+    _run_git(project, "config", "user.email", "quickscale-tests@example.com")
+    _run_git(project, "config", "user.name", "QuickScale Tests")
+    _run_git(project, "add", "-A")
+    _run_git(
+        project,
+        "commit",
+        "-qm",
+        f"Add module '{module_name}' from {split_sha}\n\n"
+        f"git-subtree-dir: modules/{module_name}\n"
+        f"git-subtree-split: {split_sha}",
+    )
+
+
 def _seed_normalization_project(tmp_path: Path) -> tuple[Path, Path]:
     """Seed a settled project whose only desired change is module normalization."""
     project = tmp_path / "myapp"
@@ -2115,11 +2146,15 @@ def test_public_apply_keeps_state_when_the_source_edits_during_repair(
     state_before = state_path.read_bytes()
     edited = original.replace("start: false", "start: true")
 
-    def resolve_and_edit(*_args: object, **_kwargs: object) -> str:
+    def find_and_edit(*_args: object, **_kwargs: object) -> tuple[str, None]:
         config_path.write_text(edited)
-        return "e" * 40
+        return "e" * 40, None
 
-    monkeypatch.setattr(_context._git_repo, "resolve_remote_ref", resolve_and_edit)
+    monkeypatch.setattr(
+        _context._module_provenance,
+        "find_local_module_ref",
+        find_and_edit,
+    )
     monkeypatch.setattr(_context, "_context_needs_adoption_refresh", lambda _ctx: False)
     monkeypatch.chdir(tmp_path)
 
@@ -2193,11 +2228,7 @@ def test_public_apply_normalizes_and_repairs_provenance_together(
         "  start: false\n"
     )
     repaired_sha = "f" * 40
-    monkeypatch.setattr(
-        _context._git_repo,
-        "resolve_remote_ref",
-        lambda *_args, **_kwargs: repaired_sha,
-    )
+    _seed_local_subtree_evidence(project, "backups", repaired_sha)
     monkeypatch.setattr(_context, "_context_needs_adoption_refresh", lambda _ctx: False)
     monkeypatch.chdir(tmp_path)
 
@@ -2278,11 +2309,15 @@ def test_public_apply_discard_refusal_keeps_the_prior_ledger(
     state_before = state_path.read_bytes()
     edited = original.replace("start: false", "start: true")
 
-    def resolve_and_edit(*_args: object, **_kwargs: object) -> str:
+    def find_and_edit(*_args: object, **_kwargs: object) -> tuple[str, None]:
         config_path.write_text(edited)
-        return "e" * 40
+        return "e" * 40, None
 
-    monkeypatch.setattr(_context._git_repo, "resolve_remote_ref", resolve_and_edit)
+    monkeypatch.setattr(
+        _context._module_provenance,
+        "find_local_module_ref",
+        find_and_edit,
+    )
     monkeypatch.setattr(_context, "_context_needs_adoption_refresh", lambda _ctx: False)
     monkeypatch.chdir(tmp_path)
 

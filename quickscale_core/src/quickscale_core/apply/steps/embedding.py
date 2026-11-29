@@ -63,8 +63,10 @@ def step_embed_modules(
         no_modules: Flag to skip embedding entirely.
         embed_one_module: Callable that embeds a single module and returns
             ``True`` on success.
-        commit_changes: Callable that creates a git checkpoint commit and
-            returns ``True`` on success.
+        commit_changes: Callable that creates a git checkpoint commit for
+            one module and returns ``True`` on success.  It receives the
+            module name as a keyword argument so the commit can stage only
+            the paths that module's embed owns.
         is_working_directory_clean_fn: Callable that checks whether the
             working directory is clean.
         provenance_sink: Optional list for capturing per-module provenance
@@ -98,6 +100,7 @@ def step_embed_modules(
                 if not commit_changes(
                     output_path,
                     f"Partial module: {module_name} (incomplete)",
+                    module_name=module_name,
                 ):
                     ctx.embed_commit_failure = True
                     ctx.embedded_modules = embedded_modules
@@ -120,7 +123,11 @@ def step_embed_modules(
                 failed_step_label="module embedding",
             )
 
-        if not commit_changes(output_path, f"Add module: {module_name}"):
+        if not commit_changes(
+            output_path,
+            f"Add module: {module_name}",
+            module_name=module_name,
+        ):
             ctx.embed_commit_failure = True
             ctx.embedded_modules = embedded_modules
             ctx.provenance_payloads = provenance_payloads

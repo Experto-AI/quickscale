@@ -42,6 +42,7 @@ from quickscale_cli.commands._generation_target import (
     _determine_output_path as _determine_output_path,
     _display_config_summary as _display_config_summary,
     _generation_staging_parent as _generation_staging_parent,
+    _refuse_unresolved_module_prefixes as _refuse_unresolved_module_prefixes,
     _refuse_changed_fresh_target as _refuse_changed_fresh_target,
     _require_created_target_identity as _require_created_target_identity,
     _target_is_publishable_empty as _target_is_publishable_empty,
@@ -49,6 +50,7 @@ from quickscale_cli.commands._generation_target import (
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 
 
 def _generate_with_selection(
@@ -416,6 +418,31 @@ def _prepare_apply_project(
     if ctx.existing_state is not None:
         click.echo("⏭️  Skipping project generation (project already exists)")
         return False
+
+    # A first provision that stopped before its post-embed snapshot left an
+    # intent-bearing ledger and verified completed module prefixes.  Its
+    # generation already ran; skipping it here keeps the retry from replacing
+    # the target the recovery belongs to.
+    first_provision_retry = _module_checkpoints.first_provision_retry_verification(ctx)
+    output_path = getattr(ctx, "output_path", None)
+    if (
+        first_provision_retry is not None
+        and isinstance(output_path, Path)
+        and output_path.is_dir()
+        and any(output_path.iterdir())
+    ):
+        click.echo(
+            "⏭️  Skipping project generation (resuming the interrupted first provision)"
+        )
+        return False
+
+    # A tracked module prefix that is missing from the worktree, or any other
+    # prefix that cannot be proven from local checkpoint evidence, refuses
+    # before a forced generation can replace it.  The directory-only check
+    # below cannot see an interrupted cleanup that removed the whole prefix.
+    output_path = getattr(ctx, "output_path", None)
+    if isinstance(output_path, Path) and output_path.is_dir():
+        _refuse_unresolved_module_prefixes(output_path)
 
     # Replacement is not proof of the applied set.  A target that carries
     # embedded module directories without recoverable state refuses before a
