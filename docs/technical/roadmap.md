@@ -143,6 +143,7 @@ These rules, Decisions locked, ownership and resuming a track apply to both this
 | Parity gates (2026-11-19, user decision) | arch `parity-gates-instead-of-single-source` options 1 + 2 | Derive instead of pin wherever wave F touches a copy; one cleanup task (SA490); the "remove a copy" rule in Rules. |
 | Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. The required generated lockfile closes the separate lockfile red flag. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
+| Migration hazard placement (2026-11-29, user decision) | [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
 with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
@@ -192,7 +193,7 @@ there. After SA397 closes publication and merges the release into `main`, merge 
 `roadmap-v91.md` on `v91`, with no commit on `v90`. Check the backlog with
 `--roadmap docs/technical/roadmap-v91.md --upstream docs/technical/roadmap.md` so its edges to
 SA397, SA476 and other release tickets resolve. A task with an SA397 prerequisite waits for
-publication closeout. Track 1 runs the migration chain from SA585 to SA397; early work resumes
+publication closeout. Track 1 runs the migration chain from SA448 to SA397; early work resumes
 only if that chain cannot start.
 
 Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
@@ -208,14 +209,12 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA585 | Settle placement of deferred protections the migration needs | 1 | — | Required |
-| SA476 | Verify the migration-bound audit fixes and place the findings | 1 | SA585 | Required |
 | SA590 | Resolve the split-facade import gate's 35 breaches | 2 | — | Required |
 | SA591 | Green the module-conventions gate's template and command violations | 2 | — | Required |
 | SA592 | Green the quality gate's 20 fail-column findings | 2 | — | Required |
 | SA593 | Raise the per-file coverage floor on the 15 under-covered files | 2 | — | Required |
 | SA594 | Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor | 2 | — | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA476, SA590, SA591, SA592, SA593, SA594 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | SA590, SA591, SA592, SA593, SA594 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -236,30 +235,31 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA585 → SA476 → SA448 → SA395 → SA396 | SA397 | — |
+| 1 | SA448 → SA395 → SA396 | SA397 | — |
 | 2 | SA590 → SA591 → SA592 → SA593 → SA594 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA585 → SA476 … SA396 ► SA397 ► —
+Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: SA590 → SA591 … SA594 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA585 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA585 | yes: no open dependency | SA579 landed; the seven intake hazards need the user's answers | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 1 | SA448 | no: SA590, SA591, SA592, SA593, SA594 | yes: SA476 record and SA585 placements recorded | release tier on the stamped candidate | into `v90` after review, serialized queue | SA590, SA591, SA592, SA593, SA594 |
 | 2 | SA590 | in progress in `quickscale-wt-track2` (dirty tree) | yes: the worktree is synced to `v90` | task tier (generated-project lane for SA591) | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-SA585 starts now that SA579 has landed; it puts each hazard the M5 intake recorded to the user.
-Track 2's release-red cleanup runs in parallel on `v90` and joins at SA448. SA476 verifies the
-integrated candidate and places its findings, then SA448 runs the M5 gates. Site migrations stay serial.
+SA585 recorded all seven hazard placements, keeping every deferred protection after release.
+SA476 recorded the integrated-candidate verification and its findings placement.
+Track 2's release-red cleanup runs in parallel on `v90` and joins at SA448; SA448 runs the M5
+gates after SA590–SA594. Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
 ### Audit integration and sizing
@@ -340,39 +340,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 ### Track 1 — Generated frontend, guidance and org API
 
-- [ ] **SA476 — Verify the migration-bound audit fixes and place the findings. Tier 2-full, Track 1.**
-  Before migration. **Scope** Check current audit IDs and changed seams on the integrated migration candidate.
-  Cover generated ownership and launchers, operation admission and apply recovery, and restore
-  reconciliation. Run `quickscale_modules/orgs/tests/test_restore_reconciliation.py` or its current owning
-  suite and the core DR restore tests against the merged candidate. Record the exact commands
-  and candidate revision. Cover settled deployment admission (SA506), native schema authority
-  (SA516), and the Docker apply recovery and provenance chain (SA511–SA513). Confirm the
-  historical backups help edit is exempt at the rule activation boundary. Document each
-  remaining source-only claim with its evidence and limits. Then place the findings (formerly
-  SA477): identify any newly required generated-file or one-time migration work before SA448 and
-  apply the update cutoff to all other findings. Give every reproduced migration or release
-  blocker its own required task with an owner, reproducer and green acceptance, and add its edge
-  to SA448. Mark historical failures with current passing evidence as cleared; the recorded
-  release-tier reds are cleared or tracked by SA590–SA594. **Files** audit evidence,
-  `quickscale_modules/orgs/tests/test_restore_reconciliation.py` and other owning suites, this roadmap.
-  **Acceptance** A bounded evidence record per changed seam cites the actual revision and command
-  outcomes. Every newly open finding has a bounded task or evidence trigger and any new migration
-  dependency is explicit. **Dependencies** SA585. **Gate** Task tier per affected domain and
-  roadmap consistency. **Sizing** Evidence across known seams, with website and artifact tests owned
-  by their implementation tasks.
+- [x] **SA476 — Verify the migration-bound audit fixes and place the findings. Tier 2-full, Track 1.**
 
 #### Migration-bound audit work
 
 - [x] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
 
-- [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
-  Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
-  **Scope and acceptance** For each hazard the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) recorded, put the options to the user in plain
-  terms: move the deferred slice before migration, or use a supported workflow that avoids the
-  hazard. Record each choice under Decisions locked and update the schedule, board and SA395/SA396
-  hand-off to match. With no recorded hazard, close with that statement. No product change.
-  **Dependencies** —. **Gate** `scripts/roadmap_tool.py check` and its tests.
-  An unanswered hazard holds SA476. Track 1 records the user’s decision and updates the affected schedule rows and handoffs.
+- [x] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -382,7 +356,7 @@ code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, 
 deletion is operator-gated.
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** after SA476, SA590–SA594 and any migration-required follow-up have merged, prepare publish
+  **Scope:** after SA590–SA594 and any migration-required follow-up have merged, prepare publish
   Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
   deploy and Phase 5 seal push are operator-gated. On the stamped candidate run `make ci-e2e`, then
   `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes. Generate a project from the candidate with every module and walk its public and logged-in
@@ -398,7 +372,7 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Dependencies:** SA476, SA590, SA591, SA592, SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** SA590, SA591, SA592, SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -495,7 +469,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA476 and the site ports; see the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; see the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) and the [merged-candidate verification](../planning/beta-site-migration.md#merged-candidate-verification-sa476)). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
@@ -509,7 +483,7 @@ SA457 in the [v0.91 backlog](roadmap-v91.md#out-of-scope).
 `frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules
 B C D G M O R S(pending) T V, cli D E J K O R T, django-commands J, http E F H I K S T V, ui A M O P
 Q R, generated L O R, deployment B, validation M N, release U, adoption R. Continuation run: none
-scheduled; SA476 covers the changed migration seams; release/U remote approval and provenance remain.
+scheduled; the merged-candidate record covers the changed migration seams; release/U remote approval and provenance remain.
 Hosted behavior and both site configurations need same-basis evidence.
 
 ## References
