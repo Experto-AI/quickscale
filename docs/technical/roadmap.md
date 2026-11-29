@@ -179,7 +179,10 @@ integration branch, never into `v90`, so the release candidate and SA448's verif
 unchanged. Branch `v91` from `v90` when the first early task is ready to merge. Merge `v90` into
 `v91` after every `v90` merge, including SA448/SA395/SA396 fixes, and resolve conflicts there.
 After SA397 closes publication and merges the release into `main`, merge `main` into `v91`.
-Keep `v91` as the next release's integration branch. A task with an SA397 prerequisite waits
+Keep `v91` as the next release's integration branch. Until publication closeout, `v90`'s
+`roadmap.md` is the only board copy: a delivery merged into `v91` also lands its roadmap change
+(closure, leads, board sync) as a roadmap-only commit on `v90`, and every `v90` → `v91` merge
+takes `v90`'s side of `roadmap.md`. A task with an SA397 prerequisite waits
 for publication closeout. Track 1 takes early work only while SA579 cannot start; from
 SA579 to SA397 it runs the migration chain only.
 
@@ -291,14 +294,14 @@ Next ready work: SA579 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | yes: no open dependency | SA513 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA507 | in progress in `quickscale-wt-track3` (104 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: no open dependency | task tier | after review, serialized queue into `v91` | SA397, SA573 |
+| 1 | SA579 | yes: no open dependency | yes: SA513 landed; `quickscale-wt-track1` reset to `v90` | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 2 | QST7 | no: SA397 | no: idle until SA397 | release tier | after review, serialized queue into `v91` | SA397 |
+| 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | no: SA397, SA573 | no: idle until SA397 and SA573 | task tier | after review, serialized queue into `v91` | SA397, SA573 |
 
 SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
-release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA530),
-and Tracks 2 and 4 wait for SA397. SA564 and SA557 wait for SA581 because all three change the
+release work; Track 3 runs the early post-release lane from SA507, and Tracks 2 and 4 stay idle
+until SA397 (Track 4 also needs SA573). SA564 and SA557 wait for SA581 because all three change the
 module-convention tests. SA579 assembles the migration inputs, then SA476–SA448 verify the
 integrated candidate. Site migrations stay serial.
 
@@ -1121,7 +1124,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556 and SA566 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
