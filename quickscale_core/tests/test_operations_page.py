@@ -23,6 +23,9 @@ from quickscale_core.generator.operations_page import (
     render_operations_page,
 )
 from quickscale_core.generator.runtime_database import runtime_db_template_context
+from quickscale_core.generator.serving_strip_env import (
+    serving_strip_env_template_context,
+)
 
 _TEMPLATES_DIR = Path(quickscale_core.__file__).parent / "generator" / "templates"
 
@@ -207,6 +210,7 @@ def test_operations_guide_links_the_managed_page_once_and_names_no_module_value(
         "package_name": "testproject",
         "selected_modules": None,
         **runtime_db_template_context("testproject"),
+        **serving_strip_env_template_context(),
     }
 
     rendered = template.render(context)

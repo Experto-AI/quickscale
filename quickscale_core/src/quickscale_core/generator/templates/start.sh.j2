@@ -68,10 +68,7 @@ echo ""
 # operator maintenance job is the only process that resolves the superuser
 # or dedicated backup connections. Strip the platform-injected values before
 # any Django import or the server starts; nothing below reads them.
-unset DATABASE_URL
-unset DATABASE_PUBLIC_URL
-unset QS_BACKUPS_DB_URL
-unset QS_BACKUPS_SOURCE_DB_URL
+{{ serving_strip_env_commands }}
 
 echo "📋 Step 2/5: Python environment"
 python --version

@@ -69,6 +69,8 @@ project_blocks:
     QS_ALLOW_BYPASSRLS: "1"
   compose_env:
     - api_key_env_var
+  serving_strip_env:
+    - DEMO_MAINTENANCE_DB_URL
   ci_steps: |
     - name: Run the demo check
       run: make check-demo
@@ -86,6 +88,7 @@ project_blocks:
     )
     assert manifest.project_blocks.make_test_env == {"QS_ALLOW_BYPASSRLS": "1"}
     assert manifest.project_blocks.compose_env == ("api_key_env_var",)
+    assert manifest.project_blocks.serving_strip_env == ("DEMO_MAINTENANCE_DB_URL",)
     assert "make check-demo" in (manifest.project_blocks.ci_steps or "")
     assert "demo:" in (manifest.project_blocks.ci_jobs or "")
 
@@ -181,6 +184,49 @@ project_blocks:
         )
 
 
+def test_serving_strip_env_requires_a_list() -> None:
+    with pytest.raises(ManifestError, match="serving_strip_env must be a list"):
+        _load(
+            """
+project_blocks:
+  serving_strip_env: DEMO_MAINTENANCE_DB_URL
+"""
+        )
+
+
+def test_serving_strip_env_requires_upper_case_names() -> None:
+    with pytest.raises(ManifestError, match="upper-case environment-variable name"):
+        _load(
+            """
+project_blocks:
+  serving_strip_env:
+    - demo_maintenance_db_url
+"""
+        )
+
+
+def test_serving_strip_env_refuses_duplicates() -> None:
+    with pytest.raises(ManifestError, match="duplicate name"):
+        _load(
+            """
+project_blocks:
+  serving_strip_env:
+    - DEMO_MAINTENANCE_DB_URL
+    - DEMO_MAINTENANCE_DB_URL
+"""
+        )
+
+
+def test_serving_strip_env_refuses_an_empty_list() -> None:
+    with pytest.raises(ManifestError, match="at least one"):
+        _load(
+            """
+project_blocks:
+  serving_strip_env: []
+"""
+        )
+
+
 def test_compose_env_requires_an_env_var_setting() -> None:
     with pytest.raises(ManifestError, match="django_setting ends in '_ENV_VAR'"):
         _load(
@@ -233,6 +279,16 @@ def test_shipped_manifests_declare_the_expected_blocks() -> None:
     assert notifications.project_blocks.compose_env == (
         "resend_api_key_env_var",
         "webhook_secret_env_var",
+    )
+
+    backups = load_manifest(
+        (_REPO_ROOT / "quickscale_modules/backups/module.yml").read_text(),
+        "backups",
+    )
+    assert backups.project_blocks is not None
+    assert backups.project_blocks.serving_strip_env == (
+        "QS_BACKUPS_DB_URL",
+        "QS_BACKUPS_SOURCE_DB_URL",
     )
 
 

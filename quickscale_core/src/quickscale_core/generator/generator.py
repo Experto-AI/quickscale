@@ -298,6 +298,13 @@ class ProjectGenerator:
         # version; ``apply``/``update``/``remove`` regenerate the same bytes.
         from quickscale_core.generator.kit_styles import render_kit_styles
 
+        # The serving launcher and the operator guides name the privileged
+        # maintenance credentials from each module's declaration, so core
+        # names no module's environment variable.
+        from quickscale_core.generator.serving_strip_env import (
+            serving_strip_env_template_context,
+        )
+
         # The managed island registry and its Vite shims render from
         # each selected module's declared ``islands:`` section.
         from quickscale_core.generator.island_entries import (
@@ -383,6 +390,10 @@ class ProjectGenerator:
             "module_ci_steps": project_blocks.ci_steps,
             "module_ci_jobs": project_blocks.ci_jobs,
             "module_compose_environment": project_blocks.compose_environment,
+            # The generated serving launcher and guides strip the platform
+            # URLs plus every shipped module's declared maintenance
+            # credentials; no core template names a module's variable.
+            **serving_strip_env_template_context(),
         }
 
         # Known executable files (emitted paths that should be executable)

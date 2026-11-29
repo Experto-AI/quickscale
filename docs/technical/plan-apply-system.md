@@ -188,6 +188,9 @@ Make targets and test environment, CI environment/steps/jobs, and Compose creden
 pass-through; `apply` renders each into the marker-paired managed region of the
 user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
 ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
+`serving_strip_env` is the one generation-only declaration: it names the privileged
+maintenance credentials the generated `start.sh` removes before any Django import, and
+`apply` does not rewrite an existing launcher.
 
 ---
 

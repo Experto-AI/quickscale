@@ -344,8 +344,8 @@ migrations and the database cache table) and gates the new deployment on the
 readiness endpoint `/ready/`, which answers `200` only while the database is
 reached, no migration is pending, and — when the database-backed cache is
 selected — its cache table exists. `/healthcheck/` stays a DB-free liveness
-probe. `./start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and
-`QS_BACKUPS_SOURCE_DB_URL` from the environment before Gunicorn starts, so the
+probe. `./start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`{% if serving_strip_env_display %},
+{{ serving_strip_env_display }}{% endif %} from the environment before Gunicorn starts, so the
 web process holds only `QS_RUNTIME_DB_URL`; configure the dedicated backup URLs
 on the separate maintenance job, never the serving service. A failed pre-deploy step aborts promotion and leaves the
 previous deployment serving; migrations must remain backward-compatible because
