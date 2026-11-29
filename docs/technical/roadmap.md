@@ -246,20 +246,20 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: SA590 → SA591 … SA594 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA590 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no: SA590, SA591, SA592, SA593, SA594 | yes: SA476 record and SA585 placements recorded | release tier on the stamped candidate | into `v90` after review, serialized queue | SA590, SA591, SA592, SA593, SA594 |
-| 2 | SA590 | in progress in `quickscale-wt-track2` (dirty tree) | yes: the worktree is synced to `v90` | task tier (generated-project lane for SA591) | into `v90` after review, serialized queue | — |
+| 1 | SA448 | no: SA590, SA591, SA592, SA593, SA594 | yes: SA476/SA585 records in place; clears when SA590–SA594 land | release tier on the stamped candidate | into `v90` after review, serialized queue | SA590, SA591, SA592, SA593, SA594 |
+| 2 | SA590 | yes: no open dependency | yes: the worktree is synced to `v90` | task tier (generated-project lane for SA591) | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup runs in parallel on `v90` and joins at SA448; SA448 runs the M5
-gates after SA590–SA594. Site migrations stay serial.
+Track 2's release-red cleanup (SA590–SA594) is queued on `v90` and joins at SA448; SA448 runs the
+M5 gates after they land. Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
 ### Audit integration and sizing
