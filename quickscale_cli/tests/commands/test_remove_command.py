@@ -15,6 +15,7 @@ def _write_project_with_auth(project_path: Path) -> None:
     (modules_dir / "__init__.py").write_text("")
     (modules_dir / "models.py").write_text("# Models\n")
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     package_dir = project_path / "myproject"
     (package_dir / "settings").mkdir(parents=True)
     (package_dir / "__init__.py").write_text("")
@@ -104,6 +105,7 @@ def _write_project_with_modules(
             (modules_root / name / "module.yml").read_text()
         )
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     package_dir = project_path / "myproject"
     (package_dir / "settings").mkdir(parents=True)
     (package_dir / "__init__.py").write_text("")

@@ -80,6 +80,14 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
   lock before any state write or remote dispatch, deploy also refuses a pending
   apply recovery ledger there, and `quickscale update` refuses under that lock
   while a pending apply recovery ledger exists.
+  `.quickscale/remove-recovery/record.yml` holds only an interrupted removal's
+  module, phase, preimage digests and recorded outputs; the module tree moves
+  into the store until the record commits or rolls back. `quickscale apply`,
+  `quickscale update` and `quickscale deploy railway` refuse while that record
+  is pending, and `quickscale remove` refuses a pending update journal or apply
+  ledger and another module's removal record. A retry continues the recorded
+  removal when every live path is a preimage or a recorded output, and otherwise
+  refuses without restoring ambiguous bytes.
 - ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
   desired/execution digest before step 1, refuses a changed, legacy, or
   newer-format recovery before any effect, and offers `--discard-recovery` as

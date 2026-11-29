@@ -15,6 +15,7 @@ import click
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
 import quickscale_cli.commands._operation_admission as _operation_admission
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import (
@@ -213,7 +214,11 @@ def _target_is_publishable_empty(
                 children = list(entry.iterdir())
             except OSError:
                 return False
-            if any(child.name != "state.lock" for child in children):
+            if any(
+                child.name != "state.lock"
+                and not _remove_recovery.is_recovery_store(child)
+                for child in children
+            ):
                 return False
             continue
         try:

@@ -62,6 +62,7 @@ Notes:
 - `quickscale.yml` is created during planning and remains the user-owned desired-state file.
 - `.quickscale/state.yml` is the sole authoritative applied-state store after apply writes state. It carries consolidated sub-sections for module-tracking metadata and managed-file drift records. Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only (read-through imported when `state.yml` lacks consolidated sections; ignored when consolidated sections are present). Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
 - `.quickscale/<name>.lock` advisory lock files serialize concurrent project operations (`apply`, `update`, `remove` and deploy's admission through its remote phase).
+- `.quickscale/remove-recovery/` is a transient removal store, created only while an interrupted `quickscale remove` is unfinished. Its `record.yml` names the module, phase, preimage digests and recorded outputs; the store is owner-only, self-ignoring, and excluded by the generated `.dockerignore`. A pending record blocks `apply`, `update`, `deploy` and another module's removal until the recorded removal commits, rolls back or is reconciled manually.
 - `Makefile` is always generated at the project root and is the local entrypoint for setup, lint, format, test, check, and ci workflows.
 - `scripts/lint.sh` is generated alongside the root `Makefile` and backs the shared `make lint` and `make check` workflows.
 - `gunicorn.conf.py` is generated at the project root and loaded by `start.sh`; it binds Gunicorn
@@ -208,14 +209,16 @@ When modules are embedded or applies are recorded, QuickScale writes:
 
 ```
 .quickscale/
-├── state.yml   # Sole authoritative applied-state store
-└── <name>.lock # Advisory lock for project-operation serialization
+├── state.yml        # Sole authoritative applied-state store
+├── <name>.lock      # Advisory lock for project-operation serialization
+└── remove-recovery/ # Transient preimages + phase record for an interrupted remove
 ```
 
 Rules:
 - `quickscale.yml` is user-edited desired state.
 - `.quickscale/state.yml` is the sole authoritative applied-state store (system-managed). It carries consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
 - Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris.
+- `.quickscale/remove-recovery/` is transient recovery state, never applied state. It exists only while an interrupted removal is unfinished, is owner-only and self-ignoring, and its `record.yml` stores the removal phase, preimages and recorded outputs. A pending record blocks apply, update, deploy and another module's removal; a retry for the recorded module continues, rolls back or refuses ambiguous bytes.
 - Generated projects remain standalone even when modules are embedded.
 
 ### Optional Manual Inheritance / Extraction Notes

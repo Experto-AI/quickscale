@@ -77,6 +77,7 @@ def _write_applied_project(
     for module_name in module_names:
         _write_module(project_path, module_name)
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     package_dir = project_path / "myproject"
     (package_dir / "settings").mkdir(parents=True)
     (package_dir / "__init__.py").write_text("")
@@ -197,7 +198,43 @@ def test_remove_prunes_only_the_managed_module_dependency(
         assert (project_path / relative_path).exists()
 
     assert not (project_path / "modules" / "blog").exists()
-    lock_refresh.assert_called_once_with(project_path)
+    assert lock_refresh.call_count == 1
+    isolated = lock_refresh.call_args.args[0]
+    assert isolated != project_path
+    assert isolated.name == "project"
+
+
+def test_remove_prunes_an_absolute_path_dependency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An absolute declaration of the managed module is still owned."""
+    project_path = tmp_path / "myproject"
+    _write_applied_project(
+        project_path,
+        dependency_lines=[
+            f'quickscale-module-blog = {{path = "{project_path}/modules/blog", '
+            "develop = true}",
+            _STORAGE_DEPENDENCY,
+        ],
+    )
+    lock_refresh = Mock(return_value=True)
+    monkeypatch.setattr(_module_update_io, "_refresh_update_lockfile", lock_refresh)
+    monkeypatch.chdir(project_path)
+
+    result = CliRunner().invoke(
+        remove,
+        ["blog", "--force"],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "quickscale-module-blog" not in _poetry_dependencies(project_path)
+    assert _poetry_dependencies(project_path)["quickscale-module-storage"] == {
+        "path": "./modules/storage",
+        "develop": True,
+    }
+    assert lock_refresh.call_count == 1
 
 
 def test_remove_preserves_a_user_replacement_from_another_location(
@@ -299,7 +336,10 @@ def test_remove_prunes_a_subtable_dependency_entry(
     assert _path_dependencies(project_path) == {
         "quickscale-module-storage": "./modules/storage"
     }
-    lock_refresh.assert_called_once_with(project_path)
+    assert lock_refresh.call_count == 1
+    isolated = lock_refresh.call_args.args[0]
+    assert isolated != project_path
+    assert isolated.name == "project"
 
 
 def test_lock_refresh_failure_restores_dependency_bytes_and_module_tree(
@@ -399,7 +439,10 @@ def test_remove_prunes_a_dependency_when_the_module_pyproject_is_unreadable(
 
     assert result.exit_code == 0, result.output
     assert "quickscale-module-blog" not in _poetry_dependencies(project_path)
-    lock_refresh.assert_called_once_with(project_path)
+    assert lock_refresh.call_count == 1
+    isolated = lock_refresh.call_args.args[0]
+    assert isolated != project_path
+    assert isolated.name == "project"
 
 
 def test_remove_prunes_a_dependency_for_an_already_deleted_module_tree(
@@ -421,7 +464,10 @@ def test_remove_prunes_a_dependency_for_an_already_deleted_module_tree(
 
     assert result.exit_code == 0, result.output
     assert "quickscale-module-blog" not in _poetry_dependencies(project_path)
-    lock_refresh.assert_called_once_with(project_path)
+    assert lock_refresh.call_count == 1
+    isolated = lock_refresh.call_args.args[0]
+    assert isolated != project_path
+    assert isolated.name == "project"
 
 
 def test_remove_without_project_pyproject_skips_the_lock_refresh(

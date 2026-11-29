@@ -1,7 +1,7 @@
 {
   "_provenance": {
     "baseline_evidence": {
-      "starter-rendering-readme-guidance": "Regenerated 2026-11-25 — README.md describes the Django starter and declared islands; its hash is updated in all three variants. Existing project copies remain owner-controlled.",
+      "starter-rendering-readme-guidance": "Regenerated 2026-11-25 \u2014 README.md describes the Django starter and declared islands; its hash is updated in all three variants. Existing project copies remain owner-controlled.",
       "native-schema-authority": "Regenerated 2026-11-24 \u2014 the generated README's local setup, Docker-exec and database-management schema examples select the one-shot privileged command mode and clear the restricted runtime URL while its native-serving guidance keeps the runtime role, the .env.example runtime-role guidance requires the restricted role for orgs serving and reserves the non-serving development allowance, and the production settings point to the privileged manual cache-table command documented in OPERATIONS.md. 4 fixture hashes updated per variant: .env.example, OPERATIONS.md, README.md and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-landing-metadata-classification": "Regenerated 2026-11-23 \u2014 the generated shell classifies each page's metadata through the kit's {% qs_page_metadata %} policy: the starter landing page is public with a build_seo object, the profile and settings pages are explicitly noindex, and a page with neither a public classification nor a usable seo object renders noindex instead of an indexable title-only document while a non-empty seo object without a classification keeps its own public metadata; the generated example test asserts the landing metadata, the noindex app pages, and the actual landing route rejection when its SEO construction is suppressed. 3 fixture hashes updated per variant: templates/base.html, testproject/views.py, tests/test_example.py. All unrelated paths, hashes, and modes remain authoritative.",
       "starter-account-links-by-route": "Regenerated 2026-11-23 \u2014 the starter Profile resolves its six account links by their named routes through the runtime resolver, so a project without the Auth module emits no account cards and the template carries no /accounts/ path literal; the generated context processor docstring names the auth links. 2 fixture hashes updated per variant: templates/profile.html and testproject/context_processors.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -97,7 +97,8 @@
       "sa485": "Regenerated 2026-11-21 \u2014 the generated launchers move runtime-role provisioning into predeploy.sh, strip DATABASE_URL/DATABASE_PUBLIC_URL before serving, and route database selection through one runtime call that does not read the superuser URL while serving (SA485). 7 fixture hashes updated per variant: Dockerfile, OPERATIONS.md, README.md, predeploy.sh, start.sh, testproject/settings/local.py and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
       "runtime-environment-ownership": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL. 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
       "sa493": "Regenerated 2026-11-22 \u2014 the generated gunicorn.conf.py binds Gunicorn access output to the shared JSON formatter and redaction policy through the generated start.sh, and its bounded format carries method, path, status, bytes sent, request time and client address without the raw request line, query string, referrer or user agent (SA493). New path in all three variants: gunicorn.conf.py; re-hashed per variant: start.sh, README.md, OPERATIONS.md. All unrelated paths, hashes, and modes remain authoritative.",
-      "sa495": "Regenerated 2026-11-22 \u2014 the generated readiness probe shares the effective cache bootstrap prerequisite with predeploy.sh: readiness now fails while the selected database cache table is absent, and predeploy.sh lets Django's createcachetable read the CACHES selection instead of repeating a REDIS_URL condition (SA495). 5 fixture hashes updated per variant: Dockerfile, predeploy.sh, README.md, OPERATIONS.md and testproject/urls.py. All unrelated paths, hashes, and modes remain authoritative."
+      "sa495": "Regenerated 2026-11-22 \u2014 the generated readiness probe shares the effective cache bootstrap prerequisite with predeploy.sh: readiness now fails while the selected database cache table is absent, and predeploy.sh lets Django's createcachetable read the CACHES selection instead of repeating a REDIS_URL condition (SA495). 5 fixture hashes updated per variant: Dockerfile, predeploy.sh, README.md, OPERATIONS.md and testproject/urls.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "removal-recovery-ignores": "Regenerated 2026-11-29 \u2014 the generated .gitignore and .dockerignore exclude the .quickscale/remove-recovery/ preimage store, and both hashes are updated in all three variants. All unrelated paths, hashes and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
     "normalization_notes": [
@@ -163,7 +164,7 @@
   "react_default": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "6239f2fcad455f621da74b054a832e340f9000566957f67e4dd3d92707066b3c"
     },
     ".editorconfig": {
       "mode": "644",
@@ -187,7 +188,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
+      "sha256": "a6c6b8c21704f7854a2c19a9d9568777b4396c1d3e44f8f021bd67869a46c02f"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
@@ -207,7 +208,7 @@
     },
     "README.md": {
       "mode": "644",
-        "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
+      "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
     },
     "db/init.sql": {
       "mode": "644",
@@ -525,7 +526,7 @@
   "react_empty": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "6239f2fcad455f621da74b054a832e340f9000566957f67e4dd3d92707066b3c"
     },
     ".editorconfig": {
       "mode": "644",
@@ -549,7 +550,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
+      "sha256": "a6c6b8c21704f7854a2c19a9d9568777b4396c1d3e44f8f021bd67869a46c02f"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
@@ -569,7 +570,7 @@
     },
     "README.md": {
       "mode": "644",
-        "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
+      "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
     },
     "db/init.sql": {
       "mode": "644",
@@ -887,7 +888,7 @@
   "react_selected": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "6239f2fcad455f621da74b054a832e340f9000566957f67e4dd3d92707066b3c"
     },
     ".editorconfig": {
       "mode": "644",
@@ -911,7 +912,7 @@
     },
     ".gitignore": {
       "mode": "644",
-      "sha256": "9370392c348668264a3b44bb0dbc6cc00ffc21fe6eb7538446b058a6fa23f3d9"
+      "sha256": "a6c6b8c21704f7854a2c19a9d9568777b4396c1d3e44f8f021bd67869a46c02f"
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
@@ -931,7 +932,7 @@
     },
     "README.md": {
       "mode": "644",
-        "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
+      "sha256": "6654d43c72ae7895b79ba8b10940c3fd52aa4f01a0cf35d98a3150c27f522b6d"
     },
     "db/init.sql": {
       "mode": "644",

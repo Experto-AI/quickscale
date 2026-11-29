@@ -82,6 +82,51 @@ def test_deploy_refuses_a_pending_apply_recovery(tmp_path: Path) -> None:
         _operation_admission.enforce_project_admission(tmp_path, operation="deploy")
 
 
+def _seed_removal_record(project: Path, module: str = "auth") -> None:
+    """Create one owner-only removal record with a moved module tree."""
+    from quickscale_cli.commands import _remove_recovery
+
+    (project / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
+    module_dir = project / "modules" / module
+    module_dir.mkdir(parents=True)
+    (module_dir / "__init__.py").write_text("")
+    _remove_recovery.begin(
+        project,
+        module=module,
+        project_package="myapp",
+        targets=[("module-dir", f"modules/{module}", "move")],
+    )
+
+
+def test_deploy_refuses_a_pending_removal(tmp_path: Path) -> None:
+    """A recorded removal owns the project until it is finished or undone."""
+    _seed_removal_record(tmp_path)
+
+    with pytest.raises(click.ClickException, match="interrupted removal"):
+        _operation_admission.enforce_project_admission(tmp_path, operation="deploy")
+
+
+def test_deploy_refuses_a_removal_created_after_the_early_check(
+    tmp_path: Path,
+) -> None:
+    """A removal record that appears while the command waits for the lock refuses."""
+    project = tmp_path / "myapp"
+    project.mkdir()
+
+    with (
+        _acquire_then(_seed_removal_record),
+        patch(
+            "quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"
+        ) as cli_step,
+    ):
+        result = _invoke_in(project)
+
+    assert result.exit_code == 1
+    assert "interrupted removal" in result.output
+    cli_step.assert_not_called()
+    assert not (project / ".quickscale" / "state.lock").exists()
+
+
 def test_deploy_refuses_an_unreadable_update_journal(tmp_path: Path) -> None:
     (tmp_path / ".quickscale").mkdir()
     (tmp_path / ".quickscale" / "update-journal.yml").write_text(

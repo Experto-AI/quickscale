@@ -210,7 +210,12 @@ first, as for any interrupted QuickScale command. While the journal exists, `qui
 apply` and `quickscale deploy railway` repeat that check under the project lock before any write or
 remote dispatch, and deploy also refuses a pending apply recovery ledger there. A pending apply
 recovery ledger similarly makes `quickscale update` refuse until `quickscale apply` resumes or clears
-it.
+it. A pending removal record
+(`.quickscale/remove-recovery/record.yml`) makes `quickscale apply`, `quickscale update` and
+`quickscale deploy railway` refuse until the recorded removal finishes, rolls back or is reconciled;
+`quickscale remove` refuses a pending update journal or apply recovery ledger, and another module's
+record. The generated `.dockerignore` excludes the removal store; if an older project lacks the
+`.quickscale/remove-recovery/` line, remove refuses before staging a preimage and names the line to add.
 
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
@@ -715,7 +720,7 @@ quickscale apply
 **Database note**:
 - `quickscale remove <module>` accepts only a bare module slug whose directory resolves inside `modules/`; `.`, `..`, path separators, and symlinks escaping that directory are rejected before any state read or deletion.
 - `quickscale remove` removes module code and state references, but does not automatically drop module tables.
-- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`; if the lock refresh fails, the removal rolls back the module tree and project files. A same-named user replacement that points somewhere else is left untouched.
+- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock` in an isolated copy. Before its first write, removal stages verified preimages under `.quickscale/remove-recovery/` and records its phase; an ordinary failure or Ctrl-C restores every preimage (Ctrl-C exits 130), and a later `quickscale remove <module>` continues a safe interrupted removal or refuses for manual reconciliation when a path holds unrecorded bytes. A pending removal record blocks `apply`, `update`, `deploy` and another module's removal. Add `.quickscale/remove-recovery/` to the project's `.dockerignore` if it is missing; removal refuses to stage preimages without it. A same-named user replacement that points somewhere else is left untouched.
 - If you need full data removal, run reverse migrations before/after removal as appropriate for your module.
 
 **Quick decision guide**:

@@ -28,6 +28,7 @@ from quickscale_cli.commands._module_update_identity import (
 
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -37,6 +38,12 @@ from quickscale_core.generator.project_blocks import managed_region_paths
 
 
 _MODULE_UPDATE_REMOTE = "https://github.com/Experto-AI/quickscale.git"
+_REMOVAL_STORE_PREFIX = _remove_recovery.RECOVERY_DIRECTORY.as_posix()
+
+
+def _is_removal_store_path(path: str) -> bool:
+    """Return whether *path* is the removal store or one of its children."""
+    return path == _REMOVAL_STORE_PREFIX or path.startswith(_REMOVAL_STORE_PREFIX + "/")
 
 
 @dataclass(frozen=True)
@@ -204,6 +211,7 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
         }
     )
     owned_paths.add(str(Path(".quickscale") / "state.lock"))
+    owned_paths.add(_REMOVAL_STORE_PREFIX)
 
     unowned: list[str] = []
     for commit in commits.stdout.split():
@@ -246,6 +254,7 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
             continue
         if all(
             path in owned_paths
+            or _is_removal_store_path(path)
             or any(
                 path == prefix or path.startswith(prefix + "/")
                 for prefix in target_prefixes
@@ -348,7 +357,7 @@ def _journal_dirty_paths(
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
         path = path.strip('"')
-        if path in skip_paths:
+        if path in skip_paths or _is_removal_store_path(path):
             continue
         if path in region_paths:
             continue

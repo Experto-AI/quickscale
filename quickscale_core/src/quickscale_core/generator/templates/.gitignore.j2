@@ -83,6 +83,10 @@ Thumbs.db
 # project lock and removed on release.  Committing one leaves the working tree
 # dirty the moment the lock is released, which blocks module embedding.
 .quickscale/*.lock
+# Removal recovery preimages: transient data for an interrupted
+# `quickscale remove`.  A preimage can hold local secrets, so it is never
+# committed; the store also carries its own self-ignoring file.
+.quickscale/remove-recovery/
 
 # Node.js / Frontend
 node_modules/
