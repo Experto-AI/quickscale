@@ -251,12 +251,20 @@ def _running_evidence(
 def state_markers(
     roadmap: Roadmap, worktrees: list[Worktree], base: str, target: Target = DEFAULT_TARGET
 ) -> dict[str, str]:
-    """Explicit recorded progress wins over Git evidence."""
+    """
+    Explicit recorded progress wins over Git evidence.
+
+    A track with no queued work on this board gets no Git marker: its worktree
+    may be busy with the other roadmap's queue.
+    """
     running: dict[str, str] = {}
+    queues = board_queues(roadmap)
     for track in TRACKS:
         recorded = recorded_marker(roadmap, track)
         if recorded is not None:
             running[track] = recorded
+            continue
+        if not any(queues[track]):
             continue
         marker = _running_marker(track, worktrees, base, target)
         if marker is not None:

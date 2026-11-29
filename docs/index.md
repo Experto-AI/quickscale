@@ -28,7 +28,8 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [organizations.md](technical/organizations.md): multi-tenant orgs model
 - [quality_tools.md](technical/quality_tools.md): analyzers and threshold gate
 - [versioning.md](technical/versioning.md): `VERSION` single source
-- [roadmap.md](technical/roadmap.md): open work and scheduling
+- [roadmap.md](technical/roadmap.md): the v0.90 release plan and scheduling rules
+- [roadmap-v91.md](technical/roadmap-v91.md): the post-release (v0.91) backlog
 - [user_manual.md](technical/user_manual.md): `quickscale` CLI workflows and examples
 - [development.md](technical/development.md): contributor environment, repository commands, E2E setup, local wheelhouse
 - [docker_workflows.md](technical/docker_workflows.md): Docker workflows
@@ -50,6 +51,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/ui-kit-spike.md](planning/ui-kit-spike.md): UI kit spike result, exit-bar evidence and per-widget effort estimate
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
 - [planning/naming-conventions.md](planning/naming-conventions.md): naming decisions (`qs` prefix across the product) and the rename list for the migration release
+- [planning/ticket-id-exceptions.md](planning/ticket-id-exceptions.md): where ticket IDs may stay outside the roadmaps, by exact location and value
 - [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 

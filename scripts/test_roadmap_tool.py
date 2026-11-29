@@ -19,6 +19,7 @@ import roadmap_tool as tool
 
 ROOT = Path(__file__).resolve().parents[1]
 ROADMAP = ROOT / "docs/technical/roadmap.md"
+BACKLOG = ROOT / "docs/technical/roadmap-v91.md"
 _STATES_HEADER = "| " + " | ".join(state.STATE_COLUMNS) + " |"
 
 ROADMAP_TEXT = f"""# Roadmap
@@ -124,9 +125,17 @@ def test_live_roadmap_parses() -> None:
     assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
 
 
+def test_live_backlog_parses_against_the_release_plan() -> None:
+    upstream = state.upstream_index([ROADMAP.read_text()])
+    roadmap = state.parse(BACKLOG.read_text(), upstream)
+    assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
+    assert state.check_sync(BACKLOG.read_text(), upstream)[0] == 0
+
+
 def test_docs_index_links_to_roadmap() -> None:
     text = (ROOT / "docs/index.md").read_text()
     assert re.search(r"\[[^\]]+\]\(technical/roadmap\.md\)", text)
+    assert re.search(r"\[[^\]]+\]\(technical/roadmap-v91\.md\)", text)
 
 
 AUDIT_INDEXES: dict[str, dict[str, Any]] = {
@@ -137,7 +146,12 @@ AUDIT_INDEXES: dict[str, dict[str, Any]] = {
 
 
 def test_audit_links_live() -> None:
-    tool.check_audits(ROADMAP.read_text())
+    tool.check_audits(ROADMAP.read_text(), upstream_texts=[BACKLOG.read_text()])
+    tool.check_audits(
+        BACKLOG.read_text(),
+        upstream=state.upstream_index([ROADMAP.read_text()]),
+        upstream_texts=[ROADMAP.read_text()],
+    )
 
 
 def test_audit_links_require_a_cited_open_slug() -> None:
@@ -1067,3 +1081,15 @@ def test_ready_base_option_changes_running_evidence(tmp_path: Path) -> None:
     lane = tool.ready_report(roadmap, tracked=set(), worktrees=[worktree], base="v91")
     assert lane["base_branch"] == "v91"
     assert lane["tracks"][0]["status"] == "IDLE"
+
+
+def test_state_markers_skip_a_track_with_no_queued_work(tmp_path: Path) -> None:
+    worktree = _git_worktree(tmp_path, "3")
+    (worktree.path / "dirty.txt").write_text("busy on the other board")
+    markers = tool.state_markers(state.parse(ROADMAP_TEXT), [worktree], "v90")
+    assert "3" not in markers
+    busy = ROADMAP_TEXT.replace("| 3 | — | — | — |", "| 3 | — | — | QST903 |").replace(
+        "| QST903 | Later delivery | 1 |", "| QST903 | Later delivery | 3 |"
+    )
+    markers = tool.state_markers(state.parse(busy), [worktree], "v90")
+    assert markers["3"].startswith("in progress in")
