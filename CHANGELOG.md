@@ -29,6 +29,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Site migration intake records candidate fixtures.** The beta-site migration playbook records
     each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
     site-owned edits the migration still needs.
+  - **Site migration records each deferred protection's avoiding workflow.** The beta-site migration
+    playbook names, for every deferred protection, the avoiding workflow the site migration uses,
+    including checking apply or deploy admission rather than `quickscale status` for a pending apply
+    recovery.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.

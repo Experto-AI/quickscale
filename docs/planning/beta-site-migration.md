@@ -64,8 +64,9 @@ and history are preserved in `~/code/bap-web-new-salvage/` outside every reposit
 
 These are preflight observations, not evidence of deployed state or permission to mutate a
 site. Recheck each revision, working tree, overrides and effective module set before building a
-fixture. SA579's candidate fixtures and workflow rehearsal are recorded below; SA585 owns
-placement decisions. Never copy secrets or an unfinished recovery ledger into a fixture.
+fixture. SA579's candidate fixtures and workflow rehearsal are recorded below; the placement
+decisions are recorded in the roadmap's [Decisions locked](../technical/roadmap.md#decisions-locked).
+Never copy secrets or an unfinished recovery ledger into a fixture.
 
 | Site | Revision and state | Desired and applied shape | Owned and managed boundaries |
 |---|---|---|---|
@@ -189,7 +190,9 @@ comparison for the tracking-off configuration, plus the tracking-on configuratio
 tracking.
 
 The inventory does not assert whether a deferred fix is safe for a one-time migration operation;
-record any such hazard and its avoiding workflow for the subsequent placement decision.
+the seven recorded hazards keep the placements settled below, while any newly discovered hazard
+and its proposed avoiding workflow go to the findings-placement work in the
+[roadmap](../technical/roadmap.md#work) and stay out of the settled table until decided.
 The privilege-mode serving and local-media watches also require a per-site operator recheck:
 checkout launcher and storage settings cannot establish which credentials or assets a live service uses.
 
@@ -281,15 +284,17 @@ required if tracking is enabled; SA396 must exercise bap-web's seeded form defin
 project apps and overrides on its migrated fixture. Each check's pass/fail record belongs to the owning ticket
 before its deploy; SA395 and SA396 run before SA397.
 
-**Hazards for SA585.** SA585 owns placement; this intake only records each hazard and the
-workflows that avoid it.
+<a id="deferred-protection-placements"></a>
+**Deferred-protection placements (settled 2026-11-29).** The recorded decision keeps every
+deferred slice after release; each site migration uses the avoiding workflow below for its hazard,
+and no slice moves before migration.
 
 | Hazard | Deferred slice | Avoiding workflow |
 |---|---|---|
 | The next apply at this candidate expands experto's applied module set from three modules to seven; the site's URL wiring, settings, migrations and dependency set change in one operation. | none (current required-module resolution) | Reconcile the desired state and regenerate wiring on the site fixture first; verify the new modules' routes and migrations before the migration apply; do not delete or discard the pending recovery to force it. |
 | Both sites mount direct allauth around the module's own URLconf; upgrading can change which include owns a path. | SA568, SA527, SA536 | Verify the effective routes and rendered metadata on the migrated fixture; keep the site's direct mount until the owner lands; escalate any alias the canonical resolver cannot support. |
 | A one-time restore drill would use a shipped path whose maintenance-mode and backup-maintenance protections are deferred. | SA489, SA519–SA525 | M5 drains ordinary traffic and uses exclusive maintenance; do not run a live restore without a supported route and proved artifact and target. |
-| An interrupted update or removal on a site has no durable effect record beyond the current journal. | SA507, SA508, SA514, SA559 | Use apply or update with a clean, committed checkout; avoid removal in the one-time migration; a pending journal or recovery blocks deploy and must be settled, not discarded. |
+| An interrupted update or removal on a site has no durable effect record beyond the current journal. | SA507, SA508, SA514, SA559 | Use apply or update with a clean, committed checkout; avoid removal in the one-time migration; a pending journal or recovery blocks deploy and must be settled, not discarded. Do not rely on `quickscale status` to prove a clean state: it reports a pending apply recovery as clean (lead found in SA579); use `quickscale apply`/`quickscale deploy railway` refusal or the recovery record as the check. |
 | bap-web's `forms_seed_presets` changes field definitions, and both sites' forms adapters keep their own submission routes. | SA530, SA531 | Inspect effective field definitions and reserved names after seeding before changing presets; adopt `/forms/api/contact/submit/` explicitly and exercise the contact POST. |
 | A package-only update may surface stale adoption witnesses or package proof on the 0.89.0 pin. | SA570, SA571 | Verify the adopted steps and package proof at the owning seam before relying on D1 delivery; record any stale witness rather than accepting it. |
 | A restore through the shipped routed `quickscale dr execute` invokes the Backups adapter, which neither recorded selection includes. | SA519–SA525 | Treat restore as an operator-gated step with a chosen supported route and a proved artifact/target; do not use the routed command as a fixture shortcut. |
@@ -662,6 +667,10 @@ module seal SHAs, donor revision, and the supported tool or prompt-driven migrat
 Provide the wheels through the maintainer's site build inputs and verify the installed
 versions, resolved wheel provenance, and module refs before starting traffic. Public PyPI
 publication follows both sites' accepted evidence.
+
+Both site ports apply the [settled deferred-protection placements](#deferred-protection-placements):
+SA395 and SA396 verify the workflow each recorded hazard requires on their migrated fixture, record
+that check with the site's pass/fail evidence, and do not move any slice before migration.
 
 The local port records the exact validation commands, results, ownership changes, required
 environment variable names, release candidate identity, and rollback drill. Keep live evidence

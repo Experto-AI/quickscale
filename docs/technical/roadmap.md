@@ -143,6 +143,7 @@ These rules, Decisions locked, ownership and resuming a track apply to both this
 | Parity gates (2026-11-19, user decision) | arch `parity-gates-instead-of-single-source` options 1 + 2 | Derive instead of pin wherever wave F touches a copy; one cleanup task (SA490); the "remove a copy" rule in Rules. |
 | Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. The required generated lockfile closes the separate lockfile red flag. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
+| Migration hazard placement (2026-11-29, user decision) | [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
 with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
@@ -192,7 +193,7 @@ there. After SA397 closes publication and merges the release into `main`, merge 
 `roadmap-v91.md` on `v91`, with no commit on `v90`. Check the backlog with
 `--roadmap docs/technical/roadmap-v91.md --upstream docs/technical/roadmap.md` so its edges to
 SA397, SA476 and other release tickets resolve. A task with an SA397 prerequisite waits for
-publication closeout. Track 1 runs the migration chain from SA585 to SA397; early work resumes
+publication closeout. Track 1 runs the migration chain from SA476 to SA397; early work resumes
 only if that chain cannot start.
 
 Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
@@ -208,8 +209,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA585 | Settle placement of deferred protections the migration needs | 1 | — | Required |
-| SA476 | Verify the migration-bound audit fixes and place the findings | 1 | SA585 | Required |
+| SA476 | Verify the migration-bound audit fixes and place the findings | 1 | — | Required |
 | QST13 | Green the release tier on the migration candidate | 2 | — | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA476, QST13 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
@@ -232,28 +232,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA585 → SA476 → SA448 → SA395 → SA396 | SA397 | — |
+| 1 | SA476 → SA448 → SA395 → SA396 | SA397 | — |
 | 2 | QST13 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA585 → SA476 … SA396 ► SA397 ► —
+Track 1: SA476 → SA448 … SA396 ► SA397 ► —
 Track 2: QST13 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA585 (Track 1)
+Next ready work: QST13 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA585 | yes: no open dependency | SA579 landed; the seven intake hazards need the user's answers | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
-| 2 | QST13 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes: reset `quickscale-wt-track2` to `v90` first | release tier | into `v90` after review, serialized queue | — |
+| 1 | SA476 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA585 placements recorded | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 2 | QST13 | yes: no open dependency | yes: reset `quickscale-wt-track2` to `v90` first | release tier | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-SA585 starts now that SA579 has landed; it puts each hazard the M5 intake recorded to the user.
+SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 QST13 runs in parallel on Track 2 against `v90` and joins at SA448. SA476 verifies the integrated
 candidate and places its findings, then SA448 runs the M5 gates. Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -353,7 +353,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `quickscale_modules/orgs/tests/test_restore_reconciliation.py` and other owning suites, this roadmap.
   **Acceptance** A bounded evidence record per changed seam cites the actual revision and command
   outcomes. Every newly open finding has a bounded task or evidence trigger and any new migration
-  dependency is explicit. **Dependencies** SA585. **Gate** Task tier per affected domain and
+  dependency is explicit. **Dependencies** —. **Gate** Task tier per affected domain and
   roadmap consistency. **Sizing** Evidence across known seams, with website and artifact tests owned
   by their implementation tasks.
 
@@ -361,14 +361,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
 
-- [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
-  Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
-  **Scope and acceptance** For each hazard the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) recorded, put the options to the user in plain
-  terms: move the deferred slice before migration, or use a supported workflow that avoids the
-  hazard. Record each choice under Decisions locked and update the schedule, board and SA395/SA396
-  hand-off to match. With no recorded hazard, close with that statement. No product change.
-  **Dependencies** —. **Gate** `scripts/roadmap_tool.py check` and its tests.
-  An unanswered hazard holds SA476. Track 1 records the user’s decision and updates the affected schedule rows and handoffs.
+- [x] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
 
 #### Milestone M5 — real-world check (step 15)
 
