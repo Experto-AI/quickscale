@@ -183,8 +183,8 @@ Keep `v91` as the next release's integration branch. Until publication closeout,
 `roadmap.md` is the only board copy: a delivery merged into `v91` also lands its roadmap change
 (closure, leads, board sync) as a roadmap-only commit on `v90`, and every `v90` → `v91` merge
 takes `v90`'s side of `roadmap.md`. A task with an SA397 prerequisite waits
-for publication closeout. Track 1 takes early work only while SA579 cannot start; from
-SA579 to SA397 it runs the migration chain only.
+for publication closeout. Track 1 runs the migration chain from SA585 to SA397; early work
+resumes only if that chain cannot start.
 
 Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
 to place work. A compatible sealed module, package runtime called by the migrated site, or managed
@@ -199,8 +199,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA579 | Check both migration shapes at the update boundary | 1 | — | Required |
-| SA585 | Settle placement of deferred protections the migration needs | 1 | SA579 | Required |
+| SA585 | Settle placement of deferred protections the migration needs | 1 | — | Required |
 | SA476 | Verify the migration-bound audit fixes | 1 | SA585 | Required |
 | SA477 | Place remaining verification findings by delivery path | 1 | SA476 | Required |
 | SA448 | M5 quality check and fix iteration | 1 | SA477 | Required |
@@ -278,39 +277,39 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | — | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
+Track 1: SA585 → SA476 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: — ► — ► SA507 → SA508 … SA578
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA579 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | yes: no open dependency | yes: SA513 landed; `quickscale-wt-track1` reset to `v90` | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
-| 2 | QST7 | no: SA397 | no: idle until SA397 | release tier | after review, serialized queue into `v91` | SA397 |
+| 1 | SA585 | in progress in `quickscale-wt-track1` (dirty tree) | SA579 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | no: idle until SA397 | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | no: SA397, SA573 | no: idle until SA397 and SA573 | task tier | after review, serialized queue into `v91` | SA397, SA573 |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (101 commits ahead) | no: idle until SA397 and SA573 | task tier | after review, serialized queue into `v91` | SA397, SA573 |
 
-SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
+SA585 starts now that SA579 has landed. From SA585 to SA397 only Track 1 has
 release work; Track 3 runs the early post-release lane from SA507, and Tracks 2 and 4 stay idle
 until SA397 (Track 4 also needs SA573). SA564 and SA557 wait for SA581 because all three change the
-module-convention tests. SA579 assembles the migration inputs, then SA476–SA448 verify the
-integrated candidate. Site migrations stay serial.
+module-convention tests. SA579 assembled the migration inputs; SA585 settles placement, then
+SA476–SA448 verify the integrated candidate. Site migrations stay serial.
 
 ### Audit integration and sizing
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. SA491, SA518 and SA578 prove and integrate the archive, schema and replay fence. |
-| `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA579/SA573 verify which downstream files receive the behavior. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA476 and SA573 verify which downstream files receive the behavior. |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511b delivered the live-target retry and migration-stage schema ownership. SA512 protects the effective module set; SA513 preserves provenance and reconciles a restart. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA507 and SA508 add command-specific recovery evidence to the project lock owner. |
@@ -347,7 +346,7 @@ remain verification scope with SA476 as applicable.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
-- Cross-track files follow explicit edges. SA579 consumes the delivered island-output ownership
+- Cross-track files follow explicit edges. SA579 consumed the delivered island-output ownership
   inventory and the merged migration verification and promotion work.
 - Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
   gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
@@ -419,28 +418,15 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Migration-bound audit work
 
-- [ ] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
-  Before migration. **Ownership** migration fixtures and M5 intake checklist. **Scope and
-  acceptance** Start from QST10's per-site records and render a representative generated fixture
-  for each shape from the integrated candidate. Confirm the records still hold against the merged
-  SA500, SA506 and SA513 behavior and rehearse the affected ownership boundary on the fixture.
-  Where a one-time workflow needs a deferred protection, record the hazard, the slice and the
-  workflows that avoid it for SA585; do not choose the placement here. Hand SA395 and SA396 the
-  inventory and required site-owned edits. The site ports run in those tickets. **Decision** D1.
-  **Audit** D1 `upgrade-path-manual-ledger`. **Dependencies** —.
-  **Handoff** For each fixture record donor revision and supported migration route, initial
-  distribution pins, module set, launcher/override ownership, candidate SHA, and the command and
-  result for Compose isolation, publication recovery, deploy admission and interrupted apply.
-  List required manual edits and the operator evidence still needed per site. Use the
-  [authoritative migration path](migration_upgrade_path.md) and [source support window](../planning/beta-site-migration.md#supported-source-versions).
+- [x] **SA579 — Check both migration shapes at the update boundary. Tier 2-full, Track 1.**
 
 - [ ] **SA585 — Settle placement of deferred protections the migration needs. Tier 2-fast, Track 1.**
   Before migration. **Decision ticket.** **Ownership** this roadmap's schedule and Decisions locked.
-  **Scope and acceptance** For each hazard SA579 recorded, put the options to the user in plain
+  **Scope and acceptance** For each hazard the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) recorded, put the options to the user in plain
   terms: move the deferred slice before migration, or use a supported workflow that avoids the
   hazard. Record each choice under Decisions locked and update the schedule, board and SA395/SA396
   hand-off to match. With no recorded hazard, close with that statement. No product change.
-  **Dependencies** SA579. **Gate** `scripts/roadmap_tool.py check` and its tests.
+  **Dependencies** —. **Gate** `scripts/roadmap_tool.py check` and its tests.
   An unanswered hazard holds SA476. Track 1 records the user’s decision and updates the affected schedule rows and handoffs.
 
 #### Post-release audit work
@@ -464,7 +450,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
   update proof. **Scope and acceptance** Apply the supported version upgrade and sealed update to
-  both migrated v0.90 fixtures, using the site inventories from SA579 and a sealed candidate with
+  both migrated v0.90 fixtures, using the site inventories in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) and a sealed candidate with
   an observable module or managed-output change. Verify the new behavior after a normal redeploy,
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
@@ -545,7 +531,7 @@ deletion is operator-gated.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
-  **Scope:** step 15, smallest site first. Apply the confirmed D10 site policy and the generated ownership inventory from SA579. (a) port pages, logged-in screens and tokens to Tailwind 4
+  **Scope:** step 15, smallest site first. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port pages, logged-in screens and tokens to Tailwind 4
   locally using the [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Prove the environment cutover and run the site's tests against the exact candidate pins and
   seal refs. (b) the maintainer
@@ -556,7 +542,7 @@ deletion is operator-gated.
   reruns the SA448 gates. why → design-system step 15
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
-  **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory from SA579. (a) port search, gallery, contact questionnaire and logged-in screens locally;
+  **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port search, gallery, contact questionnaire and logged-in screens locally;
   `properties` stays project-owned on the kit partials. Drop the static `/properties/` sitemap
   entry in this local slice. (b) the maintainer records the gated deploy and tested revert.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
@@ -1139,7 +1125,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA579). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (SA476 and the site ports; see the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the isolated fencing proofs land (SA491/SA518/SA578). Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `make typecheck` fails on `quickscale_core/src/quickscale_core/dr_engine/_lock.py:212` ("Yield value expected") and reproduces on the base before the SA486 delta; repair it in the owning Track 3 delivery. (found in SA486)
@@ -1165,6 +1151,7 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - Replacement admission accepts a changed same-name volume's later creation stamp as proof of an interrupted reset. Narrowing that claim to the replacement's own labels, storage and database identity was part of retired slice B and moves to SA587, together with a durable reset authorization if a between-run same-checkout replacement must be refused rather than adopted. (found in SA511b)
 - A migration-only retry compares each volume's daemon-recorded creation time with the CLI host's capture time, so a daemon clock more than a second ahead of the host (a remote daemon, or a desktop VM after sleep) refuses a legitimate retry; it fails closed and `--discard-recovery` remains. The unreviewed fix and its tests are on `archive/sa511b-b` (`_docker_evidence._verify_volume_identities`); SA587 owns it. (found in SA511b)
 - A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
+- `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - `make test-unit -- --cli` fails `TestUpCommandExtended.test_up_resolves_the_effective_compose_identity_once` on clean `v91`: the test expects five positional arguments while `_run_up_services` is called with `pending_claim=(True, None)`; repair it in the owning Track 3 CLI delivery. (found in SA586)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
