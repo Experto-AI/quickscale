@@ -342,6 +342,44 @@ class TestBackupsRestoreCommand:
             )
 
     @override_settings(DEBUG=False)
+    def test_command_records_the_closed_gate_on_a_restoring_artifact(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A closed gate records the failed attempt before it reports it."""
+        monkeypatch.setenv("QS_MAINTENANCE_JOB", "")
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.save(
+            update_fields=["status", "restore_error", "updated_at"]
+        )
+        adapter = MagicMock()
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": adapter},
+        ):
+            with pytest.raises(
+                CommandError,
+                match="QS_BACKUPS_ALLOW_RESTORE=true",
+            ) as caught:
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+
+        adapter.assert_not_called()
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
+        assert postgresql_backup_artifact.restore_error == str(caught.value)
+
+    @override_settings(DEBUG=False)
     def test_command_passes_the_environment_gate_to_the_adapter(
         self,
         postgresql_backup_artifact: BackupArtifact,

@@ -40,7 +40,6 @@ and pass `--base v91` to `ready` and `sync`.
 | SA525 | Publish verification reports without losing history | 3 | SA522, SA573, SA397 | Optional |
 | SA528 | Serialize invitation revoke and acceptance | 2 | SA573, SA397 | Optional |
 | SA529 | Make organization slug promotion atomic | 2 | SA528, SA397 | Optional |
-| QST14 | Green the task tier on `v91` | 4 | — | Optional |
 | SA530 | Validate Forms answers through the scalar field contract | 4 | SA397, SA573 | Optional |
 | SA531 | Render Forms field feedback and required state through the kit | 4 | SA530, SA397 | Optional |
 | SA532 | Bound Forms retention work by batch | 4 | SA530, SA573, SA397 | Optional |
@@ -91,25 +90,25 @@ a join and reads the merged files.
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | — | — | SA507 → SA508 → SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | QST14 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: — ► — ► SA507 → SA508 … SA525
-Track 4: — ► — ► QST14 → SA530 … SA576
-Next ready work: QST14 (Track 4)
+Track 4: — ► — ► SA530 → SA531 … SA576
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
 | 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | QST14 | yes: no open dependency | yes: `quickscale-wt-track4` on `v91` | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (dirty tree) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 runs SA507 in the early lane; Track 4 takes QST14 now, then waits for SA397 and SA573.
+Track 3 runs SA507 in the early lane; Track 4 closed QST14 and waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -487,18 +486,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
-- [ ] **QST14 — Green the task tier on `v91`. Tier 2-fast, Track 4.**
-  After release. **Files** `quickscale_cli/tests/commands/test_development_commands_extended.py`,
-  `quickscale_cli/src/quickscale_cli/commands/development_commands.py`,
-  `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`.
-  **Scope and acceptance** On clean `v91`: (1) `make test-unit -- --cli` fails
-  `TestUpCommandExtended.test_up_resolves_the_effective_compose_identity_once` because the test
-  expects five positional arguments while `_run_up_services` is called with
-  `pending_claim=(True, None)` (found in SA586); (2) the module-conventions gate reports rule 17
-  for `quickscale_backups_restore` raising `BackupConfigurationError` (found in SA563). Fix each
-  at its owner and keep the command contract. Do not touch `remove_command.py` (SA507 owns it).
-  **Acceptance** The CLI unit suite and the module-conventions gate pass on clean `v91`.
-  **Dependencies** —. **Gate** Task tier with the module-conventions suite.
+- [x] **QST14 — Green the task tier on `v91`. Tier 2-fast, Track 4.**
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
