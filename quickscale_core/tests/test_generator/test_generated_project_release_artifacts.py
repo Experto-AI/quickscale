@@ -345,15 +345,16 @@ def test_adoption_witness_accepts_the_emitted_ignore_files(
     (tmp_path / ".gitignore").write_text(_render(".gitignore.j2"))
     steps = {step.id: step for step in load_project_contract_vintage().steps}
 
-    for step_id in (
-        "sa494-local-settings-build-exclusions",
-        "sa507-removal-recovery-ignores",
-    ):
-        results = check_contract_content(
-            steps[step_id], tmp_path, package="testproject"
-        )
-        assert results
-        assert all(result.passed for result in results), results
+    results = check_contract_content(
+        steps["sa494-local-settings-build-exclusions"],
+        tmp_path,
+        package="testproject",
+    )
+    assert results
+    assert all(result.passed for result in results), results
+    # The removal-recovery ignore change is informational: the runtime removal
+    # guard checks the effective .dockerignore rule, including later exceptions.
+    assert steps["sa507-removal-recovery-ignores-v2"].step_class == "informational"
 
 
 def test_rendered_pyproject_declares_the_redis_cache_client() -> None:

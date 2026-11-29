@@ -2339,18 +2339,12 @@ steps:
     adoption_steps:
       - "The `quickscale_core.runtime.settings` facade keeps `redact_sensitive_text` and `RedactionFilter` at the same import path, and the installed `quickscale-core` pin already proves that public surface. The shared policy's implementation lives in the internal `quickscale_core.runtime._log_redaction` module so the standalone CLI applies it without importing Django; the generated-project API and the generated `LOGGING` filter path are unchanged. This is a package step with no project-side edit or confirmation flag."
 
-  - id: sa507-removal-recovery-ignores
-    class: manual
-    content_check:
-      targets:
-        - path: ".dockerignore"
-          contains: "\n.quickscale/remove-recovery/\n"
-        - path: ".gitignore"
-          contains: "\n.quickscale/remove-recovery/\n"
+  - id: sa507-removal-recovery-ignores-v2
+    class: informational
     minimum: "0.91.0"
-    title: "Adopt the removal recovery store's ignore entries"
+    title: "Review the removal recovery store's ignore entries"
     adoption_steps:
-      - "Compare and manually adopt the current `.dockerignore` and `.gitignore`: both name `.quickscale/remove-recovery/`, the transient preimage store `quickscale remove` stages while an interrupted removal is unfinished. `quickscale remove` refuses to stage a preimage while the root `.dockerignore` lacks the line, because a preimage can contain local secrets; keep the line effective and do not add a later `!` exception that re-includes the store. A fresh project at this version already carries both lines; an earlier project adds them before its next removal."
+      - "Compare and manually adopt the current `.dockerignore` and `.gitignore`: both name `.quickscale/remove-recovery/`, the transient preimage store `quickscale remove` stages while an interrupted removal is unfinished. This is an informational step: `quickscale remove` itself checks the effective `.dockerignore` rule at staging time, including any later `!` exception that re-includes the store, and refuses before writing a preimage when the exclusion is not effective. A fresh project at this version already carries both lines; an earlier project adds them before its next removal."
       - "The store is transient recovery data, never applied state: it holds the module move and verified preimages until the removal commits or rolls back, is owner-only and self-ignoring, and is excluded from the Docker build context. It needs no backup or data migration."
   - id: backups-restore-closed-gate-failure
     class: manual
