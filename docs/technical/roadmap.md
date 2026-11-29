@@ -247,7 +247,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA476 record and SA585 placements recorded | release tier on the stamped candidate | into `v90` after review, serialized queue | QST13 |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: SA476 record and SA585 placements recorded | release tier on the stamped candidate | into `v90` after review, serialized queue | QST13 |
 | 2 | QST13 | in progress in `quickscale-wt-track2` (dirty tree) | yes: reset `quickscale-wt-track2` to `v90` first | release tier | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
