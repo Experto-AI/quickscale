@@ -293,7 +293,7 @@ Next ready work: SA579 (Track 1)
 |---|---|---|---|---|---|---|
 | 1 | SA579 | yes: no open dependency | SA513 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA507 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA507 | in progress in `quickscale-wt-track3` (104 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: no open dependency | task tier | after review, serialized queue into `v91` | SA397, SA573 |
 
 SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
