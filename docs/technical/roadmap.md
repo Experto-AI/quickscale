@@ -179,7 +179,10 @@ integration branch, never into `v90`, so the release candidate and SA448's verif
 unchanged. Branch `v91` from `v90` when the first early task is ready to merge. Merge `v90` into
 `v91` after every `v90` merge, including SA448/SA395/SA396 fixes, and resolve conflicts there.
 After SA397 closes publication and merges the release into `main`, merge `main` into `v91`.
-Keep `v91` as the next release's integration branch. A task with an SA397 prerequisite waits
+Keep `v91` as the next release's integration branch. Until publication closeout, `v90`'s
+`roadmap.md` is the only board copy: a delivery merged into `v91` also lands its roadmap change
+(closure, leads, board sync) as a roadmap-only commit on `v90`, and every `v90` → `v91` merge
+takes `v90`'s side of `roadmap.md`. A task with an SA397 prerequisite waits
 for publication closeout. Track 1 takes early work only while SA579 cannot start; from
 SA579 to SA397 it runs the migration chain only.
 
@@ -213,11 +216,9 @@ operation or failed release proof that requires early delivery.
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
 | SA507 | Give removal a durable recovery record | 3 | — | Optional |
 | SA508 | Recover update effects with durable ownership proof | 3 | SA507 | Optional |
-| SA586 | Harden publication rollback against concurrent replacement | 4 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA507, SA508, SA397 | Optional |
 | SA584 | Define migration and replay writer authority contracts | 3 | SA491, SA397 | Optional |
 | SA518 | Prove forward migration and replay use current operation authority | 3 | SA584, SA397 | Optional |
-| SA558 | Normalize child failures and preserve their diagnostics | 4 | — | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | SA507 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -280,29 +281,29 @@ a join and reads the merged files.
 | 1 | SA579 → SA585 → SA476 → SA477 → SA448 → SA395 → SA396 | SA397 | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
 | 3 | — | — | SA507 → SA508 → SA559 → SA482 → SA583 → SA489 → SA491 → SA514 → SA584 → SA518 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA578 |
-| 4 | — | — | SA586 → SA558 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA579 → SA585 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: — ► — ► SA507 → SA508 … SA578
-Track 4: — ► — ► SA586 → SA558 … SA576
-Next ready work: SA507 (Track 3)
+Track 4: — ► — ► SA530 → SA531 … SA576
+Next ready work: SA579 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA579 | in progress in `quickscale-wt-track1` (55 commits ahead) | SA513 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | yes | release tier | after review, serialized queue into `v91` | SA397 |
-| 3 | SA507 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA586 | in progress in `quickscale-wt-track4` (101 commits ahead) | yes: closure criteria (1), (2) and (5) from resume note `dbbdaead1`; (3) and (4) moved to SA588 | CLI task tier; roadmap checks | after a clean review of `291544a01..HEAD`, serialized queue into `v91` | — |
+| 1 | SA579 | yes: no open dependency | yes: SA513 landed; `quickscale-wt-track1` reset to `v90` | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 2 | QST7 | no: SA397 | no: idle until SA397 | release tier | after review, serialized queue into `v91` | SA397 |
+| 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | no: SA397, SA573 | no: idle until SA397 and SA573 | task tier | after review, serialized queue into `v91` | SA397, SA573 |
 
 SA579 starts now that SA513 has landed. From SA579 to SA397 only Track 1 has
-release work; Tracks 3–4 run the early post-release lane (Track 3 from SA507, Track 4 from SA586),
-and Track 2 waits for SA397.
-SA564 and SA557 wait for SA581 because all three change the module-convention tests. SA579 assembles
-the migration inputs, then SA476–SA448 verify the integrated candidate. Site migrations stay serial.
+release work; Track 3 runs the early post-release lane from SA507, and Tracks 2 and 4 stay idle
+until SA397 (Track 4 also needs SA573). SA564 and SA557 wait for SA581 because all three change the
+module-convention tests. SA579 assembles the migration inputs, then SA476–SA448 verify the
+integrated candidate. Site migrations stay serial.
 
 ### Audit integration and sizing
 
@@ -341,8 +342,8 @@ remain verification scope with SA476 as applicable.
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
   apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
-  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes SA558
-  (development wrappers), SA586 (publication rollback races) and its deferred remainder SA588.
+  Social and Notifications module behavior. Track 2 also takes SA490 (gate registry); Track 4 takes
+  SA586's deferred remainder SA588.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -793,6 +794,16 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   Make the recovery record identify which operator continuation is available: resume
   the intended removal, compensate verified owned changes, or reconcile ambiguous state
   manually. Check the first mutator after an interruption and the next attempt after recovery.
+  **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing a removal and the QuickScale mutators (apply, update, remove, deploy) that admit under `.quickscale/state.lock`; non-QuickScale writers and filesystem or power failure inside a record write are out of scope.
+  **Plan**
+  - **Files:** new `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py` (closed-schema record, classifier and durable preimage store under `.quickscale/remove-recovery/`); `remove_command.py` (recovery entry, record lifecycle, interrupt rollback, continuation); `_operation_admission.py` (remove operation and sibling refusal); the `.quickscale`-child checks in `_generation_target.py`, `_generation_snapshot.py`, `_generation_files.py` and `_module_update_helpers.py`; `quickscale_core/src/quickscale_core/generator/templates/.gitignore.j2` and `.dockerignore.j2` with their generator tests; `test_remove_command*.py`, `test_module_lifecycle_cycle.py`, `test_operation_admission.py` and `test_deploy_admission.py`; `implementation_contract.md`, `module_architecture.md`, `generated_project_structure.md`, `generated_file_ownership.md` and `user_manual.md`; both audit findings and one CHANGELOG line.
+  - **Recovery record:** stage verified preimages in the durable store under the lock before the first live write — copy files and bind the module tree's preimage path and atomic-move destination before moving it into the store; precompute and record each reachable intended output (every `state.yml` publication, each wiring file and managed directory, `.env`, `pyproject.toml` and the lockfile) and a durable phase (`prepared`, `mutating`, `finishing`, `committed`, `rolling_back`, `rolled_back`); make every live write atomic or staged — temp+replace for files and the staged swaps below for a managed directory — so each interruption leaves a preimage, an exact intended output or a recorded intermediate state; create the store owner-only and self-ignoring, reclaim it only after `committed` or `rolled_back`, and document deletion for an abandoned record.
+  - **Continuation:** a same-module retry enters the recorded recovery path before the fresh-removal membership check, while a different module's removal refuses through admission; the phase selects the continuation — `rolling_back` compensates every exact owned output, `rolled_back` verifies the restored live bytes, reclaims the store and clears the record, `prepared`/`mutating`/`finishing` resumes the intended removal when every observed path is a preimage, exact intended output or recorded intermediate state, `committed` cleans the store and clears the record, and any other evidence refuses for manual reconciliation; admission stays blocked until the record clears, no unique preimage is reclaimed before `committed` or `rolled_back`, and ambiguous bytes are never restored.
+  - **Interruption:** catch `KeyboardInterrupt` before `committed` with the same rollback, preserve exit 130 and report a rollback failure separately; write `rolled_back` only after every restored digest matches, and leave `committed` or `rolled_back` cleanup retryable instead of a second rollback; run the dependency refresh in an isolated copy and publish its verified lockfile only after the child exits under the lock; before the record is published no live byte changes, so the next invocation refuses only on the stale lock until the supported stale-lock procedure clears it and then proceeds; after it, apply/update/deploy refuse a pending removal and remove refuses pending apply/update work.
+  - **Publication:** publish a managed-directory change by renaming the live tree to a recorded staging name and then installing the fully staged, digest-verified replacement, or leaving the path absent when no managed files remain; publish a creation from the staged tree into the absent path; record `staging`, `swapped`, `published` and `cleanup` under the active phase, with absence recognized as the exact intended output, so an interrupted forward or compensation step resumes from the record; clear only after every restored or published digest matches the record.
+  - **Tests — interruption:** inject `KeyboardInterrupt` at every step in a scratch project and assert byte-for-byte restoration from the durable store before `committed`, exit 130 and a fresh process with a preimage file absent from Git; simulate a hard kill before and after the atomic module move, between every forward managed-directory publication step including the deletion path, inside the compensation swap after the live tree is renamed aside, during a file publication and after `committed` or `rolled_back` during store cleanup, and prove a fresh same-module retry continues, compensates or cleans up under the lock without treating QuickScale's own partial or staged effect as an operator edit; cover a surviving module with a missing `.env` placeholder.
+  - **Tests — coverage:** prove phase-selected resume and compensation for a mixed and a fully published state, a retry after the module left `state.yml`, and an ambiguous edit refused without restore; hold the refresh child alive after the parent dies, clear the confirmed-stale lock and prove the next process reaches admission while the child lives and cannot alter the live lockfile; cover the empty-managed-files path, the record loader's malformed/FIFO/symlink refusals, the admission matrix and the `.quickscale` child checks; name and repin `test_remove_command_extended.py:301,370,417,524,550` and `test_module_lifecycle_cycle.py:610`, keeping the two rollback fixtures on their fault points and the ledger/checkpoint fixtures byte-identical on the refusal path; prove the store is ignored by Git and Docker, that an existing project without the root `.dockerignore` rule refuses before staging, and that a fresh render carries the rule.
+  - **Stop conditions:** no durable record and verified preimage store prove a continuation, a user-owned edit is not exactly attributable, or a contract/admission change cannot land with its docs, pinned tests and sibling behavior in one slice.
 
 - [ ] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
   After release. **Ownership** update journal, ownership checks and finalization. **Scope and
@@ -915,27 +926,11 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 #### Post-release audit work
 
-- [ ] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 4.**
-  After release. **Ownership** CLI development wrappers, child runner and help. **Scope and
-  acceptance** Return 1 for child failure in shell and manage and include the original code in
-  redacted diagnostics. Reserve 2 for QuickScale usage errors and avoid printing already streamed
-  output twice. Verify success, child status 2, usage status 2 and supported interactive interrupts.
-  Document the exit-code change for automation. **Decision** D13.
-  **Audit** `cli-development-child-exit-contract` `cli-container-failure-diagnostics`. **Dependencies** —.
-  Publish a status matrix for success, Click usage errors, child failure, launch
-  failure and interactive interruption before changing wrappers. Preserve the existing
-  interrupt convention where the command already defines one.
+- [x] **SA558 — Normalize child failures and preserve their diagnostics. Tier 2-full, Track 4.**
 
-- [ ] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
-  After release. **Plan first.** **Ownership** the `_generation_*` publication, rollback and stale
-  cleanup modules in `quickscale_cli/src/quickscale_cli/commands/`. **Scope** Collects what the
-  frozen SA505+SA582 review sets aside: races where another process replaces an entry between an
-  ownership check and the action on it. The planning cycle inventories the specific
-  findings from the frozen review, reproduces each race with a failing control, and drops
-  unconfirmed cases.
-  **Acceptance** Each kept finding has a regression that failed before the fix; cleanup still keeps
-  and reports any entry it cannot prove it owns. **Findings** The FIFO helper regression should also assert the matched regular file stays intact; the marker-reader regression should point its symlink at a readable file carrying a valid token so following the link is distinguishable from refusing it.
-  **Dependencies** —. **Gate** Task tier.
+- [x] **SA589 — Make the email redaction scan linear on long lines that contain an @. Tier 2-full, Track 4.**
+
+- [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
@@ -1098,7 +1093,7 @@ in generated projects.
 | SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with SA446 or the N5 backups rename |
 | SA457 | **Track 3.** Coherence `core-module-name-references` remainder: orgs declares its tombstone lookup through the purge-history registrar (`register_purge_history_table`); `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception (Tier 2-full). | v0.90 released; earlier on a second purge consumer |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
-| SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). | SA586; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
+| SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked).
 Before promoting any slice, record the pre-freeze and new baselines and the compatibility or
@@ -1129,7 +1124,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556 and SA566 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
@@ -1164,9 +1159,13 @@ for target-bound receipts. Existing scoped commands still report their actual ou
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
+- Roadmap readiness and sync compare every track with the first worktree's branch, so an early-lane track can report in progress even when clean and merged into `v91`; derive the comparison branch from the delivery lane. (found in SA563)
+- The module-conventions gate on clean `v91` reports rule 17 for `quickscale_backups_restore` raising `BackupConfigurationError`; reconcile the exception handling with the owning command contract. (found in SA563)
+- Same-uid replacement windows remain after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir`; outside the cooperative lock contract, not blocking. (found in SA586)
 - Replacement admission accepts a changed same-name volume's later creation stamp as proof of an interrupted reset. Narrowing that claim to the replacement's own labels, storage and database identity was part of retired slice B and moves to SA587, together with a durable reset authorization if a between-run same-checkout replacement must be refused rather than adopted. (found in SA511b)
 - A migration-only retry compares each volume's daemon-recorded creation time with the CLI host's capture time, so a daemon clock more than a second ahead of the host (a remote daemon, or a desktop VM after sleep) refuses a legitimate retry; it fails closed and `--discard-recovery` remains. The unreviewed fix and its tests are on `archive/sa511b-b` (`_docker_evidence._verify_volume_identities`); SA587 owns it. (found in SA511b)
 - A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
+- `make test-unit -- --cli` fails `TestUpCommandExtended.test_up_resolves_the_effective_compose_identity_once` on clean `v91`: the test expects five positional arguments while `_run_up_services` is called with `pending_claim=(True, None)`; repair it in the owning Track 3 CLI delivery. (found in SA586)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
