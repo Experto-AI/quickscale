@@ -21,13 +21,11 @@ from quickscale_core.dr_engine._safe_failures import (
 from quickscale_core.dr_engine.primitives import (
     BackupError,
     ShellCommandRunner,
+)
+import quickscale_core.dr_engine._primitives as _primitives
+from quickscale_core.dr_engine._primitives import (
     _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC,
     _REQUIRED_POSTGRESQL_MAJOR,
-    _build_pg_restore_command,
-    _compute_sha256,
-    _database_engine_family,
-    _expected_backup_format_for_engine,
-    _run_shell_command,
 )
 from quickscale_core.dr_engine._recovery_compatibility import (
     ArtifactLike as ArtifactLike,
@@ -101,7 +99,7 @@ def _collect_local_backup_validation_issues(
         return issues
 
     if expected_checksum is not None:
-        calculated_checksum = _compute_sha256(local_path)
+        calculated_checksum = _primitives._compute_sha256(local_path)
         if calculated_checksum != expected_checksum:
             issues.append("checksum mismatch detected")
 
@@ -162,8 +160,10 @@ def _get_restore_compatibility_issues(
     restore path always supplies both.
     """
     issues: list[str] = []
-    current_engine_family = _database_engine_family(current_engine)
-    artifact_engine_family = _database_engine_family(artifact.database_engine)
+    current_engine_family = _primitives._database_engine_family(current_engine)
+    artifact_engine_family = _primitives._database_engine_family(
+        artifact.database_engine
+    )
 
     if artifact_engine_family != current_engine_family:
         issues.append(
@@ -172,7 +172,7 @@ def _get_restore_compatibility_issues(
             f"engine '{current_engine}'"
         )
 
-    expected_format = _expected_backup_format_for_engine(current_engine)
+    expected_format = _primitives._expected_backup_format_for_engine(current_engine)
     if artifact.backup_format != expected_format:
         issues.append(
             "artifact backup format "
@@ -250,7 +250,7 @@ def _get_restore_source_compatibility_issues(
         issues.extend(
             _get_restore_compatibility_issues(restore_source.artifact, current_engine)
         )
-    elif _database_engine_family(current_engine) != "postgresql":
+    elif _primitives._database_engine_family(current_engine) != "postgresql":
         issues.append(
             "operator-supplied restore files require a PostgreSQL target database"
         )
@@ -316,7 +316,7 @@ def _ensure_operator_supplied_custom_archive_valid(
             "PostgreSQL custom archive."
         )
 
-    runner = shell_runner or _run_shell_command
+    runner = shell_runner or _primitives._run_shell_command
     try:
         runner(["pg_restore", "--list", str(restore_source.local_path)], env=None)
     except BackupError as exc:
@@ -344,7 +344,7 @@ def _ensure_postgresql_18_restore_runtime(
     *None* the non-PostgreSQL engine check is still enforced but the version
     contract check is deferred to the caller.
     """
-    if _database_engine_family(current_engine) != "postgresql":
+    if _primitives._database_engine_family(current_engine) != "postgresql":
         return
 
     if require_contract is not None:
@@ -617,13 +617,13 @@ def _run_restore_command(
         restore_source,
         shell_runner=shell_runner,
     )
-    command, env = _build_pg_restore_command(
+    command, env = _primitives._build_pg_restore_command(
         restore_source.local_path,
         connection_settings or {},
     )
     if before_restore is not None:
         before_restore()
-    runner = shell_runner or _run_shell_command
+    runner = shell_runner or _primitives._run_shell_command
     target = safe_restore_target_identity(connection_settings)
     recovery_point = restore_source.confirmation_value
     try:

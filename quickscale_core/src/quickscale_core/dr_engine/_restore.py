@@ -13,8 +13,8 @@ from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._lock import StagedAdminRestoreUpload
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
-from quickscale_core.dr_engine.primitives import ShellCommandRunner
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from quickscale_core.dr_engine._recovery_compatibility import ArtifactLike
 from quickscale_core.dr_engine._recovery_compatibility import RemoteMaterializer
 from quickscale_core.dr_engine._recovery_compatibility import ResolvedRestoreSource
@@ -61,7 +61,7 @@ import quickscale_core.dr_engine._report as _report
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._metadata as _metadata
 import tempfile as _tempfile

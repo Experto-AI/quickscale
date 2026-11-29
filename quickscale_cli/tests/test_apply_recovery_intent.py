@@ -1003,14 +1003,14 @@ class TestSameIntentLateConfirmation:
             ),
             patch("quickscale_cli.commands._finalize._exec_step_apply_mutable_config"),
             patch(
-                "quickscale_cli.commands._steps_recovery.build_backend_compose_environment",
+                "quickscale_cli.utils.docker_utils.build_backend_compose_environment",
                 side_effect=ValueError("invalid resource prefix")
                 if failure == "invalid-input"
                 else None,
                 return_value={},
             ),
             patch(
-                "quickscale_cli.commands._steps_recovery.resolve_compose_identity",
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                 return_value=(
                     None
                     if failure == "unresolved"
@@ -1072,7 +1072,7 @@ class TestSameIntentLateConfirmation:
     def test_fresh_start_resolves_with_nested_cli_environment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from quickscale_cli.commands import _steps_docker, _steps_recovery
+        from quickscale_cli.commands import _steps_docker
 
         monkeypatch.delenv("PYTHONPATH", raising=False)
 
@@ -1094,14 +1094,15 @@ class TestSameIntentLateConfirmation:
                 side_effect=lambda: {"PYTHONPATH": "/source-tree"},
             ),
             patch(
+                "quickscale_cli.commands.apply_support._build_quickscale_env",
+                side_effect=lambda: {"PYTHONPATH": "/source-tree"},
+            ),
+            patch(
                 "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
                 return_value=_evidence(),
             ),
-            patch.object(
-                _steps_recovery, "resolve_compose_identity", side_effect=resolve_model
-            ),
             patch(
-                "quickscale_cli.utils.docker_utils.resolve_compose_identity",
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                 side_effect=resolve_model,
             ),
             patch(

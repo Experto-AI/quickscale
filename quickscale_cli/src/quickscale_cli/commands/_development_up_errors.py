@@ -10,11 +10,8 @@ from pathlib import Path
 
 import click
 
+from quickscale_cli.utils._compose_identity import ComposeIdentity
 from quickscale_cli.utils._docker_evidence import DOCKER_EVIDENCE_ENV_VAR
-from quickscale_cli.utils.docker_utils import (
-    ComposeIdentity,
-    find_stale_project_volumes,
-)
 from quickscale_core.runtime._log_redaction import redact_sensitive_text
 
 
@@ -168,6 +165,8 @@ def _show_inconsistent_migration_history_help(
     now (a swapped ``AUTH_USER_MODEL`` in particular), and Django refuses to
     continue.
     """
+
+    from quickscale_cli.utils.docker_utils import find_stale_project_volumes
 
     stale_volumes = find_stale_project_volumes(Path.cwd(), identity=identity)
     click.echo(

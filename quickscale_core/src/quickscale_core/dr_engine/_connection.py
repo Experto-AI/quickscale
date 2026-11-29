@@ -46,7 +46,7 @@ from typing import Any
 from django.conf import settings as _django_settings
 from django.db import connections as _django_connections
 
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.runtime.privilege import (
     MaintenanceCredentialError,
     require_maintenance_credentials,

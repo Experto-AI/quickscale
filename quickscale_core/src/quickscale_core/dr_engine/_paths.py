@@ -14,10 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from quickscale_core.dr_engine.primitives import (
+import quickscale_core.dr_engine._primitives as _primitives
+from quickscale_core.dr_engine._primitives import (
     BackupPolicySnapshot,
-    _build_snapshot_child_descriptor,
-    _relative_snapshot_child_path,
     _SNAPSHOTS_DIRECTORY_NAME,
     _SNAPSHOT_DB_DIRECTORY_NAME,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
@@ -116,11 +115,13 @@ def _build_snapshot_database_descriptor(
     relative_path = f"{_SNAPSHOT_DB_DIRECTORY_NAME}/{artifact.filename}"
     if local_path is not None:
         try:
-            relative_path = _relative_snapshot_child_path(snapshot_root, local_path)
+            relative_path = _primitives._relative_snapshot_child_path(
+                snapshot_root, local_path
+            )
         except ValueError:
             relative_path = f"{_SNAPSHOT_DB_DIRECTORY_NAME}/{artifact.filename}"
 
-    return _build_snapshot_child_descriptor(
+    return _primitives._build_snapshot_child_descriptor(
         kind="database_dump",
         status="ready",
         relative_path=relative_path,

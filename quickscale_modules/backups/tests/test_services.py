@@ -115,7 +115,7 @@ def _mock_postgresql_18_contract(
         fake_get_database_server_version,
     )
     monkeypatch.setattr(
-        "quickscale_core.dr_engine.primitives._get_postgresql_tool_version",
+        "quickscale_core.dr_engine._primitives._get_postgresql_tool_version",
         fake_get_postgresql_tool_version,
     )
 

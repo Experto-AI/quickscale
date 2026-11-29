@@ -19,7 +19,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from quickscale_core.dr_engine.primitives import _PG_RESTORE_BINARY
+from quickscale_core.dr_engine._primitives import _PG_RESTORE_BINARY
 
 #: PostgreSQL stores archive identifiers in the dump's database encoding, which
 #: the supported PostgreSQL 18 path writes as UTF-8.  Decode explicitly so the

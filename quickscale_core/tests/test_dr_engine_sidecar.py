@@ -35,7 +35,7 @@ _SIDE = "quickscale_core.dr_engine._sidecar"
 # Lazy imports inside _sidecar functions — patch the orchestration module.
 _ORCH = "quickscale_core.dr_engine.orchestration"
 # Primitives (module-level import in _sidecar)
-_PRIMS = "quickscale_core.dr_engine.primitives"
+_PRIMS = "quickscale_core.dr_engine._primitives"
 
 
 def _make_snapshot(**attrs: object) -> SimpleNamespace:
@@ -218,7 +218,7 @@ class TestBuildMediaSyncManifest:
             ),
             patch(f"{_SIDE}.settings", FakeSettings()),
             patch(
-                f"{_SIDE}._compute_sha256",
+                f"{_PRIMS}._compute_sha256",
                 return_value="fake-sha",
             ),
         ):
@@ -605,7 +605,7 @@ class TestCaptureSnapshotSidecars:
                 "quickscale_core.dr_engine._metadata._build_release_metadata",
                 return_value={"manifest_version": 1, "status": "ready"},
             ),
-            patch(f"{_SIDE}._compute_sha256", return_value="abc"),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
         ):
             descriptors, failures = _capture_snapshot_sidecars(
                 snapshot=snapshot,
@@ -693,7 +693,7 @@ class TestCaptureSnapshotSidecarsPrivateRemote:
                 "quickscale_core.dr_engine._metadata._build_release_metadata",
                 return_value={"manifest_version": 1, "status": "ready"},
             ),
-            patch(f"{_SIDE}._compute_sha256", return_value="abc"),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
             patch(
                 "quickscale_core.dr_engine._remote._upload_snapshot_child_to_private_remote",
                 side_effect=BackupError("upload failed"),

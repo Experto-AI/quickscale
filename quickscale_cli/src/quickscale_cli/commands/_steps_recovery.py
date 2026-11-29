@@ -18,13 +18,11 @@ from typing import Any, NoReturn
 import click
 
 from quickscale_cli.commands._types import ApplyContext, _FAILED_STEP
+import quickscale_cli.utils._compose_identity as _compose_identity
 from quickscale_cli.utils._compose_identity import (
     DISCARD_DOCKER_RECOVERY,
     DOCKER_RECOVERY_GUIDANCE,
-    resolve_compose_identity,
 )
-from quickscale_cli.utils.docker_utils import build_backend_compose_environment
-
 import quickscale_core.apply as _apply
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._runtime as _runtime
@@ -109,12 +107,18 @@ def _resolve_startup_identity(ctx: ApplyContext) -> _runtime.StaleVolumePrefligh
         "Cannot resolve the Compose target. Fix Docker configuration first."
     )
     try:
+        from quickscale_cli.utils.docker_utils import (
+            build_backend_compose_environment,
+        )
+
         environment = build_backend_compose_environment(
             ctx.output_path,
             base_environment=_apply_support._build_quickscale_env(),
         )
         _docker_evidence.mark_generated_prefix(environment)
-        identity = resolve_compose_identity(ctx.output_path, environment=environment)
+        identity = _compose_identity.resolve_compose_identity(
+            ctx.output_path, environment=environment
+        )
     except ValueError as error:
         resolution_failure = f"Could not build this project's Docker identity: {error}"
         identity = None

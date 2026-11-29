@@ -12,7 +12,7 @@ from typing import Any
 from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
 import quickscale_core.contracts.module_options as _module_options
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_cli.commands._dr_adapter as _dr_adapter
 import quickscale_cli.utils._railway_cli as _railway_cli
 

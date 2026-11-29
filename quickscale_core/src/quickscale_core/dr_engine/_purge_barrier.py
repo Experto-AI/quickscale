@@ -24,10 +24,7 @@ from django.core.exceptions import AppRegistryNotReady, ImproperlyConfigured
 from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.dr_engine import _purge_replay
 from quickscale_core.dr_engine import purge_barrier as _barrier
-from quickscale_core.purge_authority import (
-    PurgeHistoryRecord,
-    read_purge_history,
-)
+from quickscale_core.purge_authority import PurgeHistoryRecord
 
 _ORGANIZATION_TOMBSTONE_APP_LABEL = "quickscale_orgs"
 _ORGANIZATION_TOMBSTONE_MODEL_NAME = "OrganizationTombstone"
@@ -50,6 +47,8 @@ def _collect_history() -> tuple[PurgeHistoryRecord, ...]:
         return ()
     if not configured:
         return ()
+    from quickscale_core.purge_authority import read_purge_history
+
     return read_purge_history()
 
 

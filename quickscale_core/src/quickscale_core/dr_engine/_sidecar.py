@@ -19,21 +19,17 @@ from typing import Any, Callable
 
 from django.conf import settings
 
+from quickscale_core.dr_engine._errors import BackupError
 from quickscale_core.dr_engine._lock import _cleanup_local_backup_file
 from quickscale_core.dr_engine._paths import _snapshot_sidecar_path
 from quickscale_core.dr_engine.persistence import save_snapshot
-import quickscale_core.dr_engine.primitives as _primitives
-from quickscale_core.dr_engine.primitives import (
-    BackupError,
+import quickscale_core.dr_engine._primitives as _primitives
+from quickscale_core.dr_engine._primitives import (
     BackupPolicySnapshot,
-    _build_snapshot_child_descriptor,
-    _compute_sha256,
     _ENV_VAR_MANIFEST_FILENAME,
     _MEDIA_SYNC_MANIFEST_FILENAME,
     _PROMOTION_VERIFICATION_FILENAME,
     _RELEASE_METADATA_FILENAME,
-    _relative_snapshot_child_path,
-    _write_json_file,
 )
 
 
@@ -122,7 +118,7 @@ def _collect_media_inventory() -> tuple[
             {
                 "relative_path": file_path.relative_to(media_root).as_posix(),
                 "size_bytes": file_stats.st_size,
-                "checksum_sha256": _compute_sha256(file_path),
+                "checksum_sha256": _primitives._compute_sha256(file_path),
                 "modified_at": datetime.fromtimestamp(
                     file_stats.st_mtime,
                     tz=timezone.utc,
@@ -322,7 +318,7 @@ def _persist_snapshot_sidecar_payload(
     )
 
     local_path = _snapshot_sidecar_path(snapshot, filename)
-    _write_json_file(local_path, payload)
+    _primitives._write_json_file(local_path, payload)
 
     child_descriptors_json = deepcopy(
         snapshot.child_descriptors_json
@@ -334,16 +330,16 @@ def _persist_snapshot_sidecar_payload(
         sidecars = {}
         child_descriptors_json["sidecars"] = sidecars
 
-    relative_path = _relative_snapshot_child_path(
+    relative_path = _primitives._relative_snapshot_child_path(
         Path(snapshot.local_root_path), local_path
     )
-    descriptor = _build_snapshot_child_descriptor(
+    descriptor = _primitives._build_snapshot_child_descriptor(
         kind=kind,
         status="ready",
         relative_path=relative_path,
         local_path=local_path,
         size_bytes=local_path.stat().st_size,
-        checksum_sha256=_compute_sha256(local_path),
+        checksum_sha256=_primitives._compute_sha256(local_path),
         metadata={"manifest_status": str(payload.get("status", "")).strip()},
     )
 
@@ -483,7 +479,9 @@ def _capture_snapshot_sidecars(
     preserved_media_payload = _preserved_media_sidecar_payload(snapshot)
     for filename, kind, payload_builder in sidecar_builders:
         local_path = snapshot_root / filename
-        relative_path = _relative_snapshot_child_path(snapshot_root, local_path)
+        relative_path = _primitives._relative_snapshot_child_path(
+            snapshot_root, local_path
+        )
         try:
             payload = (
                 preserved_media_payload
@@ -493,14 +491,14 @@ def _capture_snapshot_sidecars(
             )
             manifest_status = str(payload.get("status", "")).strip()
             metadata = {"manifest_status": manifest_status} if manifest_status else None
-            _write_json_file(local_path, payload)
-            descriptor = _build_snapshot_child_descriptor(
+            _primitives._write_json_file(local_path, payload)
+            descriptor = _primitives._build_snapshot_child_descriptor(
                 kind=kind,
                 status="ready",
                 relative_path=relative_path,
                 local_path=local_path,
                 size_bytes=local_path.stat().st_size,
-                checksum_sha256=_compute_sha256(local_path),
+                checksum_sha256=_primitives._compute_sha256(local_path),
                 metadata=metadata,
             )
             if policy.target_mode == "private_remote":
@@ -544,12 +542,14 @@ def _capture_snapshot_sidecars(
             error_message = str(exc)
             if cleanup_error is not None:
                 error_message += f"; cleanup failed: {cleanup_error}"
-            sidecar_descriptors[filename] = _build_snapshot_child_descriptor(
-                kind=kind,
-                status="failed",
-                relative_path=relative_path,
-                local_path=local_path,
-                error=error_message,
+            sidecar_descriptors[filename] = (
+                _primitives._build_snapshot_child_descriptor(
+                    kind=kind,
+                    status="failed",
+                    relative_path=relative_path,
+                    local_path=local_path,
+                    error=error_message,
+                )
             )
             failures.append(f"{filename}: {error_message}")
 
@@ -580,7 +580,7 @@ def _record_media_capture_descriptor(
         capture.get("relative_root") or _primitives._SNAPSHOT_MEDIA_DIRECTORY_NAME
     )
     capture_status = str(capture.get("status", "")).strip()
-    descriptor = _build_snapshot_child_descriptor(
+    descriptor = _primitives._build_snapshot_child_descriptor(
         kind="media_capture",
         status="ready",
         relative_path=relative_root,

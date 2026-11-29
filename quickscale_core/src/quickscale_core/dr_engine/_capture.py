@@ -9,8 +9,8 @@ from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteDeleter
 from quickscale_core.dr_engine._types import _RemoteUploader
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
-from quickscale_core.dr_engine.primitives import ShellCommandRunner
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from typing import Any
 
 from typing import TYPE_CHECKING
@@ -27,7 +27,7 @@ import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._metadata as _metadata
 import quickscale_core.dr_engine._remote as _remote
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock

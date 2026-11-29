@@ -532,3 +532,31 @@ def test_build_restore_decision_allows_an_unconfigured_process(
 
     assert decision.allowed
     assert decision.plan.organizations == ()
+
+
+def test_history_read_resolves_through_the_defining_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A defining-module reader failure becomes a blocking decision."""
+    from types import SimpleNamespace
+
+    from quickscale_core import purge_authority
+
+    def _fail() -> tuple[PurgeHistoryRecord, ...]:
+        raise PurgeAuthorityError("sentinel history failure")
+
+    monkeypatch.setattr(purge_authority, "read_purge_history", _fail)
+    monkeypatch.setattr(
+        _purge_barrier,
+        "_conf",
+        SimpleNamespace(settings=SimpleNamespace(configured=True)),
+    )
+
+    decision = _purge_barrier._build_restore_purge_barrier_decision(
+        recovery_point=NOW,
+    )
+
+    assert not decision.allowed
+    assert any(
+        "sentinel history failure" in issue for issue in decision.blocking_issues
+    )

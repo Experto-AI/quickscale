@@ -8,14 +8,14 @@ from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteDeleter
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 import os
 
 
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.persistence as _persistence
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._remote as _remote
 import django.utils.timezone as _django_timezone

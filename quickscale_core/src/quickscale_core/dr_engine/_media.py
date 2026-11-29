@@ -17,7 +17,7 @@ import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine.purge_barrier as _barrier
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._sidecar as _sidecar
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import django.conf as _conf
 import django.core.exceptions as _django_exceptions
 import django.db as _db

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine._primitives import (
     BackupConfigurationError,
     BackupError,
     _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC,
@@ -257,7 +257,7 @@ class TestCollectLocalBackupValidationIssues:
     def test_checksum_match(self, tmp_path: Path) -> None:
         f = tmp_path / "test.dump"
         f.write_text("content")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         expected = _compute_sha256(f)
         issues = _collect_local_backup_validation_issues(
@@ -764,7 +764,9 @@ class TestEnsureOperatorSuppliedCustomArchiveValid:
             local_path=f,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run:
+        with patch(
+            "quickscale_core.dr_engine._primitives._run_shell_command"
+        ) as mock_run:
             _ensure_operator_supplied_custom_archive_valid(src)
             mock_run.assert_called_once()
 
@@ -1374,7 +1376,9 @@ class TestExecuteRestoreForResolvedSource:
             local_path=dump_file,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run:
+        with patch(
+            "quickscale_core.dr_engine._primitives._run_shell_command"
+        ) as mock_run:
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
@@ -1398,7 +1402,7 @@ class TestExecuteRestoreForResolvedSource:
             local_path=dump_file,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command"):
+        with patch("quickscale_core.dr_engine._primitives._run_shell_command"):
             with pytest.raises(
                 BackupRestoreBlocked,
                 match="does not carry destructive-restore permission",
@@ -1417,7 +1421,7 @@ class TestExecuteRestoreForResolvedSource:
         json_file = tmp_path / "data.json"
         content = json.dumps({"key": "value"})
         json_file.write_text(content)
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         checksum = _compute_sha256(json_file)
         src = ResolvedRestoreSource(
@@ -1455,7 +1459,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
@@ -1482,7 +1488,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1502,7 +1508,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1534,7 +1542,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1554,7 +1562,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
@@ -1587,7 +1597,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1606,7 +1616,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1642,7 +1654,7 @@ class TestExecuteRestoreForResolvedSource:
         # installed label but no migration content identity.
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1657,7 +1669,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1688,7 +1702,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1708,7 +1722,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
@@ -1737,7 +1753,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1756,7 +1772,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1792,7 +1810,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1832,7 +1852,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1869,7 +1891,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
@@ -1898,7 +1922,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_manifest_version_gate_refuses_unknown_or_missing_version(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -1937,7 +1961,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_manifest_without_project_identity_refused_before_pg_restore(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -1971,7 +1995,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_changed_project_migration_content_refused_before_pg_restore(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -2014,7 +2038,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_matching_project_identity_passes_the_manifest_gate(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -2076,3 +2100,24 @@ class TestExecuteRestoreForResolvedSource:
                 recorded_manifest_version=7,
                 recorded_project_migration_hashes={},
             )
+
+
+def test_validation_checksum_resolves_through_the_defining_module(
+    tmp_path: Path,
+) -> None:
+    """A defining-module checksum patch controls the validation result."""
+    from quickscale_core.dr_engine import _primitives
+
+    artifact = tmp_path / "dump"
+    artifact.write_bytes(b"payload")
+    with patch.object(
+        _primitives, "_compute_sha256", return_value="sentinel"
+    ) as digest:
+        issues = _collect_local_backup_validation_issues(
+            artifact,
+            backup_format="pg_dump_custom",
+            expected_checksum="sentinel",
+        )
+
+    digest.assert_called_once_with(artifact)
+    assert issues == []

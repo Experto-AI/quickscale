@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Mapping, Protocol
 
-from quickscale_core.dr_engine.primitives import _SUPPORTED_BACKUP_MANIFEST_VERSIONS
+from quickscale_core.dr_engine._primitives import _SUPPORTED_BACKUP_MANIFEST_VERSIONS
 
 
 class ArtifactLike(Protocol):

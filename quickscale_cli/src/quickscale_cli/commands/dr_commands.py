@@ -41,7 +41,7 @@ from quickscale_cli.commands._dr_context import (
     DrRouteSpec as DrRouteSpec,
 )
 import quickscale_cli.commands.dr_output as _dr_output
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import (
     safe_backup_failure_message,
 )

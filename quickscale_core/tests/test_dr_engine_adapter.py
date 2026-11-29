@@ -424,8 +424,7 @@ def test_runtime_version_guard_uses_a_safe_configuration_error(
     fragment: str,
 ) -> None:
     """The normal restore version guard keeps its authored tooling guidance."""
-    from quickscale_core.dr_engine import _metadata
-    from quickscale_core.dr_engine import primitives as _primitives
+    from quickscale_core.dr_engine import _metadata, _primitives
 
     monkeypatch.setattr(_metadata, "_get_database_server_version", lambda _: "18.3")
     monkeypatch.setattr(
@@ -449,7 +448,7 @@ def test_runtime_version_guard_uses_a_safe_configuration_error(
 
 def test_version_probe_withholds_child_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed version probe keeps the installation guidance, not child text."""
-    from quickscale_core.dr_engine import primitives as _primitives
+    from quickscale_core.dr_engine import _primitives as _primitives
 
     completed = subprocess.CompletedProcess(
         args=["pg_restore", "--version"],

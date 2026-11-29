@@ -200,7 +200,7 @@ def safe_restore_failure_message(error: BaseException) -> str:
     message may carry a restored row value, a SQL statement or a credential.
     Email addresses in a trusted message are replaced before it is returned.
     """
-    from quickscale_core.dr_engine import primitives as _primitives
+    from quickscale_core.dr_engine import _primitives as _primitives
     from quickscale_core.dr_engine._lock import BackupLockError
     from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
     from quickscale_core.runtime.redaction import redact_addresses
@@ -217,7 +217,7 @@ def safe_restore_failure_message(error: BaseException) -> str:
 
 def safe_backup_failure_message(error: BaseException) -> str:
     """Return the operator-safe message for a non-restore backup operation."""
-    from quickscale_core.dr_engine import primitives as _primitives
+    from quickscale_core.dr_engine import _primitives as _primitives
     from quickscale_core.dr_engine._lock import BackupLockError
     from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
     from quickscale_core.runtime.redaction import redact_addresses

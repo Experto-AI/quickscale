@@ -902,3 +902,19 @@ class TestLifecycleLeaseDirectory:
         )
 
         assert "quickscale-backup-restore" in str(directory)
+
+
+def test_restore_lease_engine_check_resolves_through_the_defining_module() -> None:
+    """A defining-module engine-family patch controls the restore lease guard."""
+    from quickscale_core.dr_engine import _primitives
+
+    with patch.object(
+        _primitives, "_database_engine_family", return_value="postgresql"
+    ) as family:
+        with pytest.raises(
+            BackupLockError,
+            match="requires a live lifecycle lease session",
+        ):
+            lock_module._require_restore_lease("simulated-engine", None)
+
+    family.assert_called_once_with("simulated-engine")

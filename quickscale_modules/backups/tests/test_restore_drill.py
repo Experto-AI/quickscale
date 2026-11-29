@@ -25,7 +25,7 @@ from django.db import connections
 
 from quickscale_core.dr_engine import _restore
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
-from quickscale_core.dr_engine.primitives import _build_pg_restore_command
+from quickscale_core.dr_engine._primitives import _build_pg_restore_command
 from quickscale_core.generator.runtime_database import (
     render_runtime_db_grant_statements,
 )
