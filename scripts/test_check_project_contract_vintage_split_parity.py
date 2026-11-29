@@ -20,6 +20,7 @@ import pytest
 SPLIT_SIBLINGS = {
     "_vintage_adoption": "check_project_contract_vintage",
     "_vintage_emission": "check_project_contract_vintage",
+    "_vintage_exceptions": "check_project_contract_vintage",
     "_vintage_git": "check_project_contract_vintage",
     "_vintage_identity": "check_project_contract_vintage",
     "_vintage_manifest": "check_project_contract_vintage",

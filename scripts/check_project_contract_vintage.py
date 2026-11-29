@@ -82,6 +82,13 @@ covers the same template, runtime, and manifest rules but does not compare the
 emission mapping (a staged tree has no revision to execute), so the range check
 is the binding one for generator-code changes.
 
+A documented exception may name one exact commit in the checked repository's
+``scripts/project_contract_vintage_exceptions.json``; that commit is left out of
+the reviewed range.  The ledger exists for a superseded WIP checkpoint whose
+later reviewed closure cannot rewrite history: it names the commit, a reason and
+a decision reference, never a rule or path, and a malformed entry fails the gate
+closed.
+
 Exit codes:
     0 - every relevant commit declares a fresh adoption step id where required
     1 - a generated-project contract change lacks a fresh step id (the project
@@ -208,6 +215,9 @@ from _vintage_emission import (
 )
 from _vintage_emission import (
     _watched_template_paths as _watched_template_paths,
+)
+from _vintage_exceptions import (
+    _load_commit_exceptions as _load_commit_exceptions,
 )
 from _vintage_git import (
     _FILES_AT_COMMIT as _FILES_AT_COMMIT,
@@ -603,6 +613,7 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
     commits = tuple(
         line for line in _git("rev-list", "--reverse", f"{base}..{head}").splitlines() if line
     )
+    exceptions = _load_commit_exceptions()
     baseline = _introduction_commit(head)
     runtime_baseline = _runtime_watch_introduction(head)
     runtime_adoption_baseline = _runtime_adoption_introduction(head)
@@ -610,6 +621,13 @@ def _violations(base: str, head: str) -> tuple[Violation, ...]:
     identity_baseline = _step_identity_introduction(head)
     violations: list[Violation] = []
     for commit in commits:
+        exception = exceptions.get(commit)
+        if exception is not None:
+            print(
+                f"range exception: {commit[:12]} {exception['reason']}",
+                file=sys.stdout,
+            )
+            continue
         pre_baseline = baseline is None or _is_ancestor(commit, baseline)
         runtime_watched = runtime_baseline is not None and not _is_ancestor(
             commit, runtime_baseline

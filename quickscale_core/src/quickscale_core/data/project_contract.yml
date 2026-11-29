@@ -2352,3 +2352,13 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current `.dockerignore` and `.gitignore`: both name `.quickscale/remove-recovery/`, the transient preimage store `quickscale remove` stages while an interrupted removal is unfinished. `quickscale remove` refuses to stage a preimage while the root `.dockerignore` lacks the line, because a preimage can contain local secrets; keep the line effective and do not add a later `!` exception that re-includes the store. A fresh project at this version already carries both lines; an earlier project adds them before its next removal."
       - "The store is transient recovery data, never applied state: it holds the module move and verified preimages until the removal commits or rolls back, is owner-only and self-ignoring, and is excluded from the Docker build context. It needs no backup or data migration."
+  - id: backups-restore-closed-gate-failure
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+      contains: "raise CommandError(safe_restore_failure_message(gate_error))"
+    minimum: "0.91.0"
+    title: "Adopt the backups restore closed-gate failure reporting"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded). The guarded restore command reports a closed restore gate through the command's own `CommandError` on the pre-adapter refusal path, after it attempts to record the failed attempt on a restoring artifact and warns when that record cannot be written; the operator message is unchanged. The check reads the shipped command, so a stale embedded copy leaves the step outstanding; no project-side file edit is needed."

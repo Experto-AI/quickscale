@@ -37,10 +37,21 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Development child failures keep their diagnostics.** The shell and manage wrappers report a failed child with its original status in the redacted diagnostics, keep wrapper usage errors distinct, and replay captured output once on stderr without repeating already streamed output; the shared redaction policy loads without Django.
   - **Interrupted module removal keeps a durable recovery record.** `quickscale remove` stages verified preimages under `.quickscale/remove-recovery/` before its first write, restores them on a failure or interrupt, and a later invocation continues a safe interrupted removal or refuses unrecorded bytes; a pending removal blocks apply, update and deploy, and the generated ignore files exclude the store.
   - **Long child diagnostics are redacted in one pass.** `quickscale shell` and `quickscale manage` redact a long single-line child stream that contains an `@` in linear time, and an address whose local part follows punctuation still becomes `<email>`.
+  - **Backup restore reports a closed gate consistently.** `quickscale_backups_restore` reports the closed restore gate through Django's command error and still records the failed attempt on a restoring artifact.
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Site migration intake records ownership.** The beta-site migration playbook records local
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
+  - **Site migration intake records candidate fixtures.** The beta-site migration playbook records
+    each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
+    site-owned edits the migration still needs.
+  - **Site migration records each deferred protection's avoiding workflow.** The beta-site migration
+    playbook names, for every deferred protection, the avoiding workflow the site migration uses,
+    including checking apply or deploy admission rather than `quickscale status` for a pending apply
+    recovery.
+  - **Site migration records the candidate seam inventory.** The beta-site migration playbook names
+    the current candidate's routes, templates and settings for each deferred delivery seam, the
+    generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
@@ -899,6 +910,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     previous tree for recovery when publication fails, restoring it in place when it can and
     retaining it otherwise; a report destination that aliases a promotion path by case is refused
     on case-insensitive volumes.
+  - **Website migration reconciles the build-context ignore file.** A fresh-first migration rewrites
+    the scaffold project name in the recipient's `.dockerignore`, so the Docker build context no
+    longer carries the old package path.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

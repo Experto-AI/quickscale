@@ -876,8 +876,16 @@ class TestUpCommandExtended:
 
     @staticmethod
     def _invoke_up_with_patched_steps(**overrides):
-        """Invoke up with its external steps isolated for error-path tests."""
+        """Invoke up with its external steps isolated for error-path tests.
+
+        The namespace admission reads the user's Compose owner cache and probes
+        Docker for a checkout witness or an established target, so the
+        invocation gets a throwaway home and an explicitly vacant namespace with
+        no established target; otherwise another checkout's record or the host
+        daemon changes the outcome.
+        """
         from contextlib import ExitStack
+        import tempfile
 
         targets = {
             "_validate_theme_preflight_for_up": Mock(),
@@ -893,7 +901,20 @@ class TestUpCommandExtended:
             "_run_up_services": Mock(),
         }
         targets.update(overrides)
-        with ExitStack() as stack:
+        with ExitStack() as stack, tempfile.TemporaryDirectory() as home:
+            stack.enter_context(patch.dict(os.environ, {"HOME": home}))
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.utils._docker_ownership.namespace_witness",
+                    return_value=(None, None),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.utils._docker_ownership.established_target_conflict",
+                    return_value=None,
+                )
+            )
             for name, replacement in targets.items():
                 stack.enter_context(
                     patch(
@@ -1086,6 +1107,7 @@ class TestUpCommandExtended:
             False,
             {},
             identity,
+            pending_claim=(True, None),
         )
 
     def test_up_skips_the_port_probe_without_a_fixed_backend_publication(self):

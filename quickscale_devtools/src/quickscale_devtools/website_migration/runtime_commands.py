@@ -2,6 +2,7 @@
 
 from .constants import (
     _RUNTIME_COMMAND_NAMES,
+    _RUNTIME_URL_ALIAS_ASSIGNMENT,
     _SHELL_ENV_ASSIGNMENT,
     _STATIC_RUNTIME_COMMAND,
     _UNCONDITIONAL_RUNTIME_COMMANDS,
@@ -128,13 +129,13 @@ def _command_prefix_assignments(
 
     prefix_assignments: dict[str, list[str]] = {}
     for token in prefix_tokens:
-        if token == "${runtime_database_url_env_name}=":  # noqa: S105 - variable reference, not a secret
+        if token == _RUNTIME_URL_ALIAS_ASSIGNMENT:
             if not package_owned_runtime_url_name:
                 raise ValueError(
                     f"{launcher_path}:{line_number}: the runtime database URL alias must "
                     "come from the package-owned launcher name helper."
                 )
-            if '"${runtime_database_url_env_name}="' not in active_line:
+            if f'"{_RUNTIME_URL_ALIAS_ASSIGNMENT}"' not in active_line:
                 # Line-wide proof: a contrived line that also carries the
                 # double-quoted spelling elsewhere would still pass.  The
                 # parser keeps no token-level quote spans, so the generated

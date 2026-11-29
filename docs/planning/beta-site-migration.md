@@ -42,8 +42,11 @@ releases — `>=0.88.0,<0.91.0` at 0.90.0. The declaration lives in
 fresh-first execution against a current recipient: older releases from their release tags, the
 running release from the checked-out generator. A donor whose design source predates Tailwind 4
 is generated and then refused before mutation with the design-layer adoption step; adopt that
-step in the donor before migrating. Projects older than the window, such as `bap-web`, use the
-prompt-driven port instead. Each release bump extends the declaration, drops
+step in the donor before migrating. Projects older than the window use the prompt-driven port.
+The recorded `bap-web` revision is inside the window at 0.89.0 but has not passed preflight: its
+Tailwind 3 design must adopt the design-layer step, and its four retired runtime environment names
+and package-owned settings reads must adopt the environment-rename steps, before the tool will
+mutate it; `experto-ai-web` predates the window and uses the prompt-driven port. Each release bump extends the declaration, drops
 the oldest minor, and lets the smoke gate prove the new release before it ships.
 
 ## Working documents
@@ -61,7 +64,8 @@ and history are preserved in `~/code/bap-web-new-salvage/` outside every reposit
 
 These are preflight observations, not evidence of deployed state or permission to mutate a
 site. Recheck each revision, working tree, overrides and effective module set before building a
-fixture. SA579 owns that fixture and the workflow rehearsal; SA585 owns placement decisions.
+fixture. SA579's candidate fixtures and workflow rehearsal are recorded below; the placement
+decisions are recorded in the roadmap's [Decisions locked](../technical/roadmap.md#decisions-locked).
 Never copy secrets or an unfinished recovery ledger into a fixture.
 
 | Site | Revision and state | Desired and applied shape | Owned and managed boundaries |
@@ -129,18 +133,22 @@ upgrade. `MIGRATION_PROMPT.md` is historical and is not a current completion ora
 | bap-web | Start from its clean recorded checkout, inspect state and adoption prerequisites before applying; project-owned files are not silently replaced. | Verify the installed wheel and sealed refs, module migration identities and managed drift before updating. | Verify the target module and retained schema/data and preserve a recovery point before removal. | Backups is not selected; stop as described below before any restore. |
 
 These are preflight routes and stops, not proof that a command was executed or a recovery path
-is compatible. SA579 rehearses on disposable fixtures; the maintainer owns actual restore.
+is compatible. The candidate rehearsal above covers the platform boundaries on disposable
+fixtures; SA395 and SA396 rehearse each site's overlays on its migrated fixture, and the maintainer
+owns actual restore.
 The shipped routed `quickscale dr execute` database restore also invokes the Backups Django
 adapter, so it is not an alternative on either recorded module shape. bap-web's
 `docs/sa330-cutover.md` records an earlier operator `pg_restore` procedure, not proof that it
-works for the candidate. SA579 must carry an explicit stop until the operator chooses a supported
-route or approves a Backups-enabled shape, and the artifact and target are proved compatible.
+works for the candidate. SA395 and SA396 must carry an explicit stop until the operator chooses a
+supported route or approves a Backups-enabled shape, and the artifact and target are proved
+compatible.
 
 ### Deferred delivery seams to verify
 
 These are intended delivery boundaries, not proof that either site's overrides permit them.
-An uninstalled module has no active module behavior, but may have a site fallback. For each row
-SA579 must compare actual routes, templates and settings on each migrated fixture.
+An uninstalled module has no active module behavior, but may have a site fallback. SA476 recorded
+the candidate-side comparison in the [merged-candidate verification](#merged-candidate-verification-sa476);
+each site port compares its row on the migrated fixture.
 
 | Slices | Intended seam | Potential masking owner |
 |---|---|---|
@@ -166,20 +174,248 @@ SA579 must compare actual routes, templates and settings on each migrated fixtur
 | SA556, SA560, SA561 | Forms documentation, starter guidance and CLI plan copy | Documentation or copied project guidance can stay stale; these do not themselves update existing site files |
 
 The candidate Forms route is `/forms/api/contact/submit/`; experto's custom client must adopt it
-manually or provide explicitly verified compatibility routing. SA579 must exercise its contact
-POST on the fixture. bap-web's `forms_seed_presets` upserts declared preset fields and deletes
+manually or provide explicitly verified compatibility routing. SA395 must exercise the contact
+POST on the migrated experto fixture; the clean candidate fixture carries no site client.
+bap-web's `forms_seed_presets` upserts declared preset fields and deletes
 undeclared field definitions (existing values retain their `SET_NULL` behavior); check effective
 definitions after seeding before comparing the new field validation.
 For SA533, experto's committed baseline has Analytics absent from applied state and the lock,
 so a passing form POST there does not exercise its Analytics policy. bap-web's managed settings
-enable Analytics, exclude debug and do not exclude staff. After settings adoption SA579 must
+enable Analytics, exclude debug and do not exclude staff. After settings adoption SA396 must
 verify the effective enabled, debug and staff exclusion inputs and compare eligible and excluded
-requests on both configured candidate fixtures.
+requests on the migrated bap-web fixture. SA395 must run the equivalent check on the
+Forms-retaining experto port — Analytics joins the applied set even when PostHog tracking stays
+off — and record the effective enabled, debug and staff inputs and the eligible/excluded request
+comparison for the tracking-off configuration, plus the tracking-on configuration if it enables
+tracking.
 
 The inventory does not assert whether a deferred fix is safe for a one-time migration operation;
-record any such hazard and its avoiding workflow for the subsequent placement decision.
+the seven recorded hazards keep the placements settled below, while a newly discovered hazard and
+its proposed avoiding workflow become a new roadmap task and stay out of the settled table until
+decided.
 The privilege-mode serving and local-media watches also require a per-site operator recheck:
 checkout launcher and storage settings cannot establish which credentials or assets a live service uses.
+
+### Candidate fixture rehearsal (v0.90)
+
+The 2026-11-29 intake rendered one disposable fixture per site shape from the integrated
+candidate at `6e0df455b6367c3488fc12be284d60caeeb3ce27` — the `v90` head this dispatch started
+from — and rehearsed the ownership boundary and the four workflow boundaries on it. The fixtures
+used the candidate's generator and `quickscale apply` with the site module sets; module content
+came from the candidate's own module trees through disposable split branches, and the unpublished
+0.90.0 pins resolved to the candidate's local wheelhouse. No site content, secret or recovery
+ledger was copied. Environment: Docker 29.1.3, Docker Compose 2.40.3, Python 3.14.6, Poetry 2.4.1.
+The stamped candidate and the site ports repeat the affected checks; this record binds only the
+revision above.
+
+| Fixture | Site shape | Desired modules (site config) | Normalized modules (candidate) | Rendered result |
+|---|---|---|---|---|
+| experto fixture | experto-ai-web: pre-facade, Tailwind 3, Python `^3.12`, no core/UI pin | auth, forms, blog, analytics | auth, forms, blog, analytics, orgs, notifications, storage | Apply complete; contract 178/178; 9 managed files; 5 managed regions; one island shim (`qs-blog-reading-progress`) |
+| bap-web fixture | bap-web: 0.89.0, Python `>=3.14,<3.15`, notifications options | auth, listings, forms, analytics, notifications, orgs, storage | auth, listings, forms, analytics, notifications, orgs, storage | Apply complete; contract 178/178; 8 managed files; 5 managed regions; no island shim |
+
+The routes differ: bap-web's 0.89.0 donor is inside the declared window but has not passed
+preflight — its Tailwind 3 design, four retired runtime environment names and package-owned
+settings reads must adopt their steps first — so the migration tool admits it only after those
+site-owned edits; experto predates the window and uses the prompt-driven port.
+The candidate resolves required modules: `auth` requires `orgs`; `orgs` requires `notifications`;
+`forms` requires `analytics`, `notifications` and `orgs`; `blog` and `listings` require `orgs` and
+`storage`; and `analytics` requires `orgs` (plus the `posthog` package). experto's committed
+`quickscale.yml` therefore gains `orgs`, `notifications` and `storage` on its next apply at this
+candidate, while its committed `pyproject.toml`, `poetry.lock` and applied state still name auth,
+forms and blog only (analytics is embedded but not applied). The fixture's local wheel pins under
+`.quickscale/wheels/` are pre-publication artifacts; the M5 handoff's sealed or published pins
+replace them.
+
+**Ownership boundary.** The candidate records these as managed: `{package}/settings/modules.py`,
+`{package}/urls_modules.py`, `.github/quickscale-ci-env`, `quickscale-operations.md`,
+`frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`,
+`frontend/src/quickscaleIslands.ts`, `frontend/src/quickscaleRoutes.ts`, and each installed
+island's shim under `frontend/src/islands/quickscale/`; it hashes five regions (`Makefile` module
+make targets; the CI environment, steps and jobs regions; the Compose module environment). At
+0.89.0 bap-web records seven managed files including the three retired
+`frontend/src/quickscaleSeam.*` files and no region hashes; experto records no managed-file or
+region hashes. The candidate retires the seam files and adds the sources, UI, island and route
+outputs, so both sites gain managed files and region hashes on adoption. User-owned content is
+preserved: on the fixtures, an edit to the managed `quickscaleSources.css` was reported as
+managed-file drift while an edit to `templates/base.html` stayed clean, and an edit inside the
+`Makefile` managed region was reported while an edit outside it stayed clean. A project without
+region markers is left untouched and reported as missing the marker pair, so the region contract
+is a contract-step adoption, not an apply side effect.
+
+**Workflow rehearsal.** Commands ran in the track worktree on the revision above.
+
+| Boundary | Command | Result |
+|---|---|---|
+| Compose isolation | `make check-website-migration-smoke` | Make exit 2. The executed fresh-first case passed its run-owned-Compose assertions first: one `qs-website-verify-<32 hex>` project, `config --format json` identity, `up -d db`, frozen-model `-f - down`, no `--volumes`, and the recipient's `poetry run python manage.py migrate` / `poetry run pytest`. The gate then failed the later `.dockerignore` scaffold-identity check, a pre-existing v0.90 red fixed in QST13 (a3c9da5f0), reproduced by the same command on the clean base checkout at the same revision; the fresh-first identity plan now includes `.dockerignore`, so a rerun no longer leaves the scaffold name in the build-context ignore file. |
+| Publication recovery | `poetry run pytest quickscale_cli/tests/test_website_migration_iterate.py -q -o addopts= --no-cov -p no:cacheprovider` | 255 passed, 1 skipped (197 s), including interrupted promotion, retained-tree recovery and case-aliased report refusals. |
+| Deploy admission | `poetry run pytest quickscale_cli/tests/commands/test_deploy_admission.py -q -o addopts= --no-cov -p no:cacheprovider` | 61 passed. On a fixture with a pending apply recovery, `quickscale deploy railway` refused with "An interrupted apply is pending…" before any remote step. |
+| Interrupted apply | `poetry run pytest quickscale_cli/tests/test_apply_embed_resume.py -q -o addopts= --no-cov -p no:cacheprovider` | 18 passed. On a disposable copy whose baseline was committed after the candidate apply, with `listings` added to `quickscale.yml` and a disposable local split-repository URL rewrite, the first run `PATH=/usr/bin:/bin quickscale apply --split-refs-from-branches --no-docker --yes` stopped at the post-generation dependency step (Poetry reported `Unable to create package with no name`) and wrote `apply-recovery.yml` with a resume checkpoint. The retry used the same invocation with the normal `PATH`, the same flags and intent: it skipped the completed embed and completed `poetry lock`/`poetry install`, then stopped at the database step before connecting: `manage.py migrate` refused at Django startup because `QS_NOTIFICATIONS_WEBHOOK_SECRET` was empty. The run proved dependency-step resume, not a successful schema bootstrap. Removing the added module from `quickscale.yml` on that recovery refused partial removal and named `quickscale remove`. A module-adding apply also refused unrelated staged, unstaged or untracked changes before embedding. |
+
+These are the recorded commands and results. The smoke harness substitutes shims for Docker,
+Poetry, pnpm, pytest and the CLI, so it proves the tool's command and lifecycle model rather than
+a real daemon lifecycle. The iterate suite's one skip is its case-insensitive-volume control
+(`a case-insensitive volume is required for this control`), not a publication-recovery failure.
+
+**Records recheck against the merged behavior.** Both recorded checkouts still match QST10:
+experto is `develop` `fec3fac2…` with the same three modified files and untracked recovery ledger;
+bap-web is `main` `2735f0ac…` and clean. SA500's promotion recovery is journal-backed: the prior
+recipient is staged beside the recipient, published with one no-replace rename, and restored or
+retained for recovery; the iterate suite above exercises those branches. SA506's deploy admission
+holds the project lock through the remote phase and refuses a pending apply recovery or update
+journal before dispatch; the fixture refusal above observes it. SA513 reconciles an apply restart:
+a ledger with a matching intent resumes at its checkpoint; a changed intent or an unproved prefix
+refuses before mutation. Experto's legacy ledger has no intent, so a plain apply refuses it before
+the refresh and leaves `state.yml` byte-identical; `--discard-recovery` is the separately reviewed
+fresh-plan path that retains the compatibility snapshot migration but rolls back no effect and
+reuses no unproved scaffold. Preserve the ledger and reconcile it through that reviewed path, not
+as an inventory shortcut. `quickscale status` reports the applied state as clean
+while a recovery ledger is pending; `quickscale apply` and `quickscale deploy railway` are the
+detecting boundaries, so a site check must run one of them, not status alone, before declaring an
+interrupted operation settled.
+
+**Not proved on these fixtures.** The fixtures are clean candidate scaffolds with each site's
+desired module set, not site overlays: they carry no site templates, clients, settings overrides,
+seeded form definitions or deployment credentials, and their apply ran without a database
+migration path. SA476 recorded the [deferred seam](#deferred-delivery-seams-to-verify) rows'
+candidate-side routes, templates and settings in the [merged-candidate
+verification](#merged-candidate-verification-sa476) before SA448; SA395 must exercise experto's
+contact POST and, because retaining Forms pulls in Analytics, its exclusion inputs on the migrated
+fixture — the tracking-off configuration is mandatory, and the tracking-on configuration is
+required if tracking is enabled; SA396 must exercise bap-web's seeded form definitions, Analytics exclusions, Auth routes,
+project apps and overrides on its migrated fixture. Each check's pass/fail record belongs to the owning ticket
+before its deploy; SA395 and SA396 run before SA397.
+
+<a id="merged-candidate-verification-sa476"></a>
+### Merged-candidate verification (v0.90)
+
+The verification candidate is `77bc3c0c793870d2e524fd5330fa2b2291f46f50` on `v90`, clean tree.
+Every named migration-bound slice is an ancestor of it: SA511(b) A1–A3 `0f0f2cad9` and slice C
+`4696f7473`, SA512 `64eefc866`, SA513 slice (a) `5d7ae739a` and slice (b) `88da29166`, SA516
+`655965120` and `b89989fd8`, SA506 `d4a566233`, and the SA468/SA463 contract pair `5253f791d` /
+`0fe8823a2`. Commands ran in `quickscale-wt-track1` on that revision.
+
+**Verified seams.** The named audit entry is the claim under test; the command outcome is the
+candidate evidence, and the limit names what the command does not prove.
+
+| Seam | Audit entry | Commands | Outcome | Limit |
+|---|---|---|---|---|
+| Generated ownership: managed files and the five managed regions | arch `upgrade-path-manual-ledger` (open residual) | C1 | 325 passed | Source and test evidence. The [candidate fixture](#candidate-fixture-rehearsal-v090) renders the ownership boundary at `6e0df455b`, and no generator, ownership or manifest file changed between that revision and this one. Site-owned overrides stay SA395/SA396 checks. |
+| Generated launchers: `start.sh`, `predeploy.sh`, `gunicorn.conf.py` | arch `privilege-mode-multi-decider` (open residual) | C2 | 41 passed | Rendering and command assertions. A real boot is the generated-project lane SA448 runs; the per-site serving recheck stays the watch. |
+| Deployment admission (SA506) | coherence `cli-update-journal-check-at-operation`; tech `apply-update-journal-recheck` | C3 | 183 passed | The Railway remote phase is mocked; the fixture refusal is recorded at `6e0df455b`. |
+| Native schema authority (SA516) | tech and coherence `cli-local-schema-migration-role` | C4 | 33 passed | The child environments are asserted; no hosted native migration ran, so the audit's recorded limit stands. |
+| Docker apply recovery and provenance (SA511b, SA512, SA513) | tech `apply-resume-skips-fresh-volume-guard`, `cli-apply-docker-migration-phase`, `apply-no-modules-wires-desired-set`, `apply-commits-transient-recovery-ledger`, `apply-drops-partial-embed-provenance`; arch `apply-step-ids-persisted-positional` | C5, C6, C7 | 171 passed; 21 passed; 5 passed | Docker start and evidence calls are patched in the unit lane, and the checkpoint tests use disposable repositories. The recorded live-daemon evidence remains the v90 drill at `61ddbe80a` and the twice-passing CLI Docker E2E; neither was rerun here. The arch finding stays open for SA514; SA507 and SA508 stay open. |
+| Restore reconciliation | tech `restore-retry-cannot-clear-after-unresolved-attempt` (open); arch `restore-source-evidence-unbound` (open) | C8, C9, C10, C10b | 40 passed; 1492 passed, 12 deselected, make exit 0 (93.20% module coverage; coverage-mean gate skipped for the single-module run); 397 passed, 3 deselected and 3 integration passed | No live restore ran. The unresolved-attempt finding keeps its roadmap watch and M5 traffic isolation; the saved-report binding stays a watch. |
+| Historical backups help exemption | coherence `module-runtime-step-help-text` (superseded) | C11 and the ancestry check | 4 passed; `5253f791d` is an ancestor of and earlier than `0fe8823a2` | The full vintage range gate did not run here; QST13 owns the recorded vintage red. |
+
+Every focused pytest command below also carries
+`--tb=short -o addopts= --no-cov -p no:cacheprovider -q`; the `-m` filter is `not e2e` unless the
+command states its own. C8 and C9 ran through `make test-integration` and exited 0; the
+single-module run skips the coverage-mean gate while recording the module's coverage.
+
+```bash
+C1  poetry run pytest quickscale_core/tests/test_project_blocks.py \
+      quickscale_core/tests/test_project_state.py \
+      quickscale_core/tests/test_manifest_schema.py \
+      quickscale_cli/tests/test_module_wiring_manager_manifest.py \
+      quickscale_cli/tests/test_manifest_entry_point_integration.py
+C2  poetry run pytest quickscale_core/tests/test_generator/test_start_sh_template.py \
+      quickscale_core/tests/test_generator/test_generated_production_contract.py \
+      quickscale_core/tests/test_generator/test_generated_gunicorn_logging.py
+C3  poetry run pytest quickscale_cli/tests/commands/test_deploy_admission.py \
+      quickscale_cli/tests/commands/test_operation_admission.py
+C4  poetry run pytest quickscale_cli/tests/test_native_schema_authority.py \
+      quickscale_core/tests/test_runtime_privilege.py
+C5  poetry run pytest quickscale_cli/tests/test_apply_recovery_intent.py \
+      quickscale_cli/tests/test_apply_embed_resume.py \
+      quickscale_cli/tests/utils/test_module_provenance.py \
+      quickscale_cli/tests/test_apply_effective_module_set.py
+C6  poetry run pytest quickscale_cli/tests/test_apply_command_extended.py::TestModuleCheckpointStaging \
+      quickscale_cli/tests/test_apply_command_extended.py::TestCheckpointGitFailurePaths
+C7  poetry run pytest quickscale_cli/tests/test_apply_command_extended.py -k 'record_provenance or successful_embed_reports_checkpoint_commit_failure or failed_embed_reports_partial_checkpoint_commit_failure or failed_second_embed_forwards_the_first_provenance'
+C8  make test-integration MODULE=orgs K=restore_reconciliation
+C9  make test-integration MODULE=orgs
+C10 poetry run pytest quickscale_core/tests/test_dr_engine_forward_restore_target.py \
+      quickscale_core/tests/test_dr_engine_restore_purge_replay.py \
+      quickscale_core/tests/test_dr_engine_restore_catalog_identity.py \
+      quickscale_core/tests/test_dr_engine_recovery.py \
+      quickscale_core/tests/test_dr_engine_adapter.py \
+      quickscale_core/tests/test_dr_engine_purge_barrier.py \
+      quickscale_core/tests/test_dr_engine_cross_database.py \
+      quickscale_core/tests/test_dr_engine_connection.py -m "not integration and not e2e"
+C10b poetry run pytest quickscale_core/tests/test_dr_engine_forward_restore_target.py::test_real_forward_restore_inventory_refuses_a_target_only_object \
+      quickscale_core/tests/test_dr_engine_restore_catalog_identity.py::test_real_archive_catalog_rows_are_read_and_checked \
+      quickscale_core/tests/test_dr_engine_restore_catalog_identity.py::test_a_truncated_archive_cannot_prove_catalog_identity -m integration
+C11 poetry run pytest scripts/test_check_project_contract_vintage.py -k 'runtime_adoption_exempts_an_earlier_sibling_commit or runtime_adoption_checks_a_later_sibling_commit or runtime_adoption_activation_commit_is_checked or staged_activation_commit_is_checked'
+```
+
+**Deferred delivery seams on the candidate.** The [seam table](#deferred-delivery-seams-to-verify)
+names the intended boundary; this table records what the candidate actually ships at
+`77bc3c0c7`. The site port compares its row on the migrated fixture before its own deploy, against
+this current candidate shape; when a deferred slice lands after release, the slice's owner
+re-verifies the changed seam on the migrated vintages (with SA573's post-release pass), so no site
+port waits for a post-release slice. "Neither site" means neither recorded site selection.
+
+| Seam rows | Candidate actual | Site-port comparison |
+|---|---|---|
+| SA530–SA531, SA533, SA576 | Forms mounts `forms/`; public page `<slug>/`; JSON schema `forms/api/<slug>/` and submit `forms/api/<slug>/submit/`; templates `quickscale_forms/form_page.html`, `base.html` and the email templates; settings `QS_FORMS_*`. The public JSON adapters are opt-in: `QS_FORMS_API_ENABLED` defaults false and the schema/submit views return 404 while it is off. The candidate carries no site client. | Experto must adopt the contact submit path and confirm the effective API setting; bap-web must inspect effective field definitions and reserved names after `forms_seed_presets`. |
+| SA532 | Forms command `quickscale_forms_anonymize_submissions` with the `_retention.py` helper; `quickscale_forms_seed_presets` covers the seed boundary. | Each site's actual invocation and scheduling boundary. |
+| SA535, SA537–SA538 | Billing mounts `billing/`; dashboard, pricing, portal-return and checkout-result templates; settings `QS_BILLING_*`. Neither site selects billing. | A site that adds billing must check its project routes and template overrides. |
+| SA539, SA554 | Blog mounts `blog/`; post list and detail, category, tag and pagination templates; settings `QS_BLOG_*`; the feed route when enabled. Experto has SPA routes and overrides; bap-web does not select blog. | Verify the routes and template overrides on the experto fixture. |
+| SA540, SA567 | An installed Social module mounts its public pages at `social/` through the pre-home include, with its managed transport at `_quickscale/social/`; the core runtime keeps the theme fallback routes `/social/` and `/social/embeds/` when the module is absent or switched off; generated `templates/social/{link_tree,embeds}.html`; settings `QS_SOCIAL_*`. Neither site selects social. | Check the public `/social/` and `/social/embeds/` pages, not the transport mount; core/kit adoption and the site's own `templates/social/` govern the inactive pages; check both fixtures. |
+| SA527, SA536, SA568 | Auth mounts `accounts/` with `allauth.urls` then `quickscale_modules_auth.urls`; account templates; `QS_AUTH_*` and account settings. Both sites mount direct allauth before the managed include. | Compare effective routes and rendered metadata on each fixture; the first include owns overlaps. |
+| SA555 | Orgs templates `_debug_banner.html`, `base.html` and `org_dashboard.html`; kit partials; `QS_ORGS_*`. Experto's committed configuration does not select orgs, but the candidate's required-module resolution adds it to the normalized fixture set. | Site shell and banner override; check both fixtures. |
+| SA541, SA569, SA574 | Notifications mounts `notifications/`; email templates; `QS_NOTIFICATIONS_*` and the provider settings. bap-web selects it. | Check the site's project settings and extensions on the fixture; the candidate proves neither site's adapter behavior. |
+| SA551–SA553 | UI kit `qs_ui` tags and partials plus the `qs-*.js` browser scripts. | Site shell, cache decorators and scripts that bypass the kit. |
+| SA488, SA570–SA571 | Core adoption checks in `quickscale_core/contracts/adoption_checks.py` and `project_contract.yml`. | Older pin, project-owned manual targets and overridden wiring. |
+| SA549 | Generated `pyproject.toml` pins `quickscale-core` and `quickscale-ui` from the lockstep floor. | The site's existing `pyproject.toml` and lockfile remain project-owned. |
+| SA528, SA529, SA566 | Orgs invitation views and API, `quickscale_orgs_promote_to_saas` and the JSON action parser; `QS_ORGS_*`. bap-web selects orgs. | Site routes, clients and the scheduled promotion invocation; experto does not select orgs. |
+| SA489 | Orgs middleware and readiness checks; M5 uses traffic isolation. | bap-web's middleware list, site routes and health probes. |
+| SA507, SA508, SA514, SA559 | CLI remove, update and apply recovery; `_apply_intent.py`, `_apply_evidence.py`, `_module_update_*.py` and `remove_command.py` carry the recorded state and help. | Each site's state, journals and operator scripts; experto's unfinished apply first. |
+| SA519, SA521–SA525 | Core DR under `quickscale_core/dr_engine/` and the Backups commands (`quickscale_backups_*`); neither site selects Backups and bap-web selects storage. | Operator entry, target identity and scheduling before relying on them. |
+| SA491, SA518, SA578 | DR writer authority in `_restore_lease.py`, `_lock.py` and `_purge_replay.py`, with the maintenance boundaries. | Operator entry, target identity and traffic drain; no production activation follows a package update. |
+| SA534 | CRM mounts `crm/` with the dashboard and nested note actions. Neither site selects CRM. | A future installation or project-owned equivalent. |
+| SA564, SA557 | Module-convention verification controls and the orgs snapshot reads. | Project-owned handlers and overrides; test actual routes and settings on each fixture. |
+| SA550 | The documented extension example under `examples/client_extensions/`. | Project-owned receiver registration; inspect existing receivers. |
+| SA556, SA560, SA561 | Forms documentation, starter guidance and CLI plan copy. | Copied project guidance can stay stale; these do not update site files. |
+
+**Findings placement.** No newly reproduced migration or release blocker was found, so no new
+required task is opened. No newly required generated-file or one-time migration work was found
+either: the managed outputs, the five managed regions and the launchers are unchanged since the
+SA579 fixture. The remaining residuals keep the owners and evidence triggers already on the
+board: the recorded release-tier reds stay with QST13; the arch
+`apply-step-ids-persisted-positional` descriptor work stays with SA514;
+`project-recovery-admission-procedural` stays with SA507/SA508; `upgrade-path-manual-ledger` stays
+with SA488/SA570 and the post-release vintage work; and the restore and lifecycle watches keep
+their recorded triggers. The update cutoff leaves those package-deliverable residuals after
+release under D1; none requires a migration-time site file edit. No historical failure changes
+status: every audit entry verified here is already recorded resolved or at its stated partial
+state, and the QST13 reds were not reproduced.
+
+<a id="deferred-protection-placements"></a>
+**Deferred-protection placements (settled 2026-11-29).** The recorded decision keeps every
+deferred slice after release; each site migration uses the avoiding workflow below for its hazard,
+and no slice moves before migration.
+
+| Hazard | Deferred slice | Avoiding workflow |
+|---|---|---|
+| The next apply at this candidate expands experto's applied module set from three modules to seven; the site's URL wiring, settings, migrations and dependency set change in one operation. | none (current required-module resolution) | Reconcile the desired state and regenerate wiring on the site fixture first; verify the new modules' routes and migrations before the migration apply; do not delete or discard the pending recovery to force it. |
+| Both sites mount direct allauth around the module's own URLconf; upgrading can change which include owns a path. | SA568, SA527, SA536 | Verify the effective routes and rendered metadata on the migrated fixture; keep the site's direct mount until the owner lands; escalate any alias the canonical resolver cannot support. |
+| A one-time restore drill would use a shipped path whose maintenance-mode and backup-maintenance protections are deferred. | SA489, SA519–SA525 | M5 drains ordinary traffic and uses exclusive maintenance; do not run a live restore without a supported route and proved artifact and target. |
+| An interrupted update or removal on a site has no durable effect record beyond the current journal. | SA507, SA508, SA514, SA559 | Use apply or update with a clean, committed checkout; avoid removal in the one-time migration; a pending journal or recovery blocks deploy and must be settled, not discarded. Do not rely on `quickscale status` to prove a clean state: it reports a pending apply recovery as clean (lead found in SA579); use `quickscale apply`/`quickscale deploy railway` refusal or the recovery record as the check. |
+| bap-web's `forms_seed_presets` changes field definitions, and both sites' forms adapters keep their own submission routes. | SA530, SA531 | Inspect effective field definitions and reserved names after seeding before changing presets; adopt `/forms/api/contact/submit/` explicitly and exercise the contact POST. |
+| A package-only update may surface stale adoption witnesses or package proof on the 0.89.0 pin. | SA570, SA571 | Verify the adopted steps and package proof at the owning seam before relying on D1 delivery; record any stale witness rather than accepting it. |
+| A restore through the shipped routed `quickscale dr execute` invokes the Backups adapter, which neither recorded selection includes. | SA519–SA525 | Treat restore as an operator-gated step with a chosen supported route and a proved artifact/target; do not use the routed command as a fixture shortcut. |
+
+**Site-owned edits and operator evidence.** These hand off to SA395 and SA396.
+
+| Site | Required site-owned edits | Operator evidence still needed |
+|---|---|---|
+| experto-ai-web | Preserve the legacy recovery ledger; a plain apply refuses it, so reconcile it through the reviewed compatibility path before any migration; raise Python from `^3.12` to `>=3.14,<3.15`; adopt the Tailwind 4 design layer; add the required orgs, notifications and storage modules to the desired state; replace boot-time migrations with the recipient `predeploy.sh`/`start.sh` split, `/ready/` and `gunicorn.conf.py`; update the contact client to `/forms/api/contact/submit/`; keep the embedded-but-unapplied Analytics state as a historical observation only — retaining Forms at this candidate requires Analytics in the applied set — and decide separately whether to enable PostHog tracking; verify effective Auth routes. | Served anonymous, member and owner pages; login; the contact POST; the tested revert; the deployed revision; the pending-recovery reconciliation record. Maintainer-owned. |
+| bap-web | Confirm the deployed revision (`docs/sa330-cutover.md` differs from the local `2735f0ac…`); replace the local 0.89.0 wheel path and seven develop path dependencies with the sealed or published pins and adopt the package-owned settings reads plus the four retired environment names (`RUNTIME_DATABASE_URL`, `QUICKSCALE_PRIVILEGED_COMMAND`, `QUICKSCALE_NON_DB_COMMAND`, `QUICKSCALE_ALLOW_BYPASSRLS`) in `settings/production.py` and the deploy environment names in `predeploy.sh`; adopt the five managed regions and the new managed outputs; preserve `properties/`, `client_extensions/` and the forms/admin/social/shell/error overrides; re-express `forms_seed_presets` where the recipient launcher no longer carries it; verify effective Auth routes (the embedded Auth URLconf nests allauth). | Local checks green; served pages and login; the tested revert; module migration identities and managed drift before updating; the candidate and seal refs stored in the handoff; the 12 demo-listing identifiers and cascade review for SA396(c). Maintainer-owned. |
+| Both | Use the stamped v90 revision, its core/UI/CLI wheels and approved sealed module refs; record commit and wheel hashes, module seal SHAs, donor revision and route; verify installed versions and wheel provenance before traffic. | A pass/fail record per site; the tested data recovery point; owner-only administration and public-assets policy confirmed. |
+
+**Not established here.** Deployed state, the site ports and deploys, live restores, publication,
+and the final stamped candidate. Those stay with SA395, SA396, SA448, SA397 and the maintainer.
 
 ---
 
@@ -544,6 +780,10 @@ module seal SHAs, donor revision, and the supported tool or prompt-driven migrat
 Provide the wheels through the maintainer's site build inputs and verify the installed
 versions, resolved wheel provenance, and module refs before starting traffic. Public PyPI
 publication follows both sites' accepted evidence.
+
+Both site ports apply the [settled deferred-protection placements](#deferred-protection-placements):
+SA395 and SA396 verify the workflow each recorded hazard requires on their migrated fixture, record
+that check with the site's pass/fail evidence, and do not move any slice before migration.
 
 The local port records the exact validation commands, results, ownership changes, required
 environment variable names, release candidate identity, and rollback drill. Keep live evidence
