@@ -947,3 +947,123 @@ def test_sync_preserves_a_combined_delivery_and_its_running_state() -> None:
     assert "Track 1: — ► QST900+QST901" in synced
     assert "Next ready work: QST902 (Track 2)" in synced
     assert state.check_sync(synced)[0] == 0
+
+
+UPSTREAM_TEXT = """# Release roadmap
+
+| Ticket | Delivery | Track | Depends on | Release requirement |
+| --- | --- | --- | --- | --- |
+| QST800 | Upstream delivery | 1 | — | Required |
+
+- [x] **QST799 — Closed upstream delivery**
+- [ ] **QST800 — Upstream delivery**
+  Before migration. **Audit** `upstream-only-slug`.
+"""
+
+DOWNSTREAM_TEXT = ROADMAP_TEXT.replace(
+    "| QST902 | Third delivery | 2 | — | Optional |",
+    "| QST902 | Third delivery | 2 | QST800 | Optional |",
+)
+
+
+def test_upstream_dependency_is_valid_and_open() -> None:
+    with pytest.raises(AssertionError, match="unknown dependency"):
+        state.validate(DOWNSTREAM_TEXT)
+    upstream = state.upstream_index([UPSTREAM_TEXT])
+    roadmap = state.parse(DOWNSTREAM_TEXT, upstream)
+    assert state.open_dependencies("QST902", roadmap) == ["QST800"]
+
+
+def test_closed_upstream_dependency_is_satisfied() -> None:
+    closed = UPSTREAM_TEXT.replace("- [ ] **QST800", "- [x] **QST800").replace(
+        "| QST800 | Upstream delivery | 1 | — | Required |\n", ""
+    )
+    roadmap = state.parse(DOWNSTREAM_TEXT, state.upstream_index([closed]))
+    assert state.open_dependencies("QST902", roadmap) == []
+
+
+def test_upstream_rejects_a_ticket_it_does_not_hold() -> None:
+    text = DOWNSTREAM_TEXT.replace("| QST800 | Optional |", "| QST801 | Optional |")
+    with pytest.raises(AssertionError, match="unknown dependency"):
+        state.validate(text, state.upstream_index([UPSTREAM_TEXT]))
+
+
+def test_upstream_cycle_is_rejected() -> None:
+    upstream = UPSTREAM_TEXT.replace(
+        "| QST800 | Upstream delivery | 1 | — | Required |",
+        "| QST800 | Upstream delivery | 1 | QST902 | Required |",
+    )
+    with pytest.raises(AssertionError, match="dependency cycle"):
+        state.validate(DOWNSTREAM_TEXT, state.upstream_index([upstream]))
+
+
+def test_ticket_cannot_live_in_both_roadmaps() -> None:
+    upstream = UPSTREAM_TEXT.replace("QST799", "QST899")
+    with pytest.raises(AssertionError, match="also in upstream"):
+        state.validate(DOWNSTREAM_TEXT, state.upstream_index([upstream]))
+
+
+def test_sync_resolves_upstream_dependencies() -> None:
+    upstream = state.upstream_index([UPSTREAM_TEXT])
+    synced = state.sync_text(DOWNSTREAM_TEXT, running={}, upstream=upstream)
+    assert state.check_sync(synced, upstream) == (0, "")
+
+
+def test_audit_links_accept_an_open_slug_cited_upstream() -> None:
+    indexes = {
+        **AUDIT_INDEXES,
+        "arch": {"items": [{"id": "upstream-only-slug", "status": "open"}]},
+    }
+    with pytest.raises(tool.RoadmapError, match="upstream-only-slug"):
+        tool.check_audits(ROADMAP_TEXT, indexes)
+    tool.check_audits(ROADMAP_TEXT, indexes, upstream_texts=[UPSTREAM_TEXT])
+
+
+def test_cli_reads_a_named_roadmap_and_upstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    downstream = tmp_path / "roadmap-next.md"
+    upstream = tmp_path / "roadmap.md"
+    downstream.write_text(
+        state.sync_text(
+            DOWNSTREAM_TEXT, running={}, upstream=state.upstream_index([UPSTREAM_TEXT])
+        ).replace("| 1 | — | QST900 | QST903 |", "| 1 | — | QST900 | — |")
+    )
+    upstream.write_text(UPSTREAM_TEXT)
+    args = ["--roadmap", str(downstream), "--upstream", str(upstream)]
+    assert tool.main(["check", *args]) == 0
+    assert tool.main(["check", "--roadmap", str(downstream)]) == 1
+    assert tool.main(["sync", "--check", *args]) == 1
+    monkeypatch.setattr(tool, "list_worktrees", lambda root=tool.ROOT: [])
+    monkeypatch.setattr(tool, "_repo_relative", lambda path: "docs/technical/roadmap-next.md")
+    assert tool.main(["sync", "--base", "v91", *args]) == 0
+    assert "| 1 | — | QST900 | QST903 |" in downstream.read_text()
+    assert tool.main(["sync", "--check", *args]) == 0
+
+
+def test_ready_base_option_changes_running_evidence(tmp_path: Path) -> None:
+    worktree = _git_worktree(tmp_path)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(worktree.path),
+            "-c",
+            "user.email=tests@example.com",
+            "-c",
+            "user.name=Tests",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "delivery",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "-C", str(worktree.path), "branch", "v91"], check=True)
+    roadmap = state.parse(ROADMAP_TEXT)
+    default = tool.ready_report(roadmap, tracked=set(), worktrees=[worktree])
+    assert default["tracks"][0]["status"] == "RUNNING"
+    lane = tool.ready_report(roadmap, tracked=set(), worktrees=[worktree], base="v91")
+    assert lane["base_branch"] == "v91"
+    assert lane["tracks"][0]["status"] == "IDLE"

@@ -9,7 +9,8 @@ the pure board renderer under the governance quality thresholds.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from difflib import unified_diff
 
 TICKET = r"(?:SA|QST)\d+[a-z]?"
@@ -54,6 +55,18 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class Upstream:
+    """Tickets another roadmap owns; this roadmap may depend on them, read-only."""
+
+    known: frozenset[str] = frozenset()
+    open: frozenset[str] = frozenset()
+    dependencies: dict[str, frozenset[str]] = field(default_factory=dict)
+
+
+NO_UPSTREAM = Upstream()
+
+
+@dataclass(frozen=True)
 class Roadmap:
     lines: tuple[str, ...]
     rows: dict[str, Row]
@@ -65,6 +78,7 @@ class Roadmap:
     state_lines: dict[str, int]
     diagram_lines: dict[str, int]
     next_line: int
+    external_open: frozenset[str] = frozenset()
 
 
 def _unique(values: list[str], label: str) -> set[str]:
@@ -108,6 +122,26 @@ def _entry_list(lines: tuple[str, ...]) -> list[Entry]:
     return entries
 
 
+def upstream_index(texts: Iterable[str]) -> Upstream:
+    """Index upstream roadmaps leniently: entries, open entries and open-row edges."""
+    known: set[str] = set()
+    open_ids: set[str] = set()
+    dependencies: dict[str, frozenset[str]] = {}
+    for text in texts:
+        lines = tuple(text.splitlines())
+        for entry in _entry_list(lines):
+            known.add(entry.ticket)
+            if entry.state == " ":
+                open_ids.add(entry.ticket)
+        for _, table in _tables(lines):
+            if table[0] != COLUMNS:
+                continue
+            for row in table[2:]:
+                if len(row) == len(COLUMNS) and row[0] in open_ids:
+                    dependencies[row[0]] = frozenset(re.findall(TICKET, row[3]))
+    return Upstream(frozenset(known), frozenset(open_ids), dependencies)
+
+
 def _validate_entries(
     lines: tuple[str, ...],
 ) -> tuple[dict[str, Entry], set[str]]:
@@ -142,7 +176,7 @@ def _validate_schedule_table(lines: tuple[str, ...], tickets: set[str]) -> list[
 
 
 def _validate_rows(
-    schedule_rows: list[list[str]], tickets: set[str]
+    schedule_rows: list[list[str]], tickets: set[str], external: frozenset[str]
 ) -> tuple[dict[str, Row], dict[str, str], dict[str, set[str]]]:
     rows: dict[str, Row] = {}
     requirements: dict[str, str] = {}
@@ -157,7 +191,7 @@ def _validate_rows(
             rf"{TICKET}(?:,\s*{TICKET})*", dependency_text
         ), f"invalid dependencies: {ticket}"
         deps = tuple(re.findall(TICKET, dependency_text))
-        assert set(deps) <= tickets, f"unknown dependency: {ticket}"
+        assert set(deps) <= tickets | external, f"unknown dependency: {ticket}"
         assert ticket not in deps, f"self dependency: {ticket}"
         rows[ticket] = Row(ticket, delivery, track, deps, requirement)
         requirements[ticket] = requirement
@@ -169,7 +203,12 @@ def _validate_dependencies(
     tickets: set[str],
     requirements: dict[str, str],
     dependencies: dict[str, set[str]],
+    upstream: Upstream = NO_UPSTREAM,
 ) -> None:
+    graph: dict[str, set[str]] = {
+        ticket: set(deps) for ticket, deps in upstream.dependencies.items()
+    }
+    graph.update(dependencies)
     visited: set[str] = set()
     visiting: set[str] = set()
 
@@ -178,7 +217,7 @@ def _validate_dependencies(
         if ticket in visited:
             return
         visiting.add(ticket)
-        for dependency in dependencies[ticket]:
+        for dependency in graph.get(ticket, ()):
             visit(dependency)
         visiting.remove(ticket)
         visited.add(ticket)
@@ -186,17 +225,28 @@ def _validate_dependencies(
     for ticket in tickets:
         visit(ticket)
         assert requirements[ticket] != "Required" or all(
-            requirements[dependency] == "Required" for dependency in dependencies[ticket]
+            requirements[dependency] == "Required"
+            for dependency in dependencies[ticket]
+            if dependency in requirements
         ), f"required task has non-required prerequisite: {ticket}"
 
 
-def validate(text: str) -> tuple[dict[str, Row], dict[str, Entry], tuple[str, ...]]:
-    """Run the structural controls and return the schedule and ticket map."""
+def validate(
+    text: str, upstream: Upstream = NO_UPSTREAM
+) -> tuple[dict[str, Row], dict[str, Entry], tuple[str, ...]]:
+    """
+    Run the structural controls and return the schedule and ticket map.
+
+    A dependency may name a ticket an upstream roadmap owns; the cycle check
+    spans both schedules. A ticket ID cannot live in both roadmaps.
+    """
     lines = tuple(text.splitlines())
     entries, tickets = _validate_entries(lines)
+    shared = sorted(set(entries) & upstream.known)
+    assert not shared, f"ticket also in upstream roadmap: {shared}"
     schedule_rows = _validate_schedule_table(lines, tickets)
-    rows, requirements, dependencies = _validate_rows(schedule_rows, tickets)
-    _validate_dependencies(tickets, requirements, dependencies)
+    rows, requirements, dependencies = _validate_rows(schedule_rows, tickets, upstream.known)
+    _validate_dependencies(tickets, requirements, dependencies, upstream)
     open_ids = tuple(row[0] for row in schedule_rows if row[0] in tickets)
     return rows, entries, open_ids
 
@@ -285,8 +335,8 @@ def _diagram(lines: tuple[str, ...]) -> tuple[dict[str, int], int]:
     return track_lines, next_line
 
 
-def parse(text: str) -> Roadmap:
-    rows, entries, open_ids = validate(text)
+def parse(text: str, upstream: Upstream = NO_UPSTREAM) -> Roadmap:
+    rows, entries, open_ids = validate(text, upstream)
     lines = tuple(text.splitlines())
     board, board_lines = _board(lines)
     state_cells, state_lines = _states(lines)
@@ -302,6 +352,7 @@ def parse(text: str) -> Roadmap:
         state_lines=state_lines,
         diagram_lines=diagram_lines,
         next_line=next_line,
+        external_open=upstream.open,
     )
 
 
@@ -434,7 +485,7 @@ def open_dependencies(token: str, roadmap: Roadmap) -> list[str]:
             continue
         for dependency in row.depends_on:
             if (
-                dependency in roadmap.open_ids
+                (dependency in roadmap.open_ids or dependency in roadmap.external_open)
                 and dependency not in members
                 and dependency not in deps
             ):
@@ -466,8 +517,8 @@ def _state_values(
     return head, can_start, blocked
 
 
-def sync_text(text: str, *, running: dict[str, str]) -> str:
-    roadmap = parse(text)
+def sync_text(text: str, *, running: dict[str, str], upstream: Upstream = NO_UPSTREAM) -> str:
+    roadmap = parse(text, upstream)
     queues, unplaced = _synced_queues(roadmap)
     if unplaced:
         raise SyncError(
@@ -503,9 +554,9 @@ def sync_text(text: str, *, running: dict[str, str]) -> str:
     return "\n".join(lines) + ending
 
 
-def check_sync(text: str) -> tuple[int, str]:
+def check_sync(text: str, upstream: Upstream = NO_UPSTREAM) -> tuple[int, str]:
     """Return (status, diff). Status 1 when the board, live worktree markers aside, is stale."""
-    roadmap = parse(text)
+    roadmap = parse(text, upstream)
     running: dict[str, str] = {}
     for track in TRACKS:
         marker = recorded_marker(roadmap, track)
@@ -514,7 +565,7 @@ def check_sync(text: str) -> tuple[int, str]:
         elif roadmap.state_cells[track][2].startswith("in progress in "):
             running[track] = roadmap.state_cells[track][2]
     try:
-        expected = sync_text(text, running=running)
+        expected = sync_text(text, running=running, upstream=upstream)
     except SyncError as error:
         return 1, str(error)
     if expected == text:
@@ -529,3 +580,8 @@ def check_sync(text: str) -> tuple[int, str]:
         )
     )
     return 1, diff
+
+
+def open_entry_bodies(text: str) -> list[str]:
+    """Bodies of the open ticket entries in a roadmap, without validating it."""
+    return [entry.body for entry in _entry_list(tuple(text.splitlines())) if entry.state == " "]
