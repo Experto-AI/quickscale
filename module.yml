@@ -125,11 +125,16 @@ config:
   immutable: {}
 
 # Generated-project blocks: the credential variable names the Compose
-# backend service passes through from the host environment.
+# backend service passes through from the host environment, and the privileged
+# maintenance connections the generated serving launcher removes before any
+# Django import (the serving process keeps only QS_RUNTIME_DB_URL).
 project_blocks:
   compose_env:
     - remote_access_key_id_env_var
     - remote_secret_access_key_env_var
+  serving_strip_env:
+    - QS_BACKUPS_DB_URL
+    - QS_BACKUPS_SOURCE_DB_URL
 
 contract_vintage:
   id: sa282-backups-pg18-tooling
