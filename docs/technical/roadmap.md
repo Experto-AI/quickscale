@@ -288,12 +288,12 @@ Track 1: SA585 → SA476 … SA396 ► SA397 ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: — ► — ► SA507 → SA508 … SA578
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: none ready
+Next ready work: SA585 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA585 | in progress in `quickscale-wt-track1` (dirty tree) | SA579 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
+| 1 | SA585 | yes: no open dependency | SA579 landed | task tier on the integrated candidate | into `v90` after review, serialized queue | — |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (62 commits ahead) | no: idle until SA397 | release tier | after review, serialized queue into `v91` | SA397 |
 | 3 | SA507 | in progress; SA507 plan merged into `v91` (`e24ffa9e0`), implementation cycle next in `quickscale-wt-track3` | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (101 commits ahead) | no: idle until SA397 and SA573 | task tier | after review, serialized queue into `v91` | SA397, SA573 |
