@@ -918,7 +918,7 @@ def test_restore_executes_a_private_copy_of_the_archive(tmp_path: Path) -> None:
         patch_executor=False,
     ):
         with patch(
-            "quickscale_core.dr_engine.primitives._archive_table_names",
+            "quickscale_core.dr_engine._primitives._archive_table_names",
             side_effect=capture_toc,
         ):
             _restore._execute_restore_for_resolved_source(

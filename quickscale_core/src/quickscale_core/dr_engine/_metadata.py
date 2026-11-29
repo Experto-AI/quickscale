@@ -13,8 +13,8 @@ from django.db.migrations.executor import MigrationExecutor
 from io import StringIO
 from pathlib import Path
 from quickscale_core.dr_engine._types import _StorageHelpersModule
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
-from quickscale_core.dr_engine.primitives import ShellCommandRunner
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from typing import Any
 from typing import cast
 import os
@@ -22,8 +22,7 @@ import os
 
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._types as _types
-import quickscale_core.dr_engine.primitives as _primitives
-import quickscale_core.purge_authority as _purge_authority
+import quickscale_core.dr_engine._primitives as _primitives
 import django.conf as _conf
 import importlib as _importlib
 import quickscale_core.dr_engine._paths as _paths
@@ -468,7 +467,9 @@ def _collect_source_purge_history() -> list[dict[str, str]]:
     proven-empty history rather than an unrecorded one.
     """
     try:
-        records = _purge_authority.read_purge_history()
+        from quickscale_core.purge_authority import read_purge_history
+
+        records = read_purge_history()
     except PurgeAuthorityError as exc:
         # The owner's error can embed a database diagnostic and a restored row
         # value.  Keep the authored remediation fixed so the classified class
@@ -638,7 +639,7 @@ def _require_postgresql_18_contract(
 
 def _get_postgresql_18_guidance() -> str:
     """Return operator guidance for the PostgreSQL 18 client-tooling contract."""
-    from quickscale_core.dr_engine.primitives import (
+    from quickscale_core.dr_engine._primitives import (
         _postgresql_18_client_tooling_guidance as _guidance,
     )
 

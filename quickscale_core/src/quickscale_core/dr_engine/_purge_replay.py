@@ -18,13 +18,11 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
+from quickscale_core.dr_engine._errors import BackupError
 from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
-from quickscale_core.dr_engine.primitives import (
-    BackupError,
-    BackupStageError,
-    _redact_database_connection_urls,
-    safe_restore_failure_message,
-)
+from quickscale_core.dr_engine._safe_failures import BackupStageError
+import quickscale_core.dr_engine._primitives as _primitives
+import quickscale_core.dr_engine._safe_failures as _safe_failures
 from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.runtime.redaction import mark_safe_restore_detail
 from quickscale_core.purge_authority import (
@@ -121,7 +119,9 @@ def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str
     restore error.
     """
     detail = mark_safe_restore_detail(
-        _redact_database_connection_urls(safe_restore_failure_message(error))
+        _primitives._redact_database_connection_urls(
+            _safe_failures.safe_restore_failure_message(error)
+        )
     )[:_RESTORE_ATTEMPT_DETAIL_LIMIT]
     try:
         _finish_restore_attempt(attempt, detail)

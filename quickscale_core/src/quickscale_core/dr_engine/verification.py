@@ -13,12 +13,15 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 
 from quickscale_core.dr_engine.primitives import BackupConfigurationError
-from quickscale_core.dr_engine.primitives import _redact_database_connection_urls
 
 
 def _redact_connection_urls(value: Any) -> Any:
     """Return *value* with database connection URLs redacted in its strings."""
     if isinstance(value, str):
+        from quickscale_core.dr_engine._primitives import (
+            _redact_database_connection_urls,
+        )
+
         return _redact_database_connection_urls(value)
     if isinstance(value, dict):
         return {key: _redact_connection_urls(item) for key, item in value.items()}

@@ -43,7 +43,7 @@ from quickscale_core._purge_authority_types import PurgeAuthorityError
 from quickscale_core.dr_engine import _connection
 from quickscale_core.dr_engine import _metadata
 from quickscale_core.dr_engine import _purge_replay
-from quickscale_core.dr_engine import primitives as _primitives
+from quickscale_core.dr_engine import _primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import (
     SOURCE_IDENTITY_WITHHELD,
     declared_source_mismatch_message,
@@ -658,7 +658,9 @@ def read_recorded_purges_over_connection(
     from psycopg2 import sql
 
     from quickscale_core.dr_engine.purge_barrier import RecordedPurge
-    from quickscale_core.purge_authority import registered_recorded_purge_sources
+    from quickscale_core._recorded_purge_registry import (
+        registered_recorded_purge_sources,
+    )
 
     sources = registered_recorded_purge_sources()
     if not sources:

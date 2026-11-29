@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import quickscale_core.dr_engine._report as _report
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._metadata as _metadata
 

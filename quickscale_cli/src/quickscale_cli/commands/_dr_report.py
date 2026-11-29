@@ -15,7 +15,7 @@ import click
 
 from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 
 _DR_EXECUTE_SURFACES = ("env_vars", "database", "media")
 _DR_EXECUTE_RETRYABLE_STATUSES = {

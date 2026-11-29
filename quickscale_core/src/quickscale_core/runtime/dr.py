@@ -124,6 +124,8 @@ from quickscale_core.dr_engine.primitives import (  # noqa: F401
     ShellCommandRunner as ShellCommandRunner,
     safe_backup_failure_message as safe_backup_failure_message,
     safe_restore_failure_message as safe_restore_failure_message,
+)
+from quickscale_core.dr_engine._primitives import (  # noqa: F401
     _ENV_VAR_MANIFEST_FILENAME as _ENV_VAR_MANIFEST_FILENAME,
     _MEDIA_SYNC_MANIFEST_FILENAME as _MEDIA_SYNC_MANIFEST_FILENAME,
     _PROMOTION_VERIFICATION_FILENAME as _PROMOTION_VERIFICATION_FILENAME,

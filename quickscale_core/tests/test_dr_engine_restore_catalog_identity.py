@@ -13,7 +13,7 @@ import pytest
 
 from quickscale_core.dr_engine import _archive_catalog
 from quickscale_core.dr_engine import _restore
-from quickscale_core.dr_engine import primitives as _primitives
+from quickscale_core.dr_engine import _primitives as _primitives
 from quickscale_core.dr_engine._recovery_compatibility import (
     ResolvedRestoreSource,
     RestoreResult,

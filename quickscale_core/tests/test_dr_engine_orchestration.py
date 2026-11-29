@@ -237,7 +237,7 @@ class TestMetadataOrchestration:
             completed_at=_NOW,
         )
         with patch(
-            "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+            "quickscale_core.purge_authority.read_purge_history",
             return_value=(record,),
         ):
             history = _metadata._collect_source_purge_history()
@@ -253,7 +253,7 @@ class TestMetadataOrchestration:
 
     def test_source_purge_history_refusal_withholds_the_database_text(self) -> None:
         with patch(
-            "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+            "quickscale_core.purge_authority.read_purge_history",
             side_effect=PurgeAuthorityError("raw row value rowan@example.com"),
         ):
             with pytest.raises(
@@ -719,8 +719,8 @@ class TestCaptureMigrationPreflight:
                 "quickscale_core.dr_engine._metadata._paths.build_backup_filename",
                 return_value="dump.dump",
             ),
-            patch("quickscale_core.dr_engine.primitives._dump_postgresql_database"),
-            patch("quickscale_core.dr_engine.primitives._ensure_private_file"),
+            patch("quickscale_core.dr_engine._primitives._dump_postgresql_database"),
+            patch("quickscale_core.dr_engine._primitives._ensure_private_file"),
         ):
             _metadata._create_database_dump(
                 "django.db.backends.postgresql",
@@ -822,7 +822,7 @@ class TestCaptureResumeOrchestration:
             ),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                "quickscale_core.dr_engine._primitives._mint_snapshot_id",
                 return_value="snap-001",
             ),
             patch(
@@ -834,7 +834,7 @@ class TestCaptureResumeOrchestration:
                 return_value=dump_result,
             ),
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(
@@ -904,7 +904,7 @@ class TestCaptureResumeOrchestration:
             ),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                "quickscale_core.dr_engine._primitives._mint_snapshot_id",
                 return_value="snap-001",
             ),
             patch(
@@ -955,7 +955,7 @@ class TestCaptureResumeOrchestration:
             ),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                "quickscale_core.dr_engine._primitives._mint_snapshot_id",
                 return_value="snap-001",
             ),
             patch(
@@ -967,7 +967,7 @@ class TestCaptureResumeOrchestration:
                 return_value=dump_result,
             ),
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(
@@ -1027,7 +1027,7 @@ class TestCaptureResumeOrchestration:
             ),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                "quickscale_core.dr_engine._primitives._mint_snapshot_id",
                 return_value="snap-001",
             ),
             patch(
@@ -1039,7 +1039,7 @@ class TestCaptureResumeOrchestration:
                 return_value=dump_result,
             ),
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(
@@ -1061,7 +1061,7 @@ class TestCaptureResumeOrchestration:
             patch("django.get_version", return_value="5.2"),
             patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
             patch(
-                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+                "quickscale_core.purge_authority.read_purge_history",
                 return_value=(
                     PurgeHistoryRecord(
                         table_name="quickscale_orgs_purgehistory",
@@ -1134,7 +1134,7 @@ class TestCaptureResumeOrchestration:
             ),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._mint_snapshot_id",
+                "quickscale_core.dr_engine._primitives._mint_snapshot_id",
                 return_value="snap-001",
             ),
             patch(
@@ -1146,11 +1146,11 @@ class TestCaptureResumeOrchestration:
                 return_value=dump_result,
             ),
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(
-                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history",
+                "quickscale_core.purge_authority.read_purge_history",
                 side_effect=PurgeAuthorityError("history unavailable"),
             ),
             patch(
@@ -1186,9 +1186,7 @@ class TestCaptureResumeOrchestration:
                 return_value=[],
             ),
             patch("django.db", _db()),
-            patch(
-                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history"
-            ) as read_history,
+            patch("quickscale_core.purge_authority.read_purge_history") as read_history,
             patch(
                 "quickscale_core.dr_engine.persistence.save_artifact"
             ) as save_artifact,
@@ -1228,9 +1226,7 @@ class TestCaptureResumeOrchestration:
                 return_value=[],
             ),
             patch("django.db", _db()),
-            patch(
-                "quickscale_core.dr_engine._metadata._purge_authority.read_purge_history"
-            ) as read_history,
+            patch("quickscale_core.purge_authority.read_purge_history") as read_history,
             patch(
                 "quickscale_core.dr_engine.persistence.save_artifact"
             ) as save_artifact,
@@ -1304,7 +1300,7 @@ class TestCaptureResumeOrchestration:
                 side_effect=_write_dump,
             ) as create_dump,
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(
@@ -1417,7 +1413,7 @@ class TestCaptureResumeOrchestration:
             patch("quickscale_core.dr_engine.persistence.refresh_snapshot"),
             patch("django.db", _db()),
             patch(
-                "quickscale_core.dr_engine.primitives._compute_sha256",
+                "quickscale_core.dr_engine._primitives._compute_sha256",
                 return_value="checksum",
             ),
             patch(

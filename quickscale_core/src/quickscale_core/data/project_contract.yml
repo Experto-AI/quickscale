@@ -846,6 +846,14 @@ steps:
     adoption_steps:
       - "Update the QuickScale dependency to this release: the managed URLconf in `quickscale_core.runtime.urls` renders the profile/settings and org-scoped shell routes with non-capturing groups, so a project-owned `react_shell_view` declared as `def react_shell_view(request)` serves `/settings/` and `/profile/` instead of raising `TypeError`. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed for the managed URLconf; a project that copied the old capturing patterns into its own URLconf replaces them with the non-capturing forms."
 
+  - id: dr-primitives-defining-module
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.89.0"
+    title: "Resolve DR primitives through their defining module"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.dr` re-exports the DR primitives from their private defining module, so the public runtime surface resolves the same objects without importing the primitives facade back. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
   - id: sa334-5-generated-email-fallback
     class: manual
     content_check:

@@ -17,8 +17,8 @@ from django.test import override_settings
 from quickscale_core.dr_engine.primitives import (
     RAW_DIAGNOSTIC_WITHHELD_MESSAGE,
     BackupStageError,
-    _missing_executable_backup_error,
 )
+from quickscale_core.dr_engine._primitives import _missing_executable_backup_error
 from quickscale_core.runtime import BackupError
 from quickscale_modules_backups.management.commands.quickscale_backups_restore import (
     Command as RestoreCommand,
@@ -641,7 +641,7 @@ class TestBackupsRestoreCommand:
             lambda _: "18.3",
         )
         monkeypatch.setattr(
-            "quickscale_core.dr_engine.primitives.subprocess.run",
+            "quickscale_core.dr_engine._primitives.subprocess.run",
             self._fake_tooling_run(
                 version="pg_restore (PostgreSQL) 17.0",
                 child_text="sensitive child version diagnostic",
@@ -676,7 +676,7 @@ class TestBackupsRestoreCommand:
             lambda *args, **kwargs: None,
         )
         monkeypatch.setattr(
-            "quickscale_core.dr_engine.primitives.subprocess.run",
+            "quickscale_core.dr_engine._primitives.subprocess.run",
             self._fake_tooling_run(
                 version="pg_restore (PostgreSQL) 17.0",
                 child_text="sensitive child version diagnostic",

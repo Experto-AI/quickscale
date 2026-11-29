@@ -1315,9 +1315,8 @@ def _failed_migration_child(project: Path, original):
         docker_evidence=None,
     ):
         with (
-            patch.object(
-                _steps_docker._runtime._docker_utils,
-                "resolve_compose_identity",
+            patch(
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
                 return_value=SimpleNamespace(config_digest=compose_fingerprint),
             ),
             patch.object(

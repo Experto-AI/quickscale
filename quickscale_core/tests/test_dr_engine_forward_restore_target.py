@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import quickscale_core.dr_engine._restore as _restore
-from quickscale_core.dr_engine import primitives as _primitives
+from quickscale_core.dr_engine import _primitives as _primitives
 from quickscale_core.dr_engine._cross_database import CrossDatabaseHistory
 from quickscale_core.dr_engine.purge_barrier import (
     PurgeReplayPlan,

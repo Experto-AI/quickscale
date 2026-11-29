@@ -897,6 +897,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Website migration reconciles the build-context ignore file.** A fresh-first migration rewrites
     the scaffold project name in the recipient's `.dockerignore`, so the Docker build context no
     longer carries the old package path.
+  - **Private modules import their defining siblings.** Disaster-recovery internals and CLI command
+    helpers import the sibling modules that define their collaborators, the runtime DR facade
+    resolves its primitives through the private defining module as a package-only contract step,
+    and `scripts/check_split_facade_imports.py` reports no private-module facade reach.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
