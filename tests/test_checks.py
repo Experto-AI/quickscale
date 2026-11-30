@@ -301,7 +301,9 @@ class TestCheckTenantIsolationMultiModel:
 class TestCheckModelClassificationW005Exception:
     """``get_unclassified_concrete_models()`` raises an exception → W005."""
 
-    @patch("quickscale_modules_orgs.checks.get_unclassified_concrete_models")
+    @patch(
+        "quickscale_modules_orgs._checks_declarations.get_unclassified_concrete_models"
+    )
     def test_returns_w005_on_exception(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_model_classification
 
@@ -317,7 +319,9 @@ class TestCheckModelClassificationW005Exception:
 class TestCheckModelClassificationW005Unclassified:
     """Unclassified model found → W005."""
 
-    @patch("quickscale_modules_orgs.checks.get_unclassified_concrete_models")
+    @patch(
+        "quickscale_modules_orgs._checks_declarations.get_unclassified_concrete_models"
+    )
     def test_returns_w005_for_unclassified(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_model_classification
 
@@ -335,7 +339,9 @@ class TestCheckModelClassificationW005Unclassified:
 class TestCheckModelClassificationHappy:
     """All models classified → no messages."""
 
-    @patch("quickscale_modules_orgs.checks.get_unclassified_concrete_models")
+    @patch(
+        "quickscale_modules_orgs._checks_declarations.get_unclassified_concrete_models"
+    )
     def test_all_classified_returns_empty(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_model_classification
 
@@ -848,7 +854,9 @@ class TestHasTenantExcludedMarker:
 class TestW005HintIncludesRemediationGuidance:
     """W005 hint must mention all available remediation options."""
 
-    @patch("quickscale_modules_orgs.checks.get_unclassified_concrete_models")
+    @patch(
+        "quickscale_modules_orgs._checks_declarations.get_unclassified_concrete_models"
+    )
     def test_hint_mentions_marker_for_regular_model(self, mock_get: MagicMock) -> None:
         """For a non-auto-created model, the hint must mention tenant_excluded."""
         from quickscale_modules_orgs.checks import check_model_classification
@@ -875,7 +883,9 @@ class TestW005HintIncludesRemediationGuidance:
         assert "TenantModel" in hint
         assert "tenant_excluded" in hint
 
-    @patch("quickscale_modules_orgs.checks.get_unclassified_concrete_models")
+    @patch(
+        "quickscale_modules_orgs._checks_declarations.get_unclassified_concrete_models"
+    )
     def test_hint_mentions_m2m_inference_for_through_model(
         self, mock_get: MagicMock
     ) -> None:
@@ -1104,7 +1114,7 @@ def _provider_model(
 class TestCheckProviderIdConformanceE001:
     """An undeclared ``*_id`` field fails; classifying it passes."""
 
-    @patch("quickscale_modules_orgs.checks.get_tenant_models")
+    @patch("quickscale_modules_orgs._checks_removal.get_tenant_models")
     def test_returns_e001_on_discovery_exception(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_provider_id_conformance
 
@@ -1116,7 +1126,7 @@ class TestCheckProviderIdConformanceE001:
         assert messages[0].id == "quickscale_orgs.E001"
         assert "Failed to discover tenant models" in messages[0].msg
 
-    @patch("quickscale_modules_orgs.checks.get_tenant_models")
+    @patch("quickscale_modules_orgs._checks_removal.get_tenant_models")
     def test_undeclared_provider_id_fails(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_provider_id_conformance
 
@@ -1129,7 +1139,7 @@ class TestCheckProviderIdConformanceE001:
         assert "provider_id_checks_app.tenantrecord.acme_customer_id" in messages[0].msg
         assert "provider_id_classification" in messages[0].hint
 
-    @patch("quickscale_modules_orgs.checks.get_tenant_models")
+    @patch("quickscale_modules_orgs._checks_removal.get_tenant_models")
     def test_declared_provider_backed_field_passes(self, mock_get: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_provider_id_conformance
         from quickscale_modules_orgs.removal import PROVIDER_BACKED
@@ -1138,7 +1148,7 @@ class TestCheckProviderIdConformanceE001:
 
         assert check_provider_id_conformance(app_configs=None) == []
 
-    @patch("quickscale_modules_orgs.checks.get_tenant_models")
+    @patch("quickscale_modules_orgs._checks_removal.get_tenant_models")
     def test_declared_not_provider_backed_field_passes(
         self, mock_get: MagicMock
     ) -> None:
@@ -1177,6 +1187,32 @@ def test_undeclared_project_field_fails_the_real_walk(
     assert "provider_id_app.projectproviderrecord.local_ref_id" in named
 
 
+def test_provider_id_declaration_failure_returns_e001(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A failing defining-module declaration lookup returns E001."""
+    from quickscale_modules_orgs import _removal_declarations
+    from quickscale_modules_orgs.checks import check_provider_id_conformance
+
+    def _raise() -> tuple:
+        raise ValueError("Simulated declaration failure")
+
+    monkeypatch.setattr(
+        _removal_declarations,
+        "organization_removal_obligations",
+        _raise,
+    )
+
+    messages = check_provider_id_conformance(app_configs=None)
+
+    assert len(messages) == 1
+    assert messages[0].id == "quickscale_orgs.E001"
+    assert (
+        "Failed to read the declared organization-removal obligations"
+        in messages[0].msg
+    )
+
+
 # ---------------------------------------------------------------------------
 # Removal-obligation discharge check (E002)
 # ---------------------------------------------------------------------------
@@ -1185,7 +1221,7 @@ def test_undeclared_project_field_fails_the_real_walk(
 class TestCheckRemovalObligationDischargeE002:
     """A declared action its boundary cannot route fails the check."""
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_returns_e002_on_discovery_exception(
         self, mock_discover: MagicMock
     ) -> None:
@@ -1199,7 +1235,7 @@ class TestCheckRemovalObligationDischargeE002:
         assert messages[0].id == "quickscale_orgs.E002"
         assert "Failed to discover organization-removal obligations" in messages[0].msg
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_unrouted_boundary_action_fails(self, mock_discover: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_removal_obligation_discharge
         from quickscale_modules_orgs.removal import (
@@ -1224,7 +1260,7 @@ class TestCheckRemovalObligationDischargeE002:
         assert "'purge'" in messages[0].msg
         assert "'reconcile'" in messages[0].msg
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_routed_boundary_action_passes(self, mock_discover: MagicMock) -> None:
         from quickscale_modules_orgs.checks import check_removal_obligation_discharge
         from quickscale_modules_orgs.removal import (
@@ -1261,11 +1297,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
     def test_bypassed_boundary_stage_and_finish_are_reported(
         self, monkeypatch: MonkeyPatch
     ) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.PURGE: (
@@ -1285,11 +1321,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
         assert "never calls RemovalCoordinator.finish" in joined
 
     def test_dead_branch_bypass_is_reported(self, monkeypatch: MonkeyPatch) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.PURGE: (
@@ -1311,11 +1347,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
     def test_folded_false_branch_bypass_is_reported(
         self, monkeypatch: MonkeyPatch
     ) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.PURGE: (
@@ -1337,11 +1373,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
     def test_operand_valued_false_branch_bypass_is_reported(
         self, monkeypatch: MonkeyPatch
     ) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.PURGE: (
@@ -1363,11 +1399,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
     def test_short_circuit_false_branch_bypass_is_reported(
         self, monkeypatch: MonkeyPatch
     ) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.PURGE: (
@@ -1389,12 +1425,12 @@ class TestCheckRemovalObligationDischargeWiringE002:
     def test_unreadable_boundary_declaration_fails_the_check(
         self, monkeypatch: MonkeyPatch
     ) -> None:
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
 
         def _unreadable() -> dict:
             raise ValueError("Simulated declaration failure")
 
-        monkeypatch.setattr(checks, "_boundary_implementations", _unreadable)
+        monkeypatch.setattr(_checks_removal, "_boundary_implementations", _unreadable)
 
         messages = checks.check_removal_obligation_discharge(app_configs=None)
 
@@ -1409,11 +1445,11 @@ class TestCheckRemovalObligationDischargeWiringE002:
         self, monkeypatch: MonkeyPatch
     ) -> None:
         """The anonymize boundary is followed like the purge one."""
-        from quickscale_modules_orgs import checks
+        from quickscale_modules_orgs import _checks_removal, checks
         from quickscale_modules_orgs.removal import RemovalBoundary
 
         monkeypatch.setattr(
-            checks,
+            _checks_removal,
             "_boundary_implementations",
             lambda: {
                 RemovalBoundary.ANONYMIZE: (
@@ -1432,7 +1468,7 @@ class TestCheckRemovalObligationDischargeWiringE002:
         assert "reconcile" in joined
         assert "never calls RemovalCoordinator.finish" in joined
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_refusal_field_on_an_unscoped_model_fails(
         self, mock_discover: MagicMock
     ) -> None:
@@ -1464,7 +1500,7 @@ class TestCheckRemovalObligationDischargeWiringE002:
         assert messages[0].id == "quickscale_orgs.E002"
         assert "not organization-scoped" in messages[0].msg
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_reconcile_without_a_boundary_guard_fails(
         self, mock_discover: MagicMock
     ) -> None:
@@ -1493,7 +1529,7 @@ class TestCheckRemovalObligationDischargeWiringE002:
         assert "'anonymize'" in messages[0].msg
         assert "no boundary guard reconciles" in messages[0].msg
 
-    @patch("quickscale_modules_orgs.checks.organization_removal_obligations")
+    @patch("quickscale_modules_orgs._checks_removal.organization_removal_obligations")
     def test_reconcile_with_boundary_guarded_fields_passes(
         self, mock_discover: MagicMock
     ) -> None:

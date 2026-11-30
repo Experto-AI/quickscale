@@ -1,7 +1,7 @@
 """QuickScale organizations module checks.
 
-Rule 10: every check is a function here.  ``AppConfig.ready()`` passes the
-configuration and invariant checks below to
+Rule 10: every check is a function in this module or its private siblings.
+``AppConfig.ready()`` passes the configuration and invariant checks below to
 ``quickscale_core.runtime.register_module_checks``, which runs them eagerly
 (so ``runserver``, ``migrate``, and a WSGI server all refuse to start when an
 error-level check fails) and registers them as ``quickscale_orgs`` system
@@ -57,9 +57,10 @@ The checks:
 
 Module Conventions rule 28: the AST helpers that compare live constants and
 follow a boundary implementation's entry path live in ``_checks_structure``
-and are called there, while the registered checks and the
-``_boundary_implementations`` patch seam stay on this module.  The RLS boot
-guard classifies the process through
+and are called there.  The declaration and removal checks live in
+``_checks_declarations`` and ``_checks_removal`` and are re-exported here so
+``AppConfig.ready()`` keeps one import surface.  The RLS boot guard
+classifies the process through
 :mod:`quickscale_core.runtime.privilege`, so this module reads no privilege
 selector itself.
 
@@ -122,9 +123,17 @@ from quickscale_core.runtime import (
     privilege_mode,
 )
 
-import quickscale_modules_orgs._checks_structure as _checks_structure
-import quickscale_modules_orgs._personal_data as _personal_data
 import quickscale_modules_orgs._tenancy_references as _tenancy_references
+from quickscale_modules_orgs._checks_declarations import (
+    check_model_classification as check_model_classification,
+    check_personal_data_declarations as check_personal_data_declarations,
+    check_tenant_m2m_through_tables as check_tenant_m2m_through_tables,
+)
+from quickscale_modules_orgs._checks_removal import (
+    _boundary_implementations as _boundary_implementations,
+    check_provider_id_conformance as check_provider_id_conformance,
+    check_removal_obligation_discharge as check_removal_obligation_discharge,
+)
 from quickscale_modules_orgs._tenancy_schema import (
     models_awaiting_schema as _models_awaiting_schema,
 )
@@ -135,18 +144,11 @@ from quickscale_modules_orgs.removal import (
     ExternalProviderField as ExternalProviderField,
     OrganizationRemovalObligation as OrganizationRemovalObligation,
     RemovalAction as RemovalAction,
-    RemovalBoundary,
     coordinator_discharge_actions as coordinator_discharge_actions,
-    external_provider_obligation_mismatches,
-    organization_removal_obligations,
-    removal_boundary_implementations,
 )
 from quickscale_modules_orgs.tenancy import (
-    _is_implicit_m2m_through,
     check_tenant_model_isolation,
-    get_tenant_m2m_through_models,
     get_tenant_models,
-    get_unclassified_concrete_models,
     has_organization_id_field as has_organization_id_field,
 )
 
@@ -304,172 +306,6 @@ def check_tenant_isolation(_app_configs: object = None, **kwargs: object) -> lis
 
 
 # ---------------------------------------------------------------------------
-# Default-deny classification system check
-# ---------------------------------------------------------------------------
-
-
-@register("quickscale_orgs")
-def check_model_classification(_app_configs: object = None, **kwargs: object) -> list:
-    """Warn about concrete project models without tenant markers.
-
-    Every concrete model from a project-owned app must either declare the
-    tenant manager/base-model contract or provide a reasoned
-    ``tenant_excluded`` marker. Unclassified models emit
-    ``quickscale_orgs.W005``.
-
-    Returns:
-        A list of ``CheckMessage`` instances.
-    """
-    messages: list = []
-
-    try:
-        unclassified = get_unclassified_concrete_models()
-    except Exception as exc:
-        messages.append(
-            Warning(
-                f"Failed to discover concrete project models: {exc}",
-                hint="Ensure Django apps are fully loaded before this check runs.",
-                id="quickscale_orgs.W005",
-            )
-        )
-        return messages
-
-    for model in unclassified:
-        hint_parts: list[str] = [
-            "Inherit TenantModel, directly or through a module's abstract "
-            "base (for example AbstractListing or BaseSocialItem), so the "
-            "model carries the tenant contract.",
-        ]
-        if not model._meta.auto_created:
-            hint_parts.append(
-                "Alternatively, add a reasoned 'tenant_excluded' class "
-                "attribute to mark the model excluded."
-            )
-        # Auto-created M2M through models that reach this point could not
-        # be classified by relation inference (the related models
-        # themselves are unclassified).  Advise adding them manually.
-        if _is_implicit_m2m_through(model):
-            hint_parts.append(
-                "Auto-created ManyToMany through model — ensure its "
-                "project-owned related models declare their markers so "
-                "relation inference can classify it automatically."
-            )
-        messages.append(
-            Warning(
-                f"Concrete project model {model._meta.app_label}.{model.__name__} "
-                "is not classified by tenant markers.",
-                hint=" ".join(hint_parts),
-                id="quickscale_orgs.W005",
-            )
-        )
-
-    return messages
-
-
-# ---------------------------------------------------------------------------
-# Tenant-to-tenant ManyToMany through-table check
-# ---------------------------------------------------------------------------
-
-
-@register("quickscale_orgs")
-def check_tenant_m2m_through_tables(
-    _app_configs: object = None, **kwargs: object
-) -> list:
-    """Warn about auto-created ManyToMany through tables between tenant models.
-
-    The relation set is derived from each declaring model's
-    ``ManyToManyField`` endpoints, so a project-owned or new through table is
-    covered without editing vendored module source.  Every such table carries
-    no ``organization`` column and no FORCE-RLS policy; the tenant-table
-    conformance gate records the reviewed deferrals and fails a new one, while
-    this warning keeps the known-unprotected pattern visible in ``manage.py
-    check`` output.
-
-    Returns:
-        A list of ``Warning`` instances, one per derived tenant-to-tenant
-        through table.
-    """
-    try:
-        through_models = get_tenant_m2m_through_models()
-    except Exception:
-        return [
-            Warning(
-                "Failed to derive tenant-to-tenant ManyToMany through tables; "
-                "run the documented read-only database checks.",
-                hint="Ensure Django apps are fully loaded before this check runs.",
-                id="quickscale_orgs.W008",
-            )
-        ]
-
-    hint = (
-        "Create an explicit through model carrying organization_id with "
-        "FORCE RLS and a composite foreign key, or record the known-unprotected "
-        "deferral in the tenant-table conformance registry until the migration "
-        "release protects it; a new through table fails that gate."
-    )
-    return [
-        Warning(
-            f"Auto-created ManyToMany through table "
-            f"{model._meta.app_label}.{model.__name__} relates tenant models "
-            "but carries no organization column or FORCE-RLS policy.",
-            hint=hint,
-            id="quickscale_orgs.W008",
-        )
-        for model in through_models
-    ]
-
-
-# ---------------------------------------------------------------------------
-# Personal-data declaration coverage check
-# ---------------------------------------------------------------------------
-
-
-@register("quickscale_orgs")
-def check_personal_data_declarations(
-    _app_configs: object = None, **kwargs: object
-) -> list:
-    """Warn about personal-data declaration gaps.
-
-    Every concrete project-owned model's candidate field — a relation to
-    ``AUTH_USER_MODEL``, an ``EmailField``, a ``GenericIPAddressField``, a file
-    field, or free text on a model that references the user — must be declared
-    with its treatment, or excluded with a reason, through the owning app's
-    ``personal_data_declarations`` capability, and a treatment other than
-    ``KEEP_LINK`` must be executed by that app's own ``anonymize_handlers``
-    capability (Module Conventions rule 49).  Either kind of gap emits
-    ``quickscale_orgs.W006``.
-
-    Returns:
-        A list of ``CheckMessage`` instances.
-    """
-    try:
-        gaps = _personal_data.personal_data_coverage_gaps()
-    except Exception as exc:
-        return [
-            Warning(
-                f"Failed to read the declared personal-data treatments: {exc}",
-                hint="Ensure Django apps are fully loaded before this check runs.",
-                id="quickscale_orgs.W006",
-            )
-        ]
-
-    return [
-        Warning(
-            f"Personal-data declaration gap: {gap}",
-            hint=(
-                "Declare the field's treatment, or an exclusion with a reason, "
-                "in the owning app's 'personal_data_declarations' capability "
-                "beside its anonymization handler; a treatment other than "
-                "KEEP_LINK must also be executed by that app's "
-                "'anonymize_handlers' capability (Module Conventions rule 49)."
-            ),
-            id="quickscale_orgs.W006",
-        )
-        for gap in gaps
-    ]
-
-
-# ---------------------------------------------------------------------------
 # Tenant-reference equality check
 # ---------------------------------------------------------------------------
 
@@ -575,127 +411,6 @@ def check_tenant_manager_inheritance(
                     id="quickscale_orgs.E003",
                 )
             )
-    return messages
-
-
-# ---------------------------------------------------------------------------
-# Provider-ID removal-conformance system check
-# ---------------------------------------------------------------------------
-
-
-def check_provider_id_conformance(
-    _app_configs: object = None, **kwargs: object
-) -> list:
-    """Error on tenant-model provider-ID fields that nothing classifies.
-
-    Walks :func:`get_tenant_models` and reports every non-relational ``*_id``
-    field that has no declared refuse-or-reconcile obligation and no
-    ``provider_id_classification`` entry on its model.  A module declares its
-    provider fields from its own ``AppConfig``; a project-owned model
-    classifies its own fields without editing vendored ``orgs`` source.
-
-    Returns:
-        A list of ``Error`` instances, one per uncovered, stale, or malformed
-        declaration.
-    """
-    try:
-        tenant_models = get_tenant_models()
-    except Exception as exc:
-        return [
-            Error(
-                f"Failed to discover tenant models for provider-ID conformance: {exc}",
-                hint="Ensure Django apps are fully loaded before this check runs.",
-                id="quickscale_orgs.E001",
-            )
-        ]
-
-    try:
-        mismatches = external_provider_obligation_mismatches(tenant_models)
-    except (TypeError, ValueError, RuntimeError) as exc:
-        return [
-            Error(
-                f"Failed to read the declared organization-removal obligations: {exc}",
-                hint=(
-                    "Declare each app's obligations as an AppConfig "
-                    "'removal_obligations' tuple or method."
-                ),
-                id="quickscale_orgs.E001",
-            )
-        ]
-
-    hint = (
-        "Classify every non-relational *_id field on a tenant model in its "
-        "provider_id_classification mapping: 'provider-backed' for an "
-        "identifier of provider-held state (quickscale_orgs_purge_organization refuses while a "
-        "row carries a value), or 'not-provider-backed' for a project-internal "
-        "identifier the purge may delete with the row."
-    )
-    return [
-        Error(mismatch, hint=hint, id="quickscale_orgs.E001") for mismatch in mismatches
-    ]
-
-
-# ---------------------------------------------------------------------------
-# Removal-obligation discharge system check
-# ---------------------------------------------------------------------------
-
-
-# Boundary implementations that must route their stages through the shared
-# coordinator are declared by each boundary's owner on its own ``AppConfig``
-# as ``boundary -> (shipping app name, implementation module, entry function
-# every removal path reaches)``.  A boundary whose shipping app is not
-# installed has no implementation here.
-def _boundary_implementations() -> dict[RemovalBoundary, tuple[str, str, str]]:
-    """Return the removal boundary implementations declared by installed apps."""
-    return removal_boundary_implementations()
-
-
-def check_removal_obligation_discharge(
-    _app_configs: object = None, **kwargs: object
-) -> list:
-    """Error when the coordinator contract cannot discharge a declaration.
-
-    The check fails in four cases:
-
-    1. A discovered obligation declares an action its boundary has no
-       coordinator route for, because only a boundary that bypasses the shared
-       coordinator could meet it.
-    2. A boundary implementation does not route one of its stages through the
-       coordinator, or never calls its completeness guard, so a skipped
-       obligation would pass silently.
-    3. An obligation declares provider reconciliation for account deletion
-       while carrying provider fields no boundary guard reconciles, because
-       the shared account-deletion stage reconciles only provider state its
-       own adapters own.
-    4. An obligation declares a provider field on a model no removal boundary
-       can inspect for the organization — the model carries no
-       ``organization_id`` and is not the organization row itself.
-
-    Returns:
-        A list of ``Error`` instances, one per unsupported declaration.
-    """
-    try:
-        obligations = organization_removal_obligations()
-    except (TypeError, ValueError, RuntimeError) as exc:
-        return [
-            Error(
-                f"Failed to discover organization-removal obligations: {exc}",
-                hint=(
-                    "Declare each app's obligations as an AppConfig "
-                    "'removal_obligations' tuple or method."
-                ),
-                id="quickscale_orgs.E002",
-            )
-        ]
-
-    messages: list = []
-    for obligation in obligations:
-        messages.extend(_checks_structure._obligation_mismatch_messages(obligation))
-    messages.extend(
-        _checks_structure._boundary_wiring_messages(
-            boundary_implementations=_boundary_implementations
-        )
-    )
     return messages
 
 
