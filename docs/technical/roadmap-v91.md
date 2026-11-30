@@ -96,14 +96,14 @@ Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
 Track 3: — ► — ► SA559 → SA482 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: none ready
+Next ready work: SA559 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA559 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA508 closed; SA559 and SA482 are ready | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA559 | yes: no open dependency | yes: SA508 closed; SA559 and SA482 are ready | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA559 in the early lane; Track 4 waits for SA397 and SA573.
