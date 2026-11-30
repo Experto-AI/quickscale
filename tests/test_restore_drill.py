@@ -446,9 +446,12 @@ def two_scratch_databases() -> Iterator[dict[str, str]]:
         admin.close()
 
 
-@pytest.fixture
-def replacement_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
-    """Create a captured source catalog beside a separate, empty migrated target."""
+def _replacement_project_environment(
+    tmp_path: Path,
+    *,
+    migrate_target: bool,
+) -> Iterator[dict[str, Any]]:
+    """Create a captured source catalog beside a separate replacement target."""
     suffix = uuid.uuid4().hex[:12]
     source_name = f"qs_replacement_source_{suffix}"
     target_name = f"qs_replacement_target_{suffix}"
@@ -493,7 +496,10 @@ def replacement_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
             media_root=media_root,
             settings_directory=settings_directory,
         )
-        for environment in (source_environment, target_environment):
+        environments = [source_environment]
+        if migrate_target:
+            environments.append(target_environment)
+        for environment in environments:
             migrated = _run_django(["migrate", "--noinput"], environment=environment)
             assert migrated.returncode == 0, migrated.stdout + migrated.stderr
         _seed_project_note(source_url, title="captured note")
@@ -510,6 +516,18 @@ def replacement_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
         _drop_database(admin, target_name)
         _drop_database(admin, source_name)
         admin.close()
+
+
+@pytest.fixture
+def replacement_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """Create a captured source catalog beside a separate, empty migrated target."""
+    yield from _replacement_project_environment(tmp_path, migrate_target=True)
+
+
+@pytest.fixture
+def schema_empty_target_environment(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """Create a captured source catalog beside a genuinely schema-empty target."""
+    yield from _replacement_project_environment(tmp_path, migrate_target=False)
 
 
 def _forward_restore_environment(
@@ -877,6 +895,23 @@ def _snapshot_count(database_url: str) -> int:
         connection.close()
 
 
+def _public_relation_count(database_url: str) -> int:
+    """Count application relations in the target's public schema."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) FROM pg_class AS relation "
+                "JOIN pg_namespace AS namespace "
+                "ON namespace.oid = relation.relnamespace "
+                "WHERE namespace.nspname = 'public' "
+                "AND relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')"
+            )
+            return int(cursor.fetchone()[0])
+    finally:
+        connection.close()
+
+
 def _migration_recorded(database_url: str, app: str, name: str) -> bool:
     connection = psycopg2.connect(database_url)
     try:
@@ -1001,6 +1036,24 @@ def test_empty_target_drill_reports_the_restored_capture_window(
             environment=source_environment,
         )
     )
+    artifact = report["authoritative_dump"]
+    print(
+        "RESTORE_DRILL_EVIDENCE",
+        json.dumps(
+            {
+                "drill": "source-lost-empty-target",
+                "snapshot_id": report["snapshot_id"],
+                "artifact_id": artifact["artifact_id"],
+                "filename": artifact["filename"],
+                "checksum_sha256": artifact["checksum_sha256"],
+                "capture_started_at": artifact["capture_started_at"],
+                "target": target_url.rsplit("@", 1)[-1],
+                "source": replacement_target_environment["source"],
+                "migration_hashes": artifact["migration_hashes"],
+            },
+            sort_keys=True,
+        ),
+    )
     assert _snapshot_count(target_url) == 0
 
     restored = _execute_database_restore_via_adapter(
@@ -1028,6 +1081,37 @@ def test_empty_target_drill_reports_the_restored_capture_window(
     assert "restored capture" in source_lost_warning["message"]
     assert _snapshot_count(target_url) == 1
     assert _project_note_titles(target_url) == ["captured note"]
+
+
+def test_source_lost_restore_refuses_a_genuinely_schema_empty_target(
+    schema_empty_target_environment: dict[str, Any],
+) -> None:
+    """A zero-relation replacement target is rejected with no public relations left."""
+    source_environment = schema_empty_target_environment["source_environment"]
+    target_environment = schema_empty_target_environment["target_environment"]
+    target_url = schema_empty_target_environment["target_url"]
+
+    report = _read_snapshot_report(
+        _run_django(
+            ["quickscale_backups_create", "--json"],
+            environment=source_environment,
+        )
+    )
+    assert _public_relation_count(target_url) == 0
+
+    restored = _execute_database_restore_via_adapter(
+        report,
+        environment=target_environment,
+        arguments={
+            "allow_restore": True,
+            "source_lost_confirmation": schema_empty_target_environment["source"],
+        },
+    )
+
+    combined = restored.stdout + restored.stderr
+    assert restored.returncode != 0, combined
+    assert "raw diagnostics are withheld" in combined
+    assert _public_relation_count(target_url) == 0
 
 
 _CAPTURE_ROW_COLUMNS = (
@@ -1920,6 +2004,22 @@ def test_maintenance_drill_finalizes_and_resumes_on_a_disposable_target(
     report = _maintenance_capture(environment)
     artifact = report["authoritative_dump"]
     snapshot_id = str(report["snapshot_id"])
+    print(
+        "RESTORE_DRILL_EVIDENCE",
+        json.dumps(
+            {
+                "drill": "in-place-maintenance",
+                "snapshot_id": snapshot_id,
+                "artifact_id": artifact["artifact_id"],
+                "filename": artifact["filename"],
+                "checksum_sha256": artifact["checksum_sha256"],
+                "capture_started_at": artifact["capture_started_at"],
+                "target": database_url.rsplit("@", 1)[-1],
+                "migration_hashes": artifact["migration_hashes"],
+            },
+            sort_keys=True,
+        ),
+    )
 
     pinned = _run_django(
         [
@@ -1972,6 +2072,22 @@ def test_maintenance_drill_completes_a_rollback_and_reconciles(
 
     report = _maintenance_capture(environment)
     artifact = report["authoritative_dump"]
+    print(
+        "RESTORE_DRILL_EVIDENCE",
+        json.dumps(
+            {
+                "drill": "in-place-rollback",
+                "snapshot_id": str(report["snapshot_id"]),
+                "artifact_id": artifact["artifact_id"],
+                "filename": artifact["filename"],
+                "checksum_sha256": artifact["checksum_sha256"],
+                "capture_started_at": artifact["capture_started_at"],
+                "target": database_url.rsplit("@", 1)[-1],
+                "migration_hashes": artifact["migration_hashes"],
+            },
+            sort_keys=True,
+        ),
+    )
     _seed_project_note(database_url, title="target-only note")
     _install_maintenance_failure_trigger(database_url)
 
