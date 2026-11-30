@@ -470,6 +470,14 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   internal-name collisions on both inputs. Rehearse existing choice-checkbox fields and
   existing reserved-name collisions, preserving stored strings. Record an owner-reviewed
   remediation for any existing config that would otherwise silently lose submissions.
+  **Progress (2026-11-30):** no Track 4 delivery was in flight; the checkpoint `ad03915a4` on
+  `wt-track4` is empty and not merged, green: QST14 task tier. SA530 is blocked by SA397 and SA573;
+  the track worktree is clean at `f124d761f` and behind `v91` `b9b7022f2`.
+  **Closure criteria:** the SA530 acceptance items above (exclusive choice controls, rejection of
+  repeated/invalid/internal-name collisions on both inputs, preserved boolean/legacy payloads, the
+  rehearsed existing choice-checkbox and reserved-name cases, and the owner-reviewed remediation).
+  **Resume:** Read `git log -1 ad03915a4` first. The next delivery reviews `f124d761f..HEAD` as
+  one delta, checkpoint included; it starts only after SA397 and SA573 land.
 
 - [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field template and kit control attributes. **Scope and
