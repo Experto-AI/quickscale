@@ -102,9 +102,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: all seven findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (15 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (4 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -382,31 +382,35 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or refuse without clearing the journal. Enumerate clearable terminal states and preserve
   unknown or user-edited files until manual reconciliation.
   **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing an update and the QuickScale mutators that admit under `.quickscale/state.lock` (apply, update, remove, deploy); non-QuickScale writers and filesystem or power failure inside a journal write are out of scope.
-  **Progress.** Checkpoint `4fc50c73e` on `wt-track3`, not merged, green; the journal, intended
-  images, resume ownership, phases and clear gate, tests, docs and audit reconciliation are in the
-  checkpoint. The 2026-11-30 triage's two findings are delivered. Both delivery cycles ended
-  without a clean round. **Triage (user, 2026-11-30):** all seven closure criteria below are kept;
-  this cycle delivers them.
-  **Closure criteria (slice A first).** (1) A pending transaction merge settles only after proving
-  every index entry against its recorded transport; an unrelated staged entry leaves HEAD, the
-  index, the worktree, `MERGE_HEAD` and the journal unchanged. (2) Conflict inspection reconstructs
-  Git's conflict image without writing the live worktree or index; an unproved operator edit
-  survives an interrupted inspection. (3) An absent live module is accepted only with the
-  independently proved index expected at the compensation boundary; a foreign staged module image
-  refuses. (4) Recorded wheel-cache artifacts are verified against their final images independently
-  of Git status; a missing or changed cache wheel refuses. (5) A proved set-commit witness with a
-  failed final-image proof refuses without restoring, even when the `committed` phase receipt was
-  lost. (6) Recovery materializes a legacy state without publishing it, or binds every recovery
-  publication to the transaction before the rename. (7) The task closes, its dependency edge is
-  removed and the technical finding is marked resolved only once the relevant controls pass; a
-  blocked delivery keeps this advanced body and withholds the changelog entry.
-  **Slices.** A: `_module_update_conflict.py` (merge-settlement index proof; off-tree conflict
-  image), `_module_update_ownership.py` (absent-module index proof), `_module_update.py`
-  (wheel-cache final-image check), `test_update_journal.py`, `test_update_wiring_regeneration.py`.
-  B (depends on A): `_module_update.py` (lost-phase set-commit refusal), `_module_update_flow.py`
-  and `project_state_manager.py` (legacy-state materialization), the tests, the docs/audits and the
-  closeout.
-  **Resume.** Read `git log -1 4fc50c73e` first. The next delivery reviews `09e807fd9..HEAD` as one
+  **Progress.** Checkpoint `197551a23` on `wt-track3`, not merged; the change tier is green
+  (lint, typecheck, 390 focused) and the task tier is red on two tests and the 89.96% CLI coverage
+  floor. The 2026-11-30 triage's seven findings were delivered; the cycle-1 and cycle-2 reviews then
+  delivered the structural ownership work, but the final confirmation round found the cross-path
+  state intent and left the dangling module-root regression and closeout open. **Triage (user,
+  2026-11-30, second):** (1) and (2) kept; (3) kept except
+  `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace`,
+  which also fails on `v91` at `339866cf4` and moves to a pending lead. This is the final cycle: it
+  delivers only these criteria, and a new review finding blocks only under **Review convergence**
+  (in the threat model, with a control that fails on the delivered tree); every other finding is a
+  pending lead.
+  **Closure criteria (blocking).** (1) The state intent digest is bound to `.quickscale/state.yml`
+  only; a staged copy of the state at `.quickscale/config.yml` refuses and a public retry preserves
+  the copy, HEAD, index and journal. (2) A dangling symlink at a deleted module root refuses through
+  a checked-in public retry, leaving the link, HEAD, index and journal unchanged (the `lexists`
+  checks are in place; the control is missing). (3) The task-tier gate passes apart from the
+  pre-existing Compose namespace failure: update
+  `test_module_config_extended::TestFacadePatchTargets::test_patched_entry_writer_flows_through_module_sync`
+  for the new `on_prepare`/`on_publish`/`stage_dir` keywords and reach the 90% CLI coverage floor. (4) The task closes, its
+  dependency edge is removed and the technical finding is marked resolved only once these controls
+  pass; a blocked delivery keeps this advanced body and withholds the changelog entry.
+  **Slices.** C (next): `_module_update_ownership.py` (bind `state_intent` to
+  `.quickscale/state.yml`), `test_update_journal.py` and `test_module_update_ownership.py` (the
+  copied-state refusal and the dangling module-root public retry), `test_module_config_extended.py`
+  (the facade-patch expectation), coverage tests only if still below 90%, then **Docs and close**.
+  D (pending leads, not this ticket): the non-merge status ` -> ` parser, the absent nested-pin path
+  and the public no-op retry. A/B (delivered): the checkpoint's journal, conflict, ownership,
+  wheel, set-commit and legacy-state work.
+  **Resume.** Read `git log -1 197551a23` first. The next delivery reviews `09e807fd9..HEAD` as one
   delta, checkpoint included.
   **Plan** (delivered except **Docs and close**, withheld until the seven controls pass)
   - **Files:** `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py` (v3 closed schema with `phase` and `intents`, legacy v1/v2 readers, intent/phase helpers and the clear gate); `_module_update_ownership.py` (accept a recorded intended image for a tracking path's worktree and index and the exact intended dependency-repin module image, including a repinned worktree paired with an independently proved post-pull index; keep the existing baseline, target, recorded-output and target-with-baseline-`pyproject.toml`-pin rules for every other module); `_module_update.py` (phase transitions, intend-then-publish in `_finalize_update_set`, clear only through the complete proof); `_module_update_io.py` (staged publication of dependency entries, lockfile and managed wiring); `_module_update_target.py` (record an intent for every tracking path and dependency repin before its phase writes); `quickscale_core/src/quickscale_core/schema/_state_writer.py`, its `state_schema.py` save signature and the `ProjectStateManager.save_state` pass-through in `quickscale_core/src/quickscale_core/project_state_manager.py` (exact published state bytes exposed to the intent recorder before the atomic rename); the minimal prepare/publish seams in `quickscale_cli/src/quickscale_cli/utils/_dependency_sync_ops.py` and `module_wiring_manager.py`; `quickscale_cli/tests/commands/test_update_journal.py`, `test_update_wiring_regeneration.py`, `test_update_seal.py`, `test_module_update_ownership.py`, `test_operation_admission.py` and `test_update_local_changes.py`; `docs/technical/implementation_contract.md`, `decisions.md`, `user_manual.md`, `plan-apply-system.md`, `module_architecture.md`, both audits and one CHANGELOG line.
@@ -712,8 +716,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
 - A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
 
-- A pinned-target public control that never installs a local pin leaves the preserved-pin exception without a checked-in public witness. (found in SA508)
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
+- The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
+- An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
+- `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace` fails on `v91` (`339866cf4`) with a `click.Abort` from `_finalize._abort_after_post_embed_failure`, independent of the SA508 delta. (found in SA508)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
