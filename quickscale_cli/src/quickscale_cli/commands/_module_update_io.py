@@ -118,6 +118,45 @@ def _restore_update_snapshots(snapshots: list[_UpdatePathSnapshot]) -> None:
         _restore_update_snapshot(snapshot)
 
 
+def _restore_update_snapshots_atomically(
+    project_path: Path,
+    snapshots: list[_UpdatePathSnapshot],
+) -> None:
+    """Restore snapshots through the transaction stage, never a live copy.
+
+    A journaled compensation copies each complete image under the transaction
+    root and publishes it atomically, so a killed compensation leaves the
+    baseline, the staged image or an absent path, never a partial live tree.
+    A direct caller without a journal keeps the temporary snapshot restore.
+    """
+    journal = _module_update_journal._load_update_journal(project_path)
+    staging_root = (
+        _module_update_journal._journal_staging_root(project_path, journal)
+        if journal is not None
+        else None
+    )
+    if staging_root is None:
+        _restore_update_snapshots(snapshots)
+        return
+    restore_root = staging_root / "compensation"
+    restore_root.mkdir(parents=True, exist_ok=True)
+    for index, snapshot in enumerate(reversed(snapshots)):
+        relative = snapshot.path.relative_to(project_path).as_posix()
+        if not snapshot.existed:
+            _discard_wiring_path(snapshot.path, staging_root)
+            continue
+        if snapshot.backup_path is None:
+            raise RuntimeError(f"Missing rollback payload for {snapshot.path}")
+        staged = restore_root / f"{index}-{snapshot.path.name}"
+        if staged.exists():
+            _remove_update_path(staged)
+        if snapshot.is_dir:
+            shutil.copytree(snapshot.backup_path, staged)
+        else:
+            shutil.copy2(snapshot.backup_path, staged)
+        _publish_wiring_path(project_path, staging_root, relative, staged)
+
+
 def _record_update_mutation_snapshots(
     project_path: Path,
     module_prefix: str,
@@ -226,8 +265,11 @@ def _regenerate_and_record_managed_wiring(
     runs against an isolated copy, every intended image is recorded in the
     journal before publication, and each live path is replaced atomically, so
     a crash leaves the baseline, a recorded intent or a transaction-owned stage
-    instead of a half-written settings file.  The pre-update wiring is restored
-    when regeneration or hash recording fails in-process.
+    instead of a half-written settings file.  A direct caller without a journal
+    restores the pre-update wiring from its snapshot when regeneration or hash
+    recording fails in-process.  A journaled failure never restores through the
+    live tree: each live path stays at its atomic image (baseline, intended or
+    absent) and the transaction stage stays for the next update to resume.
 
     The managed-file hash records are refreshed in the caller's in-memory
     *state* and saved by the set's single ``state.yml`` write, so
@@ -241,6 +283,8 @@ def _regenerate_and_record_managed_wiring(
         else None
     )
     paths = _wiring_publication_paths(project_package)
+    journaled = staging_root is not None
+    succeeded = False
     source_dir: TemporaryDirectory | None = None
     with TemporaryDirectory(prefix="quickscale-update-wiring-backup-") as backup_dir:
         snapshots = [
@@ -298,13 +342,18 @@ def _regenerate_and_record_managed_wiring(
             for relative, staged, _digest in publications:
                 _publish_wiring_path(project_path, staging_root, relative, staged)
             _record_managed_wiring_hashes(state, project_path, project_package)
+            succeeded = True
         except Exception as error:  # noqa: BLE001 - restore before surfacing
-            _restore_update_snapshots(snapshots)
+            if not journaled:
+                _restore_update_snapshots(snapshots)
             return False, str(error)
         finally:
             if source_dir is not None:
                 source_dir.cleanup()
-            if staging_root is not None:
+            # Keep a journaled transaction's staged source after a failure so
+            # the next update can prove or replace its recorded image; the
+            # resume removes only its own staging root.
+            if staging_root is not None and succeeded:
                 source = staging_root / "source"
                 if source.exists():
                     shutil.rmtree(source, ignore_errors=True)

@@ -18,6 +18,7 @@ import quickscale_cli.commands._module_update_ownership as _module_update_owners
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_core.project_state_manager as _project_state_manager
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -651,6 +652,7 @@ def test_regeneration_failure_keeps_the_set_for_resume(
 
     assert result.exit_code != 0
     assert "recorded module set is kept" in result.output
+    assert "re-run 'quickscale update'" in result.output
     for name in baseline_manifests:
         assert (project / "modules" / name / "new_pull_file.py").exists()
     assert (project / "myapp" / "settings" / "modules.py").read_text() == (
@@ -1259,6 +1261,225 @@ def test_wiring_intents_are_recorded_before_publication(tmp_path: Path) -> None:
     recorded = _module_update_journal._load_update_journal(project)
     assert recorded is not None
     assert recorded.intents
+
+
+def test_journaled_regeneration_rename_failure_leaves_a_resumable_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journaled regeneration rename failure leaves no partial live tree."""
+    project = _write_project(tmp_path)
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir()
+    (managed / "__init__.py").write_text("")
+    (managed / "social_urls.py").write_text("# baseline\n")
+    for command in (
+        ["git", "add", "-A", "--", "myapp/quickscale_managed"],
+        ["git", "commit", "-qm", "managed baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    monkeypatch.chdir(project)
+
+    def _regenerate_managed_directory(
+        project_path: Path,
+        *,
+        project_package: str | None = None,
+    ) -> tuple[bool, str]:
+        del project_package
+        staged = project_path / "myapp" / "quickscale_managed"
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "social_urls.py").write_text("# regenerated\n")
+        return True, "regenerated"
+
+    real_replace = os.replace
+
+    def _fail_managed_rename(source: object, target: object) -> None:
+        if Path(target) == managed and Path(source).is_dir():
+            raise OSError("managed directory rename refused")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace",
+        _fail_managed_rename,
+    )
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.utils.module_wiring_manager.regenerate_managed_wiring",
+            side_effect=_regenerate_managed_directory,
+        ),
+    ):
+        first = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert first.exit_code != 0
+    assert "managed directory rename refused" in first.output
+    # The live managed tree is absent, never partial; the complete intended
+    # image stays under the transaction's staging root for the retry.
+    assert not managed.exists()
+    recorded = _module_update_journal._load_update_journal(project)
+    assert recorded is not None
+    assert "myapp/quickscale_managed" in recorded.intents
+    staged = (
+        _module_update_journal._journal_staging_root(project, recorded)
+        / "source"
+        / "myapp"
+        / "quickscale_managed"
+    )
+    assert (staged / "social_urls.py").read_text() == "# regenerated\n"
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", real_replace
+    )
+
+    def _pulled_matcher(
+        project_path: Path,
+        target: object,
+        *args: object,
+        **kwargs: object,
+    ) -> bool:
+        del args, kwargs
+        return (project_path / "modules" / target.name / "new_pull_file.py").exists()
+
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.utils.module_wiring_manager.regenerate_managed_wiring",
+            side_effect=_regenerate_managed_directory,
+        ),
+        patch.object(_module_update, "_module_matches_target", _pulled_matcher),
+    ):
+        second = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert second.exit_code == 0, second.output
+    assert (managed / "social_urls.py").read_text() == "# regenerated\n"
+    assert _module_update_journal._update_journal_path(project).exists() is False
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert status == ""
+
+
+class _Kill(BaseException):
+    """A hard interruption that bypasses handled-failure compensation."""
+
+
+def test_failed_pull_compensation_keeps_a_complete_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A killed journaled pull compensation never leaves a partial module."""
+    project = _write_project(tmp_path)
+    monkeypatch.chdir(project)
+    real_copytree = shutil.copytree
+
+    def _kill_during_compensation(source: object, destination: object, **kwargs):
+        if ".quickscale/update-staging/" in str(destination):
+            raise _Kill
+        return real_copytree(source, destination, **kwargs)
+
+    load_config_patch, resolve_patch, _pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        patch(
+            "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+            side_effect=GitError("network unavailable"),
+        ),
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.commands._module_update_io.shutil.copytree",
+            side_effect=_kill_during_compensation,
+        ),
+    ):
+        with pytest.raises(_Kill):
+            CliRunner().invoke(
+                update,
+                ["--no-preview", "--acknowledge-contract-vintage"],
+                catch_exceptions=False,
+            )
+
+    first_module = _FIXTURE_MODULES[0]
+    assert (
+        'version: "0.88.0"'
+        in (project / "modules" / first_module / "module.yml").read_text()
+    )
+    assert _module_update_journal._update_journal_path(project).exists()
+
+    def _pulled_matcher(
+        project_path: Path,
+        target: object,
+        *args: object,
+        **kwargs: object,
+    ) -> bool:
+        del args, kwargs
+        return (project_path / "modules" / target.name / "new_pull_file.py").exists()
+
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch.object(_module_update, "_module_matches_target", _pulled_matcher),
+    ):
+        retry = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert retry.exit_code == 0, retry.output
+    assert _module_update_journal._update_journal_path(project).exists() is False
+    assert (project / "modules" / first_module / "new_pull_file.py").exists()
+
+
+def test_restore_module_from_baseline_restores_an_absent_module(
+    tmp_path: Path,
+) -> None:
+    """An absent module is the transaction's mid-restore state and is restored."""
+    project = _write_project(tmp_path)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    module = project / "modules" / "analytics"
+    shutil.rmtree(module)
+
+    assert _module_update._restore_module_from_baseline(project, head, "analytics")
+    assert (module / "module.yml").exists()
 
 
 def _region_restore_fixture(tmp_path: Path) -> tuple[Path, Path, str]:

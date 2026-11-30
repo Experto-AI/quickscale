@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Iterable, Mapping
@@ -20,6 +21,7 @@ from quickscale_core.generator.project_blocks import strip_managed_region_conten
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.utils._dependency_io as _dependency_io
+import quickscale_cli.utils._dependency_write as _dependency_write
 import quickscale_cli.utils.module_provenance as _module_provenance
 
 
@@ -361,20 +363,93 @@ def _blob_digest(project_path: Path, blob: str) -> str | None:
     return _module_update_journal._digest_bytes(result.stdout)
 
 
+#: Distributions whose monorepo module declaration is a path dependency that a
+#: generated project replaces with its published lockstep spec or local wheel.
+_LOCKSTEP_PATH_DEPENDENCIES = frozenset({"quickscale-core", "quickscale-ui"})
+
+
+def _poetry_dependencies(document: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the ``[tool.poetry.dependencies]`` table, or ``None``."""
+    tool = document.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    return dependencies if isinstance(dependencies, dict) else None
+
+
+def _blob_bytes(project_path: Path, blob: str) -> bytes | None:
+    """Return a Git blob's bytes, or ``None`` when it cannot be read."""
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "cat-file", "blob", blob],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _commit_path_bytes(project_path: Path, commit: str, relative: str) -> bytes | None:
+    """Return *relative*'s bytes at *commit*, or ``None`` when absent."""
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "cat-file", "blob", f"{commit}:{relative}"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _target_with_baseline_pin(target: bytes, baseline: bytes) -> bytes | None:
+    """Return the target document with the baseline's lockstep pins.
+
+    A pull preserves the project's committed pin, so the post-pull image is
+    the target's exact bytes with only those lockstep dependency lines replaced.
+    """
+    try:
+        baseline_document = tomllib.loads(baseline.decode("utf-8"))
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return None
+    baseline_dependencies = _poetry_dependencies(baseline_document)
+    if baseline_dependencies is None:
+        return None
+    overrides = {
+        name: baseline_dependencies[name]
+        for name in _LOCKSTEP_PATH_DEPENDENCIES
+        if name in baseline_dependencies
+    }
+    if not overrides:
+        return target
+    try:
+        target_text = target.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return _dependency_write._rewrite_dependency_lines(target_text, overrides).encode(
+        "utf-8"
+    )
+
+
 def _tree_files_owned(
     project_path: Path,
     current_tree: str,
     target_tree: str,
     allowed_pyproject_digests: set[str],
     pyproject_relative: str,
+    baseline_pyproject_digest: str | None = None,
+    baseline_pyproject: bytes | None = None,
 ) -> bool:
     """Return whether every divergent file is target or an allowed pin image.
 
     A subtree pull keeps a locally committed dependency pin in a module
     ``pyproject.toml`` when the target only carries the monorepo-local path
     declaration, and dependency sync may publish a recorded intended repin.
-    Either image is legitimate only when its content token is in the owned set;
-    every other divergence is unrecorded operator work.
+    A divergent pin is accepted only when the current bytes are the pre-update
+    baseline or the exact target-with-baseline-pin image, or the current digest
+    is the transaction's recorded intended repin (a post-pull image).  The
+    pre-update baseline is not the target when the target adds or changes
+    another dependency; every other divergence is unrecorded operator work.
     """
     current = _tree_blob_map(project_path, current_tree)
     target = _tree_blob_map(project_path, target_tree)
@@ -382,8 +457,31 @@ def _tree_files_owned(
         if current.get(path) == target.get(path):
             continue
         if path == pyproject_relative and current.get(path) is not None:
-            blob = current[pyproject_relative]
-            if _blob_digest(project_path, blob) in allowed_pyproject_digests:
+            current_blob = current[pyproject_relative]
+            current_bytes = _blob_bytes(project_path, current_blob)
+            target_blob = target.get(pyproject_relative)
+            target_bytes = (
+                _blob_bytes(project_path, target_blob)
+                if target_blob is not None
+                else None
+            )
+            expected_with_pin = (
+                _target_with_baseline_pin(target_bytes, baseline_pyproject)
+                if target_bytes is not None and baseline_pyproject is not None
+                else None
+            )
+            if (
+                current_bytes is not None
+                and expected_with_pin is not None
+                and current_bytes == expected_with_pin
+            ):
+                continue
+            current_digest = _blob_digest(project_path, current_blob)
+            if (
+                current_digest is not None
+                and current_digest in allowed_pyproject_digests
+                and current_digest != baseline_pyproject_digest
+            ):
                 continue
         return False
     return True
@@ -403,14 +501,16 @@ def _module_pyproject_images(
     module_prefix: str,
     pre_update_head: str,
     intents: Mapping[str, str] | None,
-) -> tuple[set[str], str]:
-    """Return the owned module pin images and the pin's module-relative path.
+) -> tuple[set[str], str, str, bytes | None]:
+    """Return the owned module pin images, their path and the baseline image.
 
     The pre-update pin is always owned (a pull preserves it).  A live
     ``pyproject.toml`` whose content token is the journal's recorded intent is
     owned too, which is what lets a paused dependency repin resume.  The path
     follows the writer's resolved install path, so a supported nested layout is
-    recognized exactly like a root-level one.
+    recognized exactly like a root-level one.  The baseline image is returned
+    separately so a caller can distinguish the pre-update pin from a recorded
+    post-pull repin.
     """
     module_name = Path(module_prefix).name
     relative = "pyproject.toml"
@@ -429,6 +529,7 @@ def _module_pyproject_images(
     pin_relative = f"{module_prefix}/{relative}"
     allowed: set[str] = set()
     baseline = _commit_path_digest(project_path, pre_update_head, pin_relative)
+    baseline_bytes = _commit_path_bytes(project_path, pre_update_head, pin_relative)
     if baseline != "absent":
         allowed.add(baseline)
     intent = (intents or {}).get(pin_relative)
@@ -436,7 +537,7 @@ def _module_pyproject_images(
         live = _path_digest(project_path / pin_relative)
         if live == intent:
             allowed.add(intent)
-    return allowed, relative
+    return allowed, relative, baseline, baseline_bytes
 
 
 def _module_tree_owned(
@@ -458,19 +559,24 @@ def _module_tree_owned(
     target-with-baseline-pin) even when the worktree already shows the intended
     repin.  Any other combination is unrecorded operator work.
     """
-    if _ignored_files_under(project_path, module_prefix):
-        return False
     current = _path_digest(project_path / module_prefix)
-    if current == "absent":
-        return False
     baseline_digest = _commit_path_digest(project_path, pre_update_head, module_prefix)
     baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
+    if current == "absent":
+        # An absent module is the transaction's own mid-restore state when the
+        # baseline holds it; the target check still requires the pull.
+        return not require_target and baseline_tree is not None
+    if _ignored_files_under(project_path, module_prefix):
+        return False
     worktree_tree = _worktree_tree_at(project_path, module_prefix)
     if worktree_tree is None:
         return False
-    allowed_pyproject, pyproject_relative = _module_pyproject_images(
-        project_path, module_prefix, pre_update_head, intents
-    )
+    (
+        allowed_pyproject,
+        pyproject_relative,
+        baseline_pyproject_digest,
+        baseline_pyproject,
+    ) = _module_pyproject_images(project_path, module_prefix, pre_update_head, intents)
     worktree_owned = (
         current in set(recorded_digests)
         or worktree_tree == target_tree
@@ -482,6 +588,8 @@ def _module_tree_owned(
                 target_tree,
                 allowed_pyproject,
                 pyproject_relative,
+                baseline_pyproject_digest,
+                baseline_pyproject,
             )
         )
     )
@@ -500,6 +608,8 @@ def _module_tree_owned(
         target_tree,
         allowed_pyproject,
         pyproject_relative,
+        baseline_pyproject_digest,
+        baseline_pyproject,
     )
 
 

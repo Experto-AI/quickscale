@@ -174,8 +174,9 @@ def _regenerate_update_wiring(project_path: Path, state: Any) -> bool:
     """Regenerate the managed wiring after every pull; True on success.
 
     The refreshed hash records are written into *state*, which the caller
-    saves once with the module provenance.  Any failure restores the
-    pre-update wiring and is treated as a failed set.
+    saves once with the module provenance.  A journaled failure leaves the
+    atomic live images and keeps the transaction journal; the caller reports
+    the set as failed and the next update resumes it.
     """
     try:
         wiring_success, wiring_message = (
@@ -195,8 +196,8 @@ def _regenerate_update_wiring(project_path: Path, state: Any) -> bool:
             err=True,
         )
         click.echo(
-            "💡 Fix the module manifests, then run "
-            "'quickscale apply' to regenerate the managed wiring.",
+            "💡 Fix the reported cause, then re-run 'quickscale update' "
+            "to resume the recorded set.",
             err=True,
         )
         return False

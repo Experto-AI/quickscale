@@ -57,13 +57,25 @@ class _UpdateOutcome:
     set_failed: str | None = None
 
 
+def _abort_pending_merge(project_path: Path) -> None:
+    """Best-effort abort of a failed subtree merge so a retry is not wedged."""
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--abort"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def _rollback_failed_module_update(
     project_path: Path,
     snapshots: list[_UpdatePathSnapshot],
 ) -> str | None:
     """Restore recorded module update snapshots after a failed mutation."""
+    _abort_pending_merge(project_path)
     try:
-        _module_update_io._restore_update_snapshots(snapshots)
+        _module_update_io._restore_update_snapshots_atomically(project_path, snapshots)
     except Exception as rollback_error:
         return f"Rollback also failed: {rollback_error}"
 
@@ -142,6 +154,13 @@ def _restore_module_from_baseline(
         project_path, pre_update_head, module_prefix
     ):
         return False
+    if _module_update_ownership._path_digest(project_path / module_prefix) == "absent":
+        # The compensation moved the module aside before it was interrupted;
+        # restore the complete baseline from the pre-update commit.
+        _module_update_io._restore_non_region_paths(
+            project_path, pre_update_head, [module_prefix]
+        )
+        return True
     if not _module_update_ownership._module_matches_baseline(
         project_path, module_prefix, pre_update_head
     ):
@@ -152,6 +171,46 @@ def _restore_module_from_baseline(
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
     return True
+
+
+def _journal_set_commit(project_path: Path, journal: Any) -> str | None:
+    """Return the commit that carries the journal's set transaction id."""
+    head = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "rev-parse", "HEAD"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if not head or head == journal.pre_update_head:
+        return None
+    committed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "rev-list",
+            "--first-parent",
+            "--reverse",
+            f"{journal.pre_update_head}..HEAD",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if committed.returncode != 0:
+        return None
+    marker = f"QS-Update-Transaction: {journal.transaction_id}"
+    for commit in committed.stdout.split():
+        body = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "log", "-1", "--format=%B", commit],  # noqa: S607
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if body.returncode == 0 and marker in body.stdout:
+            return commit
+    return None
 
 
 def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:

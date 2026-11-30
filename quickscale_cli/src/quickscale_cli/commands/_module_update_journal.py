@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +47,7 @@ import yaml
 UPDATE_JOURNAL_RELATIVE_PATH = Path(".quickscale") / "update-journal.yml"
 UPDATE_JOURNAL_TEMP_RELATIVE_PATH = UPDATE_JOURNAL_RELATIVE_PATH.with_suffix(".tmp")
 UPDATE_STAGING_RELATIVE_PATH = Path(".quickscale") / "update-staging"
+_UNSTAGE_ARGV = ("git", "rm", "-r", "--cached", "--ignore-unmatch", "-f", "-q", "--")
 
 _JOURNAL_VERSION = "3"
 _LEGACY_JOURNAL_VERSIONS = frozenset({"1", "2"})
@@ -346,8 +348,48 @@ def _journal_state_stage_entries(
     ]
 
 
+def _unstage_journal_path(project_path: Path, relative: str) -> None:
+    """Remove a transaction path's index entries without touching its bytes.
+
+    The removal is forced so a modified worktree copy cannot keep the entry,
+    and the index is re-read so cleanup refuses rather than leaving an entry
+    for a later rollback commit.  A non-Git project has no index to clean.
+    """
+    removed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [*_UNSTAGE_ARGV, relative],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if removed.returncode != 0:
+        if "not a git repository" in removed.stderr:
+            return
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            f"Failed to unstage the transaction path {relative}: "  # noqa: S608
+            f"{removed.stderr.strip() or 'git rm failed'}. Reconcile the module "
+            "set manually."
+        )
+    remaining = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "ls-files", "-z", "--", relative],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if remaining.returncode != 0 or remaining.stdout.strip():
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            f"The transaction path {relative} still has index entries after "  # noqa: S608
+            "cleanup. Reconcile the module set manually."
+        )
+
+
 def _discard_journal_state_stages(project_path: Path, journal: _UpdateJournal) -> None:
     """Remove only this transaction's leftover state-writer stages."""
+    _unstage_journal_path(
+        project_path,
+        f".quickscale/.state.yml.{journal.transaction_id}.*.tmp",
+    )
     for entry in _journal_state_stage_entries(project_path, journal):
         try:
             mode = os.lstat(entry).st_mode
@@ -363,6 +405,7 @@ def _discard_journal_state_stages(project_path: Path, journal: _UpdateJournal) -
                 f"The state stage {entry} is not a regular file. "
                 "Reconcile the module set manually."
             )
+        _unstage_journal_path(project_path, entry.relative_to(project_path).as_posix())
         try:
             entry.unlink(missing_ok=True)
         except OSError as error:
@@ -378,7 +421,7 @@ def _assert_journal_staging_owned(project_path: Path, journal: _UpdateJournal) -
     try:
         entries = sorted(parent.iterdir(), key=lambda entry: entry.name)
     except FileNotFoundError:
-        return
+        entries = []
     except OSError as error:
         raise _UpdateJournalError(
             f"Failed to inspect the update staging area {parent}: {error}. "  # noqa: S608
@@ -390,6 +433,34 @@ def _assert_journal_staging_owned(project_path: Path, journal: _UpdateJournal) -
             "The update staging area holds entries from another transaction or "  # noqa: S608
             f"operator work: {', '.join(foreign)}. Resuming would treat them as "
             "its own, so reconcile the module set manually."
+        )
+    staging_relative = UPDATE_STAGING_RELATIVE_PATH.as_posix()
+    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "ls-files", "-z", "--", staging_relative],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listing.returncode == 0:
+        allowed_prefix = f"{staging_relative}/{journal.transaction_id}"
+        foreign_index = [
+            path
+            for path in listing.stdout.split("\0")
+            if path
+            and path != allowed_prefix
+            and not path.startswith(allowed_prefix + "/")
+        ]
+        if foreign_index:
+            raise _UpdateJournalError(
+                "The update staging area holds index entries from another "  # noqa: S608
+                f"transaction or operator work: {', '.join(foreign_index[:5])}. "
+                "Resuming would commit them, so reconcile the module set manually."
+            )
+    elif "not a git repository" not in listing.stderr:
+        raise _UpdateJournalError(
+            "The update staging area's index entries could not be inspected. "
+            "Reconcile the module set manually."
         )
     root = parent / journal.transaction_id
     try:
@@ -413,6 +484,7 @@ def _discard_journal_staging_root(project_path: Path, journal: _UpdateJournal) -
     _assert_journal_staging_owned(project_path, journal)
     parent = Path(project_path) / UPDATE_STAGING_RELATIVE_PATH
     root = parent / journal.transaction_id
+    _unstage_journal_path(project_path, _journal_staging_relative_prefix(journal))
     if root.exists():
         try:
             shutil.rmtree(root)

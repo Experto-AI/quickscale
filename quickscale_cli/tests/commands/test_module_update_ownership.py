@@ -278,6 +278,74 @@ def test_baseline_at_the_pinned_target_is_owned(tmp_path: Path) -> None:
     )
 
 
+def test_unpulled_target_with_an_added_dependency_is_not_owned(
+    tmp_path: Path,
+) -> None:
+    """A target that adds a dependency is pulled, not accepted as the baseline."""
+    project, module, shas = _project_with_module(
+        tmp_path,
+        pulled="# module content\n",
+        core_dependency='quickscale-core = ">=0.90.0,<0.91.0"',
+    )
+    split = tmp_path / "split"
+    _init_repo(split)
+    (split / "module.yml").write_text('name: backups\nversion: "0.90.0"\n')
+    (split / "pulled.py").write_text("# module content\n")
+    (split / "pyproject.toml").write_text(
+        f'[project]\nname = "quickscale-module-backups"\n'
+        f'version = "0.90.0"\nrequires-python = ">=3.14,<3.15"\n\n'
+        f'[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        f"{_PATH_DEPENDENCY}\n\n"
+        '[tool.poetry.group.dev.dependencies]\nrequests = "^2.32"\n'
+    )
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "target adds a dependency")
+    target = _git(split, "rev-parse", "HEAD")
+    _git(project, "fetch", str(split), target)
+    target_tree = ownership._resolve_target_tree(project, "backups", target)
+    assert target_tree is not None
+
+    # The baseline and target differ only in the pyproject, but the target adds
+    # a dependency: the unpulled baseline is not the target.
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree
+    )
+
+    # A pull preserves the local pin; the target-with-pin image is owned.
+    (module / "pyproject.toml").write_text(
+        '[project]\nname = "quickscale-module-backups"\n'
+        'version = "0.90.0"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = ">=0.90.0,<0.91.0"\n\n'
+        '[tool.poetry.group.dev.dependencies]\nrequests = "^2.32"\n'
+    )
+    _git(project, "add", "-A", "--", _PREFIX)
+    assert ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree
+    )
+
+
+def test_staged_only_pin_change_is_not_owned(tmp_path: Path) -> None:
+    """A staged pin edit is operator work, not the preserved baseline image."""
+    project, module, shas = _project_with_module(
+        tmp_path,
+        pulled="# module content\n",
+        core_dependency='quickscale-core = ">=0.90.0,<0.91.0"',
+    )
+    target_tree = ownership._resolve_target_tree(project, "backups", shas["target"])
+    assert target_tree is not None
+    baseline_pin = (module / "pyproject.toml").read_text()
+    (module / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = "^0.72"\n'
+    )
+    _git(project, "add", "--", f"{_PREFIX}/pyproject.toml")
+    (module / "pyproject.toml").write_text(baseline_pin)
+
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree
+    )
+
+
 def test_nested_module_pyproject_repin_is_owned(tmp_path: Path) -> None:
     """The intended repin is recognized at the writer's nested install path."""
     project = tmp_path / "project"

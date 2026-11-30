@@ -35,6 +35,7 @@ from quickscale_cli.commands._module_update_helpers import (
     _MODULE_UPDATE_REMOTE as _MODULE_UPDATE_REMOTE,
     _UpdateOutcome as _UpdateOutcome,
     _journal_baseline_package as _journal_baseline_package,
+    _journal_set_commit as _journal_set_commit,
     _journal_dirty_paths as _journal_dirty_paths,
     _journal_seal_plan as _journal_seal_plan,
     _journal_unowned_commits as _journal_unowned_commits,
@@ -59,7 +60,9 @@ from quickscale_cli.commands._module_update_journal import (
 )
 
 import quickscale_core as _quickscale_core
+from quickscale_core.generator.project_blocks import managed_region_paths
 import quickscale_core.project_state_manager as _project_state_manager
+import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_subtree as _git_subtree
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update_guard as _module_update_guard
@@ -67,6 +70,7 @@ import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_conflict as _module_update_conflict
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 
 
@@ -162,12 +166,19 @@ def _update_single_module(
                 # ``git fetch``.  See the hermetic integration proof in
                 # ``quickscale_core/tests/test_git_utils.py``
                 # (TestSubtreePullWithCommitSha).
-                output = _git_subtree.run_git_subtree_pull(
-                    prefix=info.prefix,
-                    remote=default_remote,
-                    branch=source_ref,
-                    squash=True,
-                )
+                try:
+                    output = _git_subtree.run_git_subtree_pull(
+                        prefix=info.prefix,
+                        remote=default_remote,
+                        branch=source_ref,
+                        squash=True,
+                    )
+                except _git_errors.GitError:
+                    if not _module_update_conflict._resolve_module_pin_conflict(
+                        project_path, info.prefix, source_ref, pre_pull_head
+                    ):
+                        raise
+                    output = "resolved the module pyproject pin conflict"
 
                 installed_version = _module_shared._read_embedded_module_version(
                     project_path, name
@@ -269,26 +280,7 @@ def _update_all_modules(
 
 def _journal_commit_proves_set(project_path: Path, journal: Any) -> bool:
     """Return whether a set commit carrying the journal's id exists."""
-    head = _resolve_pre_update_head(project_path)
-    if not head or head == journal.pre_update_head:
-        return False
-    committed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "log",
-            "--format=%B",
-            f"{journal.pre_update_head}..HEAD",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if committed.returncode != 0:
-        return False
-    # Only this transaction's set commit carries its id; an unrelated commit
-    # after the journal was written is not proof of finalization.
-    return journal.transaction_id in committed.stdout
+    return _journal_set_commit(project_path, journal) is not None
 
 
 def _journal_targets_prove_set(project_path: Path, journal: Any, state: Any) -> bool:
@@ -307,6 +299,29 @@ def _journal_targets_prove_set(project_path: Path, journal: Any, state: Any) -> 
             )
             is not True
         ):
+            return False
+    return True
+
+
+def _journal_outputs_prove_set(project_path: Path, journal: Any) -> bool:
+    """Return whether every recorded output matches the set commit's image."""
+    set_commit = _journal_set_commit(project_path, journal)
+    if set_commit is None:
+        return False
+    outputs = getattr(journal, "outputs", {}) or {}
+    intents = getattr(journal, "intents", {}) or {}
+    region_paths = set(managed_region_paths())
+    checked = set(outputs) | (set(intents) & region_paths)
+    for relative in checked:
+        if relative.startswith(".quickscale/wheels/"):
+            # The local-wheel cache is uncommitted; the clean-status check
+            # proves it against the transaction's recorded cache images.
+            continue
+        expected = _module_update_ownership._commit_path_digest(
+            project_path, set_commit, relative
+        )
+        current = _module_update_ownership._path_digest(project_path / relative)
+        if current != expected:
             return False
     return True
 
@@ -361,6 +376,7 @@ def _journal_transaction_complete(
     return (
         _journal_commit_proves_set(project_path, journal)
         and _journal_targets_prove_set(project_path, journal, state)
+        and _journal_outputs_prove_set(project_path, journal)
         and _journal_status_is_clean(project_path, journal)
     )
 
@@ -503,6 +519,11 @@ def _resume_journaled_update(
             "manually, then remove "
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
+
+    # A pending merge is this transaction's own pull when its paths are under
+    # the recorded targets; settle it before the ownership scan, or refuse a
+    # foreign merge without aborting it.
+    _module_update_conflict._settle_transaction_merge(project_path, journal)
 
     # Pre-publication stages are the transaction's own.  Refuse another
     # transaction's stage, then remove this transaction's before the baseline
