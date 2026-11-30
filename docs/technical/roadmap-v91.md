@@ -102,9 +102,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: all seven findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (4 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (dirty tree) | yes: all seven findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
