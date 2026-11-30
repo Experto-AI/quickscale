@@ -3,8 +3,8 @@
 ``checks.py`` owns the registered check entry points, the privileged-command
 declaration, and the RLS boot guard; the AST helpers that follow a boundary
 implementation's entry path, compare live constants, and build the discharge
-messages live here (Module Conventions rule 28).  ``checks._boundary_implementations``
-stays a patch seam on the facade and is passed into the wiring check below.
+messages live here (Module Conventions rule 28).  ``_checks_removal._boundary_implementations``
+stays a patch seam on the defining module and is passed into the wiring check below.
 """
 
 from __future__ import annotations
@@ -247,7 +247,7 @@ def _boundary_wiring_messages(
     valid, so the check follows the implementing module's entry path and fails
     closed when a routed stage or the completeness guard is missing from it.
     The declared-implementation lookup arrives as a parameter so the caller's
-    ``checks._boundary_implementations`` patch seam keeps resolving; a direct
+    ``_checks_removal._boundary_implementations`` patch seam keeps resolving; a direct
     caller with no argument falls back to the removal-level declaration.
     """
     messages: list = []

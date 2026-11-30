@@ -33,7 +33,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 
 from quickscale_core.runtime import PurgeAuthorityError
-from quickscale_modules_orgs._purge_history import (
+from quickscale_modules_orgs._purge_history_import import (
     import_organization_purge_history,
 )
 

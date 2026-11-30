@@ -17,7 +17,7 @@ import logging
 import re
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, NoReturn
 
 from django.conf import settings
 from django.db import DatabaseError, DataError, transaction
@@ -125,20 +125,11 @@ def _parse_price(price: Any, errors: dict[str, str]) -> Decimal | None:
     return parsed_price
 
 
-def create_published_listing_from_payload(
+def _validate_payload(
     payload: Mapping[str, Any],
-    *,
-    organization: Any,
-) -> Listing:
-    """Create and return a published listing from validated API payload.
-
-    The caller passes *organization* explicitly (rule 23): the service never
-    resolves the ambient tenant context or the System organization, so a
-    caller that omits the organization is refused rather than writing public
-    content into the System org.
-    """
-    errors: dict[str, str] = {}
-
+    errors: dict[str, str],
+) -> tuple[Any, Any, Any, Decimal | None]:
+    """Validate payload fields, recording errors and returning the raw values."""
     title = payload.get("title")
     if not isinstance(title, str) or not title.strip():
         errors["title"] = "This field is required"
@@ -166,7 +157,59 @@ def create_published_listing_from_payload(
 
     price = payload.get("price")
     parsed_price = _parse_price(price, errors) if price is not None else None
+    return title, description, location, parsed_price
 
+
+def _raise_publish_data_error(exc: DataError, parsed_price: Decimal | None) -> NoReturn:
+    """Translate a database price rejection into the module's publish error."""
+    # Only a failure the payload's price explains is a field error: a
+    # parsed price outside its column's bounds, or an error naming the
+    # column. Every other DataError is an unexpected write failure, not a
+    # price validation failure, so it must not be reported as one.
+    bounds = _price_bounds(Listing)
+    price_outside_bounds = parsed_price is not None and (
+        parsed_price < bounds[0] or parsed_price > bounds[1]
+    )
+    if price_outside_bounds or _data_error_names_price_column(exc):
+        logger.exception("Database rejected the listing price")
+        raise ListingPublishValidationError(
+            {"price": _price_range_message(bounds)}
+        ) from exc
+    logger.exception("Unexpected database error while publishing listing")
+    raise ListingPublishError("Unable to publish listing") from exc
+
+
+def _raise_publish_database_error(
+    exc: DatabaseError,
+    *,
+    organization: Any,
+    generated_slug: str,
+) -> NoReturn:
+    """Translate a database failure, rechecking the slug conflict first."""
+    # The write ran in its own savepoint, so the conflict lookup below runs
+    # on a usable transaction even when the caller is inside atomic().
+    if Listing.objects.filter(organization=organization, slug=generated_slug).exists():
+        raise ListingPublishConflictError(
+            "Listing already exists for generated slug"
+        ) from exc
+    logger.exception("Unexpected database error while publishing listing")
+    raise ListingPublishError("Unable to publish listing") from exc
+
+
+def create_published_listing_from_payload(
+    payload: Mapping[str, Any],
+    *,
+    organization: Any,
+) -> Listing:
+    """Create and return a published listing from validated API payload.
+
+    The caller passes *organization* explicitly (rule 23): the service never
+    resolves the ambient tenant context or the System organization, so a
+    caller that omits the organization is refused rather than writing public
+    content into the System org.
+    """
+    errors: dict[str, str] = {}
+    title, description, location, parsed_price = _validate_payload(payload, errors)
     if errors:
         raise ListingPublishValidationError(errors)
 
@@ -197,31 +240,12 @@ def create_published_listing_from_payload(
                 organization=organization,
             )
     except DataError as exc:
-        # Only a failure the payload's price explains is a field error: a
-        # parsed price outside its column's bounds, or an error naming the
-        # column. Every other DataError is an unexpected write failure, not a
-        # price validation failure, so it must not be reported as one.
-        bounds = _price_bounds(Listing)
-        price_outside_bounds = parsed_price is not None and (
-            parsed_price < bounds[0] or parsed_price > bounds[1]
-        )
-        if price_outside_bounds or _data_error_names_price_column(exc):
-            logger.exception("Database rejected the listing price")
-            raise ListingPublishValidationError(
-                {"price": _price_range_message(bounds)}
-            ) from exc
-        logger.exception("Unexpected database error while publishing listing")
-        raise ListingPublishError("Unable to publish listing") from exc
+        _raise_publish_data_error(exc, parsed_price)
     except DatabaseError as exc:
-        # The write ran in its own savepoint, so the conflict lookup below runs
-        # on a usable transaction even when the caller is inside atomic().
-        if Listing.objects.filter(
-            organization=organization, slug=generated_slug
-        ).exists():
-            raise ListingPublishConflictError(
-                "Listing already exists for generated slug"
-            ) from exc
-        logger.exception("Unexpected database error while publishing listing")
-        raise ListingPublishError("Unable to publish listing") from exc
+        _raise_publish_database_error(
+            exc,
+            organization=organization,
+            generated_slug=generated_slug,
+        )
 
     return listing
