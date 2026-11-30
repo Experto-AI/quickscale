@@ -908,6 +908,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The quality gate passes.** `make quality` reports no dead code, no function above cyclomatic
     complexity 20, no source file at 800 lines and no 20-line duplication block; its remaining
     findings are advisory warnings only.
+  - **Apply and restore failure paths stay regression-tested.** The publication boundary's
+    replaced-stage, unreadable-marker and FIFO cleanup refusals, the purge-history registration and
+    restore-hook contracts, and DR capture's remote, sidecar and persistence failures now fail the
+    unit lane when regressed; no production behavior changes.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
