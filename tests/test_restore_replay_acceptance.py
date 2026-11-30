@@ -81,6 +81,7 @@ from quickscale_modules_orgs._purge_history import (
     _PRESERVED_TABLE_MIGRATIONS,
     _PURGE_HISTORY_MIGRATIONS,
     REPLAY_PENDING_ORGANIZATION_ID,
+    RESTORE_PROBE_APP,
     clear_organization_purge_replay_pending,
     mark_organization_purge_replay_pending,
     prepare_organization_purge_history_restore,
@@ -91,7 +92,6 @@ from quickscale_modules_orgs._reconciliation_clear import (
     clear_reconciled_replay_marker,
 )
 from quickscale_modules_orgs._restore_reconciliation import (
-    RESTORE_PROBE_APP,
     current_attempt,
     read_attempts,
 )
@@ -2644,7 +2644,7 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
                 return_value=(),
             ),
             patch(
-                "quickscale_core.dr_engine._restore._target_schema_object_names",
+                "quickscale_core.dr_engine._restore_preflight._target_schema_object_names",
                 return_value=(frozenset(), {}),
             ),
             patch(
@@ -2702,7 +2702,7 @@ def test_real_long_post_restore_migration_failure_is_safe_on_every_surface(
                 return_value=(),
             ),
             patch(
-                "quickscale_core.dr_engine._restore._target_schema_object_names",
+                "quickscale_core.dr_engine._restore_preflight._target_schema_object_names",
                 return_value=(frozenset(), {}),
             ),
             patch(
