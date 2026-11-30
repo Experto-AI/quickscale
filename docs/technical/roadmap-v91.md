@@ -102,10 +102,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (15 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (4 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
-| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (12 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (dirty tree) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
@@ -520,6 +520,14 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   internal-name collisions on both inputs. Rehearse existing choice-checkbox fields and
   existing reserved-name collisions, preserving stored strings. Record an owner-reviewed
   remediation for any existing config that would otherwise silently lose submissions.
+  **Progress (2026-11-30):** no Track 4 delivery was in flight; the checkpoint `ad03915a4` on
+  `wt-track4` is empty and not merged, green: QST14 task tier. SA530 is blocked by SA397 and SA573;
+  the track worktree is clean at `f124d761f` and behind `v91` `b9b7022f2`.
+  **Closure criteria:** the SA530 acceptance items above (exclusive choice controls, rejection of
+  repeated/invalid/internal-name collisions on both inputs, preserved boolean/legacy payloads, the
+  rehearsed existing choice-checkbox and reserved-name cases, and the owner-reviewed remediation).
+  **Resume:** Read `git log -1 ad03915a4` first. The next delivery reviews `f124d761f..HEAD` as
+  one delta, checkpoint included; it starts only after SA397 and SA573 land.
 
 - [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field template and kit control attributes. **Scope and
