@@ -242,13 +242,13 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: SA594 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA594 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | no: SA594 | yes: SA476/SA585 records in place; clears when SA594 lands | release tier on the stamped candidate | into `v90` after review, serialized queue | SA594 |
-| 2 | SA594 | in progress in `quickscale-wt-track2` (dirty tree) | yes: the worktree is synced to `v90` | task tier | into `v90` after review, serialized queue | — |
+| 2 | SA594 | yes: no open dependency | yes: the worktree is synced to `v90` | task tier | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
