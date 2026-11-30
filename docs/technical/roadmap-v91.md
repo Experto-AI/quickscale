@@ -21,7 +21,7 @@ and pass `--base v91` to `ready` and `sync`.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA482 | Retire duplicate lifecycle write paths | 3 | SA476 | Optional |
+| SA482 | Retire duplicate lifecycle write paths | 3 | — | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
@@ -101,9 +101,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (13 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA559 | in progress in `quickscale-wt-track3` (dirty tree) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 3 | SA559 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA508 closed; SA559 and SA482 are ready | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA559 in the early lane; Track 4 waits for SA397 and SA573.
@@ -355,7 +355,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   read-only legacy reader) and `_purge_authority_events.py`; the purge registrar, the orgs
   journal import command, and their owning tests. **Acceptance**
   The restore flow always uses the lease. The facade exposes the one-shot read-only import
-  and the restore and replay PostgreSQL suites pass. **Dependencies** SA476. **Sizing** Mostly deletion. **Gate** Task tier with the
+  and the restore and replay PostgreSQL suites pass. **Dependencies** —. **Sizing** Mostly deletion. **Gate** Task tier with the
   core DR and orgs PostgreSQL suites. why → arch `recovery-lifecycle-protocol-unowned`
 
 - [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
