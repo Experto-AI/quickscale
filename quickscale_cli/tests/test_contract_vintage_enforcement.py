@@ -10,6 +10,7 @@ import quickscale_cli.commands._module_update as _module_update
 import quickscale_cli.commands._module_update_flow as _module_update_flow
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_cli.commands._state as _state_2
@@ -626,7 +627,9 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     sync_results: list[bool] = []
     real_sync = _module_embed._sync_module_dependencies
 
-    def _record_sync(project_path: Path, options: dict[str, object]) -> bool:
+    def _record_sync(
+        project_path: Path, options: dict[str, object], **_kwargs: object
+    ) -> bool:
         result = real_sync(project_path, options)
         sync_results.append(result)
         return result
@@ -2199,6 +2202,17 @@ def test_mechanical_adoption_records_managed_region_and_informational_steps(
     )
 
 
+def _seed_finalize_journal(project: Path) -> None:
+    """Give a direct finalize call the transaction every production run has."""
+    _module_update_journal._write_update_journal(
+        project,
+        pre_update_head="b" * 40,
+        targets=(
+            _ModuleUpdateTarget("social", "0.90.0", "splits/social-module", "a" * 40),
+        ),
+    )
+
+
 def _write_core_pin(project: Path, pin: str) -> None:
     """Write a project lockstep pin the package-step tests can vary."""
     (project / "pyproject.toml").write_text(
@@ -2705,6 +2719,7 @@ def test_update_automatic_recording_does_not_persist_a_failed_target(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )
@@ -2929,6 +2944,7 @@ def test_update_records_package_steps_without_a_confirmation_flag(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )
@@ -2969,6 +2985,7 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )

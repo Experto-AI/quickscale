@@ -86,18 +86,20 @@ one-time scaffolding.
   entries change. The release seal check fails when a published split branch tip
   no longer carries its tag's tree.
 - ✅ **An update is one journaled module-set transaction.** `quickscale update`
-  writes `.quickscale/update-journal.yml` with the pre-update commit and every
-  module's verified target before the first pull, applies the set to one in-memory
-  state and writes `state.yml` once, then commits the set once and clears the
-  journal. After a hard interruption the next update restores the transaction's
-  tracking files to the recorded baseline, keeps every module already at its
-  target, pulls the rest, and finalizes the set (clearing a stale
-  `.quickscale/state.lock` first, as for any killed command), so an interrupted
-  update resumes to one coherent set instead of re-pulling an already merged
-  split commit. The journal also records the digest of every tracking file and
-  module tree the transaction writes; a resume refuses a commit or an unrecorded
-  change to a path it would restore, so it never restores over later operator
-  work.
+  writes `.quickscale/update-journal.yml` with the pre-update commit, module
+  targets, a durable phase (`prepared`, `mutating`, `finishing`, `committed`) and
+  each tracked replacement's intended image before that replacement publishes; it writes
+  `state.yml` once, commits the set once and clears only through that commit, a
+  returned no-op or the resumed complete proof. Stages are transaction-owned under
+  `.quickscale/update-staging/<transaction id>/`; a foreign stage, ambiguous
+  bytes or a `committed` record whose proof fails keeps the journal. After a hard interruption the next update restores the
+  transaction's tracking files to the recorded baseline, keeps every module
+  already at its target, pulls the rest, and finalizes the set (clearing a stale
+  `.quickscale/state.lock` first, as for any killed command), so it resumes to
+  one coherent set instead of re-pulling an already merged split commit. The
+  journal records each tracking file and module tree digest too; a resume refuses
+  a commit or unrecorded change to a path it would restore, never overwriting
+  later operator work.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
   while the journal is pending. Apply and deploy repeat that check under the
   shared lock before any state write or remote dispatch, and deploy also refuses

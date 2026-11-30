@@ -9,6 +9,7 @@ paths and test patch targets keep working.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -120,6 +121,10 @@ def _apply_pending_dependency_updates(
     pyproject_path: Path,
     project_dependencies: Mapping[str, Any],
     pending_package_updates: Mapping[str, Any],
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Write repin-mode updates, skipping entries already at the target value.
 
@@ -135,7 +140,13 @@ def _apply_pending_dependency_updates(
         or project_dependencies[dep_name] != dep_value
     }
     if filtered_updates:
-        _dependency_write._update_dependency_entries(pyproject_path, filtered_updates)
+        _dependency_write._update_dependency_entries(
+            pyproject_path,
+            filtered_updates,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
+            stage_dir=stage_dir,
+        )
     return filtered_updates
 
 
@@ -282,6 +293,10 @@ def sync_project_module_dependencies(
     project_path: Path,
     module_options_by_name: Mapping[str, Mapping[str, Any] | None],
     repin_existing: bool = False,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> ProjectDependencySyncResult:
     """Add or update module path and third-party dependencies in a project pyproject.
 
@@ -373,6 +388,9 @@ def sync_project_module_dependencies(
                 project_path,
                 dependency_name,
                 wheelhouse,
+                stage_dir=stage_dir,
+                on_prepare=on_prepare,
+                on_publish=on_publish,
             )
 
             if dependency_name in existing_dependency_names:
@@ -419,6 +437,9 @@ def sync_project_module_dependencies(
         pyproject_path,
         project_dependencies,
         pending_package_updates,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+        stage_dir=stage_dir,
     )
 
     entries_to_add = [
@@ -429,7 +450,13 @@ def sync_project_module_dependencies(
         (dependency_name, pending_path_dependencies[dependency_name])
         for dependency_name in sorted(pending_path_dependencies)
     )
-    _dependency_write._append_dependency_entries(pyproject_path, entries_to_add)
+    _dependency_write._append_dependency_entries(
+        pyproject_path,
+        entries_to_add,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+        stage_dir=stage_dir,
+    )
 
     # Patch module pyproject.toml files: replace path-style dependencies
     # that point to non-existent locations with the dependency's published
@@ -438,7 +465,12 @@ def sync_project_module_dependencies(
     # monorepo-local path (e.g. quickscale-core = {path = "../../quickscale_core"})
     # that doesn't exist in the generated project's isolated tree.
     _dependency_write._patch_module_path_dependencies(
-        project_path, module_options_by_name, wheelhouse
+        project_path,
+        module_options_by_name,
+        wheelhouse,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+        stage_dir=stage_dir,
     )
 
     return _dependency_io.ProjectDependencySyncResult(

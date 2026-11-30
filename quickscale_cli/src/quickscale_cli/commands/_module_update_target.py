@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from quickscale_cli.commands._module_update_helpers import _MODULE_UPDATE_REMOTE
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
 
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.utils.git_errors as _git_errors
@@ -20,15 +21,20 @@ def _module_matches_target(
     recorded_digests: tuple[str, ...] = (),
     pre_update_head: str = "",
     remote: str = _MODULE_UPDATE_REMOTE,
+    intents: Mapping[str, str] | None = None,
 ) -> bool | None:
-    """Return whether the module tree is the target or a recorded output.
+    """Return whether the module tree is the target or a recorded image.
 
     The target tree is read from the split commit, or from the retained subtree
     squash commit when the split object was pruned.  Ownership then requires
-    the exact target tree, a whole-tree digest the transaction recorded, or a
+    the exact target tree, a whole-tree digest the transaction recorded, a
     target with the baseline's module ``pyproject.toml`` dependency pin
-    preserved.  Returns ``None`` when no target tree is readable.
+    preserved, or the exact intended repin image recorded before it published.
+    Returns ``None`` when no target tree is readable.
     """
+    if intents is None:
+        journal = _module_update_journal._load_update_journal(project_path)
+        intents = journal.intents if journal is not None else {}
     target_tree = _module_update_ownership._resolve_target_tree(
         project_path, target.name, target.commit_sha
     )
@@ -48,6 +54,15 @@ def _module_matches_target(
         pre_update_head,
         target_tree,
         recorded_digests,
+        intents,
+    )
+
+
+def _record_update_intent(project_path: Path, relative: str, content: bytes) -> None:
+    """Record one planned image immediately before its tracked replacement."""
+    _module_update_journal._record_update_journal_intents(
+        project_path,
+        {relative: _module_update_journal._digest_bytes(content)},
     )
 
 

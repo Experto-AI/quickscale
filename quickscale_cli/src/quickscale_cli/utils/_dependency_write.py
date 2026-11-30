@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import tempfile
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -65,14 +66,24 @@ def _render_toml_literal(value: Any) -> str:
     )
 
 
-def _write_validated_toml(path: Path, content: str) -> None:
+def _write_validated_toml(
+    path: Path,
+    content: str,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
+) -> None:
     """Write TOML content only after validating the rewritten document.
 
-    The validated document lands in a fresh sibling temp file first and is
-    moved over the target with ``os.replace``, so an interrupted write leaves
-    the original file intact instead of truncating it.  The staging file
-    takes the target's permission bits before the replacement, so a rewrite
-    never changes who can read ``pyproject.toml``.
+    The validated document lands in a fresh temp file first and is moved over
+    the target with ``os.replace``, so an interrupted write leaves the original
+    file intact instead of truncating it.  ``stage_dir`` places that temp file
+    under the owning transaction's staging root (it must be on the same
+    filesystem as the target), and ``on_prepare`` records the intended image
+    after the stage is written and immediately before the replacement.  The
+    staging file takes the target's permission bits before the replacement, so
+    a rewrite never changes who can read ``pyproject.toml``.
     """
     try:
         tomllib.loads(content)
@@ -85,8 +96,10 @@ def _write_validated_toml(path: Path, content: str) -> None:
         mode = path.stat().st_mode & 0o777
     except FileNotFoundError:
         mode = 0o644
+    staging_parent = stage_dir if stage_dir is not None else path.parent
+    staging_parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        dir=staging_parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     temporary_path = Path(temporary_name)
     try:
@@ -95,7 +108,12 @@ def _write_validated_toml(path: Path, content: str) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         temporary_path.chmod(mode)
+        encoded = content.encode("utf-8")
+        if on_prepare is not None:
+            on_prepare(path, encoded)
         os.replace(temporary_path, path)
+        if on_publish is not None:
+            on_publish(path, encoded)
     except BaseException:
         temporary_path.unlink(missing_ok=True)
         raise
@@ -104,6 +122,10 @@ def _write_validated_toml(path: Path, content: str) -> None:
 def _append_dependency_entries(
     pyproject_path: Path,
     entries: list[tuple[str, Any]],
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> None:
     """Append missing dependency entries to `[tool.poetry.dependencies]`."""
     if not entries:
@@ -149,12 +171,22 @@ def _append_dependency_entries(
         + lines[insertion_index:section_end]
         + lines[section_end:]
     )
-    _write_validated_toml(pyproject_path, "\n".join(updated_lines) + "\n")
+    _write_validated_toml(
+        pyproject_path,
+        "\n".join(updated_lines) + "\n",
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+        stage_dir=stage_dir,
+    )
 
 
 def _update_dependency_entries(
     pyproject_path: Path,
     updates: dict[str, Any],
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> None:
     """Replace existing dependency entries in pyproject.toml with new values.
 
@@ -207,7 +239,13 @@ def _update_dependency_entries(
             updated_lines.insert(section_end, new_line)
             section_end += 1
 
-    _write_validated_toml(pyproject_path, "\n".join(updated_lines) + "\n")
+    _write_validated_toml(
+        pyproject_path,
+        "\n".join(updated_lines) + "\n",
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+        stage_dir=stage_dir,
+    )
 
 
 def _dependency_path_within(
@@ -387,6 +425,10 @@ def _build_path_dependency_overrides(
     install_path: Path,
     module_poetry_deps: Mapping[str, Any],
     wheelhouse: Path | None = None,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build replacement values for unresolvable path dependencies."""
     overrides: dict[str, Any] = {}
@@ -400,6 +442,9 @@ def _build_path_dependency_overrides(
             install_path,
             dep_name,
             wheelhouse,
+            stage_dir=stage_dir,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
         )
         if local_wheel is not None:
             overrides[dep_name] = local_wheel
@@ -438,6 +483,10 @@ def _patch_module_path_dependencies(
     project_path: Path,
     module_options_by_name: Mapping[str, Mapping[str, Any] | None],
     wheelhouse: Path | None = None,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> None:
     """Replace unresolvable path deps in embedded module pyproject.toml files.
 
@@ -469,9 +518,15 @@ def _patch_module_path_dependencies(
             install_path,
             module_poetry_deps,
             wheelhouse,
+            stage_dir=stage_dir,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
         )
         if overrides:
             _write_validated_toml(
                 module_pyproject_path,
                 _rewrite_dependency_lines(raw_toml, overrides),
+                on_prepare=on_prepare,
+                on_publish=on_publish,
+                stage_dir=stage_dir,
             )

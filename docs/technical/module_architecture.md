@@ -72,9 +72,12 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds recovery
   metadata as defined by the [Plan/Apply Contract](implementation_contract.md#planapply-architecture), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
-  commit, module targets and the digests of the tracking files and module trees
-  it writes; the next update resumes that set, refusing a commit or unrecorded
-  change it would restore over, and applied state stays in `.quickscale/state.yml`.
+  commit, module targets, phase and the intended then recorded images of the
+  tracking files and module trees it writes; the next update resumes that set,
+  refusing a commit, a `committed` record whose proof fails, a foreign staged
+  entry or an unrecorded change it would restore over, and applied state stays in
+  `.quickscale/state.yml`. Pre-publication stages are transaction-owned under
+  `.quickscale/update-staging/<transaction id>/`.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
   while the journal is pending; apply and deploy recheck it under the operation
   lock before any state write or remote dispatch, deploy also refuses a pending

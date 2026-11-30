@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
@@ -247,8 +249,19 @@ def _resolve_local_wheel_dependency(
     dependency_base: Path,
     dependency_name: str,
     wheelhouse: Path | None,
+    *,
+    stage_dir: Path | None = None,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
 ) -> dict[str, str] | None:
-    """Materialize and return an exact local wheel for installed acceptance."""
+    """Materialize and return an exact local wheel for installed acceptance.
+
+    The wheel lands in the project's supported cache.  An update transaction
+    passes ``stage_dir`` and the callbacks so the copy is prepared under its
+    transaction-owned stage, its intended image is recorded, and the verified
+    bytes publish atomically; a caller without that context keeps the plain
+    copy.
+    """
     normalized_name = re.sub(r"[-_.]+", "-", dependency_name).lower()
     if normalized_name not in _LOCAL_WHEEL_DISTRIBUTIONS:
         return None
@@ -279,7 +292,30 @@ def _resolve_local_wheel_dependency(
     project_wheelhouse = project_path / ".quickscale" / "wheels"
     project_wheelhouse.mkdir(parents=True, exist_ok=True)
     project_wheel = project_wheelhouse / candidates[0].name
-    shutil.copy2(candidates[0], project_wheel)
+    if stage_dir is None and on_prepare is None and on_publish is None:
+        shutil.copy2(candidates[0], project_wheel)
+    else:
+        payload = candidates[0].read_bytes()
+        if on_prepare is not None:
+            on_prepare(project_wheel, payload)
+        if stage_dir is not None:
+            stage_dir.mkdir(parents=True, exist_ok=True)
+            temporary_path = stage_dir / f"{secrets.token_hex(8)}-{project_wheel.name}"
+        else:
+            temporary_path = project_wheel.parent / (
+                f".{project_wheel.name}.{secrets.token_hex(8)}.tmp"
+            )
+        try:
+            with temporary_path.open("wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, project_wheel)
+        except BaseException:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        if on_publish is not None:
+            on_publish(project_wheel, payload)
     relative_wheel = os.path.relpath(project_wheel, start=dependency_base)
     return {"path": Path(relative_wheel).as_posix()}
 

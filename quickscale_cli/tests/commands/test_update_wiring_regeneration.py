@@ -18,6 +18,7 @@ import quickscale_cli.commands._module_update_ownership as _module_update_owners
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_core.project_state_manager as _project_state_manager
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -651,6 +652,7 @@ def test_regeneration_failure_keeps_the_set_for_resume(
 
     assert result.exit_code != 0
     assert "recorded module set is kept" in result.output
+    assert "re-run 'quickscale update'" in result.output
     for name in baseline_manifests:
         assert (project / "modules" / name / "new_pull_file.py").exists()
     assert (project / "myapp" / "settings" / "modules.py").read_text() == (
@@ -1190,6 +1192,7 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
         "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
     )
+    makefile.chmod(0o755)
     for command in (
         ["git", "add", "-A"],
         ["git", "commit", "-qm", "operator edit"],
@@ -1202,3 +1205,600 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     assert "USER_LINE := committed-operator-edit" in restored
     assert "QS_MODULE_PHONY := old" in restored
     assert "QS_MODULE_PHONY := new" not in restored
+
+
+def test_wiring_intents_are_recorded_before_publication(tmp_path: Path) -> None:
+    """Every staged wiring image is recorded before its live replacement."""
+    project = _write_project(tmp_path)
+    for name in _FIXTURE_MODULES:
+        (project / "modules" / name / "module.yml").write_text(
+            (MODULE_MANIFEST_ROOT / name / "module.yml").read_text()
+        )
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    _module_update_journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            _module_update_journal._ModuleUpdateTarget(
+                "billing", CORE_VERSION, "splits/billing-module", "a" * 40
+            ),
+        ),
+    )
+    manager = ProjectStateManager(project)
+    state = manager.load_state()
+    assert state is not None
+    wiring_path = project / "myapp" / "settings" / "modules.py"
+    baseline = wiring_path.read_text()
+
+    def _fail_publication(
+        project_path: Path,
+        staging_root: Path | None,
+        relative: str,
+        staged: Path,
+    ) -> None:
+        del project_path, staging_root, staged
+        recorded = _module_update_journal._load_update_journal(project)
+        assert recorded is not None
+        assert relative in recorded.intents
+        raise OSError("publication interrupted")
+
+    with patch.object(
+        _module_update_io, "_publish_wiring_path", side_effect=_fail_publication
+    ):
+        success, message = _module_update_io._regenerate_and_record_managed_wiring(
+            project, "myapp", state
+        )
+
+    assert success is False
+    assert "publication interrupted" in message
+    assert wiring_path.read_text() == baseline
+    recorded = _module_update_journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.intents
+
+
+def test_journaled_regeneration_rename_failure_leaves_a_resumable_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journaled regeneration rename failure leaves no partial live tree."""
+    project = _write_project(tmp_path)
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir()
+    (managed / "__init__.py").write_text("")
+    (managed / "social_urls.py").write_text("# baseline\n")
+    for command in (
+        ["git", "add", "-A", "--", "myapp/quickscale_managed"],
+        ["git", "commit", "-qm", "managed baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    monkeypatch.chdir(project)
+
+    def _regenerate_managed_directory(
+        project_path: Path,
+        *,
+        project_package: str | None = None,
+    ) -> tuple[bool, str]:
+        del project_package
+        staged = project_path / "myapp" / "quickscale_managed"
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "social_urls.py").write_text("# regenerated\n")
+        return True, "regenerated"
+
+    real_replace = os.replace
+
+    def _fail_managed_rename(source: object, target: object) -> None:
+        if Path(target) == managed and Path(source).is_dir():
+            raise OSError("managed directory rename refused")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace",
+        _fail_managed_rename,
+    )
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.utils.module_wiring_manager.regenerate_managed_wiring",
+            side_effect=_regenerate_managed_directory,
+        ),
+    ):
+        first = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert first.exit_code != 0
+    assert "managed directory rename refused" in first.output
+    # The live managed tree is absent, never partial; the complete intended
+    # image stays under the transaction's staging root for the retry.
+    assert not managed.exists()
+    recorded = _module_update_journal._load_update_journal(project)
+    assert recorded is not None
+    assert "myapp/quickscale_managed" in recorded.intents
+    staged = (
+        _module_update_journal._journal_staging_root(project, recorded)
+        / "source"
+        / "myapp"
+        / "quickscale_managed"
+    )
+    assert (staged / "social_urls.py").read_text() == "# regenerated\n"
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", real_replace
+    )
+
+    def _pulled_matcher(
+        project_path: Path,
+        target: object,
+        *args: object,
+        **kwargs: object,
+    ) -> bool:
+        del args, kwargs
+        return (project_path / "modules" / target.name / "new_pull_file.py").exists()
+
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.utils.module_wiring_manager.regenerate_managed_wiring",
+            side_effect=_regenerate_managed_directory,
+        ),
+        patch.object(_module_update, "_module_matches_target", _pulled_matcher),
+    ):
+        second = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert second.exit_code == 0, second.output
+    assert (managed / "social_urls.py").read_text() == "# regenerated\n"
+    assert _module_update_journal._update_journal_path(project).exists() is False
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert status == ""
+
+
+class _Kill(BaseException):
+    """A hard interruption that bypasses handled-failure compensation."""
+
+
+def test_failed_pull_compensation_keeps_a_complete_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A killed journaled pull compensation never leaves a partial module."""
+    project = _write_project(tmp_path)
+    monkeypatch.chdir(project)
+    real_copytree = shutil.copytree
+
+    def _kill_during_compensation(source: object, destination: object, **kwargs):
+        if ".quickscale/update-staging/" in str(destination):
+            raise _Kill
+        return real_copytree(source, destination, **kwargs)
+
+    load_config_patch, resolve_patch, _pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        patch(
+            "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+            side_effect=GitError("network unavailable"),
+        ),
+        confirm_patch,
+        deps_patch,
+        patch(
+            "quickscale_cli.commands._module_update_io.shutil.copytree",
+            side_effect=_kill_during_compensation,
+        ),
+    ):
+        with pytest.raises(_Kill):
+            CliRunner().invoke(
+                update,
+                ["--no-preview", "--acknowledge-contract-vintage"],
+                catch_exceptions=False,
+            )
+
+    first_module = _FIXTURE_MODULES[0]
+    assert (
+        'version: "0.88.0"'
+        in (project / "modules" / first_module / "module.yml").read_text()
+    )
+    assert _module_update_journal._update_journal_path(project).exists()
+
+    def _pulled_matcher(
+        project_path: Path,
+        target: object,
+        *args: object,
+        **kwargs: object,
+    ) -> bool:
+        del args, kwargs
+        return (project_path / "modules" / target.name / "new_pull_file.py").exists()
+
+    load_config_patch, resolve_patch, pull_patch, confirm_patch, deps_patch = (
+        _update_mocks(project)
+    )
+    with (
+        load_config_patch,
+        resolve_patch,
+        pull_patch,
+        confirm_patch,
+        deps_patch,
+        patch.object(_module_update, "_module_matches_target", _pulled_matcher),
+    ):
+        retry = CliRunner().invoke(
+            update,
+            ["--no-preview", "--acknowledge-contract-vintage"],
+            catch_exceptions=False,
+        )
+
+    assert retry.exit_code == 0, retry.output
+    assert _module_update_journal._update_journal_path(project).exists() is False
+    assert (project / "modules" / first_module / "new_pull_file.py").exists()
+
+
+def test_restore_module_from_baseline_restores_an_absent_module(
+    tmp_path: Path,
+) -> None:
+    """An absent module is the transaction's mid-restore state and is restored."""
+    project = _write_project(tmp_path)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    module = project / "modules" / "analytics"
+    shutil.rmtree(module)
+
+    assert _module_update._restore_module_from_baseline(project, head, "analytics")
+    assert (module / "module.yml").exists()
+
+
+def test_restore_module_from_baseline_refuses_a_foreign_index(
+    tmp_path: Path,
+) -> None:
+    """An absent module with a foreign staged image is not restored over."""
+    project = _write_project(tmp_path)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    module = project / "modules" / "analytics"
+    shutil.rmtree(module)
+    subprocess.run(
+        ["git", "rm", "-r", "--cached", "--quiet", "--", "modules/analytics"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    blob = (
+        subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=project,
+            input=b"foreign\n",
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    subprocess.run(
+        [
+            "git",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},modules/analytics/foreign.txt",
+        ],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    with pytest.raises(
+        _module_update_journal._UpdateJournalError, match="staged module image"
+    ):
+        _module_update._restore_module_from_baseline(project, head, "analytics")
+    assert not module.exists()
+
+
+def test_region_restore_refuses_a_group_executable_staged_mode(
+    tmp_path: Path,
+) -> None:
+    """Git stages 0654 as 100644, so a group-only execute bit is not +x."""
+    project, makefile, _baseline = _region_restore_fixture(tmp_path)
+    makefile.chmod(0o654)
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "update-index", "--chmod=+x", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+
+def test_region_restore_refuses_a_staged_only_mode_change(tmp_path: Path) -> None:
+    """A staged-only mode on a user-owned region file is not replaced."""
+    project, makefile, _baseline = _region_restore_fixture(tmp_path)
+    makefile.chmod(0o755)
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+    makefile.chmod(0o644)
+
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+
+def _region_restore_fixture(tmp_path: Path) -> tuple[Path, Path, str]:
+    """Create a committed region file with a user-owned outside line."""
+    project = tmp_path / "project"
+    project.mkdir()
+    makefile = project / "Makefile"
+    baseline = (
+        "USER_LINE := original\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := old\n"
+        "# End QuickScale module make targets\n"
+    )
+    makefile.write_text(baseline)
+    makefile.chmod(0o755)
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    baseline_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    makefile.write_text(
+        "USER_LINE := committed-operator-edit\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := new\n"
+        "# End QuickScale module make targets\n"
+    )
+    makefile.chmod(0o755)
+    for command in (
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "operator edit"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    _module_update_journal._write_update_journal(
+        project,
+        pre_update_head=baseline_commit,
+        targets=(
+            _module_update_journal._ModuleUpdateTarget(
+                "auth", CORE_VERSION, "splits/auth-module", "a" * 40
+            ),
+        ),
+    )
+    return project, makefile, baseline_commit
+
+
+def test_region_restore_stop_before_publication_keeps_operator_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stopped region publication never truncates the live file."""
+    project, makefile, baseline = _region_restore_fixture(tmp_path)
+    monkeypatch.chdir(project)
+    real_publish = _module_update_io._publish_update_bytes
+
+    def _stop(*_args: object, **_kwargs: object) -> None:
+        raise OSError("region publication interrupted")
+
+    monkeypatch.setattr(_module_update_io, "_publish_update_bytes", _stop)
+    with pytest.raises(OSError, match="region publication interrupted"):
+        _module_update_io._roll_back_partial_module_update(
+            project, baseline, [], "myapp"
+        )
+
+    text = makefile.read_text()
+    assert "USER_LINE := committed-operator-edit" in text
+    assert "QS_MODULE_PHONY := new" in text
+    recorded = _module_update_journal._load_update_journal(project)
+    assert recorded is not None
+    assert "Makefile" in recorded.intents
+
+    monkeypatch.setattr(_module_update_io, "_publish_update_bytes", real_publish)
+    assert _module_update_io._roll_back_partial_module_update(
+        project, baseline, [], "myapp"
+    )
+    text = makefile.read_text()
+    assert "USER_LINE := committed-operator-edit" in text
+    assert "QS_MODULE_PHONY := old" in text
+    assert makefile.stat().st_mode & 0o777 == 0o755
+    assert subprocess.run(
+        ["git", "ls-tree", "HEAD", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.startswith("100755")
+
+
+def test_region_restore_stop_after_publication_keeps_operator_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost receipt after the region publication still leaves the merged file."""
+    project, makefile, baseline = _region_restore_fixture(tmp_path)
+    monkeypatch.chdir(project)
+    real_publish = _module_update_io._publish_update_bytes
+
+    def _stop_after(*args: object, **kwargs: object) -> None:
+        real_publish(*args, **kwargs)
+        raise OSError("region receipt interrupted")
+
+    monkeypatch.setattr(_module_update_io, "_publish_update_bytes", _stop_after)
+    with pytest.raises(OSError, match="region receipt interrupted"):
+        _module_update_io._roll_back_partial_module_update(
+            project, baseline, [], "myapp"
+        )
+
+    text = makefile.read_text()
+    assert "USER_LINE := committed-operator-edit" in text
+    assert "QS_MODULE_PHONY := old" in text
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert "Makefile" not in staged
+
+    monkeypatch.setattr(_module_update_io, "_publish_update_bytes", real_publish)
+    assert _module_update_io._roll_back_partial_module_update(
+        project, baseline, [], "myapp"
+    )
+    text = makefile.read_text()
+    assert "USER_LINE := committed-operator-edit" in text
+    assert "QS_MODULE_PHONY := old" in text
+    assert makefile.stat().st_mode & 0o777 == 0o755
+    assert subprocess.run(
+        ["git", "ls-tree", "HEAD", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.startswith("100755")
+    assert (
+        "USER_LINE := committed-operator-edit"
+        in subprocess.run(
+            ["git", "show", "HEAD:Makefile"],
+            cwd=project,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    assert (
+        "QS_MODULE_PHONY := old"
+        in subprocess.run(
+            ["git", "show", "HEAD:Makefile"],
+            cwd=project,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+
+
+def test_managed_directory_restore_survives_an_interrupted_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A managed directory is never left as a partial live tree on restore."""
+    project = tmp_path / "project"
+    project.mkdir()
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir(parents=True)
+    (managed / "__init__.py").write_text("")
+    (managed / "social_urls.py").write_text("# baseline\n")
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    baseline = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    _module_update_journal._write_update_journal(
+        project,
+        pre_update_head=baseline,
+        targets=(
+            _module_update_journal._ModuleUpdateTarget(
+                "auth", CORE_VERSION, "splits/auth-module", "a" * 40
+            ),
+        ),
+    )
+    # Simulate the interrupted update's published managed tree.
+    (managed / "social_urls.py").unlink()
+    (managed / "other.py").write_text("# update output\n")
+
+    import os
+
+    real_replace = os.replace
+
+    def _stop_after_removal(source: object, target: object) -> None:
+        if Path(target) == managed and Path(source).is_dir():
+            raise OSError("managed directory rename refused")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace",
+        _stop_after_removal,
+    )
+    with pytest.raises(OSError, match="managed directory rename refused"):
+        _module_update_io._roll_back_partial_module_update(
+            project, baseline, [], "myapp"
+        )
+
+    assert not managed.exists()
+    recorded = _module_update_journal._load_update_journal(project)
+    assert recorded is not None
+    assert "myapp/quickscale_managed" in recorded.intents
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", real_replace
+    )
+    assert _module_update_io._roll_back_partial_module_update(
+        project, baseline, [], "myapp"
+    )
+    assert (managed / "__init__.py").exists()
+    assert (managed / "social_urls.py").read_text() == "# baseline\n"
+    assert not (managed / "other.py").exists()
