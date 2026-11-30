@@ -246,7 +246,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | in progress in `quickscale-wt-track1` (22 commits ahead) | no: user triage of the open findings | release tier on the stamped candidate | after a clean review of `3fd741dba..HEAD`, serialized queue | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (22 commits ahead) | yes: post-triage cycle for criteria (3)–(5) | release tier on the stamped candidate | after a clean review of `3fd741dba..HEAD`, serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -369,15 +369,20 @@ deletion is operator-gated.
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
   **Progress (2026-11-30, salvage):** checkpoint `bf72b6203` on `wt-track1`, not merged, red:
-  `TestCensusDigestEquivalence` (2 failures). Two review cycles ended without a clean round; user
-  triage of the closure criteria is required first.
-  **Closure criteria:** (1) bind the hashed media owner to the exact backend image reference through
-  Apply's census handoff and dispatch; (2) prove the adoption recreation selects the inspected
-  physical media volume before removal; (3) accept only ASCII decimal owner ids; (4) give the two
+  `TestCensusDigestEquivalence` (2 failures). Two review cycles ended without a clean round.
+  **Triage (2026-11-30, user decision):** keep (3)–(5) for one more cycle; defer (1) the Apply
+  census-handoff owner binding and (2) the adoption volume-selection proof to v91 as pending leads
+  (numbering as in the checkpoint message).
+  **Closure criteria:** (3) accept only ASCII decimal owner ids; (4) give the two
   `TestCensusDigestEquivalence` fixtures the supported owner contract; (5) witness the backend
   runtime user in the adoption check, not a frontend line.
-  **Resume:** Read `git log -1 bf72b6203` first. The next delivery reviews `3fd741dba..HEAD` as one
-  delta, checkpoint included; it starts with the user triage (keep/defer/drop each criterion).
+  **Resume:** Read `git log -1 bf72b6203` first, then merge `v90` into the track. This is the one
+  post-triage cycle: fix (3)–(5); the media adoption step is on no release or `v90`, so (5)
+  changes its check without a new ID. Review `3fd741dba..HEAD` as one delta, checkpoint included,
+  and update the delta's review-state record in `docs/planning/beta-site-migration.md`.
+  Restamp the local tag (still at `577bd443f`) to the reviewed revision, run `make ci-e2e` then
+  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on it, and merge only after a clean review.
+  An unclean end stops for triage again.
   **Dependencies:** —. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
@@ -414,7 +419,8 @@ deletion is operator-gated.
   release-tier commands on the final tagged tree, verify the installed candidate and promote the
   retained bytes. After publication, run the Phase 7 closeout on the exact released files and
   merge the tagged history into `main` by merge or fast-forward. Merge `main` into `v91` and run
-  its task-tier checks. Then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
+  its task-tier checks. Carry this file's open pending leads into the backlog's Deferred and
+  monitored list, then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
   backlog becomes the next release plan. Tag push, any reseal push, and package upload are operator-gated.
   **Files:** CHANGELOG, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
@@ -477,6 +483,8 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The up-command test `test_up_resolves_the_effective_compose_identity_once` still expects `_run_up_services` without its `pending_claim` argument, so it fails on the base tree. (found in SA590)
 - The packaged contract-declaration control still expects the pre-SA590 package-step set, so `test_packaged_declaration_loads` fails on the base with the extra `dr-primitives-defining-module` step; add it to the test's expected package minimums. (found in SA591)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
+- The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
