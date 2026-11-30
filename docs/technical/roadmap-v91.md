@@ -103,8 +103,8 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (3 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (3 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: all seven findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -385,7 +385,8 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   **Progress.** Checkpoint `4fc50c73e` on `wt-track3`, not merged, green; the journal, intended
   images, resume ownership, phases and clear gate, tests, docs and audit reconciliation are in the
   checkpoint. The 2026-11-30 triage's two findings are delivered. Both delivery cycles ended
-  without a clean round; the open findings below are the closure criteria for the next user triage.
+  without a clean round. **Triage (user, 2026-11-30):** all seven closure criteria below are kept;
+  this cycle delivers them.
   **Closure criteria (slice A first).** (1) A pending transaction merge settles only after proving
   every index entry against its recorded transport; an unrelated staged entry leaves HEAD, the
   index, the worktree, `MERGE_HEAD` and the journal unchanged. (2) Conflict inspection reconstructs
