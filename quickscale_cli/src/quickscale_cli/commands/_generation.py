@@ -36,6 +36,11 @@ import quickscale_cli.commands._generation_files as _files
 from quickscale_cli.commands._generation_files import (
     _verify_publication_lock as _verify_publication_lock,
 )
+from quickscale_cli.commands._generation_swap import (
+    _backup_swap_target,
+    _install_swap_items,
+    _verify_swap_backup,
+)
 from quickscale_cli.commands._generation_target import (
     _ITERATE_SCRATCH_MARKER as _ITERATE_SCRATCH_MARKER,
     _check_output_directory as _check_output_directory,
@@ -582,6 +587,70 @@ def _generate_with_existing_config(
     click.secho(f"✅ Project generated: {output_path}", fg="green")
 
 
+def _swap_verify(
+    apply_lock: Any | None,
+    output_path: Path,
+) -> Callable[[], None]:
+    """Return the publication-lock proof every swap phase re-runs."""
+
+    def verify() -> None:
+        if apply_lock is not None:
+            _verify_publication_lock(apply_lock, output_path)
+
+    return verify
+
+
+def _stage_swap_generation(
+    qs_config: QuickScaleConfig,
+    output_path: Path,
+    selected_modules: list[str] | None,
+) -> tuple[Path, Path]:
+    """Generate the replacement beside the target and return its staging paths."""
+    import tempfile
+
+    temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
+    temp_project = temp_dir / qs_config.project.slug
+    try:
+        staged = _generate_with_selection(qs_config, temp_project, selected_modules)
+    except BaseException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    if not staged:
+        shutil.rmtree(temp_dir)
+        raise click.Abort()
+    return temp_dir, temp_project
+
+
+def _admit_swap_publication(
+    output_path: Path,
+    temp_dir: Path,
+    *,
+    verify: Callable[[], None],
+    post_generation_check: Callable[[], _config_write._WrittenDesiredConfig | None]
+    | None,
+    admitted_entries: tuple[tuple[str, int, int], ...],
+    preserve_config: Path | None,
+) -> tuple[tuple[str, int, int], ...]:
+    """Run the admitted publication checks and return the updated snapshot."""
+    try:
+        verify()
+        written_config: _config_write._WrittenDesiredConfig | None = None
+        if post_generation_check is not None:
+            written_config = post_generation_check()
+        admitted_entries = _files._admit_replaced_config_entry(
+            output_path,
+            admitted_entries,
+            preserve_config,
+            written_config.text if written_config is not None else None,
+            written_config.identity if written_config is not None else None,
+        )
+        _files._verify_target_entry_snapshot(output_path, admitted_entries)
+    except BaseException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return admitted_entries
+
+
 def _swap_generated_project(
     qs_config: QuickScaleConfig,
     output_path: Path,
@@ -612,18 +681,11 @@ def _swap_generated_project(
     )
     admitted_entries = _files._target_entry_snapshot(output_path)
 
-    temp_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
-    temp_project = temp_dir / qs_config.project.slug
-
-    try:
-        staged = _generate_with_selection(qs_config, temp_project, selected_modules)
-    except BaseException:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
-    if not staged:
-        shutil.rmtree(temp_dir)
-        raise click.Abort()
-
+    temp_dir, temp_project = _stage_swap_generation(
+        qs_config,
+        output_path,
+        selected_modules,
+    )
     _files._refuse_scaffold_collision(
         temp_project,
         temp_dir,
@@ -631,146 +693,43 @@ def _swap_generated_project(
         config_name,
     )
 
-    def _verify() -> None:
-        if apply_lock is not None:
-            _verify_publication_lock(apply_lock, output_path)
-
-    written_config: _config_write._WrittenDesiredConfig | None = None
-    try:
-        _verify()
-        if post_generation_check is not None:
-            written_config = post_generation_check()
-        admitted_entries = _files._admit_replaced_config_entry(
-            output_path,
-            admitted_entries,
-            preserve_config,
-            written_config.text if written_config is not None else None,
-            written_config.identity if written_config is not None else None,
-        )
-        _files._verify_target_entry_snapshot(output_path, admitted_entries)
-    except BaseException:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
+    verify = _swap_verify(apply_lock, output_path)
+    admitted_entries = _admit_swap_publication(
+        output_path,
+        temp_dir,
+        verify=verify,
+        post_generation_check=post_generation_check,
+        admitted_entries=admitted_entries,
+        preserve_config=preserve_config,
+    )
 
     backup_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
-    try:
-        _files._backup_project_items(
-            output_path,
-            backup_dir,
-            preserved_names,
-            verify=_verify,
-        )
-    except _files._ModeRestorationError as error:
-        # The originals are in the backup, but their mode could not be
-        # restored.  Keep the backup instead of accepting a widened mode.
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        raise click.ClickException(
-            f"{error} The original files remain in {backup_dir}."
-        ) from error
-    except Exception as error:
-        # Backup phase failed — restore whatever was moved back from the
-        # retained copy, re-proving ownership first.
-        try:
-            _files._restore_backup_after_failure(
-                backup_dir, output_path, verify=_verify, no_overwrite=True
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise click.Abort() from error
-    except BaseException:
-        # A cancellation must still restore the originals from the retained
-        # copy before it escapes.
-        try:
-            _files._restore_backup_after_failure(
-                backup_dir, output_path, verify=_verify, no_overwrite=True
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
-
-    try:
-        _verify()
-        if pre_publish_check is not None:
-            # Re-check after the backup: an edit saved while the originals
-            # were moving must refuse and restore them.
-            pre_publish_check()
-        _files._verify_backup_paths(
-            backup_dir, output_path, admitted_entries, preserved_names
-        )
-        _verify()
-    except _files._BackupChangedError as error:
-        try:
-            _files._restore_backup_after_failure(
-                backup_dir, output_path, verify=_verify, no_overwrite=True
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise click.Abort() from error
-    except Exception as error:
-        # No staged file was installed yet: restore the originals from the
-        # retained copy without deleting files another writer added after the
-        # backup.
-        try:
-            _files._restore_backup_after_failure(
-                backup_dir, output_path, verify=_verify, no_overwrite=True
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        if isinstance(error, click.ClickException):
-            raise
-        raise click.Abort() from error
-    except BaseException:
-        try:
-            _files._restore_backup_after_failure(
-                backup_dir, output_path, verify=_verify, no_overwrite=True
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
-
-    try:
-        _files._verify_preserved_entry_identity(
-            output_path, admitted_entries, preserved_names
-        )
-        if pre_publish_check is not None:
-            # Re-check the desired text immediately before the move: an
-            # in-place edit keeps the inode the identity check above sees.
-            pre_publish_check()
-        _files._move_staged_project_items_with_post_check(
-            temp_project,
-            output_path,
-            preserved_names,
-            _verify,
-            pre_publish_check,
-        )
-    except Exception as error:
-        # Staging swap failed — remove partially-moved files and restore
-        # originals; keep the backup if restore fails.  An actionable refusal
-        # keeps its own message.
-        try:
-            _files._rollback_interrupted_swap(
-                backup_dir,
-                output_path,
-                preserved_names,
-                verify=_verify,
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        if isinstance(error, click.ClickException):
-            raise
-        raise click.Abort() from error
-    except BaseException:
-        # A cancellation rolls back under the held lock before it escapes.
-        try:
-            _files._rollback_interrupted_swap(
-                backup_dir,
-                output_path,
-                preserved_names,
-                verify=_verify,
-            )
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
+    _backup_swap_target(
+        output_path,
+        backup_dir,
+        temp_dir,
+        preserved_names,
+        verify=verify,
+    )
+    _verify_swap_backup(
+        output_path,
+        backup_dir,
+        temp_dir,
+        admitted_entries,
+        preserved_names,
+        verify=verify,
+        pre_publish_check=pre_publish_check,
+    )
+    _install_swap_items(
+        output_path,
+        temp_project,
+        temp_dir,
+        backup_dir,
+        admitted_entries,
+        preserved_names,
+        verify=verify,
+        pre_publish_check=pre_publish_check,
+    )
 
     shutil.rmtree(temp_dir, ignore_errors=True)
     click.echo(f"ℹ️ Recovery copy kept at {backup_dir}.", err=True)

@@ -240,7 +240,7 @@ RULE_37_ALLOWED_BRANCHES: dict[tuple[str, str, str], str] = {
         "backups' artifact-directory .gitignore adoption: an apply-side effect "
         "of the module's local_directory option that the manifest does not declare"
     ),
-    ("core", "dr_engine/_media.py", "storage"): (
+    ("core", "dr_engine/_media_transfer.py", "storage"): (
         "the media-runtime descriptor's own `storage` field carries the resolved "
         "storage handle; the key is not the storage module name"
     ),
@@ -363,7 +363,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "stops reading the module's environment names"
         ),
     ),
-    ("core", "dr_engine/_media.py", "storage"): Rule37Site(
+    ("core", "dr_engine/_media_transfer.py", "storage"): Rule37Site(
         reason=(
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"

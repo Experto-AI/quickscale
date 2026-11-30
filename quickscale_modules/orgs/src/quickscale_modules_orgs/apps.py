@@ -355,7 +355,7 @@ class QuickscaleOrgsConfig(AppConfig):
             clear_organization_replay_on_lease,
             mark_organization_replay_on_lease,
         )
-        from quickscale_modules_orgs._restore_reconciliation import (
+        from quickscale_modules_orgs._restore_evidence import (
             begin_restore_attempt,
             complete_restore_attempt,
             finish_restore_attempt,

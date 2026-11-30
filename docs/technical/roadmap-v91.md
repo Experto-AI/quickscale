@@ -104,7 +104,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: both findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: all seven findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -382,24 +382,33 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or refuse without clearing the journal. Enumerate clearable terminal states and preserve
   unknown or user-edited files until manual reconciliation.
   **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing an update and the QuickScale mutators that admit under `.quickscale/state.lock` (apply, update, remove, deploy); non-QuickScale writers and filesystem or power failure inside a journal write are out of scope.
-  **Progress.** Checkpoint `b36cb9383` on `wt-track3`, not merged, green; the journal, intended
+  **Progress.** Checkpoint `4fc50c73e` on `wt-track3`, not merged, green; the journal, intended
   images, resume ownership, phases and clear gate, tests, docs and audit reconciliation are in the
-  checkpoint. **Triage (user, 2026-11-30):** both blocking findings are kept and are the closure
-  criteria below. (1) On a failed journaled wiring publication, `_regenerate_and_record_managed_wiring`
-  still restores through `_restore_update_snapshots` (rmtree plus a live `copytree`), and its
-  `finally` drops the staged source; restore atomically through the transaction staging root or
-  leave the absent or intended image for the retry. (2) `_tree_files_owned` accepts an unpulled
-  baseline as the target when they differ only in the module `pyproject.toml`, so the pull is
-  skipped. **Next:** those two fixes, then one review of `09e807fd9..HEAD`.
-  **Closure criteria.** (1) An interrupted journaled wiring regeneration leaves an absent or
-  complete proved managed image, never a partial live tree; fault-inject the regeneration rename
-  failure and prove a public retry recovers. (2) A module baseline with a preserved local pin is
-  accepted as its target only when the target's package metadata differs solely by the lockstep
-  path declaration; an unpulled target that adds or changes another dependency is pulled and its
-  dependency bytes are verified before the journal clears.
-  **Resume.** Read `git log -1 b36cb9383` first. The next delivery reviews `09e807fd9..HEAD` as one
+  checkpoint. The 2026-11-30 triage's two findings are delivered. Both delivery cycles ended
+  without a clean round. **Triage (user, 2026-11-30):** all seven closure criteria below are kept;
+  this cycle delivers them.
+  **Closure criteria (slice A first).** (1) A pending transaction merge settles only after proving
+  every index entry against its recorded transport; an unrelated staged entry leaves HEAD, the
+  index, the worktree, `MERGE_HEAD` and the journal unchanged. (2) Conflict inspection reconstructs
+  Git's conflict image without writing the live worktree or index; an unproved operator edit
+  survives an interrupted inspection. (3) An absent live module is accepted only with the
+  independently proved index expected at the compensation boundary; a foreign staged module image
+  refuses. (4) Recorded wheel-cache artifacts are verified against their final images independently
+  of Git status; a missing or changed cache wheel refuses. (5) A proved set-commit witness with a
+  failed final-image proof refuses without restoring, even when the `committed` phase receipt was
+  lost. (6) Recovery materializes a legacy state without publishing it, or binds every recovery
+  publication to the transaction before the rename. (7) The task closes, its dependency edge is
+  removed and the technical finding is marked resolved only once the relevant controls pass; a
+  blocked delivery keeps this advanced body and withholds the changelog entry.
+  **Slices.** A: `_module_update_conflict.py` (merge-settlement index proof; off-tree conflict
+  image), `_module_update_ownership.py` (absent-module index proof), `_module_update.py`
+  (wheel-cache final-image check), `test_update_journal.py`, `test_update_wiring_regeneration.py`.
+  B (depends on A): `_module_update.py` (lost-phase set-commit refusal), `_module_update_flow.py`
+  and `project_state_manager.py` (legacy-state materialization), the tests, the docs/audits and the
+  closeout.
+  **Resume.** Read `git log -1 4fc50c73e` first. The next delivery reviews `09e807fd9..HEAD` as one
   delta, checkpoint included.
-  **Plan**
+  **Plan** (delivered except **Docs and close**, withheld until the seven controls pass)
   - **Files:** `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py` (v3 closed schema with `phase` and `intents`, legacy v1/v2 readers, intent/phase helpers and the clear gate); `_module_update_ownership.py` (accept a recorded intended image for a tracking path's worktree and index and the exact intended dependency-repin module image, including a repinned worktree paired with an independently proved post-pull index; keep the existing baseline, target, recorded-output and target-with-baseline-`pyproject.toml`-pin rules for every other module); `_module_update.py` (phase transitions, intend-then-publish in `_finalize_update_set`, clear only through the complete proof); `_module_update_io.py` (staged publication of dependency entries, lockfile and managed wiring); `_module_update_target.py` (record an intent for every tracking path and dependency repin before its phase writes); `quickscale_core/src/quickscale_core/schema/_state_writer.py`, its `state_schema.py` save signature and the `ProjectStateManager.save_state` pass-through in `quickscale_core/src/quickscale_core/project_state_manager.py` (exact published state bytes exposed to the intent recorder before the atomic rename); the minimal prepare/publish seams in `quickscale_cli/src/quickscale_cli/utils/_dependency_sync_ops.py` and `module_wiring_manager.py`; `quickscale_cli/tests/commands/test_update_journal.py`, `test_update_wiring_regeneration.py`, `test_update_seal.py`, `test_module_update_ownership.py`, `test_operation_admission.py` and `test_update_local_changes.py`; `docs/technical/implementation_contract.md`, `decisions.md`, `user_manual.md`, `plan-apply-system.md`, `module_architecture.md`, both audits and one CHANGELOG line.
   - **Journal format:** v3 adds `phase` (`prepared`, `mutating`, `finishing`, `committed`) and `intents` (project-relative path to the planned `blob256:`/`tree256:` image); v1/v2 stay readable with no phase or intents and gain no new authority; an older reader refuses a v3 journal (fail closed), documented as the mixed-version limit. The journal stays recovery intent, never applied state.
   - **Intended images:** before each tracked replacement, compute the exact bytes or tree the transaction will publish, record its digest in `intents` under the held lock, then publish atomically; after publication record the post-write output digest as today. State builds its canonical payload and records the digest of the exact staged bytes before the rename; the dependency entries (including the module `pyproject.toml` repin) and managed wiring are prepared in a staged copy, and the module tree's intended digest is recorded before the repin publishes; the lockfile is refreshed in an isolated copy and its verified bytes published. A crash after the intent but before publication leaves the baseline live; a crash after publication but before the output receipt leaves the recorded intent live, so the resume can prove the transaction's own bytes in both windows.
