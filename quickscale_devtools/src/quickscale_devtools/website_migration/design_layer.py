@@ -564,10 +564,10 @@ def _validate_donor_design_sources(
 
     Iterate mode deletes and replaces the previous recipient during
     regeneration, so a donor-side design failure must block before staged
-    apply, not after the recipient is already gone.
+    apply, not after the recipient is already gone.  The refusal is appended
+    beside any blocker recorded before it, so neither diagnosis hides the
+    other.
     """
-    if report.blockers:
-        return
     try:
         emission_paths = _theme_emission_paths(theme, package)
     except (OSError, ValueError) as exc:
@@ -611,10 +611,17 @@ def _validate_donor_design_sources(
 
 
 def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
-    """Block before mutation when the design port cannot run."""
-    if report.blockers or report.donor is None or report.recipient is None:
+    """Block before mutation when the design port cannot run.
+
+    The donor-design refusal is an independent diagnosis: it is appended beside
+    any blocker recorded before this check, and a recipient-side design failure
+    does not stop the donor-side check.  So an earlier runtime, snapshot or
+    recipient failure neither hides the design refusal nor is hidden by it.
+    """
+    if report.donor is None or report.recipient is None:
         return
 
+    recipient_failure = False
     recipient_layer = report.recipient.path / DESIGN_LAYER_RELATIVE_DIR
     if not recipient_layer.is_dir():
         detail = (
@@ -626,33 +633,38 @@ def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
             report, name="fresh-first-design-layer", status="failed", detail=detail
         )
         _append_blocker(report, detail)
-        return
+        recipient_failure = True
 
     sources = _design_port_sources(report.donor.path)
     if not sources:
-        _append_check(
-            report,
-            name="fresh-first-design-layer",
-            status="passed",
-            detail=(
-                "The donor exposes no design source; the recipient's fresh design "
-                "layer is kept."
-            ),
-        )
+        if not recipient_failure:
+            _append_check(
+                report,
+                name="fresh-first-design-layer",
+                status="passed",
+                detail=(
+                    "The donor exposes no design source; the recipient's fresh design "
+                    "layer is kept."
+                ),
+            )
         return
-    unsafe = _unsafe_recipient_ancestors(report.recipient.path, sources)
-    if unsafe:
-        detail = (
-            "Design-layer preflight failed: recipient design destination(s) contain "
-            "a symbolic link: " + ", ".join(unsafe) + ". Replace the link with a real "
-            "path before migrating; a linked destination could redirect the copy "
-            "outside the recipient or into the donor."
-        )
-        _append_check(
-            report, name="fresh-first-design-layer", status="failed", detail=detail
-        )
-        _append_blocker(report, detail)
-        return
+
+    if not recipient_failure:
+        unsafe = _unsafe_recipient_ancestors(report.recipient.path, sources)
+        if unsafe:
+            detail = (
+                "Design-layer preflight failed: recipient design destination(s) contain "
+                "a symbolic link: "
+                + ", ".join(unsafe)
+                + ". Replace the link with a real "
+                "path before migrating; a linked destination could redirect the copy "
+                "outside the recipient or into the donor."
+            )
+            _append_check(
+                report, name="fresh-first-design-layer", status="failed", detail=detail
+            )
+            _append_blocker(report, detail)
+            recipient_failure = True
 
     try:
         emission_paths = _donor_emission_paths(report.donor)
@@ -673,6 +685,8 @@ def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
             prefix="Design-layer preflight failed: ",
             failures=failures,
         )
+        return
+    if recipient_failure:
         return
 
     donor_has_layer = bool(_design_layer_files(report.donor.path))

@@ -277,7 +277,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
   - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
     `>=0.88.0,<0.91.0`: the 0.90.0 donor migrates, while 0.88.0 and 0.89.0 donors are refused
-    before mutation with the Tailwind 4 adoption step because their design source predates it.
+    before mutation with the Tailwind 4 adoption step because their design source predates it, and
+    a donor that fails an earlier runtime check reports that failure beside the design refusal
+    instead of masking it.
   - **Website-migration classification follows the landing-page identity text.** A generated donor's
     landing-page SEO title and description in `views.py` and the starter test's rendered-title
     assertion normalize as generated identity, so a fresh-first plan reports them as

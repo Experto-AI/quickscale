@@ -226,7 +226,9 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
     The website-migration port requires a Tailwind 4 design entry.  Donors from
     releases before SA365 carry a Tailwind 3 entry, so the tool must refuse them
     before mutation with the contract step that upgrades the donor.  The
-    running release is generated from the current generator and executes.
+    0.88.0 donor also predates the runtime settings facade, and that earlier
+    blocker must stay visible beside the design refusal.  The running release
+    is generated from the current generator and executes.
     """
     for version in validate_supported_source_versions():
         case_root = root / version.replace(".", "-")
@@ -256,6 +258,21 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
                 ),
                 f"{label} blocker did not name the Tailwind 4 adoption step: {report['blockers']}",
             )
+            runtime_failed = any(
+                check["name"] == "runtime-launcher-settings-compatibility"
+                and check["status"] == "failed"
+                for check in report["preflight_checks"]
+            )
+            if runtime_failed:
+                _require(
+                    any(
+                        "does not select its database through the QuickScale runtime "
+                        "settings facade" in blocker
+                        for blocker in report["blockers"]
+                    ),
+                    f"{label} hid the earlier runtime-settings-facade blocker: "
+                    f"{report['blockers']}",
+                )
             _assert_non_mutating_run(
                 donor=donor,
                 recipient=recipient,
