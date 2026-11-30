@@ -271,9 +271,21 @@ class ProjectStateManager:
         *,
         payload: dict[str, Any] | None = None,
         verify: Callable[[], None] | None = None,
+        intent: Callable[[bytes], None] | None = None,
+        stage_tag: str | None = None,
     ) -> bytes:
-        """Persist ``.quickscale/state.yml`` via the existing ``StateManager``."""
-        return self._state_manager.save(state, payload=payload, verify=verify)
+        """Persist ``.quickscale/state.yml`` via the existing ``StateManager``.
+
+        ``intent`` records the exact published bytes before the atomic rename;
+        ``stage_tag`` names the owning transaction in the stage file name.
+        """
+        return self._state_manager.save(
+            state,
+            payload=payload,
+            verify=verify,
+            intent=intent,
+            stage_tag=stage_tag,
+        )
 
     # ------------------------------------------------------------------
     # Config (.quickscale/config.yml)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from quickscale_cli.commands import _module_update_journal as journal
 from quickscale_cli.commands import _module_update_ownership as ownership
 
 _PREFIX = "modules/backups"
@@ -142,6 +143,92 @@ def test_module_target_accepts_a_baseline_preserved_dependency_pin(
     )
 
 
+def test_tracking_path_accepts_a_recorded_intent(tmp_path: Path) -> None:
+    """A pre-publication image is owned; an unrecorded edit is not."""
+    project = tmp_path / "project"
+    _init_repo(project)
+    pyproject = project / "pyproject.toml"
+    pyproject.write_text('[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n')
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            journal._ModuleUpdateTarget(
+                "backups", "0.90.0", "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    intended = '[tool.poetry.dependencies]\nquickscale-core = "^0.90"\n'
+    pyproject.write_text(intended)
+    journal._record_update_journal_intents(
+        project, {"pyproject.toml": journal._digest_bytes(intended.encode())}
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    index_tree = ownership._write_index_tree(project)
+    assert ownership._tracking_path_owned(
+        project, recorded, "pyproject.toml", index_tree
+    )
+
+    pyproject.write_text('[tool.poetry.dependencies]\nrequests = "^2.32"\n')
+    assert not ownership._tracking_path_owned(
+        project, recorded, "pyproject.toml", index_tree
+    )
+
+
+def test_intended_repin_with_post_pull_index_is_owned(tmp_path: Path) -> None:
+    """A recorded repin may pair with the independently proved post-pull index."""
+    project, module, shas = _project_with_module(
+        tmp_path, pulled="# old content\n", core_dependency=_PATH_DEPENDENCY
+    )
+    target_tree = ownership._resolve_target_tree(project, "backups", shas["target"])
+    assert target_tree is not None
+
+    # The pull lands the target content in the worktree and index.
+    (module / "pulled.py").write_text("# module content\n")
+    (module / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "quickscale-module-backups"\n'
+        'version = "0.90.0"\n'
+        'requires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"{_PATH_DEPENDENCY}\n"
+    )
+    _git(project, "add", "-A", "--", _PREFIX)
+
+    # Dependency sync repins the module pyproject after the pull, before the
+    # set's git add; the index still holds the post-pull target.
+    repin = '[tool.poetry.dependencies]\nquickscale-core = "^0.90"\n'
+    (module / "pyproject.toml").write_text(repin)
+    intents = {
+        f"{_PREFIX}/pyproject.toml": ownership._path_digest(module / "pyproject.toml")
+    }
+
+    assert ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree, (), intents
+    )
+    assert ownership._module_matches_baseline_or_target(
+        project, _PREFIX, shas["baseline"], target_tree, (), intents
+    )
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree
+    )
+
+    # A staged edit that is neither the baseline pin nor the recorded repin is
+    # unowned even when the intent exists.
+    (module / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = {path = "../../operator-core"}\n'
+    )
+    _git(project, "add", "--", f"{_PREFIX}/pyproject.toml")
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree, (), intents
+    )
+
+
 def test_region_restore_refuses_a_staged_only_outside_change(
     tmp_path: Path,
 ) -> None:
@@ -173,3 +260,88 @@ def test_region_restore_refuses_a_staged_only_outside_change(
     )
     _git(project, "add", "Makefile")
     assert ownership._region_restore_safe(project, "Makefile")
+
+
+def test_baseline_at_the_pinned_target_is_owned(tmp_path: Path) -> None:
+    """A checkout already at the target with its pin is not an unpulled baseline."""
+    project, module, shas = _project_with_module(
+        tmp_path,
+        pulled="# module content\n",
+        core_dependency='quickscale-core = ">=0.90.0,<0.91.0"',
+    )
+    target_tree = ownership._resolve_target_tree(project, "backups", shas["target"])
+    assert target_tree is not None
+    # The baseline tree differs from the exact split tree only in the preserved
+    # pin; it is already the target content.
+    assert ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, shas["baseline"], target_tree
+    )
+
+
+def test_nested_module_pyproject_repin_is_owned(tmp_path: Path) -> None:
+    """The intended repin is recognized at the writer's nested install path."""
+    project = tmp_path / "project"
+    _init_repo(project)
+    module = project / "modules" / "backups"
+    nested = module / "quickscale_modules" / "backups"
+    nested.mkdir(parents=True)
+    (module / "module.yml").write_text('name: backups\nversion: "0.90.0"\n')
+    (module / "pulled.py").write_text("# module content\n")
+    (nested / "pyproject.toml").write_text(
+        '[project]\nname = "quickscale-module-backups"\n'
+        'version = "0.90.0"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = ">=0.90.0,<0.91.0"\n'
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    baseline = _git(project, "rev-parse", "HEAD")
+
+    split = tmp_path / "split"
+    _init_repo(split)
+    split_nested = split / "quickscale_modules" / "backups"
+    split_nested.mkdir(parents=True)
+    (split / "module.yml").write_text('name: backups\nversion: "0.90.0"\n')
+    (split / "pulled.py").write_text("# module content\n")
+    (split_nested / "pyproject.toml").write_text(
+        '[project]\nname = "quickscale-module-backups"\n'
+        'version = "0.90.0"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        f"{_PATH_DEPENDENCY}\n"
+    )
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "split")
+    target = _git(split, "rev-parse", "HEAD")
+    _git(project, "fetch", str(split), target)
+    target_tree = ownership._resolve_target_tree(project, "backups", target)
+    assert target_tree is not None
+
+    # Land the target tree in the worktree and index, then repin the nested pin.
+    (nested / "pyproject.toml").write_text(
+        '[project]\nname = "quickscale-module-backups"\n'
+        'version = "0.90.0"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        f"{_PATH_DEPENDENCY}\n"
+    )
+    _git(project, "add", "-A", "--", _PREFIX)
+    repin = '[tool.poetry.dependencies]\nquickscale-core = "^0.91"\n'
+    (nested / "pyproject.toml").write_text(repin)
+    intents = {
+        f"{_PREFIX}/quickscale_modules/backups/pyproject.toml": (
+            ownership._path_digest(nested / "pyproject.toml")
+        )
+    }
+    assert ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, baseline, target_tree, (), intents
+    )
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, baseline, target_tree
+    )
+
+    (nested / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = {path = "../../operator-core"}\n'
+    )
+    _git(project, "add", "--", f"{_PREFIX}/quickscale_modules/backups/pyproject.toml")
+    assert not ownership._module_matches_target_tree_or_recorded(
+        project, _PREFIX, baseline, target_tree, (), intents
+    )

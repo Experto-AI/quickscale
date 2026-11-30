@@ -512,6 +512,10 @@ def _install_module_dependencies(project_path: Path, module: str) -> bool:
 def _sync_module_dependencies(
     project_path: Path,
     modules_options: dict[str, dict[str, Any] | None],
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
 ) -> bool:
     """Sync project dependency entries for embedded modules (update path).
 
@@ -521,7 +525,9 @@ def _sync_module_dependencies(
 
     Uses repin mode so that existing path-style or out-of-range entries
     from older applies are corrected to the bounded range from the
-    updated module manifest.
+    updated module manifest.  ``on_prepare`` records each intended file image
+    immediately before its replacement publishes, and ``stage_dir`` places the
+    replacement stage under the transaction's staging root.
     """
     click.echo("\n📦 Syncing dependency entries...")
 
@@ -530,6 +536,9 @@ def _sync_module_dependencies(
             project_path,
             modules_options,
             repin_existing=True,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
+            stage_dir=stage_dir,
         )
     except (
         _dependency_io.DependencySyncError,

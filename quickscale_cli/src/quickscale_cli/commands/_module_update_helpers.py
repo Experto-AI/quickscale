@@ -125,14 +125,14 @@ def _restore_module_from_baseline(
     pre_update_head: str,
     module_name: str,
 ) -> bool:
-    """Restore one module tree from the journal's pre-update commit.
+    """Prove a module that did not reach its target is safe to pull again.
 
-    Only a module whose pull did not commit can be restored to a clean tree:
-    a committed pull would leave staged differences against HEAD, so a retry
-    cannot pull over it.  The worktree and stage must hold the pre-update
-    baseline; any other content is operator work (or an unrecorded change) the
-    resume must not delete.  Returns ``False`` when the module path is not in
-    the baseline or the restoration is not clean.
+    A module at the pre-update baseline (worktree and index) needs no restore:
+    deleting it and checking it back out would open an unnecessary destructive
+    window between those two steps.  Any other content is operator work or an
+    unrecorded change, so the resume must not delete it.
+
+    Returns ``False`` when the module path is not in the baseline.
 
     Raises:
         _UpdateJournalError: When the module holds unrecorded content.
@@ -151,24 +151,7 @@ def _restore_module_from_baseline(
             "interruption. Reconcile the module set manually, then remove "
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
-    _module_update_io._remove_update_path(project_path / module_prefix)
-    restored = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "checkout", pre_update_head, "--", module_prefix],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if restored.returncode != 0:
-        return False
-    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain", "--", module_prefix],  # noqa: S607 - PATH-resolved executable by design
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return status.returncode == 0 and not status.stdout.strip()
+    return True
 
 
 def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
@@ -212,6 +195,10 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
     )
     owned_paths.add(str(Path(".quickscale") / "state.lock"))
     owned_paths.add(_REMOVAL_STORE_PREFIX)
+    owned_paths.add(_module_update_journal._journal_staging_relative_prefix(journal))
+    state_stage_prefix = (
+        _module_update_journal._journal_state_stage_prefix(journal) or None
+    )
 
     unowned: list[str] = []
     for commit in commits.stdout.split():
@@ -254,6 +241,7 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
             continue
         if all(
             path in owned_paths
+            or (state_stage_prefix is not None and path.startswith(state_stage_prefix))
             or _is_removal_store_path(path)
             or any(
                 path == prefix or path.startswith(prefix + "/")
@@ -269,35 +257,120 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
     return unowned
 
 
-def _journal_dirty_paths(
+def _journal_target_prefixes(journal: Any) -> tuple[set[str], dict[str, str]]:
+    """Return the recorded module prefixes and their names."""
+    prefixes = {f"modules/{target.name}" for target in journal.targets}
+    names = {f"modules/{target.name}": target.name for target in journal.targets}
+    return prefixes, names
+
+
+def _fixed_dirty_paths(
     project_path: Path, journal: Any, package: str | None
 ) -> list[str]:
-    """Return changed paths the resume cannot prove are the transaction's own.
-
-    Every path the resume would overwrite is checked by content: a module tree
-    may hold the pre-update baseline, its recorded target, or a digest the
-    interrupted run recorded; a tracking path's worktree and stage may hold the
-    baseline, a recorded output, or be absent (its mid-restore state, whose
-    recreation discards no content).  Ignored files under a recursively
-    restored path are inspected separately because ``git status`` hides them,
-    and a region file may only be staged when its outside-region content
-    already matches the worktree.
-    """
-    target_prefixes = {
-        f"modules/{target.name}": target.commit_sha for target in journal.targets
-    }
-    target_names = {f"modules/{target.name}": target.name for target in journal.targets}
+    """Return dirty tracking paths, ignored module files and unsafe regions."""
+    target_prefixes, _ = _journal_target_prefixes(journal)
     tracking_paths = _module_update_io._update_tracking_paths(package)
-    recorded_outputs = getattr(journal, "outputs", {}) or {}
-    region_paths = set(managed_region_paths())
-    journal_path = str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH)
-    skip_paths = {
-        journal_path,
+    index_tree = _module_update_ownership._write_index_tree(project_path)
+    dirty: list[str] = []
+    for entry in tracking_paths:
+        if not _module_update_ownership._tracking_path_owned(
+            project_path, journal, entry, index_tree
+        ):
+            dirty.append(entry)
+    for prefix in target_prefixes:
+        dirty.extend(
+            _module_update_ownership._ignored_files_under(project_path, prefix)
+        )
+    for relative in sorted(managed_region_paths()):
+        if not _module_update_ownership._region_restore_safe(project_path, relative):
+            dirty.append(relative)
+    return dirty
+
+
+def _status_path(line: str) -> str | None:
+    """Return the effective path named by one porcelain status line."""
+    if not line.strip():
+        return None
+    path = line[3:].strip()
+    if " -> " in path:
+        path = path.split(" -> ", 1)[1]
+    return path.strip('"')
+
+
+def _status_path_is_transient(project_path: Path, path: str, journal: Any) -> bool:
+    """Return whether a status path is this transaction's transient state."""
+    if path in {
+        str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH),
         str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
-        # The advisory lock is created while this check runs; it is a
-        # transient QuickScale artifact, not operator work.
         str(Path(".quickscale") / "state.lock"),
-    }
+    }:
+        return True
+    staging_parent = _module_update_journal.UPDATE_STAGING_RELATIVE_PATH.as_posix()
+    if path == staging_parent or path.startswith(staging_parent + "/"):
+        return True
+    state_stage_prefix = _module_update_journal._journal_state_stage_prefix(journal)
+    if state_stage_prefix and path.startswith(state_stage_prefix):
+        return True
+    if _is_removal_store_path(path):
+        return True
+    return path.startswith(".quickscale/wheels/") and (
+        _module_update_ownership._wheel_cache_owned(project_path, journal, path)
+    )
+
+
+def _module_path_owned(
+    project_path: Path,
+    journal: Any,
+    path: str,
+    target_prefixes: set[str],
+    target_names: dict[str, str],
+    target_trees: dict[str, str | None],
+    module_verdicts: dict[str, bool],
+) -> bool | None:
+    """Return module-tree ownership for *path*, or ``None`` for a non-module."""
+    module_prefix = next(
+        (
+            prefix
+            for prefix in target_prefixes
+            if path == prefix or path.startswith(prefix + "/")
+        ),
+        None,
+    )
+    if module_prefix is None:
+        return None
+    if module_prefix not in target_trees:
+        target_trees[module_prefix] = _module_update_ownership._resolve_target_tree(
+            project_path,
+            target_names[module_prefix],
+            next(
+                target.commit_sha
+                for target in journal.targets
+                if target.name == target_names[module_prefix]
+            ),
+        )
+    if module_prefix not in module_verdicts:
+        recorded = getattr(journal, "outputs", {}) or {}
+        intents = getattr(journal, "intents", {}) or {}
+        module_verdicts[module_prefix] = (
+            _module_update_ownership._module_matches_baseline_or_target(
+                project_path,
+                module_prefix,
+                journal.pre_update_head,
+                target_trees[module_prefix],
+                recorded.get(module_prefix, ()),
+                intents,
+            )
+        )
+    return module_verdicts[module_prefix]
+
+
+def _status_dirty_paths(
+    project_path: Path, journal: Any, package: str | None
+) -> list[str]:
+    """Return status paths that are not this transaction's owned work."""
+    target_prefixes, target_names = _journal_target_prefixes(journal)
+    tracking_paths = _module_update_io._update_tracking_paths(package)
+    region_paths = set(managed_region_paths())
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         [  # noqa: S607 - PATH-resolved executable by design
             "git",
@@ -315,88 +388,53 @@ def _journal_dirty_paths(
             "Cannot inspect the working tree while resuming the interrupted "
             "update; fix the repository state and retry."
         )
-
-    index_tree = _module_update_ownership._write_index_tree(project_path)
-    dirty: list[str] = []
-    seen: set[str] = set()
-
-    def add(path: str) -> None:
-        if path not in seen:
-            seen.add(path)
-            dirty.append(path)
-
-    # Tracking paths are checked even when their status is clean: an ignored
-    # file under a managed directory is invisible to ``git status`` but would
-    # be deleted by the recursive restore.
-    for entry in tracking_paths:
-        if not _module_update_ownership._tracking_path_owned(
-            project_path, journal, entry, index_tree
-        ):
-            add(entry)
-
-    # Ignored files under a module tree are likewise invisible and would be
-    # deleted when that tree is restored from the baseline.
-    for prefix in target_prefixes:
-        for ignored in _module_update_ownership._ignored_files_under(
-            project_path, prefix
-        ):
-            add(ignored)
-
-    # Region files keep worktree content outside the markers; only a staged
-    # copy that differs there would be lost when recovery stages the file.
-    for relative in sorted(region_paths):
-        if not _module_update_ownership._region_restore_safe(project_path, relative):
-            add(relative)
-
-    module_verdicts: dict[str, bool] = {}
     target_trees: dict[str, str | None] = {}
+    module_verdicts: dict[str, bool] = {}
+    dirty: list[str] = []
     for line in status.stdout.splitlines():
-        if not line.strip():
-            continue
-        path = line[3:].strip()
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        path = path.strip('"')
-        if path in skip_paths or _is_removal_store_path(path):
+        path = _status_path(line)
+        if path is None or _status_path_is_transient(project_path, path, journal):
             continue
         if path in region_paths:
             continue
-        module_prefix = next(
-            (
-                prefix
-                for prefix in target_prefixes
-                if path == prefix or path.startswith(prefix + "/")
-            ),
-            None,
+        owned = _module_path_owned(
+            project_path,
+            journal,
+            path,
+            target_prefixes,
+            target_names,
+            target_trees,
+            module_verdicts,
         )
-        if module_prefix is not None:
-            if module_prefix not in target_trees:
-                target_trees[module_prefix] = (
-                    _module_update_ownership._resolve_target_tree(
-                        project_path,
-                        target_names[module_prefix],
-                        target_prefixes[module_prefix],
-                    )
-                )
-            if module_prefix not in module_verdicts:
-                module_verdicts[module_prefix] = (
-                    _module_update_ownership._module_matches_baseline_or_target(
-                        project_path,
-                        module_prefix,
-                        journal.pre_update_head,
-                        target_trees[module_prefix],
-                        recorded_outputs.get(module_prefix, ()),
-                    )
-                )
-            if not module_verdicts[module_prefix]:
-                add(path)
+        if owned is not None:
+            if not owned:
+                dirty.append(path)
             continue
         if any(
             path == entry or path.startswith(entry + "/") for entry in tracking_paths
         ):
             continue
-        add(path)
+        dirty.append(path)
     return dirty
+
+
+def _journal_dirty_paths(
+    project_path: Path, journal: Any, package: str | None
+) -> list[str]:
+    """Return changed paths the resume cannot prove are the transaction's own.
+
+    Every path the resume would overwrite is checked by content: a module tree
+    may hold the pre-update baseline, its recorded target, a recorded output,
+    an intended image or a proved post-pull index; a tracking path's worktree
+    and stage may hold the baseline, a recorded output, an intended image or be
+    absent (its mid-restore state, whose recreation discards no content).
+    Ignored files under a recursively restored path are inspected separately
+    because ``git status`` hides them, and a region file may only be staged
+    when its outside-region content already matches the worktree.
+    """
+    fixed = _fixed_dirty_paths(project_path, journal, package)
+    status = _status_dirty_paths(project_path, journal, package)
+    return list(dict.fromkeys([*fixed, *status]))
 
 
 def _baseline_migration_identity(

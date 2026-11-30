@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,6 +20,11 @@ from quickscale_core.schema.state_schema import StateManager
 from quickscale_cli.commands import _context
 from quickscale_cli.commands import _module_embed
 from quickscale_cli.commands import _module_update
+from quickscale_cli.commands import _module_update_io
+import quickscale_cli.commands._module_update_finalize as _module_update_finalize
+
+import quickscale_cli.utils._dependency_io as _dependency_io
+import quickscale_cli.utils._dependency_write as _dependency_write
 from quickscale_cli.commands import _module_update_ownership
 import quickscale_cli.commands.contract_vintage as contract_vintage
 from quickscale_cli.commands import _module_update_guard
@@ -193,9 +199,9 @@ def _state_save_spy() -> tuple[object, list[object]]:
     calls: list[object] = []
     real_save = ProjectStateManager.save_state
 
-    def _save(self, state):
+    def _save(self, state, **kwargs):
         calls.append(state)
-        real_save(self, state)
+        real_save(self, state, **kwargs)
 
     return _save, calls
 
@@ -1566,13 +1572,19 @@ def test_journal_round_trip_and_closed_schema(tmp_path: Path) -> None:
         _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
         _ModuleUpdateTarget("blog", CORE_VERSION, "splits/blog-module", "b" * 40),
     )
-    journal._write_update_journal(tmp_path, pre_update_head="b" * 40, targets=targets)
+    recorded = journal._write_update_journal(
+        tmp_path, pre_update_head="b" * 40, targets=targets
+    )
+    assert recorded.phase == journal.PHASE_PREPARED
+    assert recorded.intents == {}
 
     recorded = journal._load_update_journal(tmp_path)
     assert recorded is not None
     assert recorded.pre_update_head == "b" * 40
     assert recorded.targets == targets
     assert recorded.outputs == {}
+    assert recorded.phase == journal.PHASE_PREPARED
+    assert recorded.intents == {}
 
     digest = "blob256:" + "a" * 64
     journal._append_update_journal_outputs(tmp_path, {"pyproject.toml": digest})
@@ -1581,23 +1593,1321 @@ def test_journal_round_trip_and_closed_schema(tmp_path: Path) -> None:
     assert recorded is not None
     assert recorded.outputs == {"pyproject.toml": (digest,)}
 
+    journal._record_update_journal_intents(tmp_path, {"poetry.lock": digest})
+    recorded = journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert recorded.intents == {"poetry.lock": digest}
+
     payload = yaml.safe_load(journal._update_journal_path(tmp_path).read_text())
-    assert payload["version"] == "2"
+    assert payload["version"] == "3"
+    assert payload["phase"] == journal.PHASE_PREPARED
     assert payload["outputs"] == {"pyproject.toml": [digest]}
-    payload["version"] = "1"
-    payload.pop("outputs")
-    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
-    legacy = journal._load_update_journal(tmp_path)
-    assert legacy is not None
-    assert legacy.outputs == {}
+    assert payload["intents"] == {"poetry.lock": digest}
+
+    legacy = dict(payload)
+    legacy["version"] = "2"
+    legacy.pop("phase")
+    legacy.pop("intents")
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(legacy))
+    loaded = journal._load_update_journal(tmp_path)
+    assert loaded is not None
+    assert loaded.phase == journal.PHASE_PREPARED
+    assert loaded.intents == {}
+
+    legacy_with_phase = dict(legacy)
+    legacy_with_phase["phase"] = journal.PHASE_MUTATING
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(legacy_with_phase))
+    with pytest.raises(_UpdateJournalError, match="legacy version"):
+        journal._load_update_journal(tmp_path)
 
     payload["unknown"] = "value"
     journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
     with pytest.raises(_UpdateJournalError, match="unknown keys"):
         journal._load_update_journal(tmp_path)
 
+    payload.pop("unknown")
+    payload["phase"] = "forged"
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
+    with pytest.raises(_UpdateJournalError, match="unknown phase"):
+        journal._load_update_journal(tmp_path)
+
+    payload["phase"] = []
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
+    with pytest.raises(_UpdateJournalError, match="unknown phase"):
+        journal._load_update_journal(tmp_path)
+
+    payload["phase"] = journal.PHASE_FINISHING
+    payload["intents"] = {"../escape": digest}
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
+    with pytest.raises(_UpdateJournalError, match="invalid intent path"):
+        journal._load_update_journal(tmp_path)
+
+    payload["intents"] = {"poetry.lock": "not-a-digest"}
+    journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(payload))
+    with pytest.raises(_UpdateJournalError, match="invalid intended image"):
+        journal._load_update_journal(tmp_path)
+
+    with pytest.raises(_UpdateJournalError, match="unknown update-journal phase"):
+        journal._set_update_journal_phase(tmp_path, "forged")
+
     with pytest.raises(_UpdateJournalError, match="without a module target"):
         journal._write_update_journal(tmp_path, pre_update_head="b" * 40, targets=())
 
     journal._clear_update_journal(tmp_path)
     assert journal._load_update_journal(tmp_path) is None
+
+
+def test_journal_phase_staging_and_clear_gate(tmp_path: Path) -> None:
+    """Phases advance durably; only this transaction's staged entries clear."""
+    targets = (
+        _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+    )
+    recorded = journal._write_update_journal(
+        tmp_path, pre_update_head="b" * 40, targets=targets
+    )
+    staged_phase = journal._set_update_journal_phase(tmp_path, journal.PHASE_MUTATING)
+    assert staged_phase is not None
+    assert staged_phase.phase == journal.PHASE_MUTATING
+    staged_phase = journal._set_update_journal_phase(tmp_path, journal.PHASE_FINISHING)
+    assert staged_phase is not None
+    assert staged_phase.phase == journal.PHASE_FINISHING
+
+    root = journal._journal_staging_root(tmp_path, recorded)
+    root.mkdir(parents=True)
+    (root / "dependency" / "stage.tmp").parent.mkdir()
+    (root / "dependency" / "stage.tmp").write_text("partial\n")
+    foreign = tmp_path / journal.UPDATE_STAGING_RELATIVE_PATH / "other"
+    foreign.mkdir()
+    with pytest.raises(_UpdateJournalError, match="another transaction"):
+        journal._discard_journal_staging_root(tmp_path, recorded)
+    shutil.rmtree(foreign)
+    journal._discard_journal_staging_root(tmp_path, recorded)
+    assert not root.exists()
+
+    state_stage = (
+        tmp_path / ".quickscale" / f".state.yml.{recorded.transaction_id}.abc.tmp"
+    )
+    state_stage.write_text("partial state\n")
+    journal._discard_journal_state_stages(tmp_path, recorded)
+    assert not state_stage.exists()
+
+    assert journal._clear_update_journal_when_proven(tmp_path, recorded) is False
+    assert journal._update_journal_path(tmp_path).exists()
+    assert (
+        journal._clear_update_journal_when_proven(tmp_path, recorded, no_op=True)
+        is True
+    )
+    assert not journal._update_journal_path(tmp_path).exists()
+
+
+def test_state_intent_records_the_exact_staged_bytes(tmp_path: Path) -> None:
+    """The state writer exposes its proved bytes before the rename."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    manager = ProjectStateManager(project)
+    state = manager.load_state()
+    assert state is not None
+    state.project.last_applied = "intent-test"
+    observed: dict[str, object] = {}
+
+    def _intent(expected: bytes) -> None:
+        assert list(
+            (project / ".quickscale").glob(
+                f".state.yml.{recorded.transaction_id}.*.tmp"
+            )
+        )
+        journal._record_update_journal_intents(
+            project,
+            {".quickscale/state.yml": journal._digest_bytes(expected)},
+        )
+        live = journal._load_update_journal(project)
+        assert live is not None
+        assert live.intents[".quickscale/state.yml"] == journal._digest_bytes(expected)
+        observed["live"] = (project / ".quickscale" / "state.yml").read_bytes()
+
+    manager.save_state(state, intent=_intent, stage_tag=recorded.transaction_id)
+    assert observed["live"] != (project / ".quickscale" / "state.yml").read_bytes()
+    assert not list((project / ".quickscale").glob(".state.yml.*.tmp"))
+
+
+def test_dependency_intent_is_recorded_before_publication(tmp_path: Path) -> None:
+    """A dependency write records its image before replacing the live file."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    for name in _MODULES:
+        (project / _PREFIX / name / "pyproject.toml").write_text(
+            f'[project]\nname = "quickscale-module-{name}"\n'
+            f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = "../../quickscale_core"}\n'
+        )
+    baseline = (project / "pyproject.toml").read_text()
+    real_replace = os.replace
+
+    def _fail_on_pyproject(source: object, target: object) -> None:
+        if Path(target).name == "pyproject.toml":
+            raise OSError("publication interrupted")
+        real_replace(source, target)
+
+    def _intent(path: Path, content: bytes) -> None:
+        journal._record_update_journal_intents(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    with patch(
+        "quickscale_cli.utils._dependency_write.os.replace",
+        side_effect=_fail_on_pyproject,
+    ):
+        with pytest.raises(OSError, match="publication interrupted"):
+            _module_embed._sync_module_dependencies(
+                project,
+                {name: {} for name in _MODULES},
+                on_prepare=_intent,
+                stage_dir=journal._journal_staging_root(project, recorded)
+                / "dependencies",
+            )
+
+    live = journal._load_update_journal(project)
+    assert live is not None
+    assert "pyproject.toml" in live.intents
+    assert (project / "pyproject.toml").read_text() == baseline
+
+
+def test_lockfile_intent_is_recorded_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The isolated lockfile is recorded before its verified bytes publish."""
+    project = _write_project(tmp_path)
+    lock_path = project / "poetry.lock"
+    lock_path.write_text("baseline lock\n")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+
+    def _refresh(isolated: Path) -> bool:
+        (isolated / "poetry.lock").write_text("refreshed lock\n")
+        return True
+
+    monkeypatch.setattr(_module_update_io, "_refresh_update_lockfile", _refresh)
+    success, payload = _module_update_io._prepare_update_lockfile(project)
+    assert success is True
+    assert payload == b"refreshed lock\n"
+
+    real_replace = os.replace
+
+    def _fail_on_lock(source: object, target: object) -> None:
+        if Path(target) == lock_path:
+            live = journal._load_update_journal(project)
+            assert live is not None
+            assert live.intents["poetry.lock"] == journal._digest_bytes(payload)
+            raise OSError("publication interrupted")
+        real_replace(source, target)
+
+    journal._record_update_journal_intents(
+        project, {"poetry.lock": journal._digest_bytes(payload)}
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", _fail_on_lock
+    )
+    staging_root = journal._journal_staging_root(project, recorded)
+    staging_root.mkdir(parents=True)
+    with pytest.raises(OSError, match="publication interrupted"):
+        _module_update_io._publish_update_bytes(
+            project, staging_root, "poetry.lock", payload
+        )
+    assert lock_path.read_text() == "baseline lock\n"
+
+
+def test_committed_journal_without_proof_refuses_and_keeps_the_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A committed phase whose proof fails is never restored or cleared."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    journal._set_update_journal_phase(project, journal.PHASE_COMMITTED)
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "records a committed set" in result.output
+    mock_pull.assert_not_called()
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    assert journal._update_journal_path(project).exists()
+
+
+def test_legacy_journal_clears_only_through_the_complete_proof(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A v1 journal with a proved complete set clears without restoring."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    for name in _MODULES:
+        state_document["modules"][name]["version"] = CORE_VERSION
+        state_document["modules"][name]["commit_sha"] = "a" * 40
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    _git(project, "add", "-A", "--", "modules", ".quickscale/state.yml")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    set_head = _git(project, "rev-parse", "HEAD")
+    payload = yaml.safe_load(journal._update_journal_path(project).read_text())
+    payload["version"] = "1"
+    payload.pop("phase")
+    payload.pop("intents")
+    payload.pop("outputs")
+    journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code == 0, result.output
+    assert journal._update_journal_path(project).exists() is False
+    assert _git(project, "rev-parse", "HEAD") == set_head
+    mock_pull.assert_not_called()
+
+
+def test_resume_accepts_an_intended_repin_with_the_post_pull_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A recorded repin plus the post-pull index resumes through the CLI."""
+    from quickscale_core.utils.git_subtree import run_git_subtree_pull
+
+    remote, initials, targets = _write_two_split_branches(tmp_path)
+    project = _write_real_project(tmp_path, remote, initials)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(
+                name, CORE_VERSION, f"splits/{name}-module", targets[name]
+            )
+            for name in _MODULES
+        ),
+    )
+    for name in _MODULES:
+        run_git_subtree_pull(
+            prefix=f"{_PREFIX}/{name}",
+            remote=str(remote),
+            branch=targets[name],
+            squash=True,
+            path=project,
+        )
+    repinned = '[tool.poetry.dependencies]\nquickscale-core = "^0.91"\n'
+    repinned_path = project / _PREFIX / "backups" / "pyproject.toml"
+    repinned_path.write_text(repinned)
+    journal._record_update_journal_intents(
+        project,
+        {f"{_PREFIX}/backups/pyproject.toml": journal._digest_bytes(repinned.encode())},
+    )
+    remote_url = str(remote)
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", remote_url),
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        monkeypatch.chdir(project)
+        result = CliRunner().invoke(
+            update, ["--no-preview", "--acknowledge-contract-vintage"]
+        )
+
+    assert result.exit_code == 0, result.output
+    mock_pull.assert_not_called()
+    assert repinned in repinned_path.read_text()
+    assert journal._update_journal_path(project).exists() is False
+    assert _git(project, "status", "--porcelain") == ""
+
+
+def test_a_later_dependency_intent_keeps_the_published_image_provable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second write to the same file cannot erase the first image's proof."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    pyproject = project / "pyproject.toml"
+    pyproject.write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nredis = "^7.0"\n'
+    )
+
+    def _intent(path: Path, content: bytes) -> None:
+        journal._record_update_journal_intents(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    def _published(path: Path, content: bytes) -> None:
+        journal._append_update_journal_outputs(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    real_replace = os.replace
+    published_calls = 0
+
+    def _fail_second(source: object, target: object) -> None:
+        nonlocal published_calls
+        if Path(target) == pyproject:
+            published_calls += 1
+            if published_calls == 2:
+                raise OSError("second publication interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.utils._dependency_write.os.replace", _fail_second
+    )
+    _dependency_write._update_dependency_entries(
+        pyproject,
+        {"redis": "^8.0"},
+        on_prepare=_intent,
+        on_publish=_published,
+    )
+    first_image = pyproject.read_bytes()
+    with pytest.raises(OSError, match="second publication interrupted"):
+        _dependency_write._append_dependency_entries(
+            pyproject,
+            [("django", "^5.0")],
+            on_prepare=_intent,
+            on_publish=_published,
+        )
+
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    digest = journal._digest_bytes(first_image)
+    assert recorded.outputs["pyproject.toml"] == (digest,)
+    assert pyproject.read_bytes() == first_image
+    index_tree = _module_update_ownership._write_index_tree(project)
+    assert _module_update_ownership._tracking_path_owned(
+        project, recorded, "pyproject.toml", index_tree
+    )
+
+
+def test_resume_advances_a_prepared_journal_before_the_first_pull(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry records mutating before its first resumed pull."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    observed: dict[str, str] = {}
+    real_pull = _pull_side_effect(project)
+
+    def _pull(prefix: str, remote: str, branch: str, squash: bool) -> str:
+        recorded = journal._load_update_journal(project)
+        assert recorded is not None
+        observed["phase"] = recorded.phase
+        return real_pull(prefix, remote, branch, squash)
+
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    monkeypatch.chdir(project)
+    with (
+        patch(
+            "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+            side_effect=_pull,
+        ),
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        outcome = _run_update_under_lock(
+            state,
+            project,
+            no_preview=True,
+            confirm_contract_adoption=False,
+            allow_local_changes=False,
+        )
+
+    assert observed["phase"] == journal.PHASE_MUTATING
+    assert outcome.failed_modules == []
+
+
+def test_local_wheel_publication_is_staged_and_owned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A local wheel is staged under the transaction root and recorded."""
+    project = tmp_path / "project"
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    wheel = wheelhouse / "quickscale_core-0.90.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes\n")
+    journal._write_update_journal(
+        project,
+        pre_update_head="b" * 40,
+        targets=(
+            _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+        ),
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    stage_dir = journal._journal_staging_root(project, recorded) / "dependencies"
+    live = project / ".quickscale" / "wheels" / wheel.name
+    relative = live.relative_to(project).as_posix()
+
+    def _intent(path: Path, content: bytes) -> None:
+        journal._record_update_journal_intents(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    def _published(path: Path, content: bytes) -> None:
+        journal._append_update_journal_outputs(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    real_replace = os.replace
+
+    def _fail(source: object, target: object) -> None:
+        if Path(target) == live:
+            raise OSError("wheel publication interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr("quickscale_cli.utils._dependency_io.os.replace", _fail)
+    with pytest.raises(OSError, match="wheel publication interrupted"):
+        _dependency_io._resolve_local_wheel_dependency(
+            project,
+            project,
+            "quickscale-core",
+            wheelhouse,
+            stage_dir=stage_dir,
+            on_prepare=_intent,
+            on_publish=_published,
+        )
+
+    interrupted = journal._load_update_journal(project)
+    assert interrupted is not None
+    assert interrupted.intents[relative] == journal._digest_bytes(b"wheel bytes\n")
+    assert not live.exists()
+
+    monkeypatch.setattr("quickscale_cli.utils._dependency_io.os.replace", real_replace)
+    _dependency_io._resolve_local_wheel_dependency(
+        project,
+        project,
+        "quickscale-core",
+        wheelhouse,
+        stage_dir=stage_dir,
+        on_prepare=_intent,
+        on_publish=_published,
+    )
+    published = journal._load_update_journal(project)
+    assert published is not None
+    assert live.read_bytes() == b"wheel bytes\n"
+    assert _module_update_ownership._wheel_cache_owned(project, published, relative)
+
+
+def test_state_intent_is_recorded_when_publication_is_interrupted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The state writer records its exact image before the interrupted rename."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state.project.last_applied = "interrupted"
+    state_path = project / ".quickscale" / "state.yml"
+    baseline = state_path.read_bytes()
+    real_replace = os.replace
+
+    def _fail(source: object, target: object) -> None:
+        if Path(target) == state_path:
+            raise OSError("state publication interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr("quickscale_core.schema._state_writer.os.replace", _fail)
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+    ):
+        with pytest.raises(Exception, match="state"):
+            _module_update._finalize_update_set(
+                project,
+                state,
+                [
+                    _ModuleUpdateTarget(
+                        name, CORE_VERSION, f"splits/{name}-module", "a" * 40
+                    )
+                    for name in _MODULES
+                ],
+                confirm_contract_adoption=False,
+            )
+
+    assert state_path.read_bytes() == baseline
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.intents[".quickscale/state.yml"].startswith("blob256:")
+
+
+def test_finalize_records_the_lockfile_intent_before_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production finalize records the isolated lock image before publishing."""
+    project = _write_project(tmp_path)
+    lock_path = project / "poetry.lock"
+    lock_path.write_text("baseline lock\n")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    def _refresh(isolated: Path) -> bool:
+        (isolated / "poetry.lock").write_text("refreshed lock\n")
+        return True
+
+    real_replace = os.replace
+
+    def _fail(source: object, target: object) -> None:
+        if Path(target) == lock_path:
+            recorded = journal._load_update_journal(project)
+            assert recorded is not None
+            assert recorded.intents["poetry.lock"].startswith("blob256:")
+            raise OSError("lock publication interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr(_module_update_io, "_refresh_update_lockfile", _refresh)
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", _fail
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+    ):
+        with pytest.raises(OSError, match="lock publication interrupted"):
+            _module_update._finalize_update_set(
+                project,
+                state,
+                [
+                    _ModuleUpdateTarget(
+                        name, CORE_VERSION, f"splits/{name}-module", "a" * 40
+                    )
+                    for name in _MODULES
+                ],
+                confirm_contract_adoption=False,
+            )
+
+    assert lock_path.read_text() == "baseline lock\n"
+
+
+def test_noop_finalize_crash_before_clear_reruns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real no-op finalize interrupted before its clear re-runs and clears."""
+    project = _write_project(tmp_path)
+    state_document = yaml.safe_load((project / ".quickscale" / "state.yml").read_text())
+    state_path = project / ".quickscale" / "state.yml"
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    ProjectStateManager(project).save_state(state)
+    _git(project, "add", "-A", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "canonical baseline")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    monkeypatch.chdir(project)
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    real_clear = journal._clear_update_journal_when_proven
+    clear_calls: list[bool] = []
+
+    def _clear_once(project_path: Path, recorded, **kwargs) -> bool:
+        clear_calls.append(True)
+        if len(clear_calls) == 1:
+            raise RuntimeError("crash before the no-op clear")
+        return real_clear(project_path, recorded, **kwargs)
+
+    real_commit = _module_update_io._commit_module_update_set
+    commit_calls: list[bool] = []
+
+    def _commit(*args, **kwargs) -> bool:
+        result = real_commit(*args, **kwargs)
+        commit_calls.append(result)
+        return result
+
+    monkeypatch.setattr(journal, "_clear_update_journal_when_proven", _clear_once)
+    monkeypatch.setattr(_module_update_io, "_commit_module_update_set", _commit)
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_finalize.apply_automatic_contract_adoption",
+            return_value=None,
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="crash before the no-op clear"):
+            _module_update._finalize_update_set(
+                project, state, [], confirm_contract_adoption=False
+            )
+        assert _git(project, "rev-parse", "HEAD") == pre_update_head
+        assert journal._update_journal_path(project).exists()
+        second = _module_update._finalize_update_set(
+            project, state, [], confirm_contract_adoption=False
+        )
+
+    assert second.failed_modules == []
+    assert commit_calls == [False, False]
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    assert journal._update_journal_path(project).exists() is False
+
+
+def test_production_dependency_sync_keeps_the_first_root_repin_provable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The root dependency writer keeps the first published image provable."""
+    project = _write_project(tmp_path)
+    module = project / _PREFIX / "backups"
+    (module / "module.yml").write_text(
+        f'name: backups\nversion: "{CORE_VERSION}"\n'
+        "dependencies:\n  - redis\n  - django\n"
+    )
+    (module / "pyproject.toml").write_text(
+        f'[project]\nname = "quickscale-module-backups"\n'
+        f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        'redis = "^8.0"\n'
+        'django = "^5.0"\n'
+    )
+    pyproject = project / "pyproject.toml"
+    pyproject.write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nredis = "^7.0"\n'
+    )
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    stage_dir = journal._journal_staging_root(project, recorded) / "dependencies"
+
+    def _intent(path: Path, content: bytes) -> None:
+        journal._record_update_journal_intents(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    def _published(path: Path, content: bytes) -> None:
+        journal._append_update_journal_outputs(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    real_replace = os.replace
+    root_writes = 0
+
+    def _fail_second_root_write(source: object, target: object) -> None:
+        nonlocal root_writes
+        if Path(target) == pyproject:
+            root_writes += 1
+            if root_writes == 2:
+                raise OSError("second root write interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.utils._dependency_write.os.replace",
+        _fail_second_root_write,
+    )
+    with pytest.raises(OSError, match="second root write interrupted"):
+        _module_embed._sync_module_dependencies(
+            project,
+            {"backups": {}},
+            on_prepare=_intent,
+            on_publish=_published,
+            stage_dir=stage_dir,
+        )
+
+    live = pyproject.read_text()
+    assert 'redis = "^8.0"' in live
+    assert "django" not in live
+    loaded = journal._load_update_journal(project)
+    assert loaded is not None
+    assert loaded.outputs["pyproject.toml"] == (journal._digest_bytes(live.encode()),)
+    index_tree = _module_update_ownership._write_index_tree(project)
+    assert _module_update_ownership._tracking_path_owned(
+        project, loaded, "pyproject.toml", index_tree
+    )
+
+
+def test_module_path_dependency_wheel_is_staged_and_owned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The module rewrite's local wheel is staged and recorded, not copied live."""
+    project = _write_project(tmp_path)
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    wheel = wheelhouse / "quickscale_core-0.90.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    module = project / _PREFIX / "backups"
+    (module / "module.yml").write_text(f'name: backups\nversion: "{CORE_VERSION}"\n')
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_text(
+        f'[project]\nname = "quickscale-module-backups"\n'
+        f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        'quickscale-core = {path = "../../missing_core"}\n'
+    )
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    stage_dir = journal._journal_staging_root(project, recorded) / "dependencies"
+    live_wheel = project / ".quickscale" / "wheels" / wheel.name
+    relative = live_wheel.relative_to(project).as_posix()
+
+    def _intent(path: Path, content: bytes) -> None:
+        journal._record_update_journal_intents(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    def _published(path: Path, content: bytes) -> None:
+        journal._append_update_journal_outputs(
+            project,
+            {path.relative_to(project).as_posix(): journal._digest_bytes(content)},
+        )
+
+    real_replace = os.replace
+
+    def _fail(source: object, target: object) -> None:
+        if Path(target) == live_wheel:
+            raise OSError("module wheel publication interrupted")
+        real_replace(source, target)
+
+    monkeypatch.setattr("quickscale_cli.utils._dependency_io.os.replace", _fail)
+    with pytest.raises(OSError, match="module wheel publication interrupted"):
+        _module_embed._sync_module_dependencies(
+            project,
+            {"backups": {}},
+            on_prepare=_intent,
+            on_publish=_published,
+            stage_dir=stage_dir,
+        )
+
+    interrupted = journal._load_update_journal(project)
+    assert interrupted is not None
+    assert interrupted.intents[relative] == journal._digest_bytes(b"wheel bytes\n")
+    assert not live_wheel.exists()
+
+    monkeypatch.setattr("quickscale_cli.utils._dependency_io.os.replace", real_replace)
+    assert _module_embed._sync_module_dependencies(
+        project,
+        {"backups": {}},
+        on_prepare=_intent,
+        on_publish=_published,
+        stage_dir=stage_dir,
+    )
+    published = journal._load_update_journal(project)
+    assert published is not None
+    assert live_wheel.read_bytes() == b"wheel bytes\n"
+    assert _module_update_ownership._wheel_cache_owned(project, published, relative)
+    assert "../../missing_core" not in module_pyproject.read_text()
+    assert wheel.name in module_pyproject.read_text()
+
+
+def test_wheel_ownership_refuses_a_different_staged_image(tmp_path: Path) -> None:
+    """A matching worktree wheel does not own an unrelated staged image."""
+    project = tmp_path / "project"
+    project.mkdir()
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    wheel = wheelhouse / "quickscale_core-0.90.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes\n")
+    journal._write_update_journal(
+        project,
+        pre_update_head="b" * 40,
+        targets=(
+            _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+        ),
+    )
+    live = project / ".quickscale" / "wheels" / wheel.name
+    live.parent.mkdir(parents=True)
+    live.write_bytes(b"wheel bytes\n")
+    journal._append_update_journal_outputs(
+        project,
+        {live.relative_to(project).as_posix(): journal._digest_bytes(b"wheel bytes\n")},
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    relative = live.relative_to(project).as_posix()
+
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    live.write_bytes(b"unrelated staged bytes\n")
+    _git(project, "add", "--", relative)
+    live.write_bytes(b"wheel bytes\n")
+
+    assert not _module_update_ownership._wheel_cache_owned(project, recorded, relative)
+
+
+def test_a_superseded_intent_remains_owned_as_an_output(tmp_path: Path) -> None:
+    """Recording a later intent keeps the still-live earlier image provable."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    pyproject = project / "pyproject.toml"
+    update_image = '[tool.poetry.dependencies]\npython = "^3.14"\nredis = "^8.0"\n'
+    pyproject.write_text(update_image)
+    journal._record_update_journal_intents(
+        project, {"pyproject.toml": journal._digest_bytes(update_image.encode())}
+    )
+    baseline = _git(project, "show", "HEAD:pyproject.toml")
+    journal._record_update_journal_intents(
+        project, {"pyproject.toml": journal._digest_bytes(baseline.encode())}
+    )
+
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.intents["pyproject.toml"] == journal._digest_bytes(
+        baseline.encode()
+    )
+    assert recorded.outputs["pyproject.toml"] == (
+        journal._digest_bytes(update_image.encode()),
+    )
+    index_tree = _module_update_ownership._write_index_tree(project)
+    assert _module_update_ownership._tracking_path_owned(
+        project, recorded, "pyproject.toml", index_tree
+    )
+
+
+def test_public_resume_accepts_a_baseline_already_at_the_pinned_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A committed checkout at the target with its pin resumes without a pull."""
+    from quickscale_core.utils.git_subtree import run_git_subtree_pull
+
+    remote, initials, targets = _write_two_split_branches(tmp_path)
+    project = _write_real_project(tmp_path, remote, initials)
+    for name in _MODULES:
+        run_git_subtree_pull(
+            prefix=f"{_PREFIX}/{name}",
+            remote=str(remote),
+            branch=targets[name],
+            squash=True,
+            path=project,
+        )
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(
+                name, CORE_VERSION, f"splits/{name}-module", targets[name]
+            )
+            for name in _MODULES
+        ),
+    )
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code == 0, result.output
+    mock_pull.assert_not_called()
+    assert journal._update_journal_path(project).exists() is False
+    state = StateManager(project).load()
+    assert state is not None
+    for name in _MODULES:
+        assert state.modules[name].commit_sha == targets[name]
+
+
+def test_public_retry_recovers_a_journaled_managed_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A public retry restores a managed directory after a journaled rename failure."""
+    project = _write_project(tmp_path)
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir()
+    (managed / "__init__.py").write_text("")
+    (managed / "social_urls.py").write_text("# baseline\n")
+    for name in _MODULES:
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    _git(project, "add", "-A", "--", "myapp/quickscale_managed", "modules")
+    _git(project, "commit", "-qm", "managed and module baseline")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    # Simulate the interrupted update: its managed tree is live and intended,
+    # but the output receipt and set commit were lost.
+    (managed / "social_urls.py").unlink()
+    (managed / "other.py").write_text("# update output\n")
+    journal._record_update_journal_intents(
+        project,
+        {"myapp/quickscale_managed": journal._digest_bytes(b"tree-placeholder\n")},
+    )
+    # The digest must match the live tree; record it through the ownership helper.
+    journal._append_update_journal_outputs(
+        project,
+        {"myapp/quickscale_managed": _module_update_ownership._path_digest(managed)},
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+
+    real_replace = os.replace
+
+    def _fail_rename(source: object, target: object) -> None:
+        if Path(target) == managed and Path(source).is_dir():
+            raise OSError("managed directory rename refused")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace",
+        _fail_rename,
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        first = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert first.exit_code != 0
+    assert "managed directory rename refused" in first.output
+    assert not managed.exists()
+    assert journal._update_journal_path(project).exists()
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_publication.os.replace", real_replace
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        second = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert second.exit_code == 0, second.output
+    assert (managed / "__init__.py").exists()
+    assert (managed / "social_urls.py").read_text() == "# baseline\n"
+    assert not (managed / "other.py").exists()
+    assert journal._update_journal_path(project).exists() is False
+
+
+def _write_nested_split_remote(tmp_path: Path) -> tuple[Path, str, str]:
+    """Create a split remote whose package lives under quickscale_modules/."""
+    remote = tmp_path / "nested-remote.git"
+    subprocess.run(
+        ["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True
+    )
+    work = tmp_path / "nested-split"
+    work.mkdir()
+    _git(work, "init", "-q")
+    _git(work, "config", "user.name", "Test User")
+    _git(work, "config", "user.email", "test@example.invalid")
+    _git(work, "checkout", "-q", "-b", "splits/backups-module")
+    (work / "module.yml").write_text(f'name: backups\nversion: "{CORE_VERSION}"\n')
+    (work / "pulled.py").write_text("# old content\n")
+    nested = work / "quickscale_modules" / "backups"
+    nested.mkdir(parents=True)
+    (nested / "pyproject.toml").write_text(
+        f'[project]\nname = "quickscale-module-backups"\n'
+        f'version = "{CORE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = {path = "../../../quickscale_core"}\n'
+    )
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "initial nested module content")
+    initial = _git(work, "rev-parse", "HEAD")
+    _git(work, "push", "-q", str(remote), "splits/backups-module")
+    (work / "pulled.py").write_text("# updated content\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "updated nested module content")
+    target = _git(work, "rev-parse", "HEAD")
+    _git(work, "push", "-q", str(remote), "splits/backups-module")
+    return remote, initial, target
+
+
+def test_public_retry_recovers_a_nested_module_repin_receipt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A nested install-path repin resumes after its output receipt is lost."""
+    from quickscale_core.utils.git_subtree import run_git_subtree_add
+
+    remote, initial, target = _write_nested_split_remote(tmp_path)
+    project = _write_project(tmp_path)
+    shutil.rmtree(project / _PREFIX / "backups")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "prepare for nested subtree add")
+    run_git_subtree_add(
+        prefix=f"{_PREFIX}/backups",
+        remote=str(remote),
+        branch=initial,
+        squash=True,
+        path=project,
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    state_document["modules"]["backups"]["commit_sha"] = initial
+    state_document["modules"]["backups"]["version"] = "0.88.0"
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    _git(project, "add", "-A", "--", _PREFIX, ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "nested module baseline")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", target
+            ),
+        ),
+    )
+    nested = (
+        project
+        / _PREFIX
+        / "backups"
+        / "quickscale_modules"
+        / "backups"
+        / "pyproject.toml"
+    )
+    real_published = _module_update_finalize._record_dependency_published
+
+    def _lost_receipt(project_path: Path, path: Path, content: bytes) -> None:
+        if "quickscale_modules" in path.as_posix():
+            raise RuntimeError("nested receipt lost")
+        real_published(project_path, path, content)
+
+    monkeypatch.setattr(
+        _module_update_finalize, "_record_dependency_published", _lost_receipt
+    )
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        first = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert first.exit_code != 0
+    assert "nested receipt lost" in first.output
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert (
+        f"{_PREFIX}/backups/quickscale_modules/backups/pyproject.toml"
+        in recorded.intents
+    )
+    assert "quickscale-core" in nested.read_text()
+    assert "../../../quickscale_core" not in nested.read_text()
+    assert journal._update_journal_path(project).exists()
+
+    monkeypatch.setattr(
+        _module_update_finalize,
+        "_record_dependency_published",
+        real_published,
+    )
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        second = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert second.exit_code == 0, second.output
+    assert journal._update_journal_path(project).exists() is False
+    state = StateManager(project).load()
+    assert state is not None
+    assert state.modules["backups"].commit_sha == target

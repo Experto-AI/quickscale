@@ -24,19 +24,40 @@ from quickscale_core.generator.project_blocks import (
 )
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.poetry_env as _poetry_env
+import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
+from quickscale_cli.commands._module_update_publication import (
+    _discard_wiring_path as _discard_wiring_path,
+    _publish_update_bytes as _publish_update_bytes,
+    _publish_wiring_path as _publish_wiring_path,
+    _remove_update_path as _remove_update_path,
+    _wiring_publication_paths as _wiring_publication_paths,
+    _wiring_refresh_ignore as _wiring_refresh_ignore,
+)
+from quickscale_cli.commands._module_update_restore import (
+    _restore_non_region_paths as _restore_non_region_paths,
+)
 
 
-def _remove_update_path(path: Path) -> None:
-    """Remove a file or directory if it exists."""
-    if not path.exists():
-        return
-
-    if path.is_dir():
-        shutil.rmtree(path)
-        return
-
-    path.unlink()
+#: Build output, VCS data and the update transaction's own transient data are
+#: not regeneration inputs.  The supported local-wheel cache stays visible to
+#: Poetry, and ``frontend/`` stays because the managed Vite files live there.
+_WIRING_REFRESH_HEAVY_NAMES = frozenset(
+    {
+        ".git",
+        ".venv",
+        "__pycache__",
+        "node_modules",
+        "htmlcov",
+        ".pytest_cache",
+        "static",
+        "media",
+        "dist",
+        "build",
+    }
+)
 
 
 def _snapshot_update_path(
@@ -197,49 +218,96 @@ def _regenerate_and_record_managed_wiring(
     project_package: str,
     state: Any,
 ) -> tuple[bool, str]:
-    """Regenerate the managed wiring after every module pull and hash it.
+    """Regenerate the managed wiring in a staged copy and publish it atomically.
 
     Runs once per update, after all module pulls succeeded: regeneration
     validates every embedded manifest against the running core version, so a
-    half-updated mixed-version set would fail mid-update.  The pre-update
-    wiring is restored when regeneration fails — including a failure while
-    recording the refreshed hash records — so an aborted update never leaves
-    a half-written settings file or a wiring/state mismatch.
+    half-updated mixed-version set would fail mid-update.  The regeneration
+    runs against an isolated copy, every intended image is recorded in the
+    journal before publication, and each live path is replaced atomically, so
+    a crash leaves the baseline, a recorded intent or a transaction-owned stage
+    instead of a half-written settings file.  The pre-update wiring is restored
+    when regeneration or hash recording fails in-process.
 
     The managed-file hash records are refreshed in the caller's in-memory
     *state* and saved by the set's single ``state.yml`` write, so
     ``quickscale status`` does not report QuickScale's own regeneration as
     drift.
     """
-    package_root = project_path / project_package
-    wiring_paths = (
-        package_root / "settings" / "modules.py",
-        package_root / "urls_modules.py",
-        package_root / "quickscale_managed",
-        project_path / ISLAND_SHIM_DIRECTORY,
-        *(
-            project_path / relative
-            for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
-        ),
-        *(project_path / relative for relative in managed_region_paths()),
+    journal = _module_update_journal._load_update_journal(project_path)
+    staging_root = (
+        _module_update_journal._journal_staging_root(project_path, journal)
+        if journal is not None
+        else None
     )
-    with TemporaryDirectory(prefix="quickscale-update-wiring-") as backup_dir:
+    paths = _wiring_publication_paths(project_package)
+    source_dir: TemporaryDirectory | None = None
+    with TemporaryDirectory(prefix="quickscale-update-wiring-backup-") as backup_dir:
         snapshots = [
-            _snapshot_update_path(path, Path(backup_dir), f"managed-{index}")
-            for index, path in enumerate(wiring_paths)
+            _snapshot_update_path(
+                project_path / relative, Path(backup_dir), f"wiring-{index}"
+            )
+            for index, relative in enumerate(paths)
         ]
         try:
-            success, message = _module_wiring_manager.regenerate_managed_wiring(
+            if staging_root is not None:
+                staging_root.mkdir(parents=True, exist_ok=True)
+                source = staging_root / "source"
+                if source.exists():
+                    shutil.rmtree(source)
+                source.parent.mkdir(parents=True, exist_ok=True)
+            else:
+                source_dir = TemporaryDirectory(
+                    prefix="quickscale-update-wiring-source-"
+                )
+                source = Path(source_dir.name) / "project"
+            shutil.copytree(
                 project_path,
+                source,
+                ignore=_wiring_refresh_ignore(project_path),
+                symlinks=True,
+            )
+            _remove_recovery.relocate_internal_symlinks(source, project_path)
+            success, message = _module_wiring_manager.regenerate_managed_wiring(
+                source,
                 project_package=project_package,
             )
             if not success:
-                _restore_update_snapshots(snapshots)
                 return False, message
+            publications: list[tuple[str, Path, str]] = []
+            for relative in paths:
+                staged = source / relative
+                if relative == ".env" and not staged.exists():
+                    continue
+                staged_digest = _module_update_ownership._path_digest(staged)
+                live_digest = _module_update_ownership._path_digest(
+                    project_path / relative
+                )
+                if staged_digest == live_digest:
+                    continue
+                publications.append((relative, staged, staged_digest))
+            intents = {
+                relative: digest
+                for relative, _staged, digest in publications
+                if digest != "absent"
+            }
+            if intents:
+                _module_update_journal._record_update_journal_intents(
+                    project_path, intents
+                )
+            for relative, staged, _digest in publications:
+                _publish_wiring_path(project_path, staging_root, relative, staged)
             _record_managed_wiring_hashes(state, project_path, project_package)
         except Exception as error:  # noqa: BLE001 - restore before surfacing
             _restore_update_snapshots(snapshots)
             return False, str(error)
+        finally:
+            if source_dir is not None:
+                source_dir.cleanup()
+            if staging_root is not None:
+                source = staging_root / "source"
+                if source.exists():
+                    shutil.rmtree(source, ignore_errors=True)
     return True, message
 
 
@@ -289,6 +357,22 @@ def _refresh_update_lockfile(project_path: Path) -> bool:
 
     click.secho("  ✅ poetry.lock refreshed", fg="green")
     return True
+
+
+def _prepare_update_lockfile(project_path: Path) -> tuple[bool, bytes | None]:
+    """Refresh ``poetry.lock`` in an isolated copy and return changed bytes.
+
+    The removal-side helper already owns the isolated copy, the Poetry child
+    boundary and the unchanged/symlink refusals; the update transaction reuses
+    it and records/publishes the returned bytes itself.
+    """
+    if not (project_path / "pyproject.toml").exists():
+        # Keep the existing refresh-report contract (and its focused failure
+        # coverage) even though there is no lockfile to prepare.
+        return _refresh_update_lockfile(project_path), None
+    from quickscale_cli.commands import _remove_dependency
+
+    return _remove_dependency._refresh_poetry_lock(project_path)
 
 
 def _record_managed_wiring_hashes(
@@ -377,7 +461,7 @@ def _commit_module_update_set(
     project_package: str | None,
     *,
     transaction_id: str | None = None,
-) -> None:
+) -> bool:
     """Commit the whole updated module set once.
 
     ``git subtree pull`` creates its own transport commit per module; this
@@ -385,7 +469,8 @@ def _commit_module_update_set(
     refreshed ``pyproject.toml``/``poetry.lock``, the surviving legacy
     tracking file, the one authoritative ``state.yml`` write, and the
     regenerated managed wiring and hash records.  The update journal is never
-    staged.
+    staged.  Returns ``True`` when a commit moved ``HEAD`` and ``False`` for a
+    successful no-op.
     """
     tracked_paths: list[str] = [f"modules/{name}" for name in module_names]
     package_root = Path(project_package) if project_package else None
@@ -415,7 +500,7 @@ def _commit_module_update_set(
         if managed_path.exists() or _git_tracks_path(managed_path):
             tracked_paths.append(str(managed_path))
     if not tracked_paths:
-        return
+        return False
 
     try:
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
@@ -436,7 +521,7 @@ def _commit_module_update_set(
     )
     if cached_diff.returncode == 0:
         click.echo("ℹ️  No staged module-set changes detected; skipping commit")
-        return
+        return False
     if cached_diff.returncode != 1:
         raise _git_errors.GitError(
             "Failed to inspect staged changes before the module-set commit"
@@ -456,6 +541,7 @@ def _commit_module_update_set(
         raise _git_errors.GitError(
             f"Failed to commit the updated module set: {e.stderr}"
         )
+    return True
 
 
 def _managed_update_paths(project_package: str | None) -> list[str]:
@@ -512,77 +598,41 @@ def _prepare_region_restorations(
             restored = restore_managed_region_content(current, baseline)
             if restored != current:
                 updates.append((relative, restored))
+                continue
+            staged = _module_update_ownership._read_index_text(project_path, relative)
+            if staged is not None and staged != restored:
+                # The worktree is already restored but the index still holds
+                # the interrupted run's body; stage the restored image too.
+                updates.append((relative, restored))
         else:
             updates.append((relative, baseline))
     return updates
 
 
-def _restore_non_region_paths(
-    project_path: Path,
-    pre_update_head: str,
-    restore_paths: list[str],
-) -> None:
-    """Restore module and tracking paths from the pre-update commit."""
-    # A failed wiring regeneration can leave a managed file the pre-update
-    # commit does not track (the theme seam declaration): ``git rm
-    # --ignore-unmatch`` leaves an untracked file in the worktree, so clear the
-    # managed project paths first.  Paths the pre-update commit does track are
-    # restored by the checkout below.
-    for relative in (
-        *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
-        ISLAND_SHIM_DIRECTORY,
-    ):
-        _remove_update_path(project_path / relative)
-    # A lockfile the pre-update commit does not track must disappear too;
-    # ``git rm --ignore-unmatch`` leaves an untracked file in place.
-    if not _path_in_commit(project_path, pre_update_head, "poetry.lock"):
-        _remove_update_path(project_path / "poetry.lock")
-
-    # Remove every path a successful pull or a failed wiring commit may have
-    # added or staged, then restore the pre-update content: a plain checkout
-    # keeps files that exist only in the newer commit, and a
-    # staged-but-uncommitted wiring change would otherwise ride into the
-    # rollback commit.
-    for path in restore_paths:
-        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [  # noqa: S607 - PATH-resolved executable by design
-                "git",
-                "rm",
-                "-r",
-                "-f",
-                "-q",
-                "--ignore-unmatch",
-                "--",
-                path,
-            ],
-            cwd=project_path,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    restore_from_head = [
-        path
-        for path in restore_paths
-        if _path_in_commit(project_path, pre_update_head, path)
-    ]
-    if restore_from_head:
-        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "checkout", pre_update_head, "--", *restore_from_head],  # noqa: S607 - PATH-resolved executable by design
-            cwd=project_path,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-
 def _write_and_stage_region_restorations(
     project_path: Path, region_updates: list[tuple[str, str]]
 ) -> None:
-    """Write the restored region bodies and stage them for the rollback commit."""
+    """Record, atomically publish and stage the restored region bodies.
+
+    A region file is a tracked replacement: its exact merged image is recorded
+    in the journal before the staged complete file replaces the live one, so an
+    interruption can never leave a truncated ``Makefile`` or lose the operator's
+    outside-region lines.
+    """
+    journal = _module_update_journal._load_update_journal(project_path)
+    staging_root = (
+        _module_update_journal._journal_staging_root(project_path, journal)
+        if journal is not None
+        else None
+    )
     for relative, content in region_updates:
-        target = project_path / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        encoded = content.encode("utf-8")
+        if journal is not None:
+            _module_update_journal._record_update_journal_intents(
+                project_path,
+                {relative: _module_update_journal._digest_bytes(encoded)},
+            )
+        _publish_update_bytes(project_path, staging_root, relative, encoded)
     if region_updates:
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             ["git", "add", "--", *[relative for relative, _ in region_updates]],  # noqa: S607 - PATH-resolved executable by design

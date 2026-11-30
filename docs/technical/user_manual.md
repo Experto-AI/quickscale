@@ -197,15 +197,22 @@ update before any module is touched, so a fixed version label cannot silently ch
 the pulls, it refreshes `poetry.lock` once for the whole updated set.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
-the pre-update commit, every module's target and the digest of each tracking file and module tree
-the update writes, while the update writes `.quickscale/state.yml` once and commits the set once. If the
-process is killed mid-set, the next `quickscale update` restores the transaction's tracking files
-to the recorded baseline, keeps any module already at its target, pulls the rest, and finalizes
-the set; it never re-pulls an already merged split commit. The resume refuses a commit or an
-unrecorded change to a file it would restore, so later operator work is never overwritten. A crash
-that lands between a tracking-file write and its recorded digest makes the next resume refuse that
-path rather than guess; reconcile or revert it manually. Clear a stale `.quickscale/state.lock`
-first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
+the pre-update commit, every module's target, the transaction's phase (`prepared`, `mutating`,
+`finishing`, `committed`) and the intended image of each tracking file and module tree before that
+replacement publishes; after it publishes, the output digest is recorded too. The update writes
+`.quickscale/state.yml` once and commits the set once, then clears the journal only after that
+commit, a no-op finalize or a resumed complete proof. If the process is killed mid-set, the next
+`quickscale update` restores the transaction's tracking files to the recorded baseline, keeps any
+module already at its target, pulls the rest, and finalizes the set; it never re-pulls an already
+merged split commit. The resume refuses a commit, a `committed` record whose proof fails, a foreign
+staging entry or an unrecorded change to a file it would restore, so later operator work is never
+overwritten. Pre-publication stages live under `.quickscale/update-staging/<transaction id>/`; the
+next update removes only its own recorded root and refuses another transaction's entry or
+ambiguous bytes. A journal from an older QuickScale (versions 1 and 2) stays readable with no phase
+or intended images, and an older QuickScale reader refuses a version 3 journal rather than guess.
+When a resume refuses, reconcile the named paths and then remove the journal only after you have
+verified the tree; no automatic restore touches ambiguous bytes. Clear a stale
+`.quickscale/state.lock` first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
 `quickscale deploy railway` and `quickscale remove` refuse and ask you to update first. `quickscale
 apply` and `quickscale deploy railway` repeat that check under the project lock before any write or
 remote dispatch, and deploy also refuses a pending apply recovery ledger there. A pending apply

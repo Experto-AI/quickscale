@@ -1,4 +1,4 @@
-"""Removal-side dependency cleanup for embedded modules.
+"""Module dependency cleanup shared by removal and the update lock refresh.
 
 The remove transaction resolves the module's Poetry package name and install
 path before deleting its tree, prunes only the managed path dependency, and
@@ -147,7 +147,7 @@ def _refresh_poetry_lock(project_path: Path) -> tuple[bool, bytes | None]:
     if lock_path.is_symlink():
         click.secho(
             "❌ poetry.lock is a symbolic link. Replace it with a regular file "
-            "before removing modules.",
+            "before changing installed modules.",
             fg="red",
             err=True,
         )

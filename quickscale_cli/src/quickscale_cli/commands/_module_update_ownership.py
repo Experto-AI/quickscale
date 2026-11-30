@@ -14,11 +14,12 @@ import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from quickscale_core.generator.project_blocks import strip_managed_region_content
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils.module_provenance as _module_provenance
 
 
@@ -39,7 +40,7 @@ def _path_digest(path: Path) -> str:
         if not path.exists():
             return "absent"
         if path.is_file():
-            return "blob256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+            return _module_update_journal._digest_bytes(path.read_bytes())
         if path.is_dir():
             digest = hashlib.sha256()
             for child in sorted(
@@ -347,31 +348,43 @@ def _tree_blob_map(project_path: Path, tree: str) -> dict[str, str]:
     return entries
 
 
+def _blob_digest(project_path: Path, blob: str) -> str | None:
+    """Return a Git blob's ``blob256:`` content token, or ``None``."""
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "cat-file", "blob", blob],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return _module_update_journal._digest_bytes(result.stdout)
+
+
 def _tree_files_owned(
     project_path: Path,
     current_tree: str,
-    baseline_tree: str,
     target_tree: str,
+    allowed_pyproject_digests: set[str],
+    pyproject_relative: str,
 ) -> bool:
-    """Return whether every divergent file is target or preserved baseline.
+    """Return whether every divergent file is target or an allowed pin image.
 
     A subtree pull keeps a locally committed dependency pin in a module
     ``pyproject.toml`` when the target only carries the monorepo-local path
-    declaration.  That file is legitimate when it equals the baseline; every
-    other divergence is unrecorded operator work.
+    declaration, and dependency sync may publish a recorded intended repin.
+    Either image is legitimate only when its content token is in the owned set;
+    every other divergence is unrecorded operator work.
     """
     current = _tree_blob_map(project_path, current_tree)
-    baseline = _tree_blob_map(project_path, baseline_tree)
     target = _tree_blob_map(project_path, target_tree)
     for path in set(current) | set(target):
         if current.get(path) == target.get(path):
             continue
-        if (
-            path == "pyproject.toml"
-            and path in baseline
-            and current.get(path) == baseline.get(path)
-        ):
-            continue
+        if path == pyproject_relative and current.get(path) is not None:
+            blob = current[pyproject_relative]
+            if _blob_digest(project_path, blob) in allowed_pyproject_digests:
+                continue
         return False
     return True
 
@@ -385,19 +398,65 @@ def _staged_owned(
     return staged is not None and staged in allowed_trees
 
 
-def _module_matches_baseline_or_target(
+def _module_pyproject_images(
+    project_path: Path,
+    module_prefix: str,
+    pre_update_head: str,
+    intents: Mapping[str, str] | None,
+) -> tuple[set[str], str]:
+    """Return the owned module pin images and the pin's module-relative path.
+
+    The pre-update pin is always owned (a pull preserves it).  A live
+    ``pyproject.toml`` whose content token is the journal's recorded intent is
+    owned too, which is what lets a paused dependency repin resume.  The path
+    follows the writer's resolved install path, so a supported nested layout is
+    recognized exactly like a root-level one.
+    """
+    module_name = Path(module_prefix).name
+    relative = "pyproject.toml"
+    install_path = _dependency_io.resolve_embedded_module_install_path(
+        project_path, module_name
+    )
+    if install_path is not None:
+        try:
+            relative = (
+                (install_path / "pyproject.toml")
+                .relative_to(project_path / module_prefix)
+                .as_posix()
+            )
+        except ValueError:
+            relative = "pyproject.toml"
+    pin_relative = f"{module_prefix}/{relative}"
+    allowed: set[str] = set()
+    baseline = _commit_path_digest(project_path, pre_update_head, pin_relative)
+    if baseline != "absent":
+        allowed.add(baseline)
+    intent = (intents or {}).get(pin_relative)
+    if intent is not None:
+        live = _path_digest(project_path / pin_relative)
+        if live == intent:
+            allowed.add(intent)
+    return allowed, relative
+
+
+def _module_tree_owned(
     project_path: Path,
     module_prefix: str,
     pre_update_head: str,
     target_tree: str | None,
-    recorded_digests: Iterable[str] = (),
+    recorded_digests: Iterable[str],
+    intents: Mapping[str, str] | None,
+    *,
+    require_target: bool,
 ) -> bool:
-    """Return whether a module tree is owned by the interrupted transaction.
+    """Return whether a module's worktree and index are transaction-owned.
 
-    Owned content is the pre-update baseline, the recorded target, a whole-tree
-    digest the transaction recorded, or the target with a baseline-preserved
-    module ``pyproject.toml`` dependency pin.  Semantic equivalence alone is
-    not ownership.  The worktree and the staged tree must both be owned.
+    Each side is checked against its own owned set.  The worktree may hold the
+    baseline, the target, a recorded output, the target with a preserved
+    baseline pin, or the target with the recorded intended repin.  The index
+    may hold a separately proved post-pull image (the baseline, target or
+    target-with-baseline-pin) even when the worktree already shows the intended
+    repin.  Any other combination is unrecorded operator work.
     """
     if _ignored_files_under(project_path, module_prefix):
         return False
@@ -406,32 +465,62 @@ def _module_matches_baseline_or_target(
         return False
     baseline_digest = _commit_path_digest(project_path, pre_update_head, module_prefix)
     baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
-    if current == baseline_digest:
-        return _staged_owned(
-            project_path,
-            module_prefix,
-            {baseline_tree} if baseline_tree else set(),
-        )
-    if current in set(recorded_digests):
-        worktree_tree = _worktree_tree_at(project_path, module_prefix)
-        if worktree_tree is None:
-            return False
-        allowed_trees = {worktree_tree}
-        if target_tree is not None:
-            allowed_trees.add(target_tree)
-        return _staged_owned(project_path, module_prefix, allowed_trees)
-
     worktree_tree = _worktree_tree_at(project_path, module_prefix)
-    if worktree_tree is None or target_tree is None:
+    if worktree_tree is None:
         return False
-    if worktree_tree != target_tree and (
-        baseline_tree is None
-        or not _tree_files_owned(
-            project_path, worktree_tree, baseline_tree, target_tree
+    allowed_pyproject, pyproject_relative = _module_pyproject_images(
+        project_path, module_prefix, pre_update_head, intents
+    )
+    worktree_owned = (
+        current in set(recorded_digests)
+        or worktree_tree == target_tree
+        or (
+            target_tree is not None
+            and _tree_files_owned(
+                project_path,
+                worktree_tree,
+                target_tree,
+                allowed_pyproject,
+                pyproject_relative,
+            )
         )
-    ):
+    )
+    if not worktree_owned and not (current == baseline_digest and not require_target):
         return False
-    return _staged_owned(project_path, module_prefix, {target_tree, worktree_tree})
+
+    index_tree = _write_index_tree(project_path)
+    staged = _index_tree_at(project_path, index_tree, module_prefix)
+    if staged is None:
+        return False
+    if staged in {baseline_tree, target_tree, worktree_tree}:
+        return True
+    return target_tree is not None and _tree_files_owned(
+        project_path,
+        staged,
+        target_tree,
+        allowed_pyproject,
+        pyproject_relative,
+    )
+
+
+def _module_matches_baseline_or_target(
+    project_path: Path,
+    module_prefix: str,
+    pre_update_head: str,
+    target_tree: str | None,
+    recorded_digests: Iterable[str] = (),
+    intents: Mapping[str, str] | None = None,
+) -> bool:
+    """Return whether a module tree is owned by the interrupted transaction."""
+    return _module_tree_owned(
+        project_path,
+        module_prefix,
+        pre_update_head,
+        target_tree,
+        recorded_digests,
+        intents,
+        require_target=False,
+    )
 
 
 def _module_matches_target_tree_or_recorded(
@@ -440,38 +529,24 @@ def _module_matches_target_tree_or_recorded(
     pre_update_head: str,
     target_tree: str | None,
     recorded_digests: Iterable[str] = (),
+    intents: Mapping[str, str] | None = None,
 ) -> bool:
-    """Return whether a module tree is the target or a recorded output.
+    """Return whether a module reached its target or a recorded intended image.
 
     The baseline alone is not a match here: a module that never reached its
-    target must still be pulled.  A target with a baseline-preserved module
-    ``pyproject.toml`` pin counts as a legitimate completed pull.
+    target must still be pulled.
     """
-    if _ignored_files_under(project_path, module_prefix):
-        return False
     if target_tree is None:
         return False
-    current = _path_digest(project_path / module_prefix)
-    if current == "absent":
-        return False
-    if current in set(recorded_digests):
-        worktree_tree = _worktree_tree_at(project_path, module_prefix)
-        if worktree_tree is None:
-            return False
-        allowed_trees = {worktree_tree}
-        if target_tree is not None:
-            allowed_trees.add(target_tree)
-        return _staged_owned(project_path, module_prefix, allowed_trees)
-    worktree_tree = _worktree_tree_at(project_path, module_prefix)
-    if worktree_tree is None:
-        return False
-    if worktree_tree != target_tree:
-        baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
-        if baseline_tree is None or not _tree_files_owned(
-            project_path, worktree_tree, baseline_tree, target_tree
-        ):
-            return False
-    return _staged_owned(project_path, module_prefix, {target_tree, worktree_tree})
+    return _module_tree_owned(
+        project_path,
+        module_prefix,
+        pre_update_head,
+        target_tree,
+        recorded_digests,
+        intents,
+        require_target=True,
+    )
 
 
 def _rev_parse_tree(project_path: Path, commit: str | None) -> str | None:
@@ -521,10 +596,38 @@ def _tracking_path_owned(
         else "unavailable"
     )
     recorded = getattr(journal, "outputs", {}) or {}
+    intents = getattr(journal, "intents", {}) or {}
     owned = {baseline, *recorded.get(relative, ())}
+    if relative in intents:
+        owned.add(intents[relative])
     return (current == "absent" or current in owned) and (
         staged == "absent" or staged in owned
     )
+
+
+def _wheel_cache_owned(project_path: Path, journal: Any, relative: str) -> bool:
+    """Return whether a wheel-cache entry matches this transaction's image.
+
+    Recovery commits from the index, so both sides are proved against the
+    transaction's own images; a matching worktree with an unrelated staged
+    image is not owned.
+    """
+    if not relative.startswith(".quickscale/wheels/"):
+        return False
+    recorded = getattr(journal, "outputs", {}) or {}
+    intents = getattr(journal, "intents", {}) or {}
+    baseline = _commit_path_digest(project_path, journal.pre_update_head, relative)
+    owned = {baseline, *recorded.get(relative, ())}
+    if relative in intents:
+        owned.add(intents[relative])
+    current = _path_digest(project_path / relative)
+    if current != "absent" and current not in owned:
+        return False
+    index_tree = _write_index_tree(project_path)
+    if index_tree is None:
+        return True
+    staged = _commit_path_digest(project_path, index_tree, relative)
+    return staged == "absent" or staged in owned
 
 
 def _record_update_journal_outputs(
