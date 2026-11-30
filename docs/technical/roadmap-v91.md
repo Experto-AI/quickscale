@@ -103,8 +103,8 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (3 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 2 | QST7 | in progress in `quickscale-wt-track2` (dirty tree) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: both findings triaged as kept (2026-11-30) | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -384,8 +384,13 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing an update and the QuickScale mutators that admit under `.quickscale/state.lock` (apply, update, remove, deploy); non-QuickScale writers and filesystem or power failure inside a journal write are out of scope.
   **Progress.** Checkpoint `b36cb9383` on `wt-track3`, not merged, green; the journal, intended
   images, resume ownership, phases and clear gate, tests, docs and audit reconciliation are in the
-  checkpoint. **Next:** the user triage of the two blocking findings below, then the kept fixes and
-  one review of `09e807fd9..HEAD`; the remaining edits are two focused fixes plus that review.
+  checkpoint. **Triage (user, 2026-11-30):** both blocking findings are kept and are the closure
+  criteria below. (1) On a failed journaled wiring publication, `_regenerate_and_record_managed_wiring`
+  still restores through `_restore_update_snapshots` (rmtree plus a live `copytree`), and its
+  `finally` drops the staged source; restore atomically through the transaction staging root or
+  leave the absent or intended image for the retry. (2) `_tree_files_owned` accepts an unpulled
+  baseline as the target when they differ only in the module `pyproject.toml`, so the pull is
+  skipped. **Next:** those two fixes, then one review of `09e807fd9..HEAD`.
   **Closure criteria.** (1) An interrupted journaled wiring regeneration leaves an absent or
   complete proved managed image, never a partial live tree; fault-inject the regeneration rename
   failure and prove a public retry recovers. (2) A module baseline with a preserved local pin is
