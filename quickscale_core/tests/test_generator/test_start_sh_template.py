@@ -8,6 +8,9 @@ from jinja2 import Environment, FileSystemLoader
 
 import quickscale_core
 from quickscale_core.generator.runtime_database import runtime_db_template_context
+from quickscale_core.generator.serving_strip_env import (
+    serving_strip_env_template_context,
+)
 from quickscale_core.runtime.env import START_LAUNCHER_ENV_VARS
 
 
@@ -20,6 +23,7 @@ def _render(template_name: str) -> str:
         {
             "package_name": "testproject",
             **runtime_db_template_context("testproject"),
+            **serving_strip_env_template_context(),
         }
     )
 

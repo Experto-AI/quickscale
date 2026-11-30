@@ -317,6 +317,35 @@ def discover_shipped_module_names() -> list[str]:
     ]
 
 
+def release_module_inventory() -> list[str]:
+    """Return the fail-hard release inventory, ignoring an embedded override.
+
+    Generation reads module declarations from the release source, so it must
+    not silently accept a manifest-less module directory or a missing declared
+    module.  This applies the release-inventory policy to
+    :func:`resolve_release_manifest_base_path`: every directory carrying a
+    ``module.yml`` is active, an incomplete directory fails closed, every
+    declared catalog module directory must be present, and the inventory must
+    keep its authoritative count and uniqueness.
+
+    Raises:
+        ImproperlyConfigured: If the release source is unavailable, a module
+            directory is incomplete, a declared directory is missing, or the
+            inventory count or uniqueness drifts.
+    """
+    declared_names, catalog_available = _declared_catalog()
+    records = _presence_records_for_projection(
+        base_path=resolve_release_manifest_base_path()
+    )
+    names = [
+        record.name for record in records if record.state is ModulePresenceState.ACTIVE
+    ]
+    if catalog_available:
+        _ensure_declared_names_present(names, declared_names)
+    validate_active_module_subset(names, names)
+    return names
+
+
 def release_module_names() -> list[str]:
     """Return the release module inventory for the running context.
 
@@ -585,6 +614,25 @@ def resolve_manifest_base_path() -> Path:
         return get_bundled_manifests_path()
 
 
+def resolve_release_manifest_base_path() -> Path:
+    """Return the release manifest base, ignoring an embedded-project override.
+
+    A runtime :func:`set_modules_base_path` override describes a project's
+    embedded module set, which is a legitimate subset.  The release inventory
+    and the declarations generation reads must still come from the same shipped
+    source — the maintainer workspace or the bundled snapshots — so an
+    embedded subset cannot hide a shipped module's declaration.
+
+    Raises:
+        ImproperlyConfigured: If neither the source workspace nor the bundled
+            manifests directory is available.
+    """
+    monorepo_path = _monorepo_modules_base_path()
+    if monorepo_path.is_dir():
+        return monorepo_path
+    return get_bundled_manifests_path()
+
+
 def discover_bundled_module_names() -> list[str]:
     """Return alphabetically sorted names of modules from the bundled
     manifests within the installed ``quickscale_core`` package.
@@ -638,6 +686,8 @@ __all__ = [
     "get_bundled_manifests_path",
     "get_modules_base_path",
     "get_resolution_source",
+    "release_module_inventory",
+    "resolve_release_manifest_base_path",
     "set_modules_base_path",
     "validate_active_module_subset",
 ]
