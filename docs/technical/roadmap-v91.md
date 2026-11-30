@@ -104,7 +104,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (15 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (4 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (5 commits ahead) | no: user triage of the blocking findings | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -386,19 +386,28 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   (lint, typecheck, 390 focused) and the task tier is red on two tests and the 89.96% CLI coverage
   floor. The 2026-11-30 triage's seven findings were delivered; the cycle-1 and cycle-2 reviews then
   delivered the structural ownership work, but the final confirmation round found the cross-path
-  state intent and left the dangling module-root regression and closeout open. The next dispatch is
-  the user triage of the blocking findings.
+  state intent and left the dangling module-root regression and closeout open. **Triage (user,
+  2026-11-30, second):** (1) and (2) kept; (3) kept except
+  `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace`,
+  which also fails on `v91` at `339866cf4` and moves to a pending lead. This is the final cycle: it
+  delivers only these criteria, and a new review finding blocks only under **Review convergence**
+  (in the threat model, with a control that fails on the delivered tree); every other finding is a
+  pending lead.
   **Closure criteria (blocking).** (1) The state intent digest is bound to `.quickscale/state.yml`
   only; a staged copy of the state at `.quickscale/config.yml` refuses and a public retry preserves
   the copy, HEAD, index and journal. (2) A dangling symlink at a deleted module root refuses through
-  a checked-in public retry, leaving the link, HEAD, index and journal unchanged. (3) The task-tier
-  gate passes: the two named tests and the 90% CLI coverage floor. (4) The task closes, its
+  a checked-in public retry, leaving the link, HEAD, index and journal unchanged (the `lexists`
+  checks are in place; the control is missing). (3) The task-tier gate passes apart from the
+  pre-existing Compose namespace failure: update
+  `test_module_config_extended::TestFacadePatchTargets::test_patched_entry_writer_flows_through_module_sync`
+  for the new `on_prepare`/`on_publish`/`stage_dir` keywords and reach the 90% CLI coverage floor. (4) The task closes, its
   dependency edge is removed and the technical finding is marked resolved only once these controls
   pass; a blocked delivery keeps this advanced body and withholds the changelog entry.
   **Slices.** C (next): `_module_update_ownership.py` (bind `state_intent` to
   `.quickscale/state.yml`), `test_update_journal.py` and `test_module_update_ownership.py` (the
-  copied-state refusal and the dangling module-root public retry), the two failing full-gate tests
-  and the coverage floor. D (later): the non-merge status ` -> ` parser, the absent nested-pin path
+  copied-state refusal and the dangling module-root public retry), `test_module_config_extended.py`
+  (the facade-patch expectation), coverage tests only if still below 90%, then **Docs and close**.
+  D (pending leads, not this ticket): the non-merge status ` -> ` parser, the absent nested-pin path
   and the public no-op retry. A/B (delivered): the checkpoint's journal, conflict, ownership,
   wheel, set-commit and legacy-state work.
   **Resume.** Read `git log -1 197551a23` first. The next delivery reviews `09e807fd9..HEAD` as one
@@ -710,6 +719,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
+- `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace` fails on `v91` (`339866cf4`) with a `click.Abort` from `_finalize._abort_after_post_embed_failure`, independent of the SA508 delta. (found in SA508)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
