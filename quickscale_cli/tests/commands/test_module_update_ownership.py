@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -173,3 +174,38 @@ def test_region_restore_refuses_a_staged_only_outside_change(
     )
     _git(project, "add", "Makefile")
     assert ownership._region_restore_safe(project, "Makefile")
+
+
+def test_regenerated_bytecode_is_not_a_digest_input(tmp_path: Path) -> None:
+    """Compiled Python files change across imports without operator edits."""
+    assert ownership._is_digest_input(tmp_path / "module.pyc") is False
+    assert ownership._is_digest_input(tmp_path / "module.pyo") is False
+    assert ownership._is_digest_input(tmp_path / "__pycache__" / "module.pyc") is False
+    assert ownership._is_digest_input(tmp_path / "module.py") is True
+
+
+def test_path_digest_reports_an_entry_that_is_neither_file_nor_directory(
+    tmp_path: Path,
+) -> None:
+    """A FIFO is not a file or directory and cannot be digested as one."""
+    fifo = tmp_path / "stage-pipe"
+    os.mkfifo(fifo)
+
+    assert ownership._path_digest(fifo) == "other"
+
+
+def test_region_restore_refuses_a_staged_file_missing_from_the_worktree(
+    tmp_path: Path,
+) -> None:
+    """Staging a restore would recreate a file the operator deleted."""
+    project = tmp_path / "project"
+    _init_repo(project)
+    makefile = project / "Makefile"
+    makefile.write_text("USER := baseline\n", encoding="utf-8")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    makefile.write_text("USER := operator\n", encoding="utf-8")
+    _git(project, "add", "Makefile")
+    makefile.unlink()
+
+    assert ownership._region_restore_safe(project, "Makefile") is False

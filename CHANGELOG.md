@@ -293,7 +293,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
   - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
     `>=0.88.0,<0.91.0`: the 0.90.0 donor migrates, while 0.88.0 and 0.89.0 donors are refused
-    before mutation with the Tailwind 4 adoption step because their design source predates it.
+    before mutation with the Tailwind 4 adoption step because their design source predates it, and
+    a donor that fails an earlier runtime check reports that failure beside the design refusal
+    instead of masking it.
   - **Website-migration classification follows the landing-page identity text.** A generated donor's
     landing-page SEO title and description in `views.py` and the starter test's rendered-title
     assertion normalize as generated identity, so a fresh-first plan reports them as
@@ -924,6 +926,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The quality gate passes.** `make quality` reports no dead code, no function above cyclomatic
     complexity 20, no source file at 800 lines and no 20-line duplication block; its remaining
     findings are advisory warnings only.
+  - **Apply and restore failure paths stay regression-tested.** The publication boundary's
+    replaced-stage, unreadable-marker and FIFO cleanup refusals, the purge-history registration and
+    restore-hook contracts, and DR capture's remote, sidecar and persistence failures now fail the
+    unit lane when regressed; no production behavior changes.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
