@@ -104,7 +104,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | in progress in `quickscale-wt-track2` (3 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA507 landed; `quickscale-wt-track3` synced to `v91` | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA508 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
@@ -382,6 +382,18 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   or refuse without clearing the journal. Enumerate clearable terminal states and preserve
   unknown or user-edited files until manual reconciliation.
   **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing an update and the QuickScale mutators that admit under `.quickscale/state.lock` (apply, update, remove, deploy); non-QuickScale writers and filesystem or power failure inside a journal write are out of scope.
+  **Progress.** Checkpoint `b36cb9383` on `wt-track3`, not merged, green; the journal, intended
+  images, resume ownership, phases and clear gate, tests, docs and audit reconciliation are in the
+  checkpoint. **Next:** the user triage of the two blocking findings below, then the kept fixes and
+  one review of `09e807fd9..HEAD`; the remaining edits are two focused fixes plus that review.
+  **Closure criteria.** (1) An interrupted journaled wiring regeneration leaves an absent or
+  complete proved managed image, never a partial live tree; fault-inject the regeneration rename
+  failure and prove a public retry recovers. (2) A module baseline with a preserved local pin is
+  accepted as its target only when the target's package metadata differs solely by the lockstep
+  path declaration; an unpulled target that adds or changes another dependency is pulled and its
+  dependency bytes are verified before the journal clears.
+  **Resume.** Read `git log -1 b36cb9383` first. The next delivery reviews `09e807fd9..HEAD` as one
+  delta, checkpoint included.
   **Plan**
   - **Files:** `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py` (v3 closed schema with `phase` and `intents`, legacy v1/v2 readers, intent/phase helpers and the clear gate); `_module_update_ownership.py` (accept a recorded intended image for a tracking path's worktree and index and the exact intended dependency-repin module image, including a repinned worktree paired with an independently proved post-pull index; keep the existing baseline, target, recorded-output and target-with-baseline-`pyproject.toml`-pin rules for every other module); `_module_update.py` (phase transitions, intend-then-publish in `_finalize_update_set`, clear only through the complete proof); `_module_update_io.py` (staged publication of dependency entries, lockfile and managed wiring); `_module_update_target.py` (record an intent for every tracking path and dependency repin before its phase writes); `quickscale_core/src/quickscale_core/schema/_state_writer.py`, its `state_schema.py` save signature and the `ProjectStateManager.save_state` pass-through in `quickscale_core/src/quickscale_core/project_state_manager.py` (exact published state bytes exposed to the intent recorder before the atomic rename); the minimal prepare/publish seams in `quickscale_cli/src/quickscale_cli/utils/_dependency_sync_ops.py` and `module_wiring_manager.py`; `quickscale_cli/tests/commands/test_update_journal.py`, `test_update_wiring_regeneration.py`, `test_update_seal.py`, `test_module_update_ownership.py`, `test_operation_admission.py` and `test_update_local_changes.py`; `docs/technical/implementation_contract.md`, `decisions.md`, `user_manual.md`, `plan-apply-system.md`, `module_architecture.md`, both audits and one CHANGELOG line.
   - **Journal format:** v3 adds `phase` (`prepared`, `mutating`, `finishing`, `committed`) and `intents` (project-relative path to the planned `blob256:`/`tree256:` image); v1/v2 stay readable with no phase or intents and gain no new authority; an older reader refuses a v3 journal (fail closed), documented as the mixed-version limit. The journal stays recovery intent, never applied state.
@@ -685,6 +697,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
 - A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
+
+- A pinned-target public control that never installs a local pin leaves the preserved-pin exception without a checked-in public witness. (found in SA508)
+- A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
