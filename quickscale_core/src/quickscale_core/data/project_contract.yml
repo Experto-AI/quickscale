@@ -814,6 +814,14 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current .github/workflows/ci.yml action pins: actions/checkout v7.0.1, actions/setup-python v7.1.0, actions/setup-node v7.1.0, pnpm/action-setup v6.1.0, actions/cache v6.1.0, and codecov/codecov-action v7.1.1, each pinned to its commit SHA with the version comment. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
 
+  - id: release-2026-11-30-action-pins
+    class: informational
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the refreshed generated CI action pins"
+    adoption_steps:
+      - "Compare and manually adopt the current .github/workflows/ci.yml pnpm/action-setup pin: v6.1.1 at commit 73e46992e05b19abd31f2f3c20e0e7370d762115, pinned to its commit SHA with the version comment. This supersedes the pnpm/action-setup v6.1.0 instruction in `release-2026-10-29-action-pins`; update the `frontend-lint` and `e2e` jobs. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
+
   - id: release-2026-11-01-ci-env-quoting
     class: informational
     minimum: "0.89.0"
