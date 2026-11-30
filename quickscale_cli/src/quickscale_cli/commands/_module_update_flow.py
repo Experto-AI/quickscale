@@ -46,14 +46,18 @@ def _facade() -> Any:
 
 def _ensure_authoritative_state_for_update(
     project_path: Path,
+    *,
+    publish: bool = True,
 ) -> Any | None:
-    """Ensure authoritative ``state.yml`` is available before update mutations.
+    """Ensure authoritative state is available before update mutations.
 
-    For config-only / non-consolidated projects, this materializes
-    ``state.yml`` from ``quickscale.yml`` and legacy ``config.yml`` before
-    any git mutation begins.  Returns the loaded (or freshly materialized)
-    :class:`QuickScaleState`, or ``None`` when authoritative metadata
-    cannot be derived.
+    For config-only / non-consolidated projects, this materializes the
+    ``state.yml`` model from ``quickscale.yml`` and legacy ``config.yml``.
+    ``publish=False`` keeps the legacy on-disk state untouched; the journaled
+    update then publishes the materialized state from its set finalize under
+    the transaction's recorded intent.  Returns the loaded (or freshly
+    materialized) :class:`QuickScaleState`, or ``None`` when authoritative
+    metadata cannot be derived.
 
     The update path must abort before git mutation when this returns
     ``None`` — synthetic project metadata must never be written.
@@ -78,10 +82,10 @@ def _ensure_authoritative_state_for_update(
             raise  # Let caller surface the malformed-state error.
         if existing is not None:
             # Parseable but non-consolidated — materialize.
-            return manager.materialize_authoritative_state()
+            return manager.materialize_authoritative_state(publish=publish)
 
     # No state.yml at all — try quickscale.yml for project metadata.
-    return manager.materialize_authoritative_state()
+    return manager.materialize_authoritative_state(publish=publish)
 
 
 def _load_update_state(project_path: Path) -> Any:

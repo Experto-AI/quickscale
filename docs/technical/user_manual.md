@@ -198,8 +198,9 @@ the pulls, it refreshes `poetry.lock` once for the whole updated set.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
 the pre-update commit, every module's target, the transaction's phase (`prepared`, `mutating`,
-`finishing`, `committed`) and the intended image of each tracking file and module tree before that
-replacement publishes; after it publishes, the output digest is recorded too. The update writes
+`finishing`, `committed`), the intended image of each tracking file and module tree before that
+replacement publishes, and the state writer's exact published state bytes as its state intent
+before the atomic rename; after it publishes, the output digest is recorded too. The update writes
 `.quickscale/state.yml` once and commits the set once, then clears the journal only after that
 commit, a no-op finalize or a resumed complete proof. If the process is killed mid-set, the next
 `quickscale update` restores the transaction's tracking files to the recorded baseline, keeps any

@@ -405,6 +405,9 @@ def test_resume_reloads_state_after_a_crash_between_the_state_write_and_commit(
     _module_update_ownership._record_update_journal_outputs(
         project, [".quickscale/state.yml"]
     )
+    _module_update_finalize._record_update_journal_state_intent(
+        project, journal._digest_bytes(state_path.read_bytes())
+    )
 
     state = ProjectStateManager(project).load_state()
     assert state is not None
@@ -481,6 +484,9 @@ def test_public_update_resumes_with_recorded_transaction_outputs(
             "pyproject.toml",
             ".github/quickscale-ci-env",
         ],
+    )
+    _module_update_finalize._record_update_journal_state_intent(
+        project, journal._digest_bytes(state_path.read_bytes())
     )
 
     with (
@@ -1360,11 +1366,122 @@ def test_committed_set_with_a_later_output_change_refuses(
     assert journal._update_journal_path(project).exists()
 
 
-def test_completed_set_with_a_wheel_cache_output_clears(
+def test_lost_committed_receipt_with_a_failed_final_image_refuses(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An uncommitted wheel-cache output does not block the completed proof."""
+    """A proved set commit still refuses when its final image no longer proves it."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    lock_path = project / "poetry.lock"
+    lock_path.write_text("transaction lock\n")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    for name in _MODULES:
+        state_document["modules"][name]["version"] = CORE_VERSION
+        state_document["modules"][name]["commit_sha"] = "a" * 40
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    journal._record_update_journal_intents(
+        project, {"poetry.lock": journal._digest_bytes(b"transaction lock\n")}
+    )
+    journal._append_update_journal_outputs(
+        project, {"poetry.lock": journal._digest_bytes(b"original lock\n")}
+    )
+    journal._append_update_journal_outputs(
+        project, {"poetry.lock": journal._digest_bytes(b"transaction lock\n")}
+    )
+    _git(project, "add", "-A", "--", "modules", ".quickscale/state.yml", "poetry.lock")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    journal._set_update_journal_phase(project, journal.PHASE_FINISHING)
+    lock_path.write_text("original lock\n")
+    _git(project, "add", "poetry.lock")
+    _git(project, "commit", "-qm", "operator reverts the lockfile")
+    operator_head = _git(project, "rev-parse", "HEAD")
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "set commit exists" in result.output
+    mock_pull.assert_not_called()
+    assert _git(project, "rev-parse", "HEAD") == operator_head
+    assert lock_path.read_text() == "original lock\n"
+    assert journal._update_journal_path(project).exists()
+
+
+def test_lost_committed_receipt_with_a_state_mode_change_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mode-only commit after the set commit refuses the completed proof."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    for name in _MODULES:
+        state_document["modules"][name]["version"] = CORE_VERSION
+        state_document["modules"][name]["commit_sha"] = "a" * 40
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    journal._append_update_journal_outputs(
+        project,
+        {".quickscale/state.yml": journal._digest_bytes(state_path.read_bytes())},
+    )
+    _git(project, "add", "-A", "--", "modules", ".quickscale/state.yml")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    journal._set_update_journal_phase(project, journal.PHASE_FINISHING)
+    state_path.chmod(0o755)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "operator chmods state")
+    operator_head = _git(project, "rev-parse", "HEAD")
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "set commit exists" in result.output
+    mock_pull.assert_not_called()
+    assert _git(project, "rev-parse", "HEAD") == operator_head
+    assert journal._update_journal_path(project).exists()
+
+
+def _completed_wheel_set(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a committed set with an uncommitted local-wheel output."""
     project = _write_project(tmp_path)
     pre_update_head = _git(project, "rev-parse", "HEAD")
     wheel = (
@@ -1400,16 +1517,192 @@ def test_completed_set_with_a_wheel_cache_output_clears(
         f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
     )
     journal._set_update_journal_phase(project, journal.PHASE_COMMITTED)
+    return project, wheel
 
+
+def _run_completed_wheel_update(project: Path, monkeypatch: pytest.MonkeyPatch):
+    """Run the public update against a completed wheel set."""
     with (
         patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
         patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
     ):
         result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+    return result, mock_pull
+
+
+def test_completed_set_with_a_wheel_cache_output_clears(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An uncommitted wheel-cache output that matches its image does not block."""
+    project, _wheel = _completed_wheel_set(tmp_path)
+
+    result, mock_pull = _run_completed_wheel_update(project, monkeypatch)
 
     assert result.exit_code == 0, result.output
     mock_pull.assert_not_called()
     assert journal._update_journal_path(project).exists() is False
+
+
+def test_completed_set_with_a_missing_wheel_cache_output_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A recorded wheel that disappeared refuses the completed proof."""
+    project, wheel = _completed_wheel_set(tmp_path)
+    wheel.unlink()
+
+    result, mock_pull = _run_completed_wheel_update(project, monkeypatch)
+
+    assert result.exit_code != 0
+    assert "records a committed set" in result.output
+    mock_pull.assert_not_called()
+    assert journal._update_journal_path(project).exists()
+
+
+def test_completed_set_with_a_changed_wheel_cache_output_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A recorded wheel whose bytes changed refuses the completed proof."""
+    project, wheel = _completed_wheel_set(tmp_path)
+    wheel.write_bytes(b"changed wheel bytes\n")
+
+    result, mock_pull = _run_completed_wheel_update(project, monkeypatch)
+
+    assert result.exit_code != 0
+    assert "records a committed set" in result.output
+    mock_pull.assert_not_called()
+    assert journal._update_journal_path(project).exists()
+
+
+def test_outputs_proof_checks_an_ignored_env_intent(tmp_path: Path) -> None:
+    """An ignored wiring publication is proved by its recorded final image."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    gitignore = project / ".gitignore"
+    existing_ignore = gitignore.read_text() if gitignore.exists() else ""
+    gitignore.write_text(existing_ignore + "\n.env\n")
+    env_path = project / ".env"
+    env_path.write_text("SEED=1\n")
+    assert (
+        subprocess.run(
+            ["git", "check-ignore", "-q", ".env"],
+            cwd=project,
+            check=False,
+        ).returncode
+        == 0
+    )
+    journal._record_update_journal_intents(
+        project, {".env": journal._digest_bytes(b"SEED=1\n")}
+    )
+    (project / "marker.txt").write_text("set\n")
+    _git(project, "add", "-A", "--", "marker.txt")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert _module_update._journal_outputs_prove_set(project, recorded)
+
+    env_path.write_text("SEED=2\n")
+
+    assert not _module_update._journal_outputs_prove_set(project, recorded)
+
+
+def test_outputs_proof_checks_a_directory_mode(tmp_path: Path) -> None:
+    """A directory output is proved by the set commit's Git tree."""
+    project = _write_project(tmp_path)
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir()
+    (managed / "child.py").write_text("# child\n")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    journal._append_update_journal_outputs(
+        project,
+        {"myapp/quickscale_managed": _module_update_ownership._path_digest(managed)},
+    )
+    _git(project, "add", "-A", "--", "myapp/quickscale_managed")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    live = journal._load_update_journal(project)
+    assert live is not None
+    assert _module_update._journal_outputs_prove_set(project, live)
+
+    (managed / "child.py").chmod(0o755)
+    _git(project, "add", "--", "myapp/quickscale_managed/child.py")
+    _git(project, "commit", "-qm", "operator chmods a managed child")
+
+    assert not _module_update._journal_outputs_prove_set(project, live)
+
+
+def test_outputs_proof_accepts_a_tracked_deletion(tmp_path: Path) -> None:
+    """A set commit's tracked deletion is final; a stale intent cannot revive it."""
+    project = _write_project(tmp_path)
+    managed = project / "myapp" / "quickscale_managed"
+    managed.mkdir()
+    (managed / "child.py").write_text("# child\n")
+    _git(project, "add", "-A", "--", "myapp/quickscale_managed")
+    _git(project, "commit", "-qm", "managed baseline")
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    journal._record_update_journal_intents(
+        project,
+        {"myapp/quickscale_managed": _module_update_ownership._path_digest(managed)},
+    )
+    shutil.rmtree(managed)
+    _git(project, "add", "-A", "--", "myapp/quickscale_managed")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    live = journal._load_update_journal(project)
+    assert live is not None
+    assert _module_update._journal_outputs_prove_set(project, live)
+
+    managed.mkdir()
+    (managed / "child.py").write_text("# resurrected\n")
+
+    assert not _module_update._journal_outputs_prove_set(project, live)
+
+    shutil.rmtree(managed)
+    os.symlink("missing-target", managed)
+
+    assert not _module_update._journal_outputs_prove_set(project, live)
 
 
 def test_completed_set_with_a_later_region_change_refuses(
@@ -1787,6 +2080,7 @@ def test_journal_round_trip_and_closed_schema(tmp_path: Path) -> None:
     legacy["version"] = "2"
     legacy.pop("phase")
     legacy.pop("intents")
+    legacy.pop("state_intent", None)
     journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(legacy))
     loaded = journal._load_update_journal(tmp_path)
     assert loaded is not None
@@ -1941,6 +2235,177 @@ def test_conflict_image_matches_gits_conflict_output(tmp_path: Path) -> None:
     assert (project / "f.txt").read_bytes() == b"operator edit\n"
 
 
+def test_conflict_image_interruption_leaves_the_live_file_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted off-tree inspection never writes the live worktree."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    (project / "f.txt").write_text("base\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "base")
+    _git(project, "checkout", "-q", "-b", "other")
+    (project / "f.txt").write_text("theirs\n")
+    _git(project, "commit", "-qam", "theirs")
+    _git(project, "checkout", "-q", "-")
+    (project / "f.txt").write_text("ours\n")
+    _git(project, "commit", "-qam", "ours")
+    subprocess.run(
+        ["git", "merge", "other"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    (project / "f.txt").write_text("operator edit\n")
+    index_before = _git(project, "ls-files", "-s")
+    real_run = subprocess.run
+
+    def _fail_merge_file(argv, *args, **kwargs):
+        if isinstance(argv, (list, tuple)) and list(argv)[:2] == [
+            "git",
+            "merge-file",
+        ]:
+            raise RuntimeError("inspection interrupted")
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(_module_update_conflict.subprocess, "run", _fail_merge_file)
+    with pytest.raises(RuntimeError, match="inspection interrupted"):
+        _module_update_conflict._conflict_image(project, "f.txt")
+
+    assert (project / "f.txt").read_bytes() == b"operator edit\n"
+    assert _git(project, "ls-files", "-s") == index_before
+
+
+def _pending_transaction_merge(
+    tmp_path: Path,
+) -> tuple[Path, journal._UpdateJournal, str, str]:
+    """Create a project with a journaled, target-tree ``MERGE_HEAD``."""
+    project = _write_project(tmp_path)
+    head = _git(project, "rev-parse", "HEAD")
+    module_tree = _git(project, "rev-parse", "HEAD:modules/backups")
+    target = subprocess.run(
+        ["git", "commit-tree", module_tree, "-m", "split target"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", target
+            ),
+        ),
+    )
+    (project / ".git" / "MERGE_HEAD").write_text(target + "\n")
+    return project, recorded, target, head
+
+
+def test_settlement_refuses_an_unrelated_staged_entry_without_touching_the_merge(
+    tmp_path: Path,
+) -> None:
+    """An unrelated staged entry leaves the merge, index, tree and journal intact."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    (project / "operator-note.txt").write_text("keep me\n")
+    _git(project, "add", "--", "operator-note.txt")
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    with pytest.raises(
+        journal._UpdateJournalError, match="outside its recorded target"
+    ):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+
+
+def test_settlement_refuses_a_staged_rename_outside_the_transport(
+    tmp_path: Path,
+) -> None:
+    """A rename's outside endpoint is a foreign staged path and refuses."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    _git(project, "mv", "modules/backups/module.yml", "outside-module.yml")
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    with pytest.raises(
+        journal._UpdateJournalError, match="outside its recorded target"
+    ):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+
+
+def test_settlement_refuses_a_foreign_staged_module_image(
+    tmp_path: Path,
+) -> None:
+    """A staged module entry outside the target transport leaves the merge intact."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    (project / "modules" / "backups" / "foreign.txt").write_text("foreign\n")
+    _git(project, "add", "--", "modules/backups/foreign.txt")
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    with pytest.raises(journal._UpdateJournalError, match="staged module image"):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+
+
+def test_settlement_refuses_a_staged_bytecode_entry(tmp_path: Path) -> None:
+    """An explicitly staged bytecode entry is a foreign module image."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    (project / "modules" / "backups" / "foreign.pyc").write_text("bytecode\n")
+    _git(project, "add", "--", "modules/backups/foreign.pyc")
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    with pytest.raises(journal._UpdateJournalError, match="staged module image"):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+
+
 def test_foreign_staging_index_entry_refuses(tmp_path: Path) -> None:
     """An index-only foreign staging entry is refused before any commit."""
     project = _write_project(tmp_path)
@@ -1991,13 +2456,12 @@ def test_state_intent_records_the_exact_staged_bytes(tmp_path: Path) -> None:
                 f".state.yml.{recorded.transaction_id}.*.tmp"
             )
         )
-        journal._record_update_journal_intents(
-            project,
-            {".quickscale/state.yml": journal._digest_bytes(expected)},
+        _module_update_finalize._record_update_journal_state_intent(
+            project, journal._digest_bytes(expected)
         )
         live = journal._load_update_journal(project)
         assert live is not None
-        assert live.intents[".quickscale/state.yml"] == journal._digest_bytes(expected)
+        assert live.state_intent == journal._digest_bytes(expected)
         observed["live"] = (project / ".quickscale" / "state.yml").read_bytes()
 
     manager.save_state(state, intent=_intent, stage_tag=recorded.transaction_id)
@@ -2174,6 +2638,7 @@ def test_legacy_journal_clears_only_through_the_complete_proof(
     payload.pop("phase")
     payload.pop("intents")
     payload.pop("outputs")
+    payload.pop("state_intent", None)
     journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
 
     with (
@@ -2186,6 +2651,62 @@ def test_legacy_journal_clears_only_through_the_complete_proof(
     assert journal._update_journal_path(project).exists() is False
     assert _git(project, "rev-parse", "HEAD") == set_head
     mock_pull.assert_not_called()
+
+
+def test_legacy_journal_refuses_a_later_committed_state_change(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A v1 journal cannot clear over a state change committed after its set."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    for name in _MODULES:
+        state_document["modules"][name]["version"] = CORE_VERSION
+        state_document["modules"][name]["commit_sha"] = "a" * 40
+        (project / _PREFIX / name / "pulled.py").write_text("# updated content\n")
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    _git(project, "add", "-A", "--", "modules", ".quickscale/state.yml")
+    _git(
+        project,
+        "commit",
+        "-qm",
+        "chore(modules): update installed modules"
+        f"\n\nQS-Update-Transaction: {recorded.transaction_id}",
+    )
+    state_document["project"]["last_applied"] = "operator-edit"
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "operator edits state")
+    operator_head = _git(project, "rev-parse", "HEAD")
+    payload = yaml.safe_load(journal._update_journal_path(project).read_text())
+    payload["version"] = "1"
+    payload.pop("phase")
+    payload.pop("intents")
+    payload.pop("outputs")
+    payload.pop("state_intent", None)
+    journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "set commit exists" in result.output
+    mock_pull.assert_not_called()
+    assert _git(project, "rev-parse", "HEAD") == operator_head
+    assert journal._update_journal_path(project).exists()
 
 
 def test_resume_accepts_an_intended_repin_with_the_post_pull_index(
@@ -2511,7 +3032,8 @@ def test_state_intent_is_recorded_when_publication_is_interrupted(
     assert state_path.read_bytes() == baseline
     recorded = journal._load_update_journal(project)
     assert recorded is not None
-    assert recorded.intents[".quickscale/state.yml"].startswith("blob256:")
+    assert recorded.state_intent is not None
+    assert recorded.state_intent.startswith("blob256:")
 
 
 def test_finalize_records_the_lockfile_intent_before_publication(
@@ -3118,6 +3640,79 @@ def test_public_retry_settles_an_interrupted_pin_conflict(
     recorded = journal._load_update_journal(project)
     assert recorded is not None
     assert f"{_PREFIX}/backups/pyproject.toml" in recorded.intents
+
+    pyproject_path = project / _PREFIX / "backups" / "pyproject.toml"
+    merged_text = pyproject_path.read_text()
+    pyproject_path.chmod(0o755)
+    raw_index_before = (project / ".git" / "index").read_bytes()
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        blocked = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert blocked.exit_code != 0
+    assert (pyproject_path.stat().st_mode & 0o777) == 0o755
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    mode_merge_head = subprocess.run(
+        ["git", "rev-parse", "--verify", "MERGE_HEAD"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert mode_merge_head.returncode == 0
+    assert journal._update_journal_path(project).exists()
+    pyproject_path.chmod(0o644)
+    pyproject_path.write_text("operator edit\n")
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch("click.confirm", return_value=True),
+        patch(
+            "quickscale_cli.commands._module_update_conflict._conflict_image",
+            side_effect=RuntimeError("inspection interrupted"),
+        ),
+    ):
+        interrupted = _invoke_update(
+            project, monkeypatch, "--acknowledge-contract-vintage"
+        )
+
+    assert interrupted.exit_code != 0
+    assert pyproject_path.read_text() == "operator edit\n"
+    merge_head = subprocess.run(
+        ["git", "rev-parse", "--verify", "MERGE_HEAD"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert merge_head.returncode == 0
+    pyproject_path.write_text(merged_text)
 
     monkeypatch.setattr(
         "quickscale_cli.commands._module_update_io._publish_update_bytes",

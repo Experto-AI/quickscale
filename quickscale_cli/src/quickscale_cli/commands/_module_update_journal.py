@@ -1,30 +1,13 @@
 """Update journal for the module-set transaction.
 
-``quickscale update`` records the module set it is about to pull in
-``.quickscale/update-journal.yml`` before the first subtree pull.  The journal
-is recovery intent only — it names the pre-update commit, each module's target
-commit, the transaction's phase and the intended image of every tracked
-replacement, never applied state.  ``.quickscale/state.yml`` stays the sole
-applied-state owner.  It also records content digests of the tracking
-files the transaction itself writes, so a resume can prove that a changed path
-is the transaction's own output rather than operator work.
-
-An intended image is recorded before its replacement publishes, and a published
-digest after it, so a resume recognizes both crash windows: before publication
-the baseline is still live; after publication the recorded intent is live even
-when the output receipt was lost.  Pre-publication stages live under
-``.quickscale/update-staging/<transaction id>/``; only that transaction may
-remove them.
-
-A completed update clears the journal after its single set commit (or after a
-just-returned no-op), and a resumed complete proof clears a lost receipt.  A
-``committed`` phase whose proof fails refuses recovery and keeps the journal.
-If the process dies mid-set, the next update restores the transaction's
-tracking files to the journal's pre-pull baseline, keeps every module already
-at its recorded target, pulls the remaining modules, and finalizes the set
-with a single state write and commit, so an interrupted run resumes without
-re-pulling an already merged split commit.  A commit or an unrecorded change to
-a path the resume would restore refuses the resume instead of overwriting it.
+The journal records the module set, the pre-update commit, each target, the
+transaction's phase, the intended and published images of every tracked
+replacement and the state writer's exact published bytes before its rename.  It
+is recovery intent only; ``.quickscale/state.yml`` stays the sole applied-state
+owner.  A completed update clears the journal after its set commit, a resumed
+complete proof clears a lost receipt, and a ``committed`` record whose proof
+fails refuses recovery and keeps the record.  A commit or an unrecorded change
+to a path the resume would restore refuses the resume instead of overwriting it.
 """
 
 from __future__ import annotations
@@ -61,6 +44,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "outputs",
         "phase",
         "intents",
+        "state_intent",
     }
 )
 _MODULE_KEYS = frozenset({"name", "version", "branch", "commit_sha"})
@@ -110,6 +94,7 @@ class _UpdateJournal:
     outputs: dict[str, tuple[str, ...]] = field(default_factory=dict)
     phase: str = PHASE_PREPARED
     intents: dict[str, str] = field(default_factory=dict)
+    state_intent: str | None = None
 
 
 def _digest_bytes(data: bytes) -> str:
@@ -165,6 +150,7 @@ def _journal_payload(journal: _UpdateJournal) -> dict[str, object]:
             for relative, digests in sorted(journal.outputs.items())
         },
         "intents": dict(sorted(journal.intents.items())),
+        "state_intent": journal.state_intent,
     }
 
 
@@ -769,6 +755,20 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     except FileNotFoundError:
         return None
     transaction_id, pre_update_head, started_at = _journal_identity(data, path)
+    state_intent = data.get("state_intent")
+    if data.get("version") == _JOURNAL_VERSION:
+        if state_intent is not None and (
+            not isinstance(state_intent, str)
+            or not _DIGEST_PATTERN.fullmatch(state_intent)
+        ):
+            raise _UpdateJournalError(
+                f"The update journal {path} records an invalid state intent."
+            )
+    elif "state_intent" in data:
+        raise _UpdateJournalError(
+            f"The update journal {path} records a state intent under legacy "
+            f"version {data.get('version')!r}; fix or remove the journal."
+        )
     return _UpdateJournal(
         transaction_id=transaction_id,
         pre_update_head=pre_update_head,
@@ -777,6 +777,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         outputs=_journal_outputs(data, path),
         phase=_journal_phase(data, path),
         intents=_journal_intents(data, path),
+        state_intent=state_intent if isinstance(state_intent, str) else None,
     )
 
 

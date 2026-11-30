@@ -7,6 +7,7 @@ which re-exports these names so existing patch targets keep working.
 from __future__ import annotations
 
 import io
+import os
 import subprocess
 import tarfile
 from dataclasses import dataclass
@@ -136,13 +137,17 @@ def _restore_module_from_baseline(
     project_path: Path,
     pre_update_head: str,
     module_name: str,
+    *,
+    journal: Any | None = None,
 ) -> bool:
     """Prove a module that did not reach its target is safe to pull again.
 
     A module at the pre-update baseline (worktree and index) needs no restore:
     deleting it and checking it back out would open an unnecessary destructive
-    window between those two steps.  Any other content is operator work or an
-    unrecorded change, so the resume must not delete it.
+    window between those two steps.  An absent live module is accepted only
+    when the index still carries the baseline or recorded target image the
+    compensation left; any other content is operator work or an unrecorded
+    change, so the resume must not delete it.
 
     Returns ``False`` when the module path is not in the baseline.
 
@@ -154,7 +159,30 @@ def _restore_module_from_baseline(
         project_path, pre_update_head, module_prefix
     ):
         return False
-    if _module_update_ownership._path_digest(project_path / module_prefix) == "absent":
+    if not os.path.lexists(project_path / module_prefix):
+        target_tree = None
+        intents = None
+        if journal is not None:
+            intents = getattr(journal, "intents", {}) or {}
+            for target in journal.targets:
+                if target.name == module_name:
+                    target_tree = _module_update_ownership._resolve_target_tree(
+                        project_path, target.name, target.commit_sha
+                    )
+                    break
+        if not _module_update_ownership._absent_module_index_owned(
+            project_path,
+            module_prefix,
+            pre_update_head,
+            target_tree,
+            intents,
+        ):
+            raise _module_update_journal._UpdateJournalError(
+                f"{module_name!r} is absent with a staged module image that is "  # noqa: S608 - operator diagnostic text, not SQL
+                "not its pre-update baseline or recorded target; resuming "
+                "would restore over operator work. Reconcile the module set "
+                "manually."
+            )
         # The compensation moved the module aside before it was interrupted;
         # restore the complete baseline from the pre-update commit.
         _module_update_io._restore_non_region_paths(
@@ -316,6 +344,118 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
     return unowned
 
 
+def _wheel_output_proves(
+    project_path: Path,
+    outputs: dict[str, tuple[str, ...]],
+    intents: dict[str, str],
+    relative: str,
+) -> bool:
+    """Return whether the local-wheel cache still holds its final image."""
+    expected = intents.get(relative)
+    if expected is None:
+        recorded = outputs.get(relative, ())
+        expected = recorded[-1] if recorded else None
+    if expected is None:
+        return False
+    current = _module_update_ownership._path_digest(project_path / relative)
+    return current != "absent" and current == expected
+
+
+def _tracked_deletion_state(
+    project_path: Path, set_commit: str, relative: str
+) -> bool | None:
+    """Return the deletion verdict, or ``None`` when the path was never tracked."""
+    parent = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "rev-parse", f"{set_commit}^"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    parent_path = (
+        _module_update_ownership._commit_path_digest(
+            project_path, parent.stdout.strip(), relative
+        )
+        if parent.returncode == 0 and parent.stdout.strip()
+        else "absent"
+    )
+    if parent_path == "absent":
+        return None
+    return not os.path.lexists(project_path / relative)
+
+
+def _tracked_output_proves(
+    project_path: Path,
+    set_commit: str,
+    outputs: dict[str, tuple[str, ...]],
+    intents: dict[str, str],
+    relative: str,
+) -> bool:
+    """Return whether one tracked output still matches the set commit's image."""
+    expected_tree = _module_update_ownership._commit_tree_at(
+        project_path, set_commit, relative
+    )
+    if expected_tree is not None:
+        current_tree = _module_update_ownership._worktree_tree_at(
+            project_path, relative
+        )
+        return current_tree == expected_tree
+    expected: str | None = _module_update_ownership._commit_path_digest(
+        project_path, set_commit, relative
+    )
+    if expected == "absent":
+        deletion = _tracked_deletion_state(project_path, set_commit, relative)
+        if deletion is not None:
+            return deletion
+        expected = intents.get(relative)
+        if expected is None:
+            recorded = outputs.get(relative, ())
+            expected = recorded[-1] if recorded else None
+        if expected is None:
+            return False
+    current = _module_update_ownership._path_digest(project_path / relative)
+    if current != expected:
+        return False
+    expected_mode = _module_update_ownership._commit_path_mode(
+        project_path, set_commit, relative
+    )
+    current_mode = _module_update_ownership._git_file_mode(project_path / relative)
+    return not (
+        expected_mode is not None
+        and current_mode is not None
+        and current_mode != expected_mode
+    )
+
+
+def _journal_outputs_prove_set(project_path: Path, journal: Any) -> bool:
+    """Return whether every recorded output matches the set commit's image."""
+    set_commit = _journal_set_commit(project_path, journal)
+    if set_commit is None:
+        return False
+    outputs = getattr(journal, "outputs", {}) or {}
+    intents = getattr(journal, "intents", {}) or {}
+    if not outputs and not intents:
+        # A legacy journal records no receipts; the set commit's tree is the
+        # only final-image witness, so a later tracked change refuses.
+        diff = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "diff", "--quiet", set_commit, "--", "."],  # noqa: S607
+            cwd=project_path,
+            capture_output=True,
+            check=False,
+        )
+        return diff.returncode == 0
+    for relative in set(outputs) | set(intents):
+        if relative.startswith(".quickscale/wheels/"):
+            if not _wheel_output_proves(project_path, outputs, intents, relative):
+                return False
+            continue
+        if not _tracked_output_proves(
+            project_path, set_commit, outputs, intents, relative
+        ):
+            return False
+    return True
+
+
 def _journal_target_prefixes(journal: Any) -> tuple[set[str], dict[str, str]]:
     """Return the recorded module prefixes and their names."""
     prefixes = {f"modules/{target.name}" for target in journal.targets}
@@ -433,6 +573,7 @@ def _status_dirty_paths(
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         [  # noqa: S607 - PATH-resolved executable by design
             "git",
+            "--no-optional-locks",
             "status",
             "--porcelain=v1",
             "--untracked-files=all",

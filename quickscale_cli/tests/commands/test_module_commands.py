@@ -3001,6 +3001,56 @@ class TestUpdatePathProvenancePersistence:
         assert persisted["project"]["last_applied"] == "2024-12-01T14:45:00"
         assert "auth" in persisted["modules"]
 
+    def test_update_materializes_without_publishing_when_journaled(
+        self,
+        tmp_path,
+    ):
+        """A journaled update materializes state in memory, not on disk."""
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: auth\nversion: "0.82.0"\n')
+
+        (tmp_path / "quickscale.yml").write_text(
+            "version: '1'\n"
+            "project:\n"
+            "  slug: myproject\n"
+            "  package: myproject\n"
+            "  theme: showcase_react\n"
+            "modules:\n"
+            "  auth: {}\n"
+        )
+        quickscale_dir = tmp_path / ".quickscale"
+        quickscale_dir.mkdir()
+        (quickscale_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n"
+            "  slug: myproject\n"
+            "  package: myproject\n"
+            "  theme: showcase_react\n"
+            "  created_at: '2024-06-15T10:30:00'\n"
+            "  last_applied: '2024-12-01T14:45:00'\n"
+        )
+        (quickscale_dir / "config.yml").write_text(
+            "default_remote: https://github.com/Experto-AI/quickscale.git\n"
+            "modules:\n"
+            "  auth:\n"
+            "    prefix: modules/auth\n"
+            "    branch: splits/auth-module\n"
+            "    installed_version: '0.71.0'\n"
+            "    installed_at: '2025-01-01'\n"
+        )
+        before = (quickscale_dir / "state.yml").read_bytes()
+
+        from quickscale_cli.commands._module_update import (
+            _ensure_authoritative_state_for_update,
+        )
+
+        state = _ensure_authoritative_state_for_update(tmp_path, publish=False)
+
+        assert state is not None
+        assert "auth" in state.modules
+        assert (quickscale_dir / "state.yml").read_bytes() == before
+
     def test_update_resolves_source_ref_once_and_reuses_it(
         self,
         tmp_path,

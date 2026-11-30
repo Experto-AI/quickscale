@@ -3786,6 +3786,9 @@ class TestLoadProjectContractVintage:
             "sa484-runtime-privilege-owner": "0.90.0",
             "django-free-log-redaction-policy": "0.90.0",
             "core-restore-diagnostic-withholding": "0.90.0",
+            "dr-primitives-defining-module": "0.90.0",
+            "quality-refactor-core-runtime": "0.90.0",
+            "runtime-request-redaction-merge": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

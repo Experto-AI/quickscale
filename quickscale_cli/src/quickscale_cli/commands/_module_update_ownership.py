@@ -14,12 +14,23 @@ import os
 import subprocess
 import tomllib
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, Iterable, Mapping
 
 from quickscale_core.generator.project_blocks import strip_managed_region_content
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+from quickscale_cli.commands._module_update_index import (
+    _commit_path_mode,
+    _commit_tree_at,
+    _git_file_mode,
+    _index_path_mode,
+    _index_tree_at,
+    _read_index_text,
+    _tree_entry_map,
+    _tree_modes_owned,
+    _worktree_tree_at,
+    _write_index_tree,
+)
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils._dependency_write as _dependency_write
 import quickscale_cli.utils.module_provenance as _module_provenance
@@ -159,95 +170,6 @@ def _commit_root_digest(project_path: Path, commit: str) -> str | None:
     return "tree256:" + digest.hexdigest()
 
 
-def _worktree_tree_at(project_path: Path, relative: str) -> str | None:
-    """Return *relative*'s worktree tree hash, or ``None`` when unavailable.
-
-    The hash must cover untracked files and deletions, so the worktree state is
-    staged into a temporary index instead of trusting the live index.
-    """
-    with TemporaryDirectory(prefix="quickscale-update-tree-") as temp_dir:
-        env = dict(os.environ)
-        env["GIT_INDEX_FILE"] = str(Path(temp_dir) / "index")
-        for command in (["read-tree", "HEAD"], ["add", "-A", "--", relative]):
-            staged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                ["git", *command],  # noqa: S607
-                cwd=project_path,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if staged.returncode != 0:
-                return None
-        write = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "write-tree"],  # noqa: S607
-            cwd=project_path,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if write.returncode != 0:
-            return None
-        tree = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "rev-parse", f"{write.stdout.strip()}:{relative}"],  # noqa: S607
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if tree.returncode != 0:
-            return None
-        return tree.stdout.strip()
-
-
-def _commit_tree_at(project_path: Path, commit: str, relative: str) -> str | None:
-    """Return *relative*'s tree hash at *commit*, or ``None`` when absent."""
-    tree = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "rev-parse", f"{commit}:{relative}"],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return tree.stdout.strip() if tree.returncode == 0 else None
-
-
-def _write_index_tree(project_path: Path) -> str | None:
-    """Return the live index's tree object, or ``None`` when unavailable."""
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "write-tree"],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
-
-
-def _index_tree_at(
-    project_path: Path, index_tree: str | None, relative: str
-) -> str | None:
-    """Return *relative*'s tree hash in *index_tree*, or ``None``."""
-    if index_tree is None:
-        return None
-    return _commit_tree_at(project_path, index_tree, relative)
-
-
-def _read_index_text(project_path: Path, relative: str) -> str | None:
-    """Return the staged content of *relative*, or ``None`` when unstaged."""
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "show", f":{relative}"],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout if result.returncode == 0 else None
-
-
 def _ignored_files_under(project_path: Path, relative: str) -> list[str]:
     """Return ignored, untracked files under *relative*.
 
@@ -293,14 +215,13 @@ def _module_matches_baseline(
     """
     if _ignored_files_under(project_path, module_prefix):
         return False
-    current = _path_digest(project_path / module_prefix)
-    baseline = _commit_path_digest(project_path, pre_update_head, module_prefix)
-    if current != baseline:
-        return False
     baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
+    worktree_tree = _worktree_tree_at(project_path, module_prefix)
+    if baseline_tree is None or worktree_tree != baseline_tree:
+        return False
     index_tree = _write_index_tree(project_path)
     staged = _index_tree_at(project_path, index_tree, module_prefix)
-    return baseline_tree is not None and staged == baseline_tree
+    return staged == baseline_tree
 
 
 def _resolve_target_tree(
@@ -320,34 +241,6 @@ def _resolve_target_tree(
     # The squash side commit carries the module content at its root, just like
     # the split commit it was created from.
     return _rev_parse_tree(project_path, squash_commit)
-
-
-def _tree_blob_map(project_path: Path, tree: str) -> dict[str, str]:
-    """Return ``{path: blob}`` for a Git tree, excluding regenerated bytecode."""
-    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "ls-tree", "-r", "-z", tree],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if listing.returncode != 0:
-        raise _module_update_journal._UpdateJournalError(
-            f"Cannot read the target tree {tree[:12]} while resuming the "
-            "interrupted update."
-        )
-    entries: dict[str, str] = {}
-    for record in listing.stdout.split("\0"):
-        if not record:
-            continue
-        metadata, _, path = record.partition("\t")
-        fields = metadata.split()
-        if len(fields) < 3 or fields[1] != "blob":
-            continue
-        if not _is_digest_input(Path(path)):
-            continue
-        entries[path] = fields[2]
-    return entries
 
 
 def _blob_digest(project_path: Path, blob: str) -> str | None:
@@ -451,20 +344,19 @@ def _tree_files_owned(
     pre-update baseline is not the target when the target adds or changes
     another dependency; every other divergence is unrecorded operator work.
     """
-    current = _tree_blob_map(project_path, current_tree)
-    target = _tree_blob_map(project_path, target_tree)
+    current = _tree_entry_map(project_path, current_tree)
+    target = _tree_entry_map(project_path, target_tree)
     for path in set(current) | set(target):
         if current.get(path) == target.get(path):
             continue
         if path == pyproject_relative and current.get(path) is not None:
-            current_blob = current[pyproject_relative]
+            current_mode, current_blob = current[pyproject_relative]
+            target_entry = target.get(pyproject_relative)
+            if target_entry is None or current_mode != target_entry[0]:
+                return False
+            target_blob = target_entry[1]
             current_bytes = _blob_bytes(project_path, current_blob)
-            target_blob = target.get(pyproject_relative)
-            target_bytes = (
-                _blob_bytes(project_path, target_blob)
-                if target_blob is not None
-                else None
-            )
+            target_bytes = _blob_bytes(project_path, target_blob)
             expected_with_pin = (
                 _target_with_baseline_pin(target_bytes, baseline_pyproject)
                 if target_bytes is not None and baseline_pyproject is not None
@@ -540,6 +432,39 @@ def _module_pyproject_images(
     return allowed, relative, baseline, baseline_bytes
 
 
+def _absent_module_index_owned(
+    project_path: Path,
+    module_prefix: str,
+    pre_update_head: str,
+    target_tree: str | None,
+    intents: Mapping[str, str] | None,
+) -> bool:
+    """Return whether an absent module's index is the transaction's own image."""
+    baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
+    if baseline_tree is None:
+        return False
+    index_tree = _write_index_tree(project_path)
+    staged = _index_tree_at(project_path, index_tree, module_prefix)
+    if staged is None:
+        return False
+    if staged == baseline_tree:
+        return True
+    if target_tree is None:
+        return False
+    allowed, relative, baseline_digest, baseline = _module_pyproject_images(
+        project_path, module_prefix, pre_update_head, intents
+    )
+    return _tree_files_owned(
+        project_path,
+        staged,
+        target_tree,
+        allowed,
+        relative,
+        baseline_digest,
+        baseline,
+    )
+
+
 def _module_tree_owned(
     project_path: Path,
     module_prefix: str,
@@ -559,13 +484,23 @@ def _module_tree_owned(
     target-with-baseline-pin) even when the worktree already shows the intended
     repin.  Any other combination is unrecorded operator work.
     """
-    current = _path_digest(project_path / module_prefix)
-    baseline_digest = _commit_path_digest(project_path, pre_update_head, module_prefix)
+    module_path = project_path / module_prefix
+    current = _path_digest(module_path)
     baseline_tree = _commit_tree_at(project_path, pre_update_head, module_prefix)
-    if current == "absent":
-        # An absent module is the transaction's own mid-restore state when the
-        # baseline holds it; the target check still requires the pull.
-        return not require_target and baseline_tree is not None
+    if not os.path.lexists(module_path):
+        # An absent module is the transaction's own mid-restore state only
+        # when the index still carries the baseline or recorded target image;
+        # a foreign staged module tree refuses.  The target check still
+        # requires the pull.
+        if require_target or baseline_tree is None:
+            return False
+        return _absent_module_index_owned(
+            project_path,
+            module_prefix,
+            pre_update_head,
+            target_tree,
+            intents,
+        )
     if _ignored_files_under(project_path, module_prefix):
         return False
     worktree_tree = _worktree_tree_at(project_path, module_prefix)
@@ -577,8 +512,11 @@ def _module_tree_owned(
         baseline_pyproject_digest,
         baseline_pyproject,
     ) = _module_pyproject_images(project_path, module_prefix, pre_update_head, intents)
+    recorded_owned = current in set(recorded_digests) and _tree_modes_owned(
+        project_path, worktree_tree, baseline_tree, target_tree
+    )
     worktree_owned = (
-        current in set(recorded_digests)
+        recorded_owned
         or worktree_tree == target_tree
         or (
             target_tree is not None
@@ -593,7 +531,9 @@ def _module_tree_owned(
             )
         )
     )
-    if not worktree_owned and not (current == baseline_digest and not require_target):
+    if not worktree_owned and not (
+        worktree_tree == baseline_tree and not require_target
+    ):
         return False
 
     index_tree = _write_index_tree(project_path)
@@ -689,8 +629,91 @@ def _region_restore_safe(project_path: Path, relative: str) -> bool:
         return True
     if worktree is None:
         return False
+    index_tree = _write_index_tree(project_path)
+    staged_mode = _index_path_mode(project_path, index_tree, relative)
+    worktree_mode = _git_file_mode(current_path)
+    if (
+        staged_mode is not None
+        and worktree_mode is not None
+        and staged_mode != worktree_mode
+    ):
+        return False
     return strip_managed_region_content(worktree) == strip_managed_region_content(
         staged
+    )
+
+
+def _tracking_modes_owned(
+    project_path: Path,
+    journal: Any,
+    relative: str,
+    index_tree: str | None,
+    baseline_content: str,
+    owned_content: set[str],
+    state_intent: str | None,
+) -> bool:
+    """Prove the worktree and index Git modes for one tracking path.
+
+    A directory is proved by its Git tree, so descendant modes are covered; a
+    new path must be the writer's non-executable image.  A file whose content
+    is the baseline keeps the baseline mode; a file whose content is a recorded
+    output or intended image takes the writers' 100644 image.
+    """
+    worktree_path = project_path / relative
+    baseline_tree = _commit_tree_at(project_path, journal.pre_update_head, relative)
+    staged_tree = (
+        _index_tree_at(project_path, index_tree, relative)
+        if index_tree is not None
+        else None
+    )
+    is_directory = (
+        baseline_tree is not None
+        or staged_tree is not None
+        or (worktree_path.is_dir() and not worktree_path.is_symlink())
+    )
+    if is_directory:
+        if worktree_path.exists() or worktree_path.is_symlink():
+            worktree_tree = _worktree_tree_at(project_path, relative)
+            if worktree_tree is None or not _tree_modes_owned(
+                project_path, worktree_tree, baseline_tree, None
+            ):
+                return False
+        if staged_tree is not None and not _tree_modes_owned(
+            project_path, staged_tree, baseline_tree, None
+        ):
+            return False
+        return True
+
+    baseline_mode = _commit_path_mode(project_path, journal.pre_update_head, relative)
+    current_content = _path_digest(project_path / relative)
+    current_mode = _git_file_mode(project_path / relative)
+    staged_content = (
+        _commit_path_digest(project_path, index_tree, relative)
+        if index_tree is not None
+        else "absent"
+    )
+    staged_mode = (
+        _index_path_mode(project_path, index_tree, relative)
+        if index_tree is not None
+        else None
+    )
+
+    def _mode_ok(mode: str | None, content: str) -> bool:
+        if mode is None:
+            return True
+        allowed: set[str] = set()
+        if content == baseline_content and baseline_mode is not None:
+            allowed.add(baseline_mode)
+        if content in owned_content:
+            if relative == ".quickscale/state.yml":
+                if state_intent is not None and content == state_intent:
+                    allowed.add("100644")
+            else:
+                allowed.update({"100644"} if baseline_mode is None else {baseline_mode})
+        return mode in allowed
+
+    return _mode_ok(current_mode, current_content) and _mode_ok(
+        staged_mode, staged_content
     )
 
 
@@ -707,11 +730,26 @@ def _tracking_path_owned(
     )
     recorded = getattr(journal, "outputs", {}) or {}
     intents = getattr(journal, "intents", {}) or {}
-    owned = {baseline, *recorded.get(relative, ())}
+    recorded_content = {*recorded.get(relative, ())}
     if relative in intents:
-        owned.add(intents[relative])
-    return (current == "absent" or current in owned) and (
+        recorded_content.add(intents[relative])
+    state_intent = getattr(journal, "state_intent", None)
+    if state_intent is not None:
+        recorded_content.add(state_intent)
+    owned = {baseline, *recorded_content}
+    content_owned = (current == "absent" or current in owned) and (
         staged == "absent" or staged in owned
+    )
+    if not content_owned:
+        return False
+    return _tracking_modes_owned(
+        project_path,
+        journal,
+        relative,
+        index_tree,
+        baseline,
+        recorded_content,
+        state_intent,
     )
 
 

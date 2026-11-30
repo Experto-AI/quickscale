@@ -1482,6 +1482,96 @@ def test_restore_module_from_baseline_restores_an_absent_module(
     assert (module / "module.yml").exists()
 
 
+def test_restore_module_from_baseline_refuses_a_foreign_index(
+    tmp_path: Path,
+) -> None:
+    """An absent module with a foreign staged image is not restored over."""
+    project = _write_project(tmp_path)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    module = project / "modules" / "analytics"
+    shutil.rmtree(module)
+    subprocess.run(
+        ["git", "rm", "-r", "--cached", "--quiet", "--", "modules/analytics"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    blob = (
+        subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=project,
+            input=b"foreign\n",
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    subprocess.run(
+        [
+            "git",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},modules/analytics/foreign.txt",
+        ],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    with pytest.raises(
+        _module_update_journal._UpdateJournalError, match="staged module image"
+    ):
+        _module_update._restore_module_from_baseline(project, head, "analytics")
+    assert not module.exists()
+
+
+def test_region_restore_refuses_a_group_executable_staged_mode(
+    tmp_path: Path,
+) -> None:
+    """Git stages 0654 as 100644, so a group-only execute bit is not +x."""
+    project, makefile, _baseline = _region_restore_fixture(tmp_path)
+    makefile.chmod(0o654)
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "update-index", "--chmod=+x", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+
+def test_region_restore_refuses_a_staged_only_mode_change(tmp_path: Path) -> None:
+    """A staged-only mode on a user-owned region file is not replaced."""
+    project, makefile, _baseline = _region_restore_fixture(tmp_path)
+    makefile.chmod(0o755)
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+    makefile.chmod(0o644)
+
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+
 def _region_restore_fixture(tmp_path: Path) -> tuple[Path, Path, str]:
     """Create a committed region file with a user-owned outside line."""
     project = tmp_path / "project"

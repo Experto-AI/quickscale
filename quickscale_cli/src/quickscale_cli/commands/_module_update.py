@@ -35,6 +35,7 @@ from quickscale_cli.commands._module_update_helpers import (
     _MODULE_UPDATE_REMOTE as _MODULE_UPDATE_REMOTE,
     _UpdateOutcome as _UpdateOutcome,
     _journal_baseline_package as _journal_baseline_package,
+    _journal_outputs_prove_set as _journal_outputs_prove_set,
     _journal_set_commit as _journal_set_commit,
     _journal_dirty_paths as _journal_dirty_paths,
     _journal_seal_plan as _journal_seal_plan,
@@ -60,7 +61,6 @@ from quickscale_cli.commands._module_update_journal import (
 )
 
 import quickscale_core as _quickscale_core
-from quickscale_core.generator.project_blocks import managed_region_paths
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_subtree as _git_subtree
@@ -303,33 +303,16 @@ def _journal_targets_prove_set(project_path: Path, journal: Any, state: Any) -> 
     return True
 
 
-def _journal_outputs_prove_set(project_path: Path, journal: Any) -> bool:
-    """Return whether every recorded output matches the set commit's image."""
-    set_commit = _journal_set_commit(project_path, journal)
-    if set_commit is None:
-        return False
-    outputs = getattr(journal, "outputs", {}) or {}
-    intents = getattr(journal, "intents", {}) or {}
-    region_paths = set(managed_region_paths())
-    checked = set(outputs) | (set(intents) & region_paths)
-    for relative in checked:
-        if relative.startswith(".quickscale/wheels/"):
-            # The local-wheel cache is uncommitted; the clean-status check
-            # proves it against the transaction's recorded cache images.
-            continue
-        expected = _module_update_ownership._commit_path_digest(
-            project_path, set_commit, relative
-        )
-        current = _module_update_ownership._path_digest(project_path / relative)
-        if current != expected:
-            return False
-    return True
-
-
 def _journal_status_is_clean(project_path: Path, journal: Any) -> bool:
     """Return whether the tree holds only this transaction's transient files."""
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],  # noqa: S607 - PATH-resolved executable by design
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ],
         cwd=project_path,
         capture_output=True,
         text=True,
@@ -430,6 +413,7 @@ def _resume_missing_target(
         project_path,
         journal.pre_update_head,
         target.name,
+        journal=journal,
     ):
         raise _UpdateJournalError(
             f"{target.name!r} has committed content that differs from both "
@@ -459,6 +443,45 @@ def _resume_missing_target(
             f"{target.commit_sha[:12]}. Reconcile the module set manually."
         )
     return result
+
+
+def _clear_or_refuse_settled_journal(
+    project_path: Path,
+    journal: Any,
+    current_state: Any,
+) -> bool:
+    """Clear a proved completion or refuse a set-commit mismatch."""
+    if current_state is not None and _journal_transaction_complete(
+        project_path, journal, current_state
+    ):
+        _module_update_journal._clear_update_journal_when_proven(
+            project_path, journal, complete=True
+        )
+        click.secho(
+            "✅ The interrupted module update already completed; cleared its journal.",
+            fg="green",
+        )
+        return True
+    if journal.phase == _module_update_journal.PHASE_COMMITTED:
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            "The update journal records a committed set, but its targets, "  # noqa: S608
+            "state or tree no longer prove that commit completed. Resuming "
+            "would overwrite work done after it. Reconcile the module set "
+            "manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
+    if _journal_commit_proves_set(project_path, journal):
+        # The set commit exists but its final-image proof failed before the
+        # committed phase receipt could be written.  Restoring the baseline
+        # would overwrite work done after that commit, so refuse instead.
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            "The update journal's set commit exists, but its targets, "  # noqa: S608
+            "state or tree no longer prove that commit completed. Resuming "
+            "would overwrite work done after it. Reconcile the module set "
+            "manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
+    return False
 
 
 def _resume_journaled_update(
@@ -498,26 +521,9 @@ def _resume_journaled_update(
         ).load_state()
     except Exception:  # noqa: BLE001 - a missing/corrupt state is handled below
         current_state = None
-    if current_state is not None and _journal_transaction_complete(
-        project_path, journal, current_state
-    ):
-        _module_update_journal._clear_update_journal_when_proven(
-            project_path, journal, complete=True
-        )
-        click.secho(
-            "✅ The interrupted module update already completed; cleared its journal.",
-            fg="green",
-        )
+    if _clear_or_refuse_settled_journal(project_path, journal, current_state):
         return _UpdateOutcome(
             [], [target.name for target in journal.targets], False, False
-        )
-    if journal.phase == _module_update_journal.PHASE_COMMITTED:
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            "The update journal records a committed set, but its targets, "  # noqa: S608
-            "state or tree no longer prove that commit completed. Resuming "
-            "would overwrite work done after it. Reconcile the module set "
-            "manually, then remove "
-            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
 
     # A pending merge is this transaction's own pull when its paths are under
@@ -587,7 +593,7 @@ def _resume_journaled_update(
             "The interrupted update's tracking files could not be restored. "
             "Fix the repository state and re-run 'quickscale update'."
         )
-    state = _ensure_authoritative_state_for_update(project_path)
+    state = _ensure_authoritative_state_for_update(project_path, publish=False)
     if state is None:
         raise _UpdateJournalError(
             "The interrupted update's state could not be loaded after "
@@ -686,7 +692,9 @@ def _run_update_under_lock(
         # Phase 2.3b: materialize authoritative state before any mutation.
         # The set-scoped call replaces the old per-module materialization, so
         # the whole transaction reads the same state exactly once.
-        applied_state = _ensure_authoritative_state_for_update(project_path)
+        applied_state = _ensure_authoritative_state_for_update(
+            project_path, publish=False
+        )
         if applied_state is None:
             click.secho(
                 "❌ Cannot update: authoritative project metadata "

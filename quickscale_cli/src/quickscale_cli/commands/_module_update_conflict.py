@@ -9,9 +9,13 @@ concludes the merge, or leaves unproved operator work untouched.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
 
 import quickscale_cli.commands._module_update_helpers as _module_update_helpers
@@ -36,7 +40,13 @@ def _read_git_text(project_path: Path, spec: str) -> str | None:
 def _unmerged_paths(project_path: Path) -> list[str]:
     """Return the unmerged paths in the current index."""
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain=v1", "--untracked-files=no"],  # noqa: S607
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=no",
+        ],
         cwd=project_path,
         capture_output=True,
         text=True,
@@ -69,26 +79,54 @@ def _normalize_conflict(data: bytes) -> bytes:
     return b"".join(normalized)
 
 
+def _read_git_bytes(project_path: Path, spec: str) -> bytes | None:
+    """Return a Git object's bytes, or ``None`` when it cannot be read."""
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "show", spec],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        check=False,
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
 def _conflict_image(project_path: Path, conflict: str) -> bytes:
-    """Return Git's own merge-conflict image for *conflict* from its stages."""
-    live = project_path / conflict
-    try:
-        saved = live.read_bytes()
-    except OSError:
+    """Return Git's merge-conflict image for *conflict* from its index stages.
+
+    The image is rebuilt in a temporary directory from the unmerged stages, so
+    an interrupted inspection never writes the live worktree or index.
+    """
+    base = _read_git_bytes(project_path, f":1:{conflict}")
+    ours = _read_git_bytes(project_path, f":2:{conflict}")
+    theirs = _read_git_bytes(project_path, f":3:{conflict}")
+    if base is None or ours is None or theirs is None:
         return b""
-    try:
-        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "checkout", "--conflict=merge", "--", conflict],  # noqa: S607
+    with TemporaryDirectory(prefix="quickscale-conflict-image-") as temp_dir:
+        paths: list[Path] = []
+        for name, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+            path = Path(temp_dir) / name
+            path.write_bytes(data)
+            paths.append(path)
+        merged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "git",
+                "merge-file",
+                "-p",
+                "-L",
+                "HEAD",
+                "-L",
+                "base",
+                "-L",
+                "theirs",
+                *(str(path) for path in paths),
+            ],
             cwd=project_path,
             capture_output=True,
-            text=True,
             check=False,
         )
-        if result.returncode != 0:
+        if merged.returncode not in {0, 1}:
             return b""
-        return live.read_bytes()
-    finally:
-        live.write_bytes(saved)
+        return merged.stdout
 
 
 def _merged_pin_document(target_text: str, baseline_text: str) -> str | None:
@@ -117,29 +155,133 @@ def _merged_pin_document(target_text: str, baseline_text: str) -> str | None:
     return merged
 
 
-def _resolve_module_pin_conflict(
+def _resolved_index_tree(
+    project_path: Path,
+    conflict: str,
+    merged: bytes,
+    mode: str,
+) -> str | None:
+    """Return the index tree the planned pin resolution would publish.
+
+    The live index is copied to a temporary index, the conflict path is
+    replaced by *merged*, and the resulting tree is written there; the live
+    worktree and index are never touched.  Returns ``None`` when the index or
+    object writes cannot be inspected.
+    """
+    index_path = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "rev-parse", "--git-path", "index"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if index_path.returncode != 0 or not index_path.stdout.strip():
+        return None
+    live_index = Path(index_path.stdout.strip())
+    if not live_index.is_absolute():
+        live_index = project_path / live_index
+    if not live_index.is_file():
+        return None
+    blob = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "hash-object", "-w", "--stdin"],  # noqa: S607
+        cwd=project_path,
+        input=merged,
+        capture_output=True,
+        check=False,
+    )
+    if blob.returncode != 0:
+        return None
+    with TemporaryDirectory(prefix="quickscale-conflict-index-") as temp_dir:
+        temp_index = Path(temp_dir) / "index"
+        shutil.copy2(live_index, temp_index)
+        env = dict(os.environ)
+        env["GIT_INDEX_FILE"] = str(temp_index)
+        commands = (
+            ["update-index", "--force-remove", "--", conflict],
+            [
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"{mode},{blob.stdout.decode().strip()},{conflict}",
+            ],
+        )
+        for command in commands:
+            result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                ["git", *command],  # noqa: S607
+                cwd=project_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                return None
+        tree = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "write-tree"],  # noqa: S607
+            cwd=project_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if tree.returncode != 0:
+            return None
+        return tree.stdout.strip() or None
+
+
+def _resolved_module_owned(
     project_path: Path,
     prefix: str,
     target_sha: str,
     baseline_head: str,
+    index_tree: str,
+    intents: Any,
 ) -> bool:
-    """Conclude a subtree-pull conflict that only rewrites the module pyproject.
+    """Prove the planned resolved index's module tree against the target."""
+    target_tree = _module_update_ownership._resolve_target_tree(
+        project_path, Path(prefix).name, target_sha
+    )
+    if target_tree is None:
+        return False
+    staged = _module_update_ownership._index_tree_at(project_path, index_tree, prefix)
+    if staged is None:
+        return False
+    (
+        allowed_pyproject,
+        pyproject_relative,
+        baseline_pyproject_digest,
+        baseline_pyproject,
+    ) = _module_update_ownership._module_pyproject_images(
+        project_path, prefix, baseline_head, intents
+    )
+    return _module_update_ownership._tree_files_owned(
+        project_path,
+        staged,
+        target_tree,
+        allowed_pyproject,
+        pyproject_relative,
+        baseline_pyproject_digest,
+        baseline_pyproject,
+    )
 
-    The index stages must be the transaction's baseline and target images, and
-    the live pyproject must be the unmerged conflict or the exact intended
-    merged image; an operator resolution is left untouched.  The merged image
-    is recorded and published atomically before the merge is concluded.
-    """
+
+def _pin_conflict_texts(
+    project_path: Path,
+    prefix: str,
+    target_sha: str,
+    baseline_head: str,
+) -> tuple[str, str, str] | None:
+    """Return the conflict path and its baseline/target texts, or ``None``."""
     unmerged = _unmerged_paths(project_path)
     if not unmerged:
-        return False
+        return None
     conflict = unmerged[0]
     if (
         len(unmerged) != 1
         or not conflict.startswith(f"{prefix}/")
         or not conflict.endswith("/pyproject.toml")
     ):
-        return False
+        return None
     relative = conflict[len(prefix) + 1 :]
     target_text = _read_git_text(project_path, f"{target_sha}:{relative}")
     baseline_text = _read_git_text(project_path, f"{baseline_head}:{conflict}")
@@ -153,22 +295,76 @@ def _resolve_module_pin_conflict(
         or ours != baseline_text
         or theirs != target_text
     ):
+        return None
+    return conflict, target_text, baseline_text
+
+
+def _resolve_module_pin_conflict(
+    project_path: Path,
+    prefix: str,
+    target_sha: str,
+    baseline_head: str,
+    *,
+    abort_on_refusal: bool = True,
+) -> bool:
+    """Conclude a subtree-pull conflict that only rewrites the module pyproject.
+
+    The index stages must be the transaction's baseline and target images, the
+    resolved index must hold only the target tree plus the allowed pin images,
+    and the live pyproject must be the unmerged conflict or the exact intended
+    merged image; an operator resolution is left untouched.  The merged image
+    is recorded and published atomically before the merge is concluded.
+    """
+
+    def _refuse() -> bool:
+        if abort_on_refusal:
+            _module_update_helpers._abort_pending_merge(project_path)
         return False
+
+    texts = _pin_conflict_texts(project_path, prefix, target_sha, baseline_head)
+    if texts is None:
+        return False
+    conflict, target_text, baseline_text = texts
     merged = _merged_pin_document(target_text, baseline_text)
     if merged is None:
-        _module_update_helpers._abort_pending_merge(project_path)
-        return False
+        return _refuse()
     encoded = merged.encode("utf-8")
+    relative = conflict[len(prefix) + 1 :]
+    target_tree = _module_update_ownership._resolve_target_tree(
+        project_path, Path(prefix).name, target_sha
+    )
+    target_entry = (
+        _module_update_ownership._tree_entry_map(project_path, target_tree).get(
+            relative
+        )
+        if target_tree is not None
+        else None
+    )
+    target_mode = target_entry[0] if target_entry is not None else "100644"
+    journal = _module_update_journal._load_update_journal(project_path)
+    intents = getattr(journal, "intents", {}) if journal is not None else None
+    resolved_tree = _resolved_index_tree(project_path, conflict, encoded, target_mode)
+    if resolved_tree is None or not _resolved_module_owned(
+        project_path,
+        prefix,
+        target_sha,
+        baseline_head,
+        resolved_tree,
+        intents,
+    ):
+        return _refuse()
     live_path = project_path / conflict
     try:
         live_bytes = live_path.read_bytes()
     except OSError:
         live_bytes = b""
+    live_mode = _module_update_ownership._git_file_mode(live_path)
+    if live_mode is not None and live_mode != target_mode:
+        return False  # an operator mode edit, leave the entry and merge untouched
     if live_bytes != encoded and _normalize_conflict(
         _conflict_image(project_path, conflict)
     ) != _normalize_conflict(live_bytes):
         return False  # an operator edit, leave the bytes and merge untouched
-    journal = _module_update_journal._load_update_journal(project_path)
     staging_root = (
         _module_update_journal._journal_staging_root(project_path, journal)
         if journal is not None
@@ -190,8 +386,13 @@ def _resolve_module_pin_conflict(
         check=False,
     )
     if added.returncode != 0:
-        _module_update_helpers._abort_pending_merge(project_path)
-        return False
+        return _refuse()
+    if journal is not None and not _staged_module_owned(
+        project_path,
+        SimpleNamespace(name=Path(prefix).name, commit_sha=target_sha),
+        journal,
+    ):
+        return _refuse()
     committed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "commit", "--no-edit"],  # noqa: S607
         cwd=project_path,
@@ -200,8 +401,7 @@ def _resolve_module_pin_conflict(
         check=False,
     )
     if committed.returncode != 0:
-        _module_update_helpers._abort_pending_merge(project_path)
-        return False
+        return _refuse()
     return True
 
 
@@ -240,6 +440,55 @@ def _staged_module_owned(
     )
 
 
+def _merge_transport_target(
+    target_trees: dict[str, tuple[Any, str | None]],
+    merge_tree: str,
+) -> Any | None:
+    """Return the recorded target whose tree is the pending merge's transport."""
+    for _prefix, (target, tree) in target_trees.items():
+        if tree is not None and tree == merge_tree:
+            return target
+    return None
+
+
+def _pending_merge_paths(project_path: Path) -> list[str]:
+    """Return both endpoints of every staged or unmerged pending-merge path."""
+    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=no",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status.returncode != 0:
+        raise _module_update_journal._UpdateJournalError(
+            "The interrupted update's pending merge could not be inspected. "
+            "Reconcile the module set manually."
+        )
+    paths: list[str] = []
+    records = status.stdout.split("\0")
+    index = 0
+    while index < len(records):
+        record = records[index]
+        index += 1
+        if not record:
+            continue
+        path = record[3:]
+        paths.append(path)
+        if record[:1] in {"R", "C"} or record[1:2] in {"R", "C"}:
+            if index < len(records) and records[index]:
+                paths.append(records[index])
+                index += 1
+    return paths
+
+
 def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
     """Settle or refuse a pending merge left by this transaction's pull.
 
@@ -274,33 +523,40 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
         )
         for target in journal.targets
     }
-    if merge_tree.returncode != 0 or merge_tree.stdout.strip() not in {
-        tree for _target, tree in target_trees.values() if tree
-    }:
+    merge_target = _merge_transport_target(target_trees, merge_tree.stdout.strip())
+    if merge_tree.returncode != 0 or merge_target is None:
         raise _module_update_journal._UpdateJournalError(
             "The interrupted update's pending merge is not its recorded "
             "transport target. Reconcile the module set manually."
         )
+    merge_prefix = f"modules/{merge_target.name}"
 
-    def _target_for(path: str) -> Any | None:
-        for prefix, (target, _tree) in target_trees.items():
-            if path == prefix or path.startswith(prefix + "/"):
-                return target
-        return None
+    paths = _pending_merge_paths(project_path)
+    outside = [
+        path
+        for path in paths
+        if path != merge_prefix and not path.startswith(merge_prefix + "/")
+    ]
+    if outside:
+        raise _module_update_journal._UpdateJournalError(
+            "The interrupted update's pending merge holds staged paths outside "
+            "its recorded target: " + ", ".join(outside) + ". Reconcile the "
+            "module set manually."
+        )
 
     unmerged = _unmerged_paths(project_path)
     if unmerged:
         conflict = unmerged[0]
-        target = _target_for(conflict)
         if (
             len(unmerged) == 1
-            and target is not None
+            and conflict.startswith(merge_prefix + "/")
             and conflict.endswith("/pyproject.toml")
             and _resolve_module_pin_conflict(
                 project_path,
-                f"modules/{target.name}",
-                target.commit_sha,
+                merge_prefix,
+                merge_target.commit_sha,
                 journal.pre_update_head,
+                abort_on_refusal=False,
             )
         ):
             return
@@ -308,34 +564,10 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
             "The interrupted update's pending merge could not be proved and "
             "resolved. Reconcile the module set manually."
         )
-    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain=v1", "--untracked-files=no"],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if status.returncode != 0:
-        raise _module_update_journal._UpdateJournalError(
-            "The interrupted update's pending merge could not be inspected. "
-            "Reconcile the module set manually."
-        )
-    paths = [
-        line[3:].strip().strip('"')
-        for line in status.stdout.splitlines()
-        if line.strip()
-    ]
     if not paths:
         _module_update_helpers._abort_pending_merge(project_path)
         return
-    targets = {_target_for(path) for path in paths}
-    if None in targets or len(targets) != 1:
-        raise _module_update_journal._UpdateJournalError(
-            "The interrupted update's pending merge holds paths outside its "
-            "recorded targets. Reconcile the module set manually."
-        )
-    target = targets.pop()
-    if not _staged_module_owned(project_path, target, journal):
+    if not _staged_module_owned(project_path, merge_target, journal):
         raise _module_update_journal._UpdateJournalError(
             "The interrupted update's staged module image is not its recorded "
             "target. Reconcile the module set manually."

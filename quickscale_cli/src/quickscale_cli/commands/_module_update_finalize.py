@@ -10,6 +10,7 @@ no-op, or the resumed complete proof.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,25 @@ def _facade() -> Any:
     from quickscale_cli.commands import _module_update
 
     return _module_update
+
+
+def _record_update_journal_state_intent(project_path: Path, digest: str) -> None:
+    """Record the state writer's exact published bytes before its rename."""
+    if not isinstance(
+        digest, str
+    ) or not _module_update_journal._DIGEST_PATTERN.fullmatch(digest):
+        raise _module_update_journal._UpdateJournalError(
+            f"The update journal cannot record the state image {digest!r}: it "
+            "is not a blob256 or tree256 token."
+        )
+    journal = _module_update_journal._load_update_journal(project_path)
+    if journal is None:
+        return
+    if journal.state_intent == digest:
+        return
+    _module_update_journal._save_update_journal(
+        project_path, replace(journal, state_intent=digest)
+    )
 
 
 def _record_dependency_intent(project_path: Path, path: Path, content: bytes) -> None:
@@ -125,7 +145,9 @@ def _finalize_state(project_path: Path, state: Any, journal: _UpdateJournal) -> 
     """Save the set's single state write with its exact intended image."""
 
     def _record_state_intent(published: bytes) -> None:
-        _record_update_intent(project_path, ".quickscale/state.yml", published)
+        _record_update_journal_state_intent(
+            project_path, _module_update_journal._digest_bytes(published)
+        )
 
     _project_state_manager.ProjectStateManager(project_path).save_state(
         state,
