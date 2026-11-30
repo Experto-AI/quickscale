@@ -30,6 +30,7 @@ from quickscale_core.manifest.resolver_derived import _ENV_VAR_SETTING_SUFFIX
 
 from quickscale_core.contracts.module_discovery import (
     resolve_manifest_base_path,
+    resolve_release_manifest_base_path,
 )
 
 
@@ -50,6 +51,23 @@ def load_module_manifest_with_fallback(module_name: str) -> Any:
     """
     manifest = load_manifest_from_path(
         resolve_manifest_base_path() / module_name / "module.yml"
+    )
+    require_ui_contract(manifest, module_name)
+    return manifest
+
+
+def load_release_module_manifest(module_name: str) -> Any:
+    """Load a shipped module's manifest from the release source.
+
+    Unlike :func:`load_module_manifest_with_fallback`, this ignores an embedded
+    project's ``set_modules_base_path`` override.  A release inventory read
+    pairs it with :func:`release_module_inventory`, so the names and the
+    declarations generation reads come from the same maintainer-source or
+    bundled-wheel tree even when the calling process points manifest discovery
+    at an embedded subset.
+    """
+    manifest = load_manifest_from_path(
+        resolve_release_manifest_base_path() / module_name / "module.yml"
     )
     require_ui_contract(manifest, module_name)
     return manifest

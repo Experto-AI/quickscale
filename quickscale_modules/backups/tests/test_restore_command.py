@@ -342,13 +342,12 @@ class TestBackupsRestoreCommand:
             )
 
     @override_settings(DEBUG=False)
-    def test_command_records_the_closed_gate_on_a_restoring_artifact(
+    def test_command_records_the_gate_refusal_on_a_restoring_artifact(
         self,
         postgresql_backup_artifact: BackupArtifact,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A closed gate records the failed attempt before it reports it."""
-        monkeypatch.setenv("QS_MAINTENANCE_JOB", "")
+        """A dispatched child that hits the gate records its authored refusal."""
         monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
         postgresql_backup_artifact.restore_error = ""
