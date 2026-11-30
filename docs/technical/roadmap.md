@@ -241,12 +241,12 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | yes: SA476/SA585 records in place | release tier on the stamped candidate | into `v90` after review, serialized queue | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (12 commits ahead) | yes: SA476/SA585 records in place | release tier on the stamped candidate | into `v90` after review, serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
