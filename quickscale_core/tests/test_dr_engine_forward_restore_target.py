@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import quickscale_core.dr_engine._restore as _restore
+import quickscale_core.dr_engine._restore_preflight as _restore_preflight
 from quickscale_core.dr_engine import _primitives as _primitives
 from quickscale_core.dr_engine._cross_database import CrossDatabaseHistory
 from quickscale_core.dr_engine.purge_barrier import (
@@ -166,7 +167,7 @@ def test_target_schema_object_names_qualifies_kind_schema_and_name() -> None:
     def fake_cursor(settings: object) -> Iterator[MagicMock]:
         yield cursor
 
-    with patch.object(_restore, "_target_cursor", fake_cursor):
+    with patch.object(_restore_preflight, "_target_cursor", fake_cursor):
         objects, sequence_owners = _restore._target_schema_object_names(
             SimpleNamespace(settings=dict(TARGET_SETTINGS), url=None)
         )
@@ -326,7 +327,7 @@ def _patched_forward_restore(
         )
         stack.enter_context(
             patch.object(
-                _restore,
+                _restore_preflight,
                 "_target_schema_object_names",
                 target_inventory,
             )

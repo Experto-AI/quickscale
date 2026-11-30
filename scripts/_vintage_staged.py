@@ -199,6 +199,74 @@ def _staged_class_violations(
     )
 
 
+def _staged_contract_paths(
+    paths: tuple[str, ...],
+    revisions: tuple[str, ...],
+    runtime_watched: bool,
+    runtime_adoption_checked: bool,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return the staged template, runtime and module-runtime contract paths."""
+    template_paths = _template_contract_paths(
+        paths,
+        emitted_before=lambda path: _emitted_in_revisions(path, revisions),
+        emitted_after=lambda path: path in _watched_template_paths(),
+        checked_out_fallback=any(path.startswith(TEMPLATE_ROOT) for path in paths)
+        and not _revision_mappings_available(revisions),
+    )
+    runtime_paths = _runtime_contract_paths_staged(paths, revisions) if runtime_watched else ()
+    runtime_paths = _runtime_beyond_prose(
+        runtime_paths,
+        before_text=lambda path: tuple(
+            _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
+            for revision in revisions
+        ),
+        after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
+    )
+    module_runtime_paths = (
+        _module_runtime_contract_paths(
+            paths,
+            before_text=lambda path: tuple(
+                _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
+                for revision in revisions
+            ),
+            after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
+        )
+        if runtime_adoption_checked
+        else ()
+    )
+    return template_paths, runtime_paths, module_runtime_paths
+
+
+def _staged_contract_path_violations(
+    contract_paths: tuple[str, ...],
+    paths: tuple[str, ...],
+) -> list[Violation]:
+    """Return the staged contract-path violations for an ordinary change."""
+    if not contract_paths:
+        return []
+    if DECLARATION_PATH in paths:
+        if not _path_exists_in_index(DECLARATION_PATH):
+            return [
+                Violation(
+                    "index",
+                    "staged changes",
+                    contract_paths,
+                    reason="the declaration is staged for deletion",
+                )
+            ]
+        if not _index_declared_step_ids() - _historical_step_ids("HEAD"):
+            return [
+                Violation(
+                    "index",
+                    "staged changes",
+                    contract_paths,
+                    reason="no new adoption step id",
+                )
+            ]
+        return []
+    return [Violation("index", "staged changes", contract_paths)]
+
+
 def _staged_merge_violations(
     paths: tuple[str, ...],
     merge_head_sha: str,
@@ -220,35 +288,11 @@ def _staged_merge_violations(
     violations.extend(
         _staged_identity_violations(revisions, resolution_paths, step_identity_checked)
     )
-    template_paths = _template_contract_paths(
+    template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
         resolution_paths,
-        emitted_before=lambda path: _emitted_in_revisions(path, revisions),
-        emitted_after=lambda path: path in _watched_template_paths(),
-        checked_out_fallback=any(path.startswith(TEMPLATE_ROOT) for path in resolution_paths)
-        and not _revision_mappings_available(revisions),
-    )
-    runtime_paths = (
-        _runtime_contract_paths_staged(resolution_paths, revisions) if runtime_watched else ()
-    )
-    runtime_paths = _runtime_beyond_prose(
-        runtime_paths,
-        before_text=lambda path: tuple(
-            _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-            for revision in revisions
-        ),
-        after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
-    )
-    module_runtime_paths = (
-        _module_runtime_contract_paths(
-            resolution_paths,
-            before_text=lambda path: tuple(
-                _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-                for revision in revisions
-            ),
-            after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
-        )
-        if runtime_adoption_checked
-        else ()
+        revisions,
+        runtime_watched,
+        runtime_adoption_checked,
     )
     contract_paths = template_paths + runtime_paths + module_runtime_paths
     violations.extend(_staged_merge_contract_violations(contract_paths, merge_head_sha))
@@ -279,85 +323,19 @@ def _staged_ordinary_violations(
     runtime_adoption_checked: bool,
 ) -> list[Violation]:
     """Violations for a staged index change against the working parents."""
-    violations: list[Violation] = []
-    violations.extend(_staged_identity_violations(revisions, paths, step_identity_checked))
-    template_paths = _template_contract_paths(
+    violations = list(_staged_identity_violations(revisions, paths, step_identity_checked))
+    template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
         paths,
-        emitted_before=lambda path: _emitted_in_revisions(path, revisions),
-        emitted_after=lambda path: path in _watched_template_paths(),
-        checked_out_fallback=any(path.startswith(TEMPLATE_ROOT) for path in paths)
-        and not _revision_mappings_available(revisions),
-    )
-    runtime_paths = _runtime_contract_paths_staged(paths, revisions) if runtime_watched else ()
-    runtime_paths = _runtime_beyond_prose(
-        runtime_paths,
-        before_text=lambda path: tuple(
-            _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-            for revision in revisions
-        ),
-        after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
-    )
-    module_runtime_paths = (
-        _module_runtime_contract_paths(
-            paths,
-            before_text=lambda path: tuple(
-                _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-                for revision in revisions
-            ),
-            after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
-        )
-        if runtime_adoption_checked
-        else ()
+        revisions,
+        runtime_watched,
+        runtime_adoption_checked,
     )
     contract_paths = template_paths + runtime_paths + module_runtime_paths
-    if contract_paths:
-        if DECLARATION_PATH in paths:
-            if not _path_exists_in_index(DECLARATION_PATH):
-                violations.append(
-                    Violation(
-                        "index",
-                        "staged changes",
-                        contract_paths,
-                        reason="the declaration is staged for deletion",
-                    )
-                )
-            elif not _index_declared_step_ids() - _historical_step_ids("HEAD"):
-                violations.append(
-                    Violation(
-                        "index",
-                        "staged changes",
-                        contract_paths,
-                        reason="no new adoption step id",
-                    )
-                )
-        else:
-            violations.append(Violation("index", "staged changes", contract_paths))
-
-    if DECLARATION_PATH in paths and _path_exists_in_index(DECLARATION_PATH):
-        collision = (_index_declared_step_ids() - _historical_step_ids("HEAD")) & (
-            set(_foreign_declared_step_ids("HEAD", DECLARATION_PATH))
-            | set(_index_declared_module_ids())
-        )
-        if collision:
-            violations.append(
-                Violation(
-                    "index",
-                    "staged changes",
-                    (DECLARATION_PATH,),
-                    reason="step id collides with another declaration",
-                )
-            )
-
-    for path in paths:
-        if _is_module_manifest_path(path):
-            violation = _staged_manifest_violation(
-                path,
-                revisions=revisions,
-                foreign_extra=frozenset(_index_declared_step_ids())
-                | _index_declared_module_ids(exclude_module=_manifest_module_name(path)),
-            )
-            if violation is not None:
-                violations.append(violation)
+    violations.extend(_staged_contract_path_violations(contract_paths, paths))
+    collision = _staged_collision_violation(paths, revisions)
+    if collision is not None:
+        violations.append(collision)
+    violations.extend(_staged_manifest_resolution_violations(paths, revisions))
     violations.extend(
         _staged_class_violations(
             declaration_changed=DECLARATION_PATH in paths,

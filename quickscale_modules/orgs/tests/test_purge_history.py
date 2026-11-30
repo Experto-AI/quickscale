@@ -42,7 +42,7 @@ from quickscale_modules_orgs._purge_history import (
 from quickscale_modules_orgs._reconciliation_clear import (
     clear_reconciled_replay_marker,
 )
-from quickscale_modules_orgs._restore_reconciliation import (
+from quickscale_modules_orgs._restore_evidence import (
     complete_restore_attempt,
     finish_restore_attempt,
 )
@@ -512,7 +512,7 @@ def test_finish_keeps_a_supersede_committed_after_its_read() -> None:
         return True
 
     with patch(
-        "quickscale_modules_orgs._restore_reconciliation._probe_exists",
+        "quickscale_modules_orgs._restore_evidence._probe_exists",
         side_effect=supersede_after_read,
     ):
         finish_restore_attempt(attempt, "a delayed failure")

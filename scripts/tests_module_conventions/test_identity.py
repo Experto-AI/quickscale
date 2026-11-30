@@ -1105,7 +1105,9 @@ def test_module_knowledge_branch_and_constant_controls() -> None:
     assert checker.rule_37_module_lists(runtime_lookup) == []
     media_descriptor = replace(
         _corpus(_golden_module("storage")),
-        core_files={"dr_engine/_media.py": "def copy(runtime):\n    return runtime['storage']\n"},
+        core_files={
+            "dr_engine/_media_transfer.py": "def copy(runtime):\n    return runtime['storage']\n"
+        },
     )
     assert checker.rule_37_module_lists(media_descriptor) == []
 

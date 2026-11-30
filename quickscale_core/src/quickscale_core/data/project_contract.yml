@@ -2324,3 +2324,33 @@ steps:
     title: "Adopt the backup restore gate's CommandError refusal"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree: the closed destructive-restore gate now raises `django.core.management.base.CommandError` carrying the operator refusal, and a RESTORING artifact still records that authored refusal before the command exits nonzero. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: quality-refactor-core-runtime
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Carry the quality-gate runtime refactor"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the public `quickscale_core.runtime.settings` module keeps its behavior while the request-path accessors retain Django's `force_append_slash` parameter for interface compatibility and discard it, a verbose docstring is shortened, and the runtime purge-authority submodule keeps its explicit export list. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: quality-refactor-listings
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      path: "modules/listings/src/quickscale_modules_listings/services.py"
+      contains: "raise ListingPublishValidationError(errors)"
+    minimum: "0.90.0"
+    title: "Record the refactored listings publish contract"
+    adoption_steps:
+      - "No project-side file edit and no embedded-module refresh is required: the refactor preserves the publish service's validation, conflict and database-error behavior, and this step records the refactored contract identity. The check proves the embedded module still carries the publish validation contract; a module that lost it is reported by `quickscale status`."
+
+  - id: quality-refactor-orgs
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/checks.py"
+      contains: "def check_purge_history_reconciled("
+    minimum: "0.90.0"
+    title: "Record the refactored orgs restore-evidence contract"
+    adoption_steps:
+      - "No project-side file edit and no embedded-module refresh is required: the refactor preserves the restore evidence and system-check behavior, and this step records the refactored contract identity. The check proves the embedded module still carries the purge-history reconciliation check; a module that lost it is reported by `quickscale status`."

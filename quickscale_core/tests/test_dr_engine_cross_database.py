@@ -15,7 +15,12 @@ from unittest.mock import MagicMock, patch
 import psycopg2
 import pytest
 
-from quickscale_core.dr_engine import _cross_database, _primitives, _restore
+from quickscale_core.dr_engine import (
+    _cross_database,
+    _primitives,
+    _restore,
+    _restore_preflight,
+)
 from quickscale_core.dr_engine._purge_replay import merge_purge_history
 from quickscale_core.dr_engine.purge_barrier import (
     PurgeReplayPlan,
@@ -1115,7 +1120,7 @@ def test_public_report_restore_does_not_treat_its_dump_as_a_newer_capture(
         # The forward preflight sees an empty target; this test owns the
         # lost-source window, not target compatibility.
         patch.object(
-            _restore,
+            _restore_preflight,
             "_target_schema_object_names",
             return_value=(frozenset(), {}),
         ),

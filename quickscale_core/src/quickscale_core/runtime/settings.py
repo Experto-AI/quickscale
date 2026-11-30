@@ -462,12 +462,10 @@ _META_REDACTED_KEYS = frozenset(
 class _RedactedRequest:
     """A redacted view of the request Django's exception reporter renders.
 
-    The reporter renders ``GET``, ``POST`` and ``META`` values as separate
-    representations after formatting the record, so a filter on the record
-    cannot reach them.  This proxy replaces every query and body value, the raw
-    query metadata and the request path's token-shaped segments before the
-    reporter builds its text and HTML reports, while delegating the request
-    methods and resolver state the reporter still needs.
+    The reporter renders ``GET``, ``POST`` and ``META`` values after formatting
+    the record, so a filter cannot reach them.  This proxy redacts every query,
+    body value, raw query metadata and the request path; the path accessors
+    keep Django's ``force_append_slash`` parameter but return the redacted path.
     """
 
     def __init__(self, request: Any) -> None:
@@ -488,9 +486,11 @@ class _RedactedRequest:
         self.path_info = redact_sensitive_text(str(getattr(request, "path_info", "")))
 
     def get_full_path(self, force_append_slash: bool = False) -> str:
+        del force_append_slash
         return self.path
 
     def get_full_path_info(self, force_append_slash: bool = False) -> str:
+        del force_append_slash
         return self.path_info
 
     def __getattr__(self, name: str) -> Any:

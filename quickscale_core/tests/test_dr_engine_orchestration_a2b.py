@@ -744,11 +744,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(stage_dir)),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -756,7 +756,7 @@ class TestAdminUploadRestore:
                 return_value=result,
             ) as execute,
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -786,16 +786,16 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch("django.utils.timezone.now", return_value=_NOW),
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -812,11 +812,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -824,7 +824,7 @@ class TestAdminUploadRestore:
                 side_effect=BackupError("blocked"),
             ) as execute,
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -846,11 +846,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -858,7 +858,7 @@ class TestAdminUploadRestore:
                 return_value=result,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value="permission denied",
             ),
         ):

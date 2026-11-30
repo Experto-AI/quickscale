@@ -1123,12 +1123,13 @@ def test_tenant_m2m_check_lists_the_known_tables() -> None:
 
 def test_tenant_m2m_check_reports_derivation_failure(monkeypatch: Any) -> None:
     """A derivation failure is reported as W008 instead of escaping the check."""
+    from quickscale_modules_orgs import _checks_declarations
     from quickscale_modules_orgs import checks as checks_module
 
     def _raise() -> list[type[models.Model]]:
         raise RuntimeError("synthetic derivation failure")
 
-    monkeypatch.setattr(checks_module, "get_tenant_m2m_through_models", _raise)
+    monkeypatch.setattr(_checks_declarations, "get_tenant_m2m_through_models", _raise)
 
     messages = checks_module.check_tenant_m2m_through_tables(app_configs=None)
 
