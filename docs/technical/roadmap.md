@@ -209,10 +209,9 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA592 | Green the quality gate's 20 fail-column findings | 2 | — | Required |
 | SA593 | Raise the per-file coverage floor on the 15 under-covered files | 2 | — | Required |
 | SA594 | Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor | 2 | — | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA592, SA593, SA594 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | SA593, SA594 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -234,29 +233,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA448 → SA395 → SA396 | SA397 | — |
-| 2 | SA592 → SA593 → SA594 | — | — |
+| 2 | SA593 → SA594 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA448 → SA395 … SA396 ► SA397 ► —
-Track 2: SA592 → SA593 … SA594 ► — ► —
+Track 2: SA593 → SA594 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA592 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no: SA592, SA593, SA594 | yes: SA476/SA585 records in place; clears when SA592–SA594 land | release tier on the stamped candidate | into `v90` after review, serialized queue | SA592, SA593, SA594 |
-| 2 | SA592 | yes: no open dependency | yes: the worktree is synced to `v90` | task tier | into `v90` after review, serialized queue | — |
+| 1 | SA448 | no: SA593, SA594 | yes: SA476/SA585 records in place; clears when SA593–SA594 land | release tier on the stamped candidate | into `v90` after review, serialized queue | SA593, SA594 |
+| 2 | SA593 | in progress in `quickscale-wt-track2` (dirty tree) | yes: the worktree is synced to `v90` | task tier | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup (SA592–SA594) is queued on `v90` and joins at SA448; SA448 runs the
+Track 2's release-red cleanup (SA593–SA594) is queued on `v90` and joins at SA448; SA448 runs the
 M5 gates after they land. Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -354,7 +353,7 @@ code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, 
 deletion is operator-gated.
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** after SA592–SA594 and any migration-required follow-up have merged, prepare publish
+  **Scope:** after SA593–SA594 and any migration-required follow-up have merged, prepare publish
   Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
   deploy and Phase 5 seal push are operator-gated. On the stamped candidate run `make ci-e2e`, then
   `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes. Generate a project from the candidate with every module and walk its public and logged-in
@@ -370,7 +369,7 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Dependencies:** SA592, SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** SA593, SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -425,8 +424,7 @@ deletion is operator-gated.
 
 - [x] **SA591 — Green the module-conventions gate's template and command violations. Tier 2-full, Track 2.**
 
-- [ ] **SA592 — Green the quality gate's 20 fail-column findings. Tier 2-full, Track 2.**
-  Before migration. **Scope** `make quality` exits 1 with 20 findings: two dead-code variables in `runtime/settings.py`, ten functions at cyclomatic complexity 21 or above, six files at 800 lines or more, and two duplication blocks; the quality policy accepts no waiver. **Files** `quickscale_core/src/quickscale_core/runtime/settings.py`, `quickscale_core/src/quickscale_core/runtime/__init__.py`, `quickscale_core/src/quickscale_core/runtime/purge_authority.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_media.py`, `quickscale_core/src/quickscale_core/dr_engine/_archive_catalog.py`, `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_helpers.py`, `quickscale_cli/src/quickscale_cli/commands/_generation.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/preflight.py`, `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_purge_history.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_reconciliation.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/checks.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/current_org.py`, `scripts/_vintage_staged.py`, and their focused tests. **Acceptance** `make quality` exits 0 with no dead code, no function at complexity 21, no file at 800 lines and no 20-line duplication block. **Dependencies** —. **Gate** Task tier.
+- [x] **SA592 — Green the quality gate's 20 fail-column findings. Tier 2-full, Track 2.**
 
 - [ ] **SA593 — Raise the per-file coverage floor on the 15 under-covered files. Tier 2-full, Track 2.**
   Before migration. **Scope** `make test-cov` fails the 80% per-file floor on 15 files (the five originally recorded plus ten more on the current tree); cover the registration, purge-authority, generation, module-update, docker-storage and DR capture/metadata/state paths with focused tests, not threshold changes. **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_ownership.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_copy.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_descriptor.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_private.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_stale.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_stale_cleanup.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_tree.py`, `quickscale_cli/src/quickscale_cli/utils/_docker_storage.py`, `quickscale_core/src/quickscale_core/_purge_authority_registration.py`, `quickscale_core/src/quickscale_core/_purge_authority_types.py`, `quickscale_core/src/quickscale_core/_recorded_purge_registry.py`, `quickscale_core/src/quickscale_core/purge_authority.py`, `quickscale_core/src/quickscale_core/dr_engine/_capture.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`, `quickscale_core/src/quickscale_core/dr_engine/_state.py`, and their focused tests. **Acceptance** The coverage policy reports every file at 80% or above and the package mean at 90% or above. **Dependencies** —. **Gate** Task tier.

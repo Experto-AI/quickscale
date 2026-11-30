@@ -110,7 +110,7 @@ class TestMediaRuntimeAndCopy:
                 "quickscale_core.dr_engine._metadata._load_storage_helpers"
             ) as load_helpers,
             patch(
-                "quickscale_core.dr_engine._media._build_s3_storage_from_selection",
+                "quickscale_core.dr_engine._media_transfer._build_s3_storage_from_selection",
                 return_value="storage",
             ),
         ):

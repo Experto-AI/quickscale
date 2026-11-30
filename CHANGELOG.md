@@ -905,6 +905,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     guides render their serving-strip list from each module's `project_blocks.serving_strip_env`
     declaration instead of a core template literal, and a closed backup restore gate reports
     through `CommandError` while still recording the refusal on the artifact.
+  - **The quality gate passes.** `make quality` reports no dead code, no function above cyclomatic
+    complexity 20, no source file at 800 lines and no 20-line duplication block; its remaining
+    findings are advisory warnings only.
 
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in

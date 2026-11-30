@@ -764,7 +764,7 @@ obligation remains.
   auth migration gate, which runs before the module is importable; the CLI's apply next-steps
   text (`commands/_finalize.py`) and backups `.gitignore` adoption (`commands/_runtime.py`),
   which read the configured module set for operator output and an apply-side effect the
-  manifests do not declare; and `dr_engine/_media.py`'s media-runtime descriptor field, whose
+  manifests do not declare; and `dr_engine/_media_transfer.py`'s media-runtime descriptor field, whose
   `storage` key carries the resolved storage handle and not the module.
 - ✅ Core and the kit are scanned for a module's identity in string form: a non-docstring string
   constant spelling the module's package (`quickscale_modules_<m>`, `qs_<m>`), app label

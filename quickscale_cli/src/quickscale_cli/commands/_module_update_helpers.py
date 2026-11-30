@@ -260,6 +260,138 @@ def _journal_unowned_commits(project_path: Path, journal: Any) -> list[str]:
     return unowned
 
 
+def _journal_skip_paths() -> set[str]:
+    """Return paths that are transient QuickScale artifacts, not operator work."""
+    return {
+        str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH),
+        str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
+        # The advisory lock is created while this check runs; it is a
+        # transient QuickScale artifact, not operator work.
+        str(Path(".quickscale") / "state.lock"),
+    }
+
+
+def _journal_git_status_lines(project_path: Path) -> list[str]:
+    """Return the working tree's porcelain status lines."""
+    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status.returncode != 0:
+        raise _module_update_journal._UpdateJournalError(
+            "Cannot inspect the working tree while resuming the interrupted "
+            "update; fix the repository state and retry."
+        )
+    return status.stdout.splitlines()
+
+
+def _journal_tracking_dirty_paths(
+    project_path: Path,
+    journal: Any,
+    tracking_paths: list[str],
+    index_tree: str | None,
+) -> list[str]:
+    """Return tracking paths the resume cannot prove are the transaction's own."""
+    # Tracking paths are checked even when their status is clean: an ignored
+    # file under a managed directory is invisible to ``git status`` but would
+    # be deleted by the recursive restore.
+    return [
+        entry
+        for entry in tracking_paths
+        if not _module_update_ownership._tracking_path_owned(
+            project_path, journal, entry, index_tree
+        )
+    ]
+
+
+def _journal_ignored_module_paths(
+    project_path: Path,
+    target_prefixes: dict[str, str],
+) -> list[str]:
+    """Return ignored files under every recorded module tree."""
+    # Ignored files under a module tree are invisible to ``git status`` and
+    # would be deleted when that tree is restored from the baseline.
+    ignored_paths: list[str] = []
+    for prefix in target_prefixes:
+        ignored_paths.extend(
+            _module_update_ownership._ignored_files_under(project_path, prefix)
+        )
+    return ignored_paths
+
+
+def _journal_region_dirty_paths(
+    project_path: Path,
+    region_paths: set[str],
+) -> list[str]:
+    """Return managed-region files whose staged copy would lose worktree work."""
+    # Region files keep worktree content outside the markers; only a staged
+    # copy that differs there would be lost when recovery stages the file.
+    return [
+        relative
+        for relative in sorted(region_paths)
+        if not _module_update_ownership._region_restore_safe(project_path, relative)
+    ]
+
+
+def _journal_status_path(line: str) -> str | None:
+    """Return the changed path a porcelain status line names."""
+    if not line.strip():
+        return None
+    path = line[3:].strip()
+    if " -> " in path:
+        path = path.split(" -> ", 1)[1]
+    return path.strip('"')
+
+
+def _journal_status_module_dirty(
+    project_path: Path,
+    journal: Any,
+    path: str,
+    *,
+    target_prefixes: dict[str, str],
+    target_names: dict[str, str],
+    recorded_outputs: dict[str, tuple[str, ...]],
+    module_verdicts: dict[str, bool],
+    target_trees: dict[str, str | None],
+) -> bool | None:
+    """Return whether *path* is a dirty module path, or ``None`` if it is not."""
+    module_prefix = next(
+        (
+            prefix
+            for prefix in target_prefixes
+            if path == prefix or path.startswith(prefix + "/")
+        ),
+        None,
+    )
+    if module_prefix is None:
+        return None
+    if module_prefix not in target_trees:
+        target_trees[module_prefix] = _module_update_ownership._resolve_target_tree(
+            project_path,
+            target_names[module_prefix],
+            target_prefixes[module_prefix],
+        )
+    if module_prefix not in module_verdicts:
+        module_verdicts[module_prefix] = (
+            _module_update_ownership._module_matches_baseline_or_target(
+                project_path,
+                module_prefix,
+                journal.pre_update_head,
+                target_trees[module_prefix],
+                recorded_outputs.get(module_prefix, ()),
+            )
+        )
+    return not module_verdicts[module_prefix]
+
+
 def _journal_dirty_paths(
     project_path: Path, journal: Any, package: str | None
 ) -> list[str]:
@@ -281,33 +413,10 @@ def _journal_dirty_paths(
     tracking_paths = _module_update_io._update_tracking_paths(package)
     recorded_outputs = getattr(journal, "outputs", {}) or {}
     region_paths = set(managed_region_paths())
-    journal_path = str(_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH)
-    skip_paths = {
-        journal_path,
-        str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
-        # The advisory lock is created while this check runs; it is a
-        # transient QuickScale artifact, not operator work.
-        str(Path(".quickscale") / "state.lock"),
-    }
-    status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=all",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if status.returncode != 0:
-        raise _module_update_journal._UpdateJournalError(
-            "Cannot inspect the working tree while resuming the interrupted "
-            "update; fix the repository state and retry."
-        )
-
+    skip_paths = _journal_skip_paths()
+    status_lines = _journal_git_status_lines(project_path)
     index_tree = _module_update_ownership._write_index_tree(project_path)
+
     dirty: list[str] = []
     seen: set[str] = set()
 
@@ -316,70 +425,33 @@ def _journal_dirty_paths(
             seen.add(path)
             dirty.append(path)
 
-    # Tracking paths are checked even when their status is clean: an ignored
-    # file under a managed directory is invisible to ``git status`` but would
-    # be deleted by the recursive restore.
-    for entry in tracking_paths:
-        if not _module_update_ownership._tracking_path_owned(
-            project_path, journal, entry, index_tree
-        ):
-            add(entry)
-
-    # Ignored files under a module tree are likewise invisible and would be
-    # deleted when that tree is restored from the baseline.
-    for prefix in target_prefixes:
-        for ignored in _module_update_ownership._ignored_files_under(
-            project_path, prefix
-        ):
-            add(ignored)
-
-    # Region files keep worktree content outside the markers; only a staged
-    # copy that differs there would be lost when recovery stages the file.
-    for relative in sorted(region_paths):
-        if not _module_update_ownership._region_restore_safe(project_path, relative):
-            add(relative)
+    for entry in _journal_tracking_dirty_paths(
+        project_path, journal, tracking_paths, index_tree
+    ):
+        add(entry)
+    for ignored in _journal_ignored_module_paths(project_path, target_prefixes):
+        add(ignored)
+    for relative in _journal_region_dirty_paths(project_path, region_paths):
+        add(relative)
 
     module_verdicts: dict[str, bool] = {}
     target_trees: dict[str, str | None] = {}
-    for line in status.stdout.splitlines():
-        if not line.strip():
+    for line in status_lines:
+        path = _journal_status_path(line)
+        if path is None or path in skip_paths or path in region_paths:
             continue
-        path = line[3:].strip()
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        path = path.strip('"')
-        if path in skip_paths:
-            continue
-        if path in region_paths:
-            continue
-        module_prefix = next(
-            (
-                prefix
-                for prefix in target_prefixes
-                if path == prefix or path.startswith(prefix + "/")
-            ),
-            None,
+        module_dirty = _journal_status_module_dirty(
+            project_path,
+            journal,
+            path,
+            target_prefixes=target_prefixes,
+            target_names=target_names,
+            recorded_outputs=recorded_outputs,
+            module_verdicts=module_verdicts,
+            target_trees=target_trees,
         )
-        if module_prefix is not None:
-            if module_prefix not in target_trees:
-                target_trees[module_prefix] = (
-                    _module_update_ownership._resolve_target_tree(
-                        project_path,
-                        target_names[module_prefix],
-                        target_prefixes[module_prefix],
-                    )
-                )
-            if module_prefix not in module_verdicts:
-                module_verdicts[module_prefix] = (
-                    _module_update_ownership._module_matches_baseline_or_target(
-                        project_path,
-                        module_prefix,
-                        journal.pre_update_head,
-                        target_trees[module_prefix],
-                        recorded_outputs.get(module_prefix, ()),
-                    )
-                )
-            if not module_verdicts[module_prefix]:
+        if module_dirty is not None:
+            if module_dirty:
                 add(path)
             continue
         if any(

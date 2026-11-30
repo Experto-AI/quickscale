@@ -209,14 +209,13 @@ def _journal_version_supported(version: object) -> bool:
     )
 
 
-def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
-    """Load and validate the journal, returning ``None`` when absent.
+def _read_update_journal_text(path: Path) -> str | None:
+    """Read the journal text, returning ``None`` when the path is absent.
 
     Raises:
-        _UpdateJournalError: When the journal exists but cannot be read,
-            is not a regular file, or does not match the closed schema.
+        _UpdateJournalError: When the journal cannot be inspected or read, or
+            is not a regular file.
     """
-    path = _update_journal_path(project_path)
     try:
         mode = os.lstat(path).st_mode
     except FileNotFoundError:
@@ -262,6 +261,11 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     finally:
         if descriptor != -1:
             os.close(descriptor)
+    return text
+
+
+def _parse_update_journal_document(text: str, path: Path) -> dict[str, object]:
+    """Parse the journal's YAML document and validate its top-level schema."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as error:
@@ -288,25 +292,27 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
             f"The update journal {path} has an unsupported version "
             f"{version!r}; expected {_JOURNAL_VERSION!r}."
         )
+    return data
 
-    transaction_id = data.get("id")
-    if not isinstance(transaction_id, str) or not transaction_id.strip():
-        raise _UpdateJournalError(
-            f"The update journal {path} does not record a transaction id."
-        )
 
-    pre_update_head = data.get("pre_update_head")
-    if not isinstance(pre_update_head, str) or not pre_update_head.strip():
-        raise _UpdateJournalError(
-            f"The update journal {path} does not record a pre-update commit."
-        )
-    started_at = data.get("started_at", "")
-    if not isinstance(started_at, str):
-        raise _UpdateJournalError(
-            f"The update journal {path} records an invalid start time."
-        )
+def _require_journal_field(
+    data: Mapping[str, object],
+    key: str,
+    path: Path,
+    missing: str,
+) -> str:
+    """Return one required non-blank string field or raise the refusal."""
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise _UpdateJournalError(f"The update journal {path} {missing}")
+    return value
 
-    raw_modules = data.get("modules")
+
+def _parse_journal_modules(
+    raw_modules: object,
+    path: Path,
+) -> tuple[_ModuleUpdateTarget, ...]:
+    """Validate the journal's module targets and return them."""
     if not isinstance(raw_modules, list) or not raw_modules:
         raise _UpdateJournalError(
             f"The update journal {path} does not record any module targets."
@@ -348,8 +354,14 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
                 commit_sha=values["commit_sha"],
             )
         )
+    return tuple(targets)
 
-    raw_outputs = data.get("outputs", {})
+
+def _parse_journal_outputs(
+    raw_outputs: object,
+    path: Path,
+) -> dict[str, tuple[str, ...]]:
+    """Validate the journal's recorded output digests and return them."""
     if not isinstance(raw_outputs, dict):
         raise _UpdateJournalError(
             f"The update journal {path} records an invalid outputs section."
@@ -373,11 +385,46 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
                 )
             digests.append(digest)
         outputs[relative] = tuple(digests)
+    return outputs
 
+
+def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
+    """Load and validate the journal, returning ``None`` when absent.
+
+    Raises:
+        _UpdateJournalError: When the journal exists but cannot be read,
+            is not a regular file, or does not match the closed schema.
+    """
+    path = _update_journal_path(project_path)
+    text = _read_update_journal_text(path)
+    if text is None:
+        return None
+    data = _parse_update_journal_document(text, path)
+
+    transaction_id = _require_journal_field(
+        data,
+        "id",
+        path,
+        "does not record a transaction id.",
+    )
+    pre_update_head = _require_journal_field(
+        data,
+        "pre_update_head",
+        path,
+        "does not record a pre-update commit.",
+    )
+    started_at = data.get("started_at", "")
+    if not isinstance(started_at, str):
+        raise _UpdateJournalError(
+            f"The update journal {path} records an invalid start time."
+        )
+
+    targets = _parse_journal_modules(data.get("modules"), path)
+    outputs = _parse_journal_outputs(data.get("outputs", {}), path)
     return _UpdateJournal(
         transaction_id=transaction_id,
         pre_update_head=pre_update_head,
-        targets=tuple(targets),
+        targets=targets,
         started_at=started_at,
         outputs=outputs,
     )

@@ -8,8 +8,9 @@ non-zero ``pg_restore`` exit does not prove a rollback: the transaction may have
 committed while its acknowledgement was lost, and a completed attempt can
 leave the identical marker state.
 
-This module records additive evidence for each attempt and a target-database
-commit probe.  The probe is a row in Django's migration recorder table, which
+This module reconciles that marker from the per-attempt evidence
+``_restore_evidence`` records, together with a target-database commit probe.
+The probe is a row in Django's migration recorder table, which
 every QuickScale dump carries; ``pg_restore --clean --single-transaction``
 drops and recreates that table inside its transaction, so a surviving probe
 proves the transaction did not commit, while a missing probe proves (or cannot
@@ -34,25 +35,26 @@ probe and every earlier attempt is resolved.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime
 
-from django.db import DatabaseError, connection, connections
-from django.db.migrations.recorder import MigrationRecorder
+from django.db import DatabaseError, connection
 from django.utils import timezone as django_timezone
 
-from quickscale_core.runtime import PurgeAuthorityError, RestoreAttempt
+from quickscale_core.runtime import PurgeAuthorityError
 
 from quickscale_modules_orgs._lifecycle import lifecycle_operation_lease
-from quickscale_modules_orgs._purge_history import (
-    REPLAY_PENDING_ORGANIZATION_ID,
-    RESTORE_PROBE_APP,
-    _configured_base_dir,
-)
+from quickscale_modules_orgs._purge_history import REPLAY_PENDING_ORGANIZATION_ID
+from quickscale_modules_orgs._purge_history_import import _configured_base_dir
 from quickscale_modules_orgs._reconciliation_clear import (
     clear_reconciled_replay_marker,
+)
+from quickscale_modules_orgs._restore_evidence import (
+    RestoreAttemptEvidence,
+    RestoreHistoryEntry,
+    _TERMINAL_ROLLBACK,
+    probe_found_for,
 )
 from quickscale_modules_orgs.models import (
     Organization,
@@ -60,134 +62,11 @@ from quickscale_modules_orgs.models import (
     OrganizationRestoreAttempt,
     RESOLVED_RESTORE_ATTEMPT_OUTCOMES,
     RESTORE_ATTEMPT_OUTCOME_COMMITTED,
-    RESTORE_ATTEMPT_OUTCOME_COMPLETED,
     RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
     RESTORE_ATTEMPT_OUTCOME_PREPARING,
-    RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
-    RESTORE_ATTEMPT_OUTCOME_STARTED,
     RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
     RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
-    TERMINAL_RESTORE_ATTEMPT_OUTCOMES,
 )
-
-
-#: The migration recorder table every QuickScale dump carries and
-#: ``pg_restore --clean`` replaces inside its single transaction.
-RESTORE_PROBE_TABLE = "django_migrations"
-
-_TERMINAL_ROLLBACK = RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK
-_DETAIL_LIMIT = 2000
-
-
-@dataclass(frozen=True)
-class RestoreHistoryEntry:
-    """One recorded purge the attempt's marker is about to write.
-
-    All four authoritative fields are kept: a journal import can change either
-    completion time without changing the organization or purge identity, and
-    the clear must refuse that drift.
-    """
-
-    organization_id: uuid.UUID
-    purge_id: uuid.UUID
-    completed_at: datetime
-    effects_completed_at: datetime | None
-
-    def as_payload(self) -> dict[str, Any]:
-        """Return the JSON payload stored on the attempt row."""
-        return {
-            "organization_id": str(self.organization_id),
-            "purge_id": str(self.purge_id),
-            "completed_at": self.completed_at.astimezone(timezone.utc).isoformat(),
-            "effects_completed_at": (
-                self.effects_completed_at.astimezone(timezone.utc).isoformat()
-                if self.effects_completed_at is not None
-                else None
-            ),
-        }
-
-    @classmethod
-    def from_payload(cls, entry: object) -> RestoreHistoryEntry | None:
-        """Parse one stored history entry, or return ``None`` when malformed."""
-        if not isinstance(entry, Mapping):
-            return None
-        try:
-            completed_at = _parse_datetime(
-                entry["completed_at"],
-                allow_none=False,
-            )
-            return cls(
-                organization_id=uuid.UUID(str(entry["organization_id"])),
-                purge_id=uuid.UUID(str(entry["purge_id"])),
-                completed_at=_require_datetime(completed_at),
-                effects_completed_at=_parse_datetime(
-                    entry["effects_completed_at"],
-                    allow_none=True,
-                ),
-            )
-        except KeyError, TypeError, ValueError:
-            return None
-
-
-@dataclass(frozen=True)
-class RestoreAttemptEvidence:
-    """The durable evidence one restore attempt recorded for its target.
-
-    ``probe_supported`` says the host verified the archive carried a definition
-    for the exact recorder relation; ``probe_name`` identifies the probe row.
-    ``outcome`` is ``preparing`` before the probe is written, ``started`` once
-    both the evidence and probe are durable, ``rolled_back``/``committed`` when
-    the finisher could read the probe, ``unknown`` when it could not,
-    ``completed`` after a successful restore, and ``superseded`` when a later
-    successful restore discharged it.  ``completed`` and ``superseded`` are
-    terminal for the evidence writers.
-    ``legacy_marker`` says the first attempt of this chain began on a marker
-    that predated the evidence table, so its earlier outcome is unproved.
-    """
-
-    attempt_id: uuid.UUID
-    started_at: datetime
-    finished_at: datetime | None
-    source: str
-    target_database: str
-    cross_database: bool
-    forward: bool
-    probe_supported: bool
-    probe_name: str
-    outcome: str
-    detail: str
-    probe_found: bool | None
-    legacy_marker: bool
-    history: tuple[RestoreHistoryEntry, ...]
-
-    @classmethod
-    def from_model(cls, row: OrganizationRestoreAttempt) -> RestoreAttemptEvidence:
-        """Return the evidence a stored attempt row carries."""
-        history: list[RestoreHistoryEntry] = []
-        for entry in row.history or []:
-            parsed = RestoreHistoryEntry.from_payload(entry)
-            if parsed is None:
-                raise ValueError(
-                    f"restore attempt {row.attempt_id} carries an unreadable "
-                    "history snapshot"
-                )
-            history.append(parsed)
-        return cls(
-            attempt_id=row.attempt_id,
-            started_at=row.started_at,
-            finished_at=row.finished_at,
-            source=row.source,
-            target_database=row.target_database,
-            cross_database=row.cross_database,
-            forward=row.forward,
-            probe_supported=row.probe_supported,
-            probe_name=row.probe_name,
-            outcome=row.outcome,
-            detail=row.detail,
-            probe_found=row.probe_found,
-            legacy_marker=row.legacy_marker,
-            history=tuple(history),
-        )
 
 
 def _supersede_problem(
@@ -235,153 +114,6 @@ def _supersede_problem(
     return None
 
 
-def _attempt_probe_supported(attempt: RestoreAttempt) -> bool:
-    """Return whether the archive replaces the exact recorder relation."""
-    relation = _probe_relation()
-    return bool(
-        attempt.archive_tables is not None
-        and relation is not None
-        and relation in attempt.archive_tables
-    )
-
-
-def _attempt_history(attempt: RestoreAttempt) -> tuple[RestoreHistoryEntry, ...]:
-    """Return this table's authoritative history snapshot in stable order."""
-    table_name = OrganizationPurgeHistory._meta.db_table
-    return tuple(
-        sorted(
-            (
-                RestoreHistoryEntry(
-                    organization_id=record.organization_id,
-                    purge_id=record.purge_id,
-                    completed_at=record.completed_at,
-                    effects_completed_at=record.effects_completed_at,
-                )
-                for record in attempt.history
-                if record.table_name == table_name
-            ),
-            key=lambda entry: (str(entry.organization_id), str(entry.purge_id)),
-        )
-    )
-
-
-def begin_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Record the attempt and its commit probe immediately before the marker.
-
-    When the evidence table exists this is fail-closed: a write failure reaches
-    the DR engine and refuses the restore before ``pg_restore``, because an
-    unrecorded committed attempt could never be reconciled.  A target still at
-    migration 0004 has no table; the hook returns without evidence so the
-    marker write and the successful-restore clear keep the retry path working,
-    and the report says the evidence is unavailable until the next ``migrate``.
-    The table is dump-excluded, so a restore never replaces it and a retry
-    keeps every earlier attempt in the chain.  The probe is written only when
-    the archive carries a definition for the exact recorder relation.
-    """
-    alias = OrganizationPurgeHistory.objects.db
-    if (
-        OrganizationRestoreAttempt._meta.db_table
-        not in connections[alias].introspection.table_names()
-    ):
-        return
-    marker_row = OrganizationPurgeHistory.objects.filter(
-        organization_id=REPLAY_PENDING_ORGANIZATION_ID
-    ).first()
-    marker_pending = marker_row is not None and marker_row.replay_pending
-    existing_attempts = OrganizationRestoreAttempt.objects.exists()
-    legacy_marker = marker_pending and not existing_attempts
-    probe_supported = _attempt_probe_supported(attempt)
-    probe_name = f"qs-restore-{attempt.attempt_id.hex}"
-    history = _attempt_history(attempt)
-    row = OrganizationRestoreAttempt.objects.create(
-        attempt_id=attempt.attempt_id,
-        started_at=attempt.started_at,
-        source=attempt.source,
-        target_database=attempt.target_database,
-        cross_database=attempt.cross_database,
-        forward=attempt.forward,
-        probe_supported=probe_supported,
-        probe_name=probe_name if probe_supported else "",
-        outcome=RESTORE_ATTEMPT_OUTCOME_PREPARING,
-        legacy_marker=legacy_marker,
-        history=[entry.as_payload() for entry in history],
-    )
-    if probe_supported:
-        _write_probe(probe_name)
-    row.outcome = RESTORE_ATTEMPT_OUTCOME_STARTED
-    row.save(update_fields=["outcome"])
-
-
-def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
-    """Record the attempt's outcome from the target's commit probe.
-
-    A missing probe row means the archive was applied (or that it cannot be
-    excluded); a surviving probe means the transaction rolled back.  An attempt
-    whose probe write was not confirmed is recorded ``not_started`` because
-    ``pg_restore`` never ran.  An established completion is preserved when a
-    later clear fails.  The record never clears the marker, and a missing
-    attempt row is a no-op.
-    """
-    alias = OrganizationPurgeHistory.objects.db
-    row = (
-        OrganizationRestoreAttempt.objects.using(alias)
-        .filter(attempt_id=attempt.attempt_id)
-        .first()
-    )
-    if row is None or row.outcome in TERMINAL_RESTORE_ATTEMPT_OUTCOMES:
-        return
-    probe_found: bool | None = None
-    if (
-        row.outcome != RESTORE_ATTEMPT_OUTCOME_PREPARING
-        and row.probe_supported
-        and row.probe_name
-    ):
-        probe_found = _probe_exists(row.probe_name)
-    if row.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING:
-        outcome = RESTORE_ATTEMPT_OUTCOME_NOT_STARTED
-    elif probe_found is True:
-        outcome = _TERMINAL_ROLLBACK
-    elif probe_found is False:
-        outcome = RESTORE_ATTEMPT_OUTCOME_COMMITTED
-    else:
-        outcome = RESTORE_ATTEMPT_OUTCOME_UNKNOWN
-    # A retry on another connection may have completed or superseded this row
-    # while this process computed its own outcome.  The conditional update is
-    # the write boundary that keeps terminal evidence terminal.
-    OrganizationRestoreAttempt.objects.using(alias).filter(
-        attempt_id=attempt.attempt_id,
-    ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
-        outcome=outcome,
-        finished_at=django_timezone.now(),
-        detail=detail[:_DETAIL_LIMIT],
-        probe_found=probe_found,
-    )
-
-
-def complete_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Mark the attempt completed after a successful restore and replay.
-
-    A pre-0005 target has no evidence table and returns; the marker token still
-    protects its clear.  The host calls this before the clear so an overlapping
-    attempt's clear does not treat this finished attempt as in flight.
-    """
-    alias = OrganizationPurgeHistory.objects.db
-    if (
-        OrganizationRestoreAttempt._meta.db_table
-        not in connections[alias].introspection.table_names()
-    ):
-        return
-    # A missing or already terminal row is a no-op; a concurrent clear may
-    # have superseded this attempt while its restore finished.
-    OrganizationRestoreAttempt.objects.using(alias).filter(
-        attempt_id=attempt.attempt_id,
-    ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
-        outcome=RESTORE_ATTEMPT_OUTCOME_COMPLETED,
-        finished_at=django_timezone.now(),
-        detail="",
-    )
-
-
 def read_attempts() -> tuple[RestoreAttemptEvidence, ...]:
     """Return the recorded attempts in chronological order, or raise."""
     return tuple(
@@ -400,20 +132,6 @@ def current_attempt(
     if not attempts:
         return None
     return max(attempts, key=lambda item: (item.started_at, str(item.attempt_id)))
-
-
-def probe_found_for(
-    evidence: RestoreAttemptEvidence | None,
-) -> bool | None:
-    """Return whether *evidence*'s commit probe survives, or ``None``."""
-    if (
-        evidence is None
-        or not evidence.probe_supported
-        or not evidence.probe_name
-        or evidence.outcome == RESTORE_ATTEMPT_OUTCOME_PREPARING
-    ):
-        return None
-    return _probe_exists(evidence.probe_name)
 
 
 @dataclass(frozen=True)
@@ -436,6 +154,82 @@ class RestoreReconciliationReport:
     clearable: bool
     retry_eligible: bool = True
     cleared: bool = False
+
+
+def _marker_evidence_blockers(
+    *,
+    resolved_marker_present: bool,
+    marker_recorded_at: datetime | None,
+    evidence_readable: bool,
+    current: RestoreAttemptEvidence | None,
+    target_database: str,
+    attempts: Sequence[RestoreAttemptEvidence],
+    probe_found: bool | None,
+    current_history: Sequence[RestoreHistoryEntry],
+    requested_attempt_id: uuid.UUID | None,
+) -> tuple[list[str], bool, str]:
+    """Return the marker and attempt-chain blockers, currency and probe status."""
+    blockers: list[str] = []
+    attempt_current = False
+    probe_status = "none"
+    if resolved_marker_present and marker_recorded_at is None:
+        blockers.append(
+            "The replay state has pending history rows but no restore-level "
+            "marker generation; a new restore writes a new generation."
+        )
+    if resolved_marker_present and not evidence_readable:
+        blockers.append(
+            "The replay marker's restore-attempt evidence could not be read; "
+            "retry the restore against the same target."
+        )
+    elif resolved_marker_present and current is None:
+        blockers.append(
+            "The replay marker has no restore-attempt evidence: it predates "
+            "the evidence table or the write failed."
+        )
+    elif resolved_marker_present:
+        assert current is not None  # noqa: S101 - previous branch handles None
+        current_blockers, attempt_current, probe_status = _current_attempt_diagnosis(
+            current,
+            target_database=target_database,
+            marker_recorded_at=marker_recorded_at,
+            attempts=attempts,
+            probe_found=probe_found,
+            current_history=current_history,
+            requested_attempt_id=requested_attempt_id,
+        )
+        blockers.extend(current_blockers)
+    return blockers, attempt_current, probe_status
+
+
+def _retry_eligible(
+    current: RestoreAttemptEvidence | None,
+    attempts: Sequence[RestoreAttemptEvidence],
+    target_database: str,
+    now: datetime | None,
+) -> bool:
+    """Return whether a fully successful retry can discharge the state."""
+    if current is None:
+        return True
+    # The retry advice follows the same chain predicate as the lease
+    # preflight: a future-started row, an unfinished attempt, an unresolved
+    # copy, or a row that finished after the prospective retry all withhold
+    # the advice.  The target check is separate because it is about this
+    # database, not the chain.
+    if current.target_database and current.target_database != target_database:
+        return False
+    retry_at = now or django_timezone.now()
+    return not any(
+        _supersede_problem(
+            started_at=attempt.started_at,
+            finished_at=attempt.finished_at,
+            outcome=attempt.outcome,
+            cross_database=attempt.cross_database,
+            retry_started_at=retry_at,
+        )
+        is not None
+        for attempt in attempts
+    )
 
 
 def evaluate_restore_reconciliation(
@@ -473,37 +267,17 @@ def evaluate_restore_reconciliation(
     current = current_attempt(attempts)
     expected_rows = len(current.history) if current is not None else 0
     found_rows = len(current_history)
-    blockers: list[str] = []
-    attempt_current = False
-    probe_status = "none"
-
-    if resolved_marker_present and marker_recorded_at is None:
-        blockers.append(
-            "The replay state has pending history rows but no restore-level "
-            "marker generation; a new restore writes a new generation."
-        )
-    if resolved_marker_present and not evidence_readable:
-        blockers.append(
-            "The replay marker's restore-attempt evidence could not be read; "
-            "retry the restore against the same target."
-        )
-    elif resolved_marker_present and current is None:
-        blockers.append(
-            "The replay marker has no restore-attempt evidence: it predates "
-            "the evidence table or the write failed."
-        )
-    elif resolved_marker_present:
-        assert current is not None  # noqa: S101 - previous branch handles None
-        current_blockers, attempt_current, probe_status = _current_attempt_diagnosis(
-            current,
-            target_database=target_database,
-            marker_recorded_at=marker_recorded_at,
-            attempts=attempts,
-            probe_found=probe_found,
-            current_history=current_history,
-            requested_attempt_id=requested_attempt_id,
-        )
-        blockers.extend(current_blockers)
+    blockers, attempt_current, probe_status = _marker_evidence_blockers(
+        resolved_marker_present=resolved_marker_present,
+        marker_recorded_at=marker_recorded_at,
+        evidence_readable=evidence_readable,
+        current=current,
+        target_database=target_database,
+        attempts=attempts,
+        probe_found=probe_found,
+        current_history=current_history,
+        requested_attempt_id=requested_attempt_id,
+    )
 
     if live_purged_organization_ids:
         blockers.append(
@@ -512,28 +286,7 @@ def evaluate_restore_reconciliation(
             "clearing."
         )
 
-    retry_eligible = True
-    if current is not None:
-        # The retry advice follows the same chain predicate as the lease
-        # preflight: a future-started row, an unfinished attempt, an unresolved
-        # copy, or a row that finished after the prospective retry all withhold
-        # the advice.  The target check is separate because it is about this
-        # database, not the chain.
-        retry_at = now or django_timezone.now()
-        if current.target_database and current.target_database != target_database:
-            retry_eligible = False
-        if any(
-            _supersede_problem(
-                started_at=attempt.started_at,
-                finished_at=attempt.finished_at,
-                outcome=attempt.outcome,
-                cross_database=attempt.cross_database,
-                retry_started_at=retry_at,
-            )
-            is not None
-            for attempt in attempts
-        ):
-            retry_eligible = False
+    retry_eligible = _retry_eligible(current, attempts, target_database, now)
     clearable = (
         resolved_marker_present
         and current is not None
@@ -861,54 +614,3 @@ def _probe_status(
     if probe_found:
         return "present"
     return "absent"
-
-
-def _probe_relation() -> str | None:
-    """Return the schema-qualified relation that holds the probe, if present."""
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT n.nspname || '.' || c.relname "
-                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE c.oid = to_regclass(%s)",
-                [RESTORE_PROBE_TABLE],
-            )
-            row = cursor.fetchone()
-    except DatabaseError:
-        return None
-    return str(row[0]) if row is not None else None
-
-
-def _write_probe(probe_name: str) -> None:
-    """Write one attempt's probe into the target's migration recorder table."""
-    MigrationRecorder.Migration.objects.using(
-        OrganizationPurgeHistory.objects.db
-    ).get_or_create(app=RESTORE_PROBE_APP, name=probe_name)
-
-
-def _probe_exists(probe_name: str) -> bool:
-    """Return whether one attempt's probe survives in the target database."""
-    return (
-        MigrationRecorder.Migration.objects.using(OrganizationPurgeHistory.objects.db)
-        .filter(app=RESTORE_PROBE_APP, name=probe_name)
-        .exists()
-    )
-
-
-def _parse_datetime(value: object, *, allow_none: bool) -> datetime | None:
-    """Parse one timezone-aware ISO timestamp, or raise ``ValueError``."""
-    if value is None and allow_none:
-        return None
-    if not isinstance(value, str):
-        raise ValueError("not a datetime string")
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError("datetime is not timezone-aware")
-    return parsed
-
-
-def _require_datetime(value: datetime | None) -> datetime:
-    """Return a required parsed timestamp or raise ``ValueError``."""
-    if value is None:
-        raise ValueError("a required datetime is missing")
-    return value

@@ -147,24 +147,15 @@ def _unescape_copy_field(text: str) -> str | None:
         return None
 
 
-def _parse_archive_copy_rows(
-    output: str,
+def _archive_copy_header(
+    lines: Sequence[str],
     *,
     schema: str,
     table: str,
     columns: Sequence[str],
-) -> tuple[dict[str, str | None], ...] | None:
-    """Parse one table's COPY block from ``pg_restore --data-only`` output.
-
-    The output must hold exactly one ``COPY schema.table (...) FROM stdin;``
-    block terminated by ``\\.``.  Every field is validated under the COPY text
-    contract before the required columns are projected by name, so a bad
-    escape in a column this reader does not return still refuses the row.  A
-    missing or duplicated required column, a wrong field count or a missing
-    terminator returns ``None``.
-    """
+) -> tuple[int, list[str], list[int]] | None:
+    """Return the single COPY header's line index, columns and projections."""
     header_prefix = f"COPY {schema}.{table} ("
-    lines = [line.rstrip("\r") for line in output.split("\n")]
     header_indexes = [
         index
         for index, line in enumerate(lines)
@@ -187,6 +178,56 @@ def _parse_archive_copy_rows(
         if column not in header_columns:
             return None
         positions.append(header_columns.index(column))
+    return header_index, header_columns, positions
+
+
+def _decode_archive_copy_row(
+    line: str,
+    *,
+    expected_fields: int,
+) -> list[str | None] | None:
+    """Decode one tab-separated COPY row under the COPY text contract."""
+    fields = line.split("\t")
+    if len(fields) != expected_fields:
+        return None
+    decoded_fields: list[str | None] = []
+    for raw_value in fields:
+        if raw_value == "\\N":
+            decoded_fields.append(None)
+            continue
+        value = _unescape_copy_field(raw_value)
+        if value is None:
+            return None
+        decoded_fields.append(value)
+    return decoded_fields
+
+
+def _parse_archive_copy_rows(
+    output: str,
+    *,
+    schema: str,
+    table: str,
+    columns: Sequence[str],
+) -> tuple[dict[str, str | None], ...] | None:
+    """Parse one table's COPY block from ``pg_restore --data-only`` output.
+
+    The output must hold exactly one ``COPY schema.table (...) FROM stdin;``
+    block terminated by ``\\.``.  Every field is validated under the COPY text
+    contract before the required columns are projected by name, so a bad
+    escape in a column this reader does not return still refuses the row.  A
+    missing or duplicated required column, a wrong field count or a missing
+    terminator returns ``None``.
+    """
+    lines = [line.rstrip("\r") for line in output.split("\n")]
+    header = _archive_copy_header(
+        lines,
+        schema=schema,
+        table=table,
+        columns=columns,
+    )
+    if header is None:
+        return None
+    header_index, header_columns, positions = header
 
     rows: list[dict[str, str | None]] = []
     for line in lines[header_index + 1 :]:
@@ -194,18 +235,12 @@ def _parse_archive_copy_rows(
             return tuple(rows)
         if line.startswith("COPY "):
             return None
-        fields = line.split("\t")
-        if len(fields) != len(header_columns):
+        decoded_fields = _decode_archive_copy_row(
+            line,
+            expected_fields=len(header_columns),
+        )
+        if decoded_fields is None:
             return None
-        decoded_fields: list[str | None] = []
-        for raw_value in fields:
-            if raw_value == "\\N":
-                decoded_fields.append(None)
-                continue
-            value = _unescape_copy_field(raw_value)
-            if value is None:
-                return None
-            decoded_fields.append(value)
         rows.append(
             {
                 column: decoded_fields[position]

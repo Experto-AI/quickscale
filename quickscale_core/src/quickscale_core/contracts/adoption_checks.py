@@ -199,6 +199,54 @@ def _logging_block_problems(block: ast.Dict, required_filter: str) -> tuple[str,
     return tuple(problems)
 
 
+def _collect_logging_assignments(
+    tree: ast.Module,
+) -> tuple[list[ast.Assign | ast.AnnAssign], str | None]:
+    """Return the module-level ``LOGGING`` assignments, or an alias refusal."""
+    assignments: list[ast.Assign | ast.AnnAssign] = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            binds_logging = any(
+                isinstance(target, ast.Name) and target.id == "LOGGING"
+                for target in node.targets
+            )
+            if not binds_logging:
+                continue
+            if len(node.targets) != 1:
+                return (
+                    [],
+                    "LOGGING is assigned together with another name; the "
+                    "effective handlers cannot be verified",
+                )
+            assignments.append(node)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "LOGGING"
+        ):
+            assignments.append(node)
+    return assignments, None
+
+
+def _logging_reference_problem(
+    tree: ast.Module,
+    assignments: list[ast.Assign | ast.AnnAssign],
+) -> str | None:
+    """Return a refusal when ``LOGGING`` is referenced outside its assignments."""
+    for node in tree.body:
+        if any(node is assignment for assignment in assignments):
+            continue
+        if any(
+            isinstance(child, ast.Name) and child.id == "LOGGING"
+            for child in ast.walk(node)
+        ):
+            return (
+                "LOGGING is referenced outside its assignment; the effective "
+                "handlers cannot be verified"
+            )
+    return None
+
+
 def logging_handler_filter_problems(
     source: str, required_filter: str
 ) -> tuple[str, ...]:
@@ -219,41 +267,15 @@ def logging_handler_filter_problems(
     except SyntaxError as error:
         return (f"target is not valid Python: {error.msg}",)
 
-    assignments: list[ast.Assign | ast.AnnAssign] = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            binds_logging = any(
-                isinstance(target, ast.Name) and target.id == "LOGGING"
-                for target in node.targets
-            )
-            if not binds_logging:
-                continue
-            if len(node.targets) != 1:
-                return (
-                    "LOGGING is assigned together with another name; the "
-                    "effective handlers cannot be verified",
-                )
-            assignments.append(node)
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id == "LOGGING"
-        ):
-            assignments.append(node)
+    assignments, assignment_error = _collect_logging_assignments(tree)
+    if assignment_error is not None:
+        return (assignment_error,)
     if not assignments:
         return ("declares no module-level LOGGING block",)
 
-    for node in tree.body:
-        if any(node is assignment for assignment in assignments):
-            continue
-        if any(
-            isinstance(child, ast.Name) and child.id == "LOGGING"
-            for child in ast.walk(node)
-        ):
-            return (
-                "LOGGING is referenced outside its assignment; the effective "
-                "handlers cannot be verified",
-            )
+    reference_problem = _logging_reference_problem(tree, assignments)
+    if reference_problem is not None:
+        return (reference_problem,)
 
     problems: list[str] = []
     for assignment in assignments:

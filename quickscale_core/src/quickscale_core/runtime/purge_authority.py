@@ -111,25 +111,15 @@ def read_legacy_purge_journal(
     )
 
 
+# fmt: off
 __all__ = [
-    "LegacyPurgeJournalState",
-    "PurgeAuthorityError",
-    "PurgeHistoryRecord",
-    "PurgeHistorySource",
-    "RecordedPurgeSource",
-    "RestoreAttempt",
-    "begin_restore_attempt",
-    "complete_restore_attempt",
-    "finish_restore_attempt",
-    "prepare_purge_history_restore",
-    "register_dump_excluded_table",
-    "register_recorded_purge_table",
-    "registered_dump_excluded_tables",
-    "registered_recorded_purge_sources",
-    "registered_recorded_purge_tables",
-    "read_legacy_purge_journal",
-    "read_purge_history",
-    "reapply_purge_history",
-    "register_purge_history_table",
-    "registered_purge_history_tables",
+    "LegacyPurgeJournalState", "PurgeAuthorityError", "PurgeHistoryRecord",
+    "PurgeHistorySource", "RecordedPurgeSource", "RestoreAttempt",
+    "begin_restore_attempt", "complete_restore_attempt", "finish_restore_attempt",
+    "prepare_purge_history_restore", "register_dump_excluded_table",
+    "register_recorded_purge_table", "registered_dump_excluded_tables",
+    "registered_recorded_purge_sources", "registered_recorded_purge_tables",
+    "read_legacy_purge_journal", "read_purge_history", "reapply_purge_history",
+    "register_purge_history_table", "registered_purge_history_tables",
 ]
+# fmt: on
