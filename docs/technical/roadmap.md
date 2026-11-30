@@ -209,8 +209,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA594 | Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor | 2 | — | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA594 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | — | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -232,30 +231,30 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA448 → SA395 → SA396 | SA397 | — |
-| 2 | SA594 | — | — |
+| 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA448 → SA395 … SA396 ► SA397 ► —
-Track 2: SA594 ► — ► —
+Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA594 (Track 2)
+Next ready work: SA448 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no: SA594 | yes: SA476/SA585 records in place; clears when SA594 lands | release tier on the stamped candidate | into `v90` after review, serialized queue | SA594 |
-| 2 | SA594 | yes: no open dependency | yes: the worktree is synced to `v90` | task tier | into `v90` after review, serialized queue | — |
+| 1 | SA448 | yes: no open dependency | yes: SA476/SA585 records in place | release tier on the stamped candidate | into `v90` after review, serialized queue | — |
+| 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup (SA594) is queued on `v90` and joins at SA448; SA593 has landed
-and SA448 runs the M5 gates after SA594 lands. Site migrations stay serial.
+Track 2's release-red cleanup has landed on `v90`; SA448 runs the M5 gates next.
+Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
 ### Audit integration and sizing
@@ -352,7 +351,7 @@ code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, 
 deletion is operator-gated.
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** after SA594 and any migration-required follow-up have merged, prepare publish
+  **Scope:** prepare publish
   Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
   deploy and Phase 5 seal push are operator-gated. On the stamped candidate run `make ci-e2e`, then
   `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes. Generate a project from the candidate with every module and walk its public and logged-in
@@ -368,7 +367,7 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Dependencies:** SA594. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** —. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -427,8 +426,7 @@ deletion is operator-gated.
 
 - [x] **SA593 — Raise the per-file coverage floor on the 15 under-covered files. Tier 2-full, Track 2.**
 
-- [ ] **SA594 — Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor. Tier 2-full, Track 2.**
-  Before migration. **Scope** `poetry run python scripts/check_website_migration_smoke.py` now passes the fresh-first case but fails `source-0.88.0`: the report blocks on the runtime-settings-facade shape and the donor-design check then skips on that existing blocker, so the required `sa365-tailwind4-theme` refusal is never reported; keep the donor-design refusal visible beside the other blockers without hiding either. **Files** `quickscale_devtools/src/quickscale_devtools/website_migration/design_layer.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/planning.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/compatibility.py`, `scripts/_website_migration_smoke_cases.py`. **Acceptance** The 0.88.0 and 0.89.0 donors are refused with the `sa365-tailwind4-theme` adoption step, and the fresh-first and current-release cases stay green. **Dependencies** —. **Gate** Task tier.
+- [x] **SA594 — Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor. Tier 2-full, Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
