@@ -3970,3 +3970,97 @@ def test_public_retry_recovers_a_nested_module_repin_receipt(
     state = StateManager(project).load()
     assert state is not None
     assert state.modules["backups"].commit_sha == target
+
+
+def test_public_retry_refuses_a_state_copy_at_the_legacy_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The state intent owns only the authoritative state path, not a copy."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    intended = b"interrupted state copy\n"
+    _module_update_finalize._record_update_journal_state_intent(
+        project, journal._digest_bytes(intended)
+    )
+    copy_path = project / ".quickscale" / "config.yml"
+    copy_path.write_bytes(intended)
+    _git(project, "add", "--", ".quickscale/config.yml")
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_bytes = (project / ".git" / "index").read_bytes()
+
+    with (
+        patch(
+            "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+            side_effect=_pull_side_effect(project),
+        ) as mock_pull,
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            return_value=(True, "regenerated"),
+        ),
+        patch.object(_module_update, "_module_matches_target", _fake_content_matcher),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "Uncommitted changes block the interrupted update's resume" in result.output
+    assert ".quickscale/config.yml" in result.output
+    mock_pull.assert_not_called()
+    assert copy_path.read_bytes() == intended
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    assert (project / ".git" / "index").read_bytes() == index_bytes
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+
+
+def test_public_retry_refuses_a_dangling_module_root_symlink(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dangling symlink at a deleted module root is not a mid-restore absence."""
+    project = _write_project(tmp_path)
+    pre_update_head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=pre_update_head,
+        targets=tuple(
+            _ModuleUpdateTarget(name, CORE_VERSION, f"splits/{name}-module", "a" * 40)
+            for name in _MODULES
+        ),
+    )
+    module_root = project / _PREFIX / _MODULES[0]
+    target = tmp_path / "missing-module-root"
+    shutil.rmtree(module_root)
+    module_root.symlink_to(target)
+    assert not module_root.exists()
+    assert module_root.is_symlink()
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_bytes = (project / ".git" / "index").read_bytes()
+
+    with (
+        patch("quickscale_core.utils.git_subtree.run_git_subtree_pull") as mock_pull,
+    ):
+        result = _invoke_update(project, monkeypatch, "--acknowledge-contract-vintage")
+
+    assert result.exit_code != 0
+    assert "Uncommitted changes block the interrupted update's resume" in result.output
+    mock_pull.assert_not_called()
+    assert module_root.is_symlink()
+    assert os.readlink(module_root) == str(target)
+    assert _git(project, "rev-parse", "HEAD") == pre_update_head
+    assert (project / ".git" / "index").read_bytes() == index_bytes
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes

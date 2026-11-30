@@ -469,6 +469,46 @@ def test_state_writer_mode_change_is_owned(tmp_path: Path) -> None:
     )
 
 
+def test_state_intent_does_not_own_a_copy_at_the_legacy_path(
+    tmp_path: Path,
+) -> None:
+    """The state writer's image is owned only at the authoritative state path."""
+    project = tmp_path / "project"
+    _init_repo(project)
+    state_path = project / ".quickscale" / "state.yml"
+    state_path.parent.mkdir()
+    state_path.write_text("baseline\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    head = _git(project, "rev-parse", "HEAD")
+    journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            journal._ModuleUpdateTarget(
+                "backups", "0.90.0", "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    intended = b"intended state\n"
+    _module_update_finalize._record_update_journal_state_intent(
+        project, journal._digest_bytes(intended)
+    )
+    copy = project / ".quickscale" / "config.yml"
+    copy.write_bytes(intended)
+    _git(project, "add", "--", ".quickscale/config.yml")
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    index_tree = ownership._write_index_tree(project)
+
+    assert not ownership._tracking_path_owned(
+        project, recorded, ".quickscale/config.yml", index_tree
+    )
+    assert ownership._tracking_path_owned(
+        project, recorded, ".quickscale/state.yml", index_tree
+    )
+
+
 def test_intended_repin_with_post_pull_index_is_owned(tmp_path: Path) -> None:
     """A recorded repin may pair with the independently proved post-pull index."""
     project, module, shas = _project_with_module(

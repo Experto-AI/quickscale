@@ -26,8 +26,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
-| SA508 | Recover update effects with durable ownership proof | 3 | — | Optional |
-| SA514 | Use named apply descriptors for the remaining stages | 3 | SA508, SA397 | Optional |
+| SA514 | Use named apply descriptors for the remaining stages | 3 | SA397 | Optional |
 | SA559 | Document removal’s retained data behavior | 3 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -88,26 +87,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | — | — | SA508 → SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: — ► — ► SA508 → SA559 … SA525
+Track 3: — ► — ► SA559 → SA482 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (15 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | in progress in `quickscale-wt-track2` (4 commits ahead) | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA508 | in progress in `quickscale-wt-track3` (5 commits ahead) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
-| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (13 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA559 | in progress in `quickscale-wt-track3` (dirty tree) | yes: second triage recorded (2026-11-30), final cycle | task tier | after a clean review of `09e807fd9..HEAD`, serialized queue | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 runs SA508 in the early lane; Track 4 waits for SA397 and SA573.
+Track 3 runs SA559 in the early lane; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -372,56 +371,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 - [x] **SA507 — Give removal a durable recovery record. Tier 2-full, Track 3.**
 
-- [ ] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
-  After release. **Ownership** update journal, ownership checks and finalization. **Scope and
-  acceptance** Record intended digests before tracked replacement and recognize exact owned pre- or
-  post-images on resume. Test legacy journals, partial mutation and later user edits. Keep manual
-  reconciliation for unknown evidence. **Decision** D2.
-  **Audit** `update-resume-fail-closed-wedges` `project-recovery-admission-procedural` D2. **Dependencies** —.
-  Use preexisting authoritative evidence for legacy records that lack an intended digest,
-  or refuse without clearing the journal. Enumerate clearable terminal states and preserve
-  unknown or user-edited files until manual reconciliation.
-  **Threat model.** Interruption at any step then a re-run; in scope: the operator continuing an update and the QuickScale mutators that admit under `.quickscale/state.lock` (apply, update, remove, deploy); non-QuickScale writers and filesystem or power failure inside a journal write are out of scope.
-  **Progress.** Checkpoint `197551a23` on `wt-track3`, not merged; the change tier is green
-  (lint, typecheck, 390 focused) and the task tier is red on two tests and the 89.96% CLI coverage
-  floor. The 2026-11-30 triage's seven findings were delivered; the cycle-1 and cycle-2 reviews then
-  delivered the structural ownership work, but the final confirmation round found the cross-path
-  state intent and left the dangling module-root regression and closeout open. **Triage (user,
-  2026-11-30, second):** (1) and (2) kept; (3) kept except
-  `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace`,
-  which also fails on `v91` at `339866cf4` and moves to a pending lead. This is the final cycle: it
-  delivers only these criteria, and a new review finding blocks only under **Review convergence**
-  (in the threat model, with a control that fails on the delivered tree); every other finding is a
-  pending lead.
-  **Closure criteria (blocking).** (1) The state intent digest is bound to `.quickscale/state.yml`
-  only; a staged copy of the state at `.quickscale/config.yml` refuses and a public retry preserves
-  the copy, HEAD, index and journal. (2) A dangling symlink at a deleted module root refuses through
-  a checked-in public retry, leaving the link, HEAD, index and journal unchanged (the `lexists`
-  checks are in place; the control is missing). (3) The task-tier gate passes apart from the
-  pre-existing Compose namespace failure: update
-  `test_module_config_extended::TestFacadePatchTargets::test_patched_entry_writer_flows_through_module_sync`
-  for the new `on_prepare`/`on_publish`/`stage_dir` keywords and reach the 90% CLI coverage floor. (4) The task closes, its
-  dependency edge is removed and the technical finding is marked resolved only once these controls
-  pass; a blocked delivery keeps this advanced body and withholds the changelog entry.
-  **Slices.** C (next): `_module_update_ownership.py` (bind `state_intent` to
-  `.quickscale/state.yml`), `test_update_journal.py` and `test_module_update_ownership.py` (the
-  copied-state refusal and the dangling module-root public retry), `test_module_config_extended.py`
-  (the facade-patch expectation), coverage tests only if still below 90%, then **Docs and close**.
-  D (pending leads, not this ticket): the non-merge status ` -> ` parser, the absent nested-pin path
-  and the public no-op retry. A/B (delivered): the checkpoint's journal, conflict, ownership,
-  wheel, set-commit and legacy-state work.
-  **Resume.** Read `git log -1 197551a23` first. The next delivery reviews `09e807fd9..HEAD` as one
-  delta, checkpoint included.
-  **Plan** (delivered except **Docs and close**, withheld until the seven controls pass)
-  - **Files:** `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py` (v3 closed schema with `phase` and `intents`, legacy v1/v2 readers, intent/phase helpers and the clear gate); `_module_update_ownership.py` (accept a recorded intended image for a tracking path's worktree and index and the exact intended dependency-repin module image, including a repinned worktree paired with an independently proved post-pull index; keep the existing baseline, target, recorded-output and target-with-baseline-`pyproject.toml`-pin rules for every other module); `_module_update.py` (phase transitions, intend-then-publish in `_finalize_update_set`, clear only through the complete proof); `_module_update_io.py` (staged publication of dependency entries, lockfile and managed wiring); `_module_update_target.py` (record an intent for every tracking path and dependency repin before its phase writes); `quickscale_core/src/quickscale_core/schema/_state_writer.py`, its `state_schema.py` save signature and the `ProjectStateManager.save_state` pass-through in `quickscale_core/src/quickscale_core/project_state_manager.py` (exact published state bytes exposed to the intent recorder before the atomic rename); the minimal prepare/publish seams in `quickscale_cli/src/quickscale_cli/utils/_dependency_sync_ops.py` and `module_wiring_manager.py`; `quickscale_cli/tests/commands/test_update_journal.py`, `test_update_wiring_regeneration.py`, `test_update_seal.py`, `test_module_update_ownership.py`, `test_operation_admission.py` and `test_update_local_changes.py`; `docs/technical/implementation_contract.md`, `decisions.md`, `user_manual.md`, `plan-apply-system.md`, `module_architecture.md`, both audits and one CHANGELOG line.
-  - **Journal format:** v3 adds `phase` (`prepared`, `mutating`, `finishing`, `committed`) and `intents` (project-relative path to the planned `blob256:`/`tree256:` image); v1/v2 stay readable with no phase or intents and gain no new authority; an older reader refuses a v3 journal (fail closed), documented as the mixed-version limit. The journal stays recovery intent, never applied state.
-  - **Intended images:** before each tracked replacement, compute the exact bytes or tree the transaction will publish, record its digest in `intents` under the held lock, then publish atomically; after publication record the post-write output digest as today. State builds its canonical payload and records the digest of the exact staged bytes before the rename; the dependency entries (including the module `pyproject.toml` repin) and managed wiring are prepared in a staged copy, and the module tree's intended digest is recorded before the repin publishes; the lockfile is refreshed in an isolated copy and its verified bytes published. A crash after the intent but before publication leaves the baseline live; a crash after publication but before the output receipt leaves the recorded intent live, so the resume can prove the transaction's own bytes in both windows.
-  - **Resume:** a tracking path's worktree and index are each owned when the digest is the pre-update baseline, a recorded post-write output, a recorded intended image, or absent (the mid-restore state); a module tree's worktree is owned only by the exact baseline, the exact target, a recorded post-write output, the existing target-with-baseline-module-`pyproject.toml` pull exception, or the exact intended dependency-repin image recorded before that repin published, while its index may hold an independently proved post-pull image (the exact target or the target with the baseline pin) even when the worktree is the intended repin image; each side is checked against its own owned set, any other combination refuses, and unrelated module edits still refuse. Unknown or user-edited bytes refuse before any restoration and keep the journal; ignored files and region-outside edits stay refused as today. Pre-publication stages live under the journal's transaction-owned staging root (`.quickscale/update-staging/<journal-id>/` on the same filesystem, or a state-writer stage whose name carries that id); the retry treats every entry there, including an empty or partial stage, as the transaction's own, removes only that root after proving its name matches the journal id, and refuses any other file.
-  - **Phases and terminal states:** `prepared` when the journal is written, `mutating` before the first pull, `finishing` before the first finalize write, and `committed` only immediately after a set commit that moved `HEAD`. One clear rule: clear after a just-completed set commit in this process, or when the resumed complete proof holds (every target/state/tree matches and the tree is clean). A successful no-op that skips the commit clears in-process without a `committed` record, so a crash before that clear re-runs the no-op; a lost `committed` write after a set commit clears through the complete proof; a `committed` record whose proof fails refuses and keeps the journal; a legacy v1/v2 journal clears only through the complete proof. `prepared`, `mutating` and `finishing` without the proof, and any unknown phase, never clear; every refusal keeps the journal and reports manual reconciliation.
-  - **Tests — interruption:** inject a stop between each intent and its publication, and between each publication and its output receipt, at the state, dependency (including a module `pyproject.toml` repin that differs from both baseline and target), lockfile and wiring boundaries; prove the resume completes from the baseline, the recorded intended image or the transaction-owned stage, and that a control with an unrelated later edit still refuses. Include a real pull that preserves the baseline module pin, repins the dependency, and stops after publication but before the receipt and before `git add`: both resume checks accept the repinned worktree with the post-pull index, while a staged edit that differs from both refuses. Kill immediately after the transaction stage is created (empty stage), after it is written but before the rename, and at each phase boundary, and prove one coherent resumed set while a foreign file in `.quickscale/` still refuses.
-  - **Tests — coverage:** legacy v1/v2 load, resume from baseline/target/recorded outputs, and refuse an unproven legacy state while keeping the journal; the clear controls (a lost `committed` write after the set commit, an unproved `committed` record, a proven legacy completion, and a crash after the no-op's finalize returns before its clear re-running rather than clearing on record); a forged/unknown phase or intent refuses; the closed-schema, duplicate-target, malformed-digest, ignored-file, region and committed/uncommitted/staged user-edit controls stay green; a later module edit after a dependency repin refuses; the existing real-pull target-with-baseline-`pyproject.toml`-pin resume control stays green; the combined repinned-worktree/post-pull-index acceptance and its staged-edit refusal stay green; apply, deploy and remove admission read the v3 journal through the existing loader.
-  - **Docs and close:** document the intended image, phase vocabulary and manual-reconciliation rule in the update contract and operator guidance; record the tech finding 27 and arch finding 5 (update part) resolutions; close SA508 on the v91 board with one CHANGELOG line and remove its schedule row and dependency edges. Task tier full gate `make check QUIET=1` (no second CLI unit run); no generated-project lane or vintage gate; the release tier is deferred while v0.91 has other open items.
-  - **Stop conditions:** a tracked replacement can publish without a durable intended-image record; any unowned or user-edited byte can be accepted; a journal clears without a just-completed set commit, a just-returned no-op finalize, or the complete proof, or a `committed` record clears while its proof fails; a pre-publication stage outside the journal-id staging root is accepted, or an empty/partial transaction stage is misread as operator work; a repinned worktree and its post-pull index are not both accepted when each matches its own owned set, or an unrelated staged edit is accepted; a prepare/publish seam cannot publish the planned image atomically within the slice; the change cannot land with its tests, docs, audit reconciliation and CHANGELOG together.
+- [x] **SA508 — Recover update effects with durable ownership proof. Tier 2-full, Track 3.**
 
 - [ ] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
   After release. **Plan first:** the planning cycle lists each remaining positional stage, its
@@ -429,7 +379,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   there, before any code. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
   recover each necessary postcondition.
-  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA508, SA397.
+  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA397.
 
 - [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
   After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
@@ -704,6 +654,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
 | Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
 | Writer authority fencing (arch `recovery-lifecycle-protocol-unowned`, tech `dr-advisory-lock-loss-unfenced`) | 3 | Demoted from the schedule on 2026-11-29 (former SA583, SA491, SA584, SA518, SA578; bodies at `5c22f22ab`). Promote on a second web replica, a recorded erasure obligation, a restore incident with a live stale writer, or a real recovery that must clear an unresolved attempt. Then: plan the target-bound writer contract from the guarded restore boundary and `dr_engine/_lock.py`; prove on isolated PostgreSQL that a paused or disconnected archive writer cannot commit after authority transfers; extend the contract to forward migration and replay with the same proof; integrate behind one explicitly selected isolated maintenance path. Activation needs a separate D4 risk decision. |
+| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | Promote with SA514's descriptor migration, or earlier on a recovery incident that needs one record across apply, update and removal. Apply, update and removal keep their own durable records and continuation rules under the shared operation lock until then. |
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |

@@ -734,7 +734,7 @@ def _tracking_path_owned(
     if relative in intents:
         recorded_content.add(intents[relative])
     state_intent = getattr(journal, "state_intent", None)
-    if state_intent is not None:
+    if state_intent is not None and relative == ".quickscale/state.yml":
         recorded_content.add(state_intent)
     owned = {baseline, *recorded_content}
     content_owned = (current == "absent" or current in owned) and (

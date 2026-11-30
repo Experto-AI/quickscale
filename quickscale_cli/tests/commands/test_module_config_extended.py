@@ -2638,7 +2638,13 @@ class TestFacadePatchTargets:
                 tmp_path, {"auth": {}}
             )
 
-        appender.assert_called_once_with(tmp_path / "pyproject.toml", [])
+        appender.assert_called_once_with(
+            tmp_path / "pyproject.toml",
+            [],
+            on_prepare=None,
+            on_publish=None,
+            stage_dir=None,
+        )
         assert result.changed is False
 
     def test_patched_published_spec_flows_through_path_dependency_patch(
