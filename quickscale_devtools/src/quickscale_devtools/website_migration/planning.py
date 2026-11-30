@@ -674,7 +674,13 @@ def _build_report_planned_actions(report: WebsiteMigrationReport) -> None:
 
 
 def _prepare_report_plan(report: WebsiteMigrationReport) -> None:
-    if report.blockers or _blocked_due_to_missing_snapshots(report):
+    if _blocked_due_to_missing_snapshots(report):
+        return
+    if report.blockers:
+        # The donor-design refusal is independent of the blockers recorded
+        # before this point (for example the runtime-settings-facade shape), so
+        # report it beside them instead of skipping the whole plan.
+        _validate_design_port_targets(report)
         return
     _populate_report_diffs(report)
     _classify_donor_files(report)

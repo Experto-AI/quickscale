@@ -144,6 +144,92 @@ def test_fresh_first_blocks_legacy_design_sources(
     assert not (donor / "frontend" / "design").exists()
 
 
+def test_plan_reports_the_design_refusal_beside_a_runtime_blocker(
+    tmp_path: Path,
+) -> None:
+    """An earlier runtime blocker must not hide the pre-Tailwind design refusal."""
+    donor = _generate_project(tmp_path / "donor-root", SLUG)
+    recipient = _generate_project(tmp_path / "recipient-root", SLUG)
+
+    donor_design = donor / "frontend" / "design"
+    shutil.rmtree(donor_design)
+    (donor / "frontend" / "src" / "index.css").write_text(LEGACY_STYLESHEET)
+    (donor / "frontend" / "tailwind.config.js").write_text(
+        "// donor legacy config\nexport default {};\n"
+    )
+    package = SLUG.replace("-", "_")
+    (donor / package / "settings" / "production.py").write_text(
+        "DATABASES = {\n"
+        '    "default": {\n'
+        '        "ENGINE": "django.db.backends.postgresql",\n'
+        '        "NAME": "donor",\n'
+        "    }\n"
+        "}\n"
+    )
+
+    report = plan_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "does not select its database through the QuickScale runtime settings facade"
+        in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert any(
+        "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+
+
+def test_plan_reports_all_three_diagnostics_when_the_recipient_layer_is_missing(
+    tmp_path: Path,
+) -> None:
+    """A recipient-side failure must not hide the donor-side design refusal."""
+    donor = _generate_project(tmp_path / "donor-root", SLUG)
+    recipient = _generate_project(tmp_path / "recipient-root", SLUG)
+
+    donor_design = donor / "frontend" / "design"
+    shutil.rmtree(donor_design)
+    (donor / "frontend" / "src" / "index.css").write_text(LEGACY_STYLESHEET)
+    (donor / "frontend" / "tailwind.config.js").write_text(
+        "// donor legacy config\nexport default {};\n"
+    )
+    package = SLUG.replace("-", "_")
+    (donor / package / "settings" / "production.py").write_text(
+        "DATABASES = {\n"
+        '    "default": {\n'
+        '        "ENGINE": "django.db.backends.postgresql",\n'
+        '        "NAME": "donor",\n'
+        "    }\n"
+        "}\n"
+    )
+    shutil.rmtree(recipient / "frontend" / "design")
+
+    report = plan_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "does not select its database through the QuickScale runtime settings facade"
+        in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert any(
+        "the recipient has no" in blocker and "frontend/design" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert any(
+        "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    # A blocked plan mutates nothing and schedules no execution.
+    assert report.planned_actions == []
+    assert report.changed_files == []
+
+
 def test_plan_lists_the_design_port_action(tmp_path: Path) -> None:
     donor = _generate_project(tmp_path / "donor-root", SLUG)
     recipient = _generate_project(tmp_path / "recipient-root", SLUG)
@@ -592,6 +678,39 @@ def test_iterate_blocks_before_replacing_the_recipient_on_a_bad_design_source(
     )
     assert marker.read_text() == "previous recipient\n"
     assert not _iterate_stage_dir(recipient).exists()
+
+
+def test_iterate_reports_the_design_refusal_beside_a_manifest_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A manifest blocker must not hide the pre-Tailwind design refusal."""
+    donor = _generate_project(tmp_path / "donor-root", SLUG)
+    recipient = _generate_project(tmp_path / "recipient-root", "iterate-design-site")
+
+    shutil.rmtree(donor / "frontend" / "design")
+    (donor / "frontend" / "src" / "index.css").write_text(LEGACY_STYLESHEET)
+    (donor / "frontend" / "tailwind.config.js").write_text(
+        "// donor legacy config\nexport default {};\n"
+    )
+    (donor / "frontend" / "package.json").write_text("{not a manifest\n")
+
+    def fail_run(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a blocked donor must not reach staged apply")
+
+    monkeypatch.setattr(subprocess, "run", fail_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Donor frontend manifest preflight failed" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert any(
+        "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+        for blocker in report.blockers
+    ), report.blockers
 
 
 def test_iterate_blocks_before_regeneration_when_a_stylesheet_cannot_be_decoded(
