@@ -336,6 +336,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are
     stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and object keys written
     before this change remain readable.
+  - **Generated local media is writable by the host user.** A fresh `showcase_react` project's
+    Compose backend runs as the host `DOCKER_UID`/`DOCKER_GID`, the runtime image gives `/app/media`
+    that owner, and `quickscale up` refuses a launch whose resolved Compose model gives the backend
+    a different user; an existing project adopts the Dockerfile and Compose change through one
+    manual contract step.
   - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
     images are removed from storage under the organization's owner prefix after the purge's row
     transaction commits, and a failed object delete is retried by re-running the purge.

@@ -133,6 +133,12 @@ ENV PYTHONUNBUFFERED=1 \
 ARG PORT=8000
 ENV PORT=${PORT}
 
+# The Compose stack runs this process as the host UID/GID. The media volume is
+# initialized from /app/media, so chown it to that identity below to keep local
+# uploads writable; a plain image run keeps the image's django user defaults.
+ARG DOCKER_UID=django
+ARG DOCKER_GID=django
+
 # Install runtime dependencies only
 RUN echo "📦 Installing runtime dependencies..." && \
     apt-get update && apt-get install -y --no-install-recommends \
@@ -178,6 +184,7 @@ RUN chmod +x /app/start.sh /app/predeploy.sh && \
 RUN echo "📁 Creating application directories..." && \
     mkdir -p /app/staticfiles /app/media /app/logs && \
     chown -R django:django /app && \
+    chown "${DOCKER_UID}:${DOCKER_GID}" /app/media && \
     echo "✅ Directories created"
 
 {% if theme == 'showcase_react' %}

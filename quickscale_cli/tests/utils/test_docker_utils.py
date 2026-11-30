@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from quickscale_cli.utils._compose_media_owner import verify_dispatched_media_owner
 from quickscale_cli.utils.docker_utils import (
     BackendImageIdentity,
     BackendImageIdentityError,
@@ -133,6 +134,236 @@ class TestBackendImageIdentity:
         )
 
         assert changed.digest != default.digest
+
+    def test_compose_environment_binds_the_media_owner_to_the_image(self, tmp_path):
+        """Two media owners must not address the same backend image."""
+        _write_image_inputs(tmp_path)
+        first = build_backend_compose_environment(
+            tmp_path,
+            base_environment={"DOCKER_UID": "1000", "DOCKER_GID": "1000"},
+        )
+        second = build_backend_compose_environment(
+            tmp_path,
+            base_environment={"DOCKER_UID": "2000", "DOCKER_GID": "2000"},
+        )
+
+        assert first[IMAGE_REFERENCE_ENV_VAR] != second[IMAGE_REFERENCE_ENV_VAR]
+        assert first["DOCKER_UID"] == "1000"
+        assert second["DOCKER_GID"] == "2000"
+
+    def test_compose_environment_reads_the_media_owner_from_dotenv(self, tmp_path):
+        """The generated .env owner is the Compose build and image input."""
+        _write_image_inputs(tmp_path)
+        (tmp_path / ".env").write_text("DOCKER_UID=1001\nDOCKER_GID=1002\n")
+
+        environment = build_backend_compose_environment(
+            tmp_path,
+            base_environment={},
+        )
+        expected = build_backend_image_identity(
+            tmp_path,
+            build_args={
+                "INSTALL_DEV": "true",
+                "DOCKER_UID": "1001",
+                "DOCKER_GID": "1002",
+            },
+        )
+
+        assert environment[IMAGE_REFERENCE_ENV_VAR] == expected.reference
+        assert "DOCKER_UID" not in environment
+
+    def test_compose_environment_empty_owner_exports_use_the_default(self, tmp_path):
+        """An empty shell export resolves like Compose's ``${VAR:-1000}``."""
+        _write_image_inputs(tmp_path)
+        (tmp_path / ".env").write_text("DOCKER_UID=2000\nDOCKER_GID=2000\n")
+
+        environment = build_backend_compose_environment(
+            tmp_path,
+            base_environment={"DOCKER_UID": "", "DOCKER_GID": ""},
+        )
+        expected = build_backend_image_identity(
+            tmp_path,
+            build_args={
+                "INSTALL_DEV": "true",
+                "DOCKER_UID": "1000",
+                "DOCKER_GID": "1000",
+            },
+        )
+
+        assert environment[IMAGE_REFERENCE_ENV_VAR] == expected.reference
+        assert environment["DOCKER_UID"] == ""
+        assert environment["DOCKER_GID"] == ""
+
+    def test_compose_environment_uses_composes_resolved_owner(self, tmp_path):
+        """A Compose override's effective owner wins over the shell/``.env``."""
+        _write_image_inputs(tmp_path)
+        config = {
+            "name": "testproject",
+            "services": {
+                "backend": {
+                    "build": {"args": {"DOCKER_UID": "3000", "DOCKER_GID": "3001"}},
+                    "user": "3000:3001",
+                }
+            },
+        }
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps(config),
+        )
+        with patch(
+            "quickscale_cli.utils._compose_media_owner.resolve_compose_identity",
+            return_value=identity,
+        ):
+            environment = build_backend_compose_environment(
+                tmp_path,
+                base_environment={"DOCKER_UID": "1000", "DOCKER_GID": "1000"},
+            )
+
+        expected = build_backend_image_identity(
+            tmp_path,
+            build_args={
+                "INSTALL_DEV": "true",
+                "DOCKER_UID": "3000",
+                "DOCKER_GID": "3001",
+            },
+        )
+        assert environment[IMAGE_REFERENCE_ENV_VAR] == expected.reference
+        assert environment["DOCKER_UID"] == "1000"
+        assert environment["DOCKER_GID"] == "1000"
+
+    def test_compose_environment_rejects_a_readable_model_without_owner_args(
+        self, tmp_path
+    ):
+        """A readable model with no owner contract is refused, not dotenv-parsed."""
+        _write_image_inputs(tmp_path)
+        (tmp_path / ".env").write_text("DOCKER_UID=2000 # host user\nDOCKER_GID=2001\n")
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps({"name": "testproject", "services": {}}),
+        )
+        with (
+            patch(
+                "quickscale_cli.utils._compose_media_owner.resolve_compose_identity",
+                return_value=identity,
+            ),
+            pytest.raises(BackendImageIdentityError, match="does not declare"),
+        ):
+            build_backend_compose_environment(tmp_path, base_environment={})
+
+    @pytest.mark.parametrize("owner", ["not-a-user", "١٠٠٠"])
+    def test_compose_environment_rejects_a_non_ascii_decimal_resolved_owner(
+        self, tmp_path, owner
+    ):
+        """A matching but non-ASCII-decimal Compose owner is refused before build."""
+        _write_image_inputs(tmp_path)
+        config = {
+            "name": "testproject",
+            "services": {
+                "backend": {
+                    "build": {"args": {"DOCKER_UID": owner, "DOCKER_GID": owner}},
+                    "user": f"{owner}:{owner}",
+                }
+            },
+        }
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps(config),
+        )
+        with (
+            patch(
+                "quickscale_cli.utils._compose_media_owner.resolve_compose_identity",
+                return_value=identity,
+            ),
+            pytest.raises(BackendImageIdentityError, match="ASCII decimal host ids"),
+        ):
+            build_backend_compose_environment(tmp_path, base_environment={})
+
+    def test_compose_environment_rejects_a_non_ascii_dotenv_owner(self, tmp_path):
+        """The .env fallback accepts only ASCII decimal host ids."""
+        _write_image_inputs(tmp_path)
+        (tmp_path / ".env").write_text("DOCKER_UID=١٢٣٤\nDOCKER_GID=١٢٣٤\n")
+
+        with pytest.raises(BackendImageIdentityError, match="ASCII decimal host ids"):
+            build_backend_compose_environment(tmp_path, base_environment={})
+
+    def test_compose_environment_refuses_a_mismatched_compose_owner(self, tmp_path):
+        """An effective backend user must match the image's media owner."""
+        _write_image_inputs(tmp_path)
+        config = {
+            "name": "testproject",
+            "services": {
+                "backend": {
+                    "build": {"args": {"DOCKER_UID": "3000", "DOCKER_GID": "3001"}},
+                    "user": "4000:4001",
+                }
+            },
+        }
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps(config),
+        )
+        with (
+            patch(
+                "quickscale_cli.utils._compose_media_owner.resolve_compose_identity",
+                return_value=identity,
+            ),
+            pytest.raises(BackendImageIdentityError, match="disagree"),
+        ):
+            build_backend_compose_environment(tmp_path, base_environment={})
+
+    def test_dispatched_owner_mismatch_is_refused(self, tmp_path):
+        """The launch model's owner must equal the hashed image owner."""
+        config = {
+            "name": "testproject",
+            "services": {
+                "backend": {
+                    "build": {"args": {"DOCKER_UID": "3000", "DOCKER_GID": "3001"}},
+                    "user": "3000:3001",
+                }
+            },
+        }
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps(config),
+        )
+        with pytest.raises(ValueError, match="changes the backend media owner"):
+            verify_dispatched_media_owner(
+                identity,
+                environment={"_QS_BACKEND_MEDIA_OWNER": "1000:1000"},
+            )
+
+    def test_dispatched_owner_must_be_ascii_decimal(self, tmp_path):
+        """A non-ASCII recorded owner is malformed, not a numeric comparison."""
+        config = {
+            "name": "testproject",
+            "services": {
+                "backend": {
+                    "build": {"args": {"DOCKER_UID": "3000", "DOCKER_GID": "3001"}},
+                    "user": "3000:3001",
+                }
+            },
+        }
+        identity = ComposeIdentity(
+            "testproject",
+            tmp_path,
+            {},
+            config_json=json.dumps(config),
+        )
+        with pytest.raises(ValueError, match="malformed"):
+            verify_dispatched_media_owner(
+                identity,
+                environment={"_QS_BACKEND_MEDIA_OWNER": "٣٠٠٠:٣٠٠١"},
+            )
 
     def test_missing_lock_uses_explicit_marker(self, tmp_path):
         _write_image_inputs(tmp_path, lock=None)
@@ -312,6 +543,12 @@ class TestCensusDigestEquivalence:
             "services:\n"
             "  backend:\n"
             "    image: busybox\n"
+            "    build:\n"
+            "      context: .\n"
+            "      args:\n"
+            '        DOCKER_UID: "${DOCKER_UID:-1000}"\n'
+            '        DOCKER_GID: "${DOCKER_GID:-1000}"\n'
+            '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
             "    environment:\n"
             "      - APP_MODE=${APP_MODE:-default}\n"
         )
@@ -348,6 +585,12 @@ class TestCensusDigestEquivalence:
             "services:\n"
             "  backend:\n"
             "    image: busybox\n"
+            "    build:\n"
+            "      context: .\n"
+            "      args:\n"
+            '        DOCKER_UID: "${DOCKER_UID:-1000}"\n'
+            '        DOCKER_GID: "${DOCKER_GID:-1000}"\n'
+            '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
             "    environment:\n"
             "      - APP_MODE=${APP_MODE:-default}\n"
         )

@@ -42,8 +42,8 @@
 # edit), or `informational` (no generated-project runtime behavior changes:
 # tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
 # the target and either text it must contain, its SHA-256 digest, the filter
-# every handler in every `LOGGING` block must list, or the enabled setting its
-# module manifest declares.  The
+# every handler in every `LOGGING` block must list, the enabled setting its
+# module manifest declares, or a string value at a YAML mapping path.  The
 # loader refuses a manual step without one.  The vintage gate's new-step class
 # rule applies from `step_classes_since` onward, and it refuses a new manual
 # step that declares no content/hash check.
@@ -69,7 +69,8 @@
 #
 # A manual step's `content_check` is verified before adoption is recorded:
 # `apply`/`update` record a manual step only while its target carries the
-# declared text, digest, or handler-filter coverage.  `--confirm-contract-adoption` may proceed for one
+# declared text, digest, handler-filter coverage or YAML value.
+# `--confirm-contract-adoption` may proceed for one
 # invocation while a target still fails, but it records only the passing steps
 # and names each failing target.  A check names either one
 # target or a non-empty `targets` list, and the step passes only while every
@@ -821,6 +822,29 @@ steps:
     title: "Adopt the refreshed generated CI action pins"
     adoption_steps:
       - "Compare and manually adopt the current .github/workflows/ci.yml pnpm/action-setup pin: v6.1.1 at commit 73e46992e05b19abd31f2f3c20e0e7370d762115, pinned to its commit SHA with the version comment. This supersedes the pnpm/action-setup v6.1.0 instruction in `release-2026-10-29-action-pins`; update the `frontend-lint` and `e2e` jobs. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
+
+  - id: release-2026-11-30-compose-media-ownership-v3
+    class: manual
+    content_check:
+      targets:
+        - path: "Dockerfile"
+          contains: 'chown "${DOCKER_UID}:${DOCKER_GID}" /app/media'
+        - path: "docker-compose.yml"
+          yaml_path: "services.backend.build.args.DOCKER_UID"
+          yaml_equals: "${DOCKER_UID:-1000}"
+        - path: "docker-compose.yml"
+          yaml_path: "services.backend.build.args.DOCKER_GID"
+          yaml_equals: "${DOCKER_GID:-1000}"
+        - path: "docker-compose.yml"
+          yaml_path: "services.backend.user"
+          yaml_equals: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    minimum: "0.90.0"
+    prose_only: true
+    title: "Adopt the host-owned generated media volume"
+    adoption_steps:
+      - "Compare and manually adopt the current Dockerfile and docker-compose.yml: the backend build receives DOCKER_UID/DOCKER_GID and the runtime image chowns /app/media to that identity, while the Compose backend service runs as that same user and mounts media_volume at /app/media, so local listing image uploads are writable. Rebuild the backend image so the new ownership is present."
+      - "Identify the affected backend container before any change: `docker inspect --format '{{index .Config.Labels \"com.docker.compose.project\"}} {{.Config.Image}} {{range .Mounts}}{{if eq .Destination \"/app/media\"}}{{.Name}}{{end}}{{end}}' <backend container>` prints its Compose project, image and exact media volume, and `docker exec <backend container> id -u` / `id -g` print its effective numeric owner. Bind the repair to that exact volume: `docker run --rm -v <volume>:/app/media --user root <image> chown -R <uid>:<gid> /app/media`, then verify with `docker run --rm -v <volume>:/app/media --user <uid>:<gid> <image> sh -c 'test -w /app/media'`. Do not substitute a fresh `docker compose config` or `.env` owner for the affected backend's."
+      - "Recreate only the affected media volume, and only when you have confirmed it is disposable: use the Compose project from the inspection with `docker compose -p <project> stop backend`, `docker compose -p <project> rm -f backend`, `docker volume rm <volume>`, then `docker compose -p <project> up -d backend`. Never use `docker compose down -v`, because it removes every declared volume including the PostgreSQL data volume."
 
   - id: release-2026-11-01-ci-env-quoting
     class: informational

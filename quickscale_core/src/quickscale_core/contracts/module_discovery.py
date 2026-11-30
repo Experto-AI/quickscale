@@ -184,9 +184,10 @@ def discover_module_presence(
     """Report manifest presence for actual directories and expected names.
 
     A directory containing ``module.yml`` is ``ACTIVE``.  A directory without
-    that file is ``INCOMPLETE``.  An expected name without a directory is
-    ``ABSENT``.  Results are sorted by module name and never parse manifests;
-    parsing remains the manifest loader's responsibility.
+    that file is ``INCOMPLETE``, except a runtime ``__pycache__`` directory,
+    which is not a module directory and is ignored.  An expected name without
+    a directory is ``ABSENT``.  Results are sorted by module name and never
+    parse manifests; parsing remains the manifest loader's responsibility.
     """
     modules_base = Path(base_path) if base_path is not None else get_modules_base_path()
     expected = set(expected_names)
@@ -195,6 +196,11 @@ def discover_module_presence(
     if modules_base.is_dir():
         for entry in sorted(modules_base.iterdir()):
             if not entry.is_dir():
+                continue
+            # A runtime bytecode cache is not a module directory; an installed
+            # wheel creates __pycache__ beside the bundled manifests as soon
+            # as the package is imported.
+            if entry.name == "__pycache__":
                 continue
             path = entry.resolve()
             state = (

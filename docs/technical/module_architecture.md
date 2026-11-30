@@ -579,7 +579,8 @@ three-state fact, not a count.
 **The rule.**
 
 1. Discovery **must** report INCOMPLETE distinctly. It may not silently exclude a
-   manifest-less directory.
+   manifest-less directory, except the runtime ``__pycache__`` bytecode cache directory, which
+   is not a module directory and is ignored.
 2. Consumers own their policy over the three states, and the policies differ legitimately:
    - **Adapter loading** (``refresh_managed_adapters``) — ABSENT is fine (subset projects are
      the normal case); INCOMPLETE is **fail-hard**.

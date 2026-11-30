@@ -151,9 +151,10 @@ class ContentCheckTarget:
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
-    of ``contains``, ``sha256``, ``logging_handlers_require_filter`` and
-    ``manifest_enabled_setting`` is declared per target, so each target has
-    one meaning and never passes on an ambiguous comparison.
+    of ``contains``, ``sha256``, ``logging_handlers_require_filter``,
+    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair is
+    declared per target, so each target has one meaning and never passes on an
+    ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
@@ -172,6 +173,11 @@ class ContentCheckTarget:
             is parsed through the authoritative module-manifest loader, so
             comments, quoting and line endings do not affect the comparison
             and a differently named setting fails.
+        yaml_path: Dot-separated mapping path in a YAML target, such as
+            ``services.backend.user``.  Declared with ``yaml_equals``; both
+            fields are one check mode, so a commented-out or differently
+            owned mapping entry cannot satisfy it.
+        yaml_equals: The string the value at ``yaml_path`` must equal.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -183,6 +189,8 @@ class ContentCheckTarget:
     logging_handlers_require_filter: str | None = None
     optional: bool = False
     manifest_enabled_setting: str | None = None
+    yaml_path: str | None = None
+    yaml_equals: str | None = None
 
 
 @dataclass(frozen=True)

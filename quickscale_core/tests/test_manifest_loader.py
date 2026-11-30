@@ -3782,6 +3782,8 @@ class TestLoadProjectContractVintage:
             "sa470-restore-replay-marker-reconciliation": "0.90.0",
             "sa473-restore-retry-supersede": "0.90.0",
             "sa484-runtime-privilege-owner": "0.90.0",
+            "dr-primitives-defining-module": "0.90.0",
+            "quality-refactor-core-runtime": "0.90.0",
             "core-restore-diagnostic-withholding": "0.90.0",
         }
 
@@ -3987,6 +3989,28 @@ class TestLoadProjectContractVintage:
                 "exactly one",
             ),
             (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      yaml_path: a.b\n",
+                "together",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n"
+                "          yaml_path: a.b\n          yaml_equals: c\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          yaml_path: a..b\n"
+                "          yaml_equals: c\n",
+                "dot-separated",
+            ),
+            (
                 "steps:\n  - id: sample-step\n    class: package\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "package_minimum",
@@ -4075,6 +4099,33 @@ class TestLoadProjectContractVintage:
         assert target.contains is None
         assert target.sha256 is None
         assert target.logging_handlers_require_filter == "redaction"
+
+    def test_yaml_value_content_check_parses(self, tmp_path: Path) -> None:
+        """A target may assert one string value at a YAML mapping path."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      targets:\n"
+            "        - path: docker-compose.yml\n"
+            "          yaml_path: services.backend.user\n"
+            "          yaml_equals: '${DOCKER_UID:-1000}:${DOCKER_GID:-1000}'\n",
+            encoding="utf-8",
+        )
+
+        check = load_project_contract_vintage(declaration_path).steps[0].content_check
+        assert check is not None
+        target = check.targets[0]
+
+        assert target.yaml_path == "services.backend.user"
+        assert target.yaml_equals == "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+        assert target.contains is None
+        assert target.sha256 is None
 
     def test_package_step_parses_its_core_release(self, tmp_path: Path) -> None:
         """A package-only step declares the core release that carries it."""

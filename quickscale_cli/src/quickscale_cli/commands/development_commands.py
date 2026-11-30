@@ -38,6 +38,7 @@ from quickscale_cli.utils.docker_utils import (
     wait_for_port_release,
 )
 from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
+from quickscale_cli.utils._compose_media_owner import verify_dispatched_media_owner
 from quickscale_cli.utils._compose_start_lock import pending_settlement
 import quickscale_cli.utils._docker_evidence as _docker_evidence
 import quickscale_cli.utils._docker_ownership as _docker_ownership
@@ -151,6 +152,14 @@ def _run_up_services(
                     fg="red",
                     err=True,
                 )
+                sys.exit(1)
+            try:
+                verify_dispatched_media_owner(
+                    current,
+                    environment=compose_environment,
+                )
+            except ValueError as error:
+                click.secho(f"❌ Error: {error}", fg="red", err=True)
                 sys.exit(1)
         if pending_claim is not None and identity is not None:
             _development_identity.claim_up_namespace(

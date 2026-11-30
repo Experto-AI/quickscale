@@ -32,6 +32,7 @@ from unittest.mock import Mock
 import click
 from click.testing import CliRunner
 import pytest
+import yaml
 
 from quickscale_cli.commands import (
     apply_command,
@@ -174,6 +175,31 @@ def _write_declared_content_checks(
                 )
                 target.write_text(f"{prefix}{line}", encoding="utf-8")
                 continue
+            if content_target.yaml_path is not None:
+                expected = (content_target.yaml_equals or "").replace(
+                    "{package}", package
+                )
+                text = target.read_text(encoding="utf-8") if target.exists() else ""
+                comments = [line for line in text.splitlines() if line.startswith("#")]
+                try:
+                    payload = yaml.safe_load(text)
+                except yaml.YAMLError:
+                    payload = None
+                if not isinstance(payload, dict):
+                    payload = {}
+                cursor = payload
+                segments = content_target.yaml_path.split(".")
+                for segment in segments[:-1]:
+                    child = cursor.get(segment)
+                    if not isinstance(child, dict):
+                        child = {}
+                        cursor[segment] = child
+                    cursor = child
+                cursor[segments[-1]] = expected
+                body = yaml.safe_dump(payload, sort_keys=True)
+                target.write_text("\n".join([*comments, body]), encoding="utf-8")
+                continue
+
             declared = (content_target.contains or "").replace("{package}", package)
             if declared in prefix:
                 continue
@@ -192,7 +218,10 @@ def _write_declared_content_checks(
                 else:
                     target.write_text(f"{prefix}# {declared}\n", encoding="utf-8")
                 continue
-            line = f"# {declared}" if target.name == "pyproject.toml" else declared
+            if target.name == "pyproject.toml" or target.suffix in {".yml", ".yaml"}:
+                line = f"# {declared}"
+            else:
+                line = declared
             target.write_text(f"{prefix}{line}\n", encoding="utf-8")
 
 
