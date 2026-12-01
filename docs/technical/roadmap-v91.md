@@ -102,7 +102,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA482 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA482 is ready (no open dependency) | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA482 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: SA482 is ready (no open dependency) | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 runs SA482 in the early lane; Track 4 waits for SA397 and SA573.
