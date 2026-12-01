@@ -246,7 +246,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | in progress in `quickscale-wt-track1` (22 commits ahead) | yes: post-triage cycle for criteria (3)–(5) | release tier on the stamped candidate | after a clean review of `3fd741dba..HEAD`, serialized queue | — |
+| 1 | SA448 | in progress; pending local closeout and operator-gated Phases 3, 4b, 5 and the live cross-database rehearsal | yes: after the restamped gate and merge | after the operator gates record the stamped revision and sealed refs | after the restamped gate; closes after the operator gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -368,21 +368,14 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Progress (2026-11-30, salvage):** checkpoint `bf72b6203` on `wt-track1`, not merged, red:
-  `TestCensusDigestEquivalence` (2 failures). Two review cycles ended without a clean round.
-  **Triage (2026-11-30, user decision):** keep (3)–(5) for one more cycle; defer (1) the Apply
-  census-handoff owner binding and (2) the adoption volume-selection proof to v91 as pending leads
-  (numbering as in the checkpoint message).
-  **Closure criteria:** (3) accept only ASCII decimal owner ids; (4) give the two
-  `TestCensusDigestEquivalence` fixtures the supported owner contract; (5) witness the backend
-  runtime user in the adoption check, not a frontend line.
-  **Resume:** Read `git log -1 bf72b6203` first, then merge `v90` into the track. This is the one
-  post-triage cycle: fix (3)–(5); the media adoption step is on no release or `v90`, so (5)
-  changes its check without a new ID. Review `3fd741dba..HEAD` as one delta, checkpoint included,
-  and update the delta's review-state record in `docs/planning/beta-site-migration.md`.
-  Restamp the local tag (still at `577bd443f`) to the reviewed revision, run `make ci-e2e` then
-  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on it, and merge only after a clean review.
-  An unclean end stops for triage again.
+  **Progress (2026-11-30, post-triage):** criteria (3)–(5) are fixed and the delivery is ready to
+  merge as one delta. Pending closeout: the local `0.90.0` tag restamps to the reviewed revision,
+  `make ci-e2e` / `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` run on that restamped
+  candidate, and the merge commit records the actual revision and results. Leads (1) and (2) stay
+  recorded under Deferred and monitored.
+  **Remaining:** after those local closeout steps, only the operator-gated Phase 3 split-branch
+  publication, Phase 4b Railway deploy, Phase 5 seal push and the live cross-database rehearsal
+  remain; record the stamped revision and sealed module refs before the SA395 handoff.
   **Dependencies:** —. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
@@ -480,8 +473,6 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
-- The up-command test `test_up_resolves_the_effective_compose_identity_once` still expects `_run_up_services` without its `pending_claim` argument, so it fails on the base tree. (found in SA590)
-- The packaged contract-declaration control still expects the pre-SA590 package-step set, so `test_packaged_declaration_loads` fails on the base with the extra `dr-primitives-defining-module` step; add it to the test's expected package minimums. (found in SA591)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)

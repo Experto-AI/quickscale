@@ -4587,6 +4587,19 @@ class TestDockerComposeContent:
         assert "static_volume:" in output
         assert "media_volume:" in output
 
+    def test_backend_media_volume_is_writable_by_the_compose_runtime_user(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """The image owns /app/media for the host UID/GID Compose runs as."""
+        dockerfile = _render_template(jinja_env, "Dockerfile.j2", test_context)
+        compose = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
+
+        assert "ARG DOCKER_UID=django" in dockerfile
+        assert "ARG DOCKER_GID=django" in dockerfile
+        assert 'chown "${DOCKER_UID}:${DOCKER_GID}" /app/media' in dockerfile
+        assert 'DOCKER_UID: "${DOCKER_UID:-1000}"' in compose
+        assert 'DOCKER_GID: "${DOCKER_GID:-1000}"' in compose
+
     def test_postgres_18_uses_parent_data_mount(
         self, jinja_env: Environment, test_context: dict[str, str]
     ) -> None:

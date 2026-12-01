@@ -38,6 +38,7 @@ from ._compose_identity import (
     teardown_compose_environment as teardown_compose_environment,
     verifier_compose_project_name as verifier_compose_project_name,
 )
+from ._compose_media_owner import resolve_launch_media_owner
 from ._compose_volumes import (
     VolumeRemovalUncertain as VolumeRemovalUncertain,
     compose_down as compose_down,
@@ -369,7 +370,25 @@ def build_backend_compose_environment(
             environment=environment,
         )
         return environment
-    identity = build_backend_image_identity(root, build_args=None)
+    # Validate the image inputs before asking Compose for a model: callers
+    # with unreadable inputs must refuse before any subprocess runs.
+    build_backend_image_identity(root, build_args=_DEFAULT_BUILD_ARGS)
+    try:
+        docker_uid, docker_gid = resolve_launch_media_owner(
+            root,
+            environment=environment,
+        )
+    except ValueError as error:
+        raise BackendImageIdentityError(str(error)) from error
+    environment["_QS_BACKEND_MEDIA_OWNER"] = f"{docker_uid}:{docker_gid}"
+    identity = build_backend_image_identity(
+        root,
+        build_args={
+            **_DEFAULT_BUILD_ARGS,
+            "DOCKER_UID": docker_uid,
+            "DOCKER_GID": docker_gid,
+        },
+    )
     return build_backend_child_environment(
         identity,
         base_environment=environment,

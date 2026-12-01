@@ -175,6 +175,15 @@ class TestDiscoverModulePresence:
         assert records[0].path == (tmp_path / "active").resolve()
         assert records[-1].path is None
 
+    def test_runtime_bytecode_cache_is_ignored(self, tmp_path: Path) -> None:
+        (tmp_path / "active" / "module.yml").parent.mkdir()
+        (tmp_path / "active" / "module.yml").write_text("name: active\n")
+        (tmp_path / "__pycache__").mkdir()
+
+        records = discover_module_presence(tmp_path)
+
+        assert [record.name for record in records] == ["active"]
+
     def test_incomplete_directory_is_observable(self, tmp_path: Path) -> None:
         (tmp_path / "half_installed").mkdir()
 

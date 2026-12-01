@@ -17,6 +17,79 @@ from quickscale_core.manifest.schema import ContentCheckTarget, ContractContentC
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
+def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why the target does not declare exactly one check mode."""
+    yaml_mode = (
+        raw_target.get("yaml_path") is not None
+        or raw_target.get("yaml_equals") is not None
+    )
+    declared_modes = sum(
+        raw_target.get(field) is not None
+        for field in (
+            "contains",
+            "sha256",
+            "logging_handlers_require_filter",
+            "manifest_enabled_setting",
+        )
+    ) + int(yaml_mode)
+    if declared_modes != 1:
+        return (
+            f"'{label}' must declare exactly one of 'contains', 'sha256', "
+            "'logging_handlers_require_filter', 'manifest_enabled_setting' or "
+            "the 'yaml_path'/'yaml_equals' pair"
+        )
+    return None
+
+
+def _yaml_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why the YAML value mode is malformed, or ``None``."""
+    yaml_path = raw_target.get("yaml_path")
+    yaml_equals = raw_target.get("yaml_equals")
+    if yaml_path is None and yaml_equals is None:
+        return None
+    if (
+        not isinstance(yaml_path, str)
+        or not yaml_path
+        or not isinstance(yaml_equals, str)
+        or not yaml_equals
+    ):
+        return (
+            f"'{label}' must declare 'yaml_path' and 'yaml_equals' together "
+            "as non-empty strings"
+        )
+    if any(
+        not segment or segment.strip() != segment for segment in yaml_path.split(".")
+    ):
+        return (
+            f"'{label}.yaml_path' must be a dot-separated mapping path with "
+            "non-empty segments"
+        )
+    return None
+
+
+def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why a declared mode's value is malformed, or ``None``."""
+    contains = raw_target.get("contains")
+    if contains is not None and (not isinstance(contains, str) or not contains):
+        return f"'{label}.contains' must be a non-empty string"
+    sha256 = raw_target.get("sha256")
+    if sha256 is not None and (
+        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
+    ):
+        return f"'{label}.sha256' must be a 64-character hex digest"
+    required_filter = raw_target.get("logging_handlers_require_filter")
+    if required_filter is not None and (
+        not isinstance(required_filter, str) or not required_filter
+    ):
+        return f"'{label}.logging_handlers_require_filter' must be a non-empty string"
+    enabled_setting = raw_target.get("manifest_enabled_setting")
+    if enabled_setting is not None and (
+        not isinstance(enabled_setting, str) or not enabled_setting
+    ):
+        return f"'{label}.manifest_enabled_setting' must be a non-empty string"
+    return _yaml_mode_problem(raw_target, label)
+
+
 def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckTarget:
     """Parse one content/hash check target, refusing an ambiguous shape."""
     if not isinstance(raw_target, dict):
@@ -26,46 +99,26 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
     if not isinstance(path, str) or not path:
         raise ManifestError(f"'{label}.path' must be a non-empty string")
 
-    contains = raw_target.get("contains")
-    sha256 = raw_target.get("sha256")
-    required_filter = raw_target.get("logging_handlers_require_filter")
-    enabled_setting = raw_target.get("manifest_enabled_setting")
-    declared_modes = sum(
-        mode is not None
-        for mode in (contains, sha256, required_filter, enabled_setting)
-    )
-    if declared_modes != 1:
-        raise ManifestError(
-            f"'{label}' must declare exactly one of 'contains', 'sha256', "
-            "'logging_handlers_require_filter' or 'manifest_enabled_setting'"
-        )
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        raise ManifestError(f"'{label}.contains' must be a non-empty string")
-    if sha256 is not None and (
-        not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
-    ):
-        raise ManifestError(f"'{label}.sha256' must be a 64-character hex digest")
-    if required_filter is not None and (
-        not isinstance(required_filter, str) or not required_filter
-    ):
-        raise ManifestError(
-            f"'{label}.logging_handlers_require_filter' must be a non-empty string"
-        )
-    if enabled_setting is not None and (
-        not isinstance(enabled_setting, str) or not enabled_setting
-    ):
-        raise ManifestError(
-            f"'{label}.manifest_enabled_setting' must be a non-empty string"
-        )
+    mode_problem = _declared_mode_problem(raw_target, label)
+    if mode_problem is not None:
+        raise ManifestError(mode_problem)
+    value_problem = _mode_value_problem(raw_target, label)
+    if value_problem is not None:
+        raise ManifestError(value_problem)
+
     optional = raw_target.get("optional", False)
     if not isinstance(optional, bool):
         raise ManifestError(f"'{label}.optional' must be a boolean")
     return ContentCheckTarget(
         path=path,
-        contains=contains,
-        sha256=sha256,
-        logging_handlers_require_filter=required_filter,
-        manifest_enabled_setting=enabled_setting,
+        contains=raw_target.get("contains"),
+        sha256=raw_target.get("sha256"),
+        logging_handlers_require_filter=raw_target.get(
+            "logging_handlers_require_filter"
+        ),
+        manifest_enabled_setting=raw_target.get("manifest_enabled_setting"),
+        yaml_path=raw_target.get("yaml_path"),
+        yaml_equals=raw_target.get("yaml_equals"),
         optional=optional,
     )
 
@@ -76,11 +129,11 @@ def _parse_contract_content_check(
     """Parse a step's optional content/hash check.
 
     A check declares either one target with ``path`` plus exactly one of
-    ``contains``, ``sha256``, ``logging_handlers_require_filter`` and
-    ``manifest_enabled_setting`` (the original forms), or a non-empty
-    ``targets`` list of such targets.  The forms are mutually exclusive, so a
-    check never mixes a single path with a target list.  A malformed check
-    fails closed instead of being dropped.
+    ``contains``, ``sha256``, ``logging_handlers_require_filter``,
+    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair,
+    or a non-empty ``targets`` list of such targets.  The forms are mutually
+    exclusive, so a check never mixes a single path with a target list.  A
+    malformed check fails closed instead of being dropped.
     ``requires_modules`` optionally limits the whole check to projects that
     install every named module.
     """
@@ -107,6 +160,8 @@ def _parse_contract_content_check(
                 "sha256",
                 "logging_handlers_require_filter",
                 "manifest_enabled_setting",
+                "yaml_path",
+                "yaml_equals",
             )
         ):
             raise ManifestError(
@@ -141,6 +196,8 @@ def _parse_contract_content_check(
                     "manifest_enabled_setting": raw_check.get(
                         "manifest_enabled_setting"
                     ),
+                    "yaml_path": raw_check.get("yaml_path"),
+                    "yaml_equals": raw_check.get("yaml_equals"),
                     "optional": raw_check.get("optional", False),
                 },
                 f"{label}.content_check",

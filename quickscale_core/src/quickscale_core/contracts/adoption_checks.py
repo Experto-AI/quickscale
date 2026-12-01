@@ -3,8 +3,8 @@
 A ``manual`` project-contract step names user-owned generated files the
 operator edits.  Its declared ``content_check`` says how a verifier can prove
 that the project actually carries the change: each target path plus text it
-must contain, its SHA-256 digest, a logging-filter coverage rule, or the
-enabled setting its module manifest declares.  A step
+must contain, its SHA-256 digest, a logging-filter coverage rule, the enabled
+setting its module manifest declares, or a YAML mapping value.  A step
 may name several targets, so a check that spans a lane — the tenant-isolation tests, the
 Makefile target, the CI job, and the production settings — passes only when
 every applicable target verifies.  The CLI adoption recorder evaluates these
@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from string import Formatter
 
+from ._yaml_values import yaml_value_problem
 from quickscale_core.utils.regular_file import (
     ProjectInputError,
     read_regular_bytes,
@@ -67,10 +68,11 @@ class ContentCheckResult:
         reason: Human-readable failure detail; empty when the check passed or
             did not apply.
         contains: The declared text the target must contain, after
-            ``{package}`` substitution; ``None`` for a digest or
-            logging-filter target, or an unresolvable placeholder.  The
-            preflight uses it to defer a failing region check only when the
-            rendered region body actually carries the required text.
+            ``{package}`` substitution; ``None`` for a digest, logging-filter,
+            enabled-setting or YAML-value target, or an unresolvable
+            placeholder.  The preflight uses it to defer a failing region
+            check only when the rendered region body actually carries the
+            required text.
     """
 
     step_id: str
@@ -405,6 +407,28 @@ def _check_target(
         problem = _manifest_enabled_setting_problem(
             resolved, target.manifest_enabled_setting, content=data
         )
+        if problem is not None:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason=problem,
+            )
+        return ContentCheckResult(
+            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
+        )
+
+    if target.yaml_path is not None:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return ContentCheckResult(
+                step_id=step.id,
+                path=relative_path,
+                outcome=CHECK_FAILED,
+                reason="target is not valid UTF-8",
+            )
+        problem = yaml_value_problem(text, target.yaml_path, target.yaml_equals)
         if problem is not None:
             return ContentCheckResult(
                 step_id=step.id,

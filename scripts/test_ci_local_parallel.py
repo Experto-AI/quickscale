@@ -405,7 +405,7 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
             "uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0"
         )
         pnpm_setup = content.index(
-            "uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0"
+            "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1"
         )
 
         assert node_setup < pnpm_setup
