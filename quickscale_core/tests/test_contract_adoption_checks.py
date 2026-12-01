@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 
+import jinja2
 import pytest
 
 from quickscale_core.contracts.adoption_checks import (
@@ -1060,6 +1061,258 @@ def test_adoption_requires_the_renamed_backups_wiring(
         result.outcome == CHECK_NOT_APPLICABLE
         for result in check_contract_content(step, tmp_path, package="example")
     )
+
+
+_MEDIA_OWNERSHIP_STEP_ID = "release-2026-11-30-compose-media-ownership-v3"
+
+_MEDIA_BUILD_ARGS = (
+    "    build:\n"
+    "      args:\n"
+    '        DOCKER_UID: "${DOCKER_UID:-1000}"\n'
+    '        DOCKER_GID: "${DOCKER_GID:-1000}"\n'
+)
+
+_MEDIA_BACKEND_USER_BLOCK = (
+    '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+    "    volumes:\n"
+    "      - .:/app\n"
+    "      - static_volume:/app/staticfiles\n"
+    "      - media_volume:/app/media\n"
+)
+
+# The full literal anchor the old check accepted, supplied under `frontend`
+# so a regression to a file-wide text match cannot pass these controls.
+_MEDIA_FRONTEND_ONLY = (
+    "  frontend:\n"
+    "    image: node:24\n"
+    '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+    "    volumes:\n"
+    "      - .:/app\n"
+    "      - static_volume:/app/staticfiles\n"
+    "      - media_volume:/app/media\n"
+)
+
+
+def _media_ownership_step() -> ProjectContractStep:
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == _MEDIA_OWNERSHIP_STEP_ID
+    )
+
+
+def _write_media_ownership_targets(root: Path, compose: str) -> None:
+    (root / "Dockerfile").write_text(
+        "ARG DOCKER_UID=1000\n"
+        "ARG DOCKER_GID=1000\n"
+        'RUN chown "${DOCKER_UID}:${DOCKER_GID}" /app/media\n',
+        encoding="utf-8",
+    )
+    (root / "docker-compose.yml").write_text(compose, encoding="utf-8")
+
+
+def test_media_ownership_check_requires_the_backend_user(tmp_path: Path) -> None:
+    """The shared frontend user line cannot certify the backend media owner."""
+    compose_prefix = "services:\n  backend:\n    image: busybox\n" + _MEDIA_BUILD_ARGS
+
+    _write_media_ownership_targets(tmp_path, compose_prefix + _MEDIA_FRONTEND_ONLY)
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+    _write_media_ownership_targets(tmp_path, compose_prefix + _MEDIA_BACKEND_USER_BLOCK)
+    assert (
+        failed_content_checks((_media_ownership_step(),), tmp_path, package=None) == ()
+    )
+
+
+def test_media_ownership_check_rejects_a_commented_backend_user(
+    tmp_path: Path,
+) -> None:
+    """A commented-out backend user does not satisfy the YAML value check."""
+    _write_media_ownership_targets(
+        tmp_path,
+        "services:\n  backend:\n    image: busybox\n"
+        + _MEDIA_BUILD_ARGS
+        + '    # user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+        "    volumes:\n"
+        "      - .:/app\n"
+        "      - static_volume:/app/staticfiles\n"
+        "      - media_volume:/app/media\n" + _MEDIA_FRONTEND_ONLY,
+    )
+
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+
+def test_media_ownership_check_rejects_a_custom_backend_user(
+    tmp_path: Path,
+) -> None:
+    """The matching frontend user cannot stand in for a different backend user."""
+    _write_media_ownership_targets(
+        tmp_path,
+        "services:\n  backend:\n    image: busybox\n"
+        + _MEDIA_BUILD_ARGS
+        + '    user: "2000:2000"\n'
+        + _MEDIA_FRONTEND_ONLY,
+    )
+
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+
+def test_media_ownership_check_matches_the_generated_compose_template(
+    tmp_path: Path,
+) -> None:
+    """The adoption witness matches the backend block the generator emits."""
+    template = (
+        Path(__file__).parents[1]
+        / "src"
+        / "quickscale_core"
+        / "generator"
+        / "templates"
+        / "docker-compose.yml.j2"
+    ).read_text(encoding="utf-8")
+    rendered = jinja2.Template(template).render(
+        postgres_docker_tag="18",
+        project_name="testproject",
+        package_name="testproject",
+        theme="showcase_react",
+        runtime_db_role="quickscale_runtime",
+        runtime_db_password="runtime-password",
+        module_compose_environment="",
+    )
+    _write_media_ownership_targets(tmp_path, rendered)
+
+    assert (
+        failed_content_checks((_media_ownership_step(),), tmp_path, package=None) == ()
+    )
+
+
+def test_yaml_value_check_reads_the_active_mapping(tmp_path: Path) -> None:
+    """A YAML path compares the active mapping value, not a literal line."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_yaml_value_check_rejects_a_commented_mapping_entry(tmp_path: Path) -> None:
+    """A commented-out mapping entry is absent from the parsed YAML."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    # user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "no YAML value" in result.reason
+
+
+def test_yaml_value_check_ignores_an_unconstructible_scalar(tmp_path: Path) -> None:
+    """A date-like scalar Compose accepts cannot abort the adoption check."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: '1000:1000'\n"
+        "x-maintenance-date: 2026-02-30\n",
+        encoding="utf-8",
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_yaml_value_check_fails_closed_on_malformed_yaml(tmp_path: Path) -> None:
+    """A malformed target returns a failed check instead of raising."""
+    (tmp_path / "config.yml").write_text("services: [\n", encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "not valid YAML" in result.reason
+
+
+def test_yaml_value_check_rejects_an_explicit_tag(tmp_path: Path) -> None:
+    """A tagged value Compose would reinterpret is not a plain string."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: !reset '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a plain string value" in result.reason
+
+
+def test_yaml_value_check_rejects_a_tagged_mapping(tmp_path: Path) -> None:
+    """A tag on an enclosing mapping can change the meaning of the path."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend: !reset\n    user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "no YAML value" in result.reason
 
 
 def test_gunicorn_access_log_step_requires_the_formatter_binding(

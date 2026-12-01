@@ -111,6 +111,7 @@
     "sa306": "Regenerated 2026-10-23 \u2014 the generated .github/workflows/ci.yml frontend-lint job no longer carries the job-level hashFiles(...) guard GitHub rejects before any job starts; the job runs unconditionally because every showcase_react generation emits frontend/package.json (SA306). 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "sa312": "Regenerated 2026-10-24 \u2014 the generated README labels Docker Compose as the local development stack instead of production, its setup steps edit the generated .env instead of copying .env.example over it, and its storage example is space-indented; the generated .dockerignore excludes .quickscale/backups/ and transient .quickscale/*.lock files while keeping the .quickscale/wheels/ cache visible to local-wheel image builds, and .gitignore ignores /static/frontend/; the generated pyproject declares the redis client and production.py fails closed when REDIS_URL selects RedisCache without it (SA312). 5 fixture hashes updated per variant: .dockerignore, .gitignore, README.md, pyproject.toml, testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa572": "Regenerated 2026-11-20 \u2014 the generated start.sh exports QS_SERVING_PROCESS=1 before Gunicorn so the DR credential resolver and the backups admin create/restore dispatch refuse maintenance credentials in the serving worker; an operator job runs in a separate process (SA572). 1 fixture hash updated per variant: start.sh. All unrelated paths, hashes, and modes remain authoritative.",
+    "compose-media-ownership": "Regenerated 2026-11-30 — the generated Compose backend build passes DOCKER_UID/DOCKER_GID and the runtime image chowns /app/media to that identity, so the host-UID backend can write local uploads through the named media volume; 2 fixture hashes updated per variant: Dockerfile and docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "variants": {
       "react_default": {
         "project_name": "testproject",
@@ -183,7 +184,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "a29e68c8cd6d327baf134b01f20fbddbb86290f85df20bf6828e943cc583c25f"
+      "sha256": "697dc466511623ca1aa84413f8982f585d711d8a11ee52397a6066f0787d56a1"
     },
     ".gitignore": {
       "mode": "644",
@@ -195,7 +196,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
+      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
     },
     "Makefile": {
       "mode": "644",
@@ -215,7 +216,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "71005bbd22736f2c17c5295140925c5b84422d888b889f58514fefff1d9428ae"
+      "sha256": "326bb25128604a8fe5da1d467e09a3c58836de4e16f049f164395e4930cfcefa"
     },
     "frontend/.prettierignore": {
       "mode": "644",
@@ -545,7 +546,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "2652c6472f0116fc7c63f89a1be3dce0bca5a8cce1b471a7522dcdee7e774ff0"
+      "sha256": "3a5ab4b89e500d48fb8797e14fb41b4577d8830d0b6c5fac49fb9835183f25fa"
     },
     ".gitignore": {
       "mode": "644",
@@ -557,7 +558,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
+      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
     },
     "Makefile": {
       "mode": "644",
@@ -577,7 +578,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "d88fcc788fbd21117fc3e0fd62b413281e6a58bd7f04262f9f7ebca474ae21fc"
+      "sha256": "3f5a5117e6b381e32fda419ba9b6727364646180f5254f7238a46ca0eb6a8a56"
     },
     "frontend/.prettierignore": {
       "mode": "644",
@@ -907,7 +908,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "2652c6472f0116fc7c63f89a1be3dce0bca5a8cce1b471a7522dcdee7e774ff0"
+      "sha256": "3a5ab4b89e500d48fb8797e14fb41b4577d8830d0b6c5fac49fb9835183f25fa"
     },
     ".gitignore": {
       "mode": "644",
@@ -919,7 +920,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "ac1e2d69977df3b7cd9727694440de4567b5bbf2fb24d3af25f3cccee4b90c0e"
+      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
     },
     "Makefile": {
       "mode": "644",
@@ -939,7 +940,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "d88fcc788fbd21117fc3e0fd62b413281e6a58bd7f04262f9f7ebca474ae21fc"
+      "sha256": "3f5a5117e6b381e32fda419ba9b6727364646180f5254f7238a46ca0eb6a8a56"
     },
     "frontend/.prettierignore": {
       "mode": "644",

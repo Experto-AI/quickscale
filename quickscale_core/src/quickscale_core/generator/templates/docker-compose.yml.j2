@@ -68,6 +68,10 @@ services:
       dockerfile: Dockerfile
       args:
         INSTALL_DEV: "true"  # Install dev dependencies for local development
+        # The image chowns /app/media to this identity so the host-UID backend
+        # can write local uploads through the named media volume.
+        DOCKER_UID: "${DOCKER_UID:-1000}"
+        DOCKER_GID: "${DOCKER_GID:-1000}"
         QS_BACKEND_IMAGE_DIGEST: "${QS_BACKEND_IMAGE_DIGEST:-direct-compose}"
         QS_IMAGE_CONTRACT: "sa142"
     container_name: "${QS_RESOURCE_PREFIX:-{{ project_name }}}_backend"

@@ -1052,7 +1052,11 @@ class TestUpCommandExtended:
         probe.assert_called_once_with(8123, marker)
 
     def test_up_resolves_the_effective_compose_identity_once(self):
-        """The preflight consumes one resolved identity, not a second guess."""
+        """The preflight consumes one resolved identity, not a second guess.
+
+        The namespace reads are pinned to the unclaimed case so the assertion
+        does not depend on a checkout's ambient owner record.
+        """
         identity = ComposeIdentity(
             "resolved-project",
             Path("."),
@@ -1062,29 +1066,57 @@ class TestUpCommandExtended:
                 )
             },
         )
-        result, targets = self._invoke_up_with_patched_steps(
-            compose_project_present=Mock(return_value=True),
-            resolve_compose_identity=Mock(return_value=identity),
-            effective_backend_port=Mock(return_value=8123),
-            is_port_available=Mock(return_value=False),
-            _port_owned_by_running_project=Mock(return_value=True),
-        )
+        with (
+            patch(
+                "quickscale_cli.commands._development_identity._compose_start_lock.namespace_owner_conflict",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity._compose_start_lock.namespace_owner_database",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity._compose_start_lock.namespace_owner_recorded",
+                return_value=False,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity._verify_up_witness",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._development_identity.startup_migrations_skipped",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands.development_commands._docker_evidence.startup_migrations_skipped",
+                return_value=True,
+            ),
+        ):
+            with CliRunner().isolated_filesystem():
+                result, targets = self._invoke_up_with_patched_steps(
+                    compose_project_present=Mock(return_value=True),
+                    resolve_compose_identity=Mock(return_value=identity),
+                    effective_backend_port=Mock(return_value=8123),
+                    is_port_available=Mock(return_value=False),
+                    _port_owned_by_running_project=Mock(return_value=True),
+                )
 
-        assert result.exit_code == 0, result.output
-        targets["resolve_compose_identity"].assert_called_once_with(
-            Path.cwd(), environment={}
-        )
-        targets["is_port_available"].assert_called_once_with(8123)
-        targets["_port_owned_by_running_project"].assert_called_once_with(
-            8123, identity
-        )
-        targets["_run_up_services"].assert_called_once_with(
-            None,
-            False,
-            False,
-            {},
-            identity,
-        )
+                assert result.exit_code == 0, result.output
+                targets["resolve_compose_identity"].assert_called_once_with(
+                    Path.cwd(), environment={}
+                )
+                targets["is_port_available"].assert_called_once_with(8123)
+                targets["_port_owned_by_running_project"].assert_called_once_with(
+                    8123, identity
+                )
+                targets["_run_up_services"].assert_called_once_with(
+                    None,
+                    False,
+                    False,
+                    {},
+                    identity,
+                    pending_claim=(True, None),
+                )
 
     def test_up_skips_the_port_probe_without_a_fixed_backend_publication(self):
         """A resolved stack with an ephemeral backend port has no port to probe."""

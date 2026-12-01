@@ -417,6 +417,165 @@ and no slice moves before migration.
 **Not established here.** Deployed state, the site ports and deploys, live restores, publication,
 and the final stamped candidate. Those stay with SA395, SA396, SA448, SA397 and the maintainer.
 
+<a id="m5-quality-check-and-fix-iteration-v090"></a>
+### M5 quality check and fix iteration (v0.90)
+
+The generated-project lane ran on the `e52853cea` candidate (the `0.90.0` tag at that time), after
+the release-state commit `fad2af115` (six refreshed action pins in four files plus the new
+`release-2026-11-30-action-pins` contract step) and the test-fix commit `e16399d05`. The original
+restore drills also ran there. The three disposable drill rows below come from the instrumented
+reruns run from the working tree at `ea400aeab` plus the uncommitted `test_restore_drill.py`
+instrumentation later committed at `bf8945856`; the reflog and capture timestamps place the reruns
+between `ea400aeab` and `bf8945856`, and the exact dirty-tree bytes are not fingerprinted. The
+matching commands are `make test-integration MODULE=backups K=maintenance_drill ARGS='-s'` and
+`K=empty_target ARGS='-s'`, and the run logs were retained at
+`/tmp/opencode/m5-verification/restore-maintenance-s.log` and
+`/tmp/opencode/m5-verification/restore-empty-s.log`. The review corrections `37ca5699d`,
+`ea400aeab`, `bf8945856` and the post-triage fixes follow; at this record the local `0.90.0` tag
+remains at the `577bd443f` pre-dispatch checkpoint. The reviewed revision is restamped to that tag
+before the release gate runs on the restamped bytes, ahead of the merge. Commands ran in
+`quickscale-wt-track1` with Docker 29.1.3, Docker Compose v2, Python 3.14.6, Poetry 2.4.1,
+PostgreSQL 18.6 clients, Node 24.22.1 and pnpm 11.18.0.
+
+**Gate reds fixed.** The two recorded base-tree failures pass:
+`quickscale_cli/tests/commands/test_development_commands_extended.py::TestUpCommandExtended::test_up_resolves_the_effective_compose_identity_once`
+now asserts the observed `pending_claim=(True, None)` call, and
+`quickscale_core/tests/test_manifest_loader.py::TestLoadProjectContractVintage::test_packaged_declaration_loads`
+now expects the `dr-primitives-defining-module` and `quality-refactor-core-runtime` package steps.
+The generated-project lane exposed a third installed-wheel blocker: importing the bundled manifest
+package creates `data/manifests/__pycache__`, which `discover_module_presence` reported as an
+incomplete module, so generation failed. The scan now ignores the runtime `__pycache__` directory,
+with a regression test in `quickscale_core/tests/test_module_discovery.py`.
+
+**Generated-project lane.** The operator-gated Phase 3 split-branch push was not run. The lane used
+the installed-wheel E2E's local artifact-remote technique: the twelve current module trees were
+staged under `e2e/current/<module>` in a local Git repository and the canonical remote was
+redirected to it. `quickscale plan` selected all twelve shipped modules; `quickscale apply
+--split-ref <module>=e2e/current/<module> --yes` completed, started the Compose stack and ran
+migrations. The stack reported healthy; `/healthcheck/` and `/ready/` returned 200. The generated
+Playwright suite ran with `pnpm test:e2e --project=chromium`: **68 passed, 5 skipped, 0 unexpected**
+(32 s); its five skips were four minted account-link checks (no seeded links) and the listing
+gallery (no featured image). The gallery skip exposed the local Compose media-volume ownership
+defect: the volume was owned by the image's `django` user while the backend runs as the host
+UID/GID, so the host user could not write `/app/media`. The generated Dockerfile now chowns
+`/app/media` to the `DOCKER_UID`/`DOCKER_GID` build args Compose passes, the template test and
+exact-manifest fixture pin the behavior, and a fresh all-module stack's gallery check passes
+(**1 expected, 0 skipped**, targeted run after the fix); the full suite was not rerun after the
+fix. A seeded `island-check` post ran the reading-progress island check; the public blog and
+listing detail pages rendered.
+
+**Route and role matrix.** Effective resolver result on the fresh all-module project, read with
+Django's test client; it is an HTTP status matrix, not the browser proof. The generated Playwright
+suite covers the anonymous public pages with JavaScript off and on (`public-pages.spec.ts` and
+`island.spec.ts`). A supplemental browser walk covered the member and owner journeys with
+JavaScript off and on: member `/accounts/profile/`, `/crm/dashboard/`, `/analytics/` and
+`/billing/dashboard/`; owner `/admin/`, `/billing/dashboard/` and `/crm/dashboard/`; all returned
+200 and rendered their shell or admin content (4 passed). `/forms/` is the module index and answers
+404 without a form slug; `/orgs/` and `/orgs/new/` are SaaS-only and answer 404 in the default
+`solo` mode. `markdownx` is a staff POST/AJAX upload surface, not a page; its vendor
+GET/invalid-form path raises `AttributeError`, while the valid AJAX upload path is covered by the
+module tests.
+
+**Browser coverage.** The generated public-page suite and the supplemental role walk cover these
+cells; a cell the suite does not exercise is marked pending and is not claimed as browser proof.
+
+| Browser cell | JavaScript off | JavaScript on | Source |
+|---|---|---|---|
+| Anonymous `/` | not exercised | 200 (status) + title/heading | `public-pages.spec.ts`, `home.spec.ts` |
+| Anonymous `/blog/`, `/listings/`, `/listings/?status=published`, `/social/`, `/social/embeds/`, `/billing/pricing/`, `/accounts/login/` | 200 | 200 | `public-pages.spec.ts` |
+| Blog detail `/blog/post/island-check/` | not exercised | 200 + reading-progress island | `island.spec.ts` |
+| Listing detail (a seeded published listing; slug not pinned) | not exercised | visited through the suite's dynamic detail link; gallery passes after the local-media ownership fix (targeted run) | `public-pages.spec.ts` (runs 2–3, gallery rerun) |
+| Member `/accounts/profile/`, `/crm/dashboard/`, `/analytics/`, `/billing/dashboard/` | 200 | 200 | supplemental role walk |
+| Owner `/admin/`, `/billing/dashboard/`, `/crm/dashboard/` | 200 | 200 | supplemental role walk |
+| Member `/admin/` denial | pending (HTTP 302 only) | pending (HTTP 302 only) | matrix |
+| Anonymous login-required redirects | pending (HTTP 302 only) | pending (HTTP 302 only) | matrix |
+
+| Route | Anonymous | Member | Owner | Notes |
+|---|---|---|---|---|
+| `/` | 200 | 200 | 200 | Public home |
+| `/blog/` | 200 | 200 | 200 | Public list; seeded post visible |
+| `/blog/post/island-check/` | 200 (anonymous JS-on browser; probe omitted the route) | not probed | not probed | Reading-progress island mounts |
+| `/listings/` | 200 | 200 | 200 | Public list |
+| `/listings/m5-verification-listing/` | not probed (anonymous JS-on browser navigated a dynamic detail link without asserting a status; exact slug not pinned) | not probed | not probed | Public detail |
+| `/social/`, `/social/embeds/` | 200 | 200 | 200 | Module-owned public pages |
+| `/forms/` | 404 | 404 | 404 | No slug; published forms are `/forms/<slug>/` |
+| `/accounts/login/`, `/accounts/signup/` | 200 | 302 → profile | 302 → profile | Allauth |
+| `/accounts/profile/`, `/accounts/profile/edit/` | 302 → login | 200 | 200 | Login-required |
+| `/crm/dashboard/`, `/analytics/` | 302 → login | 200 | 200 | Login plus org role |
+| `/billing/dashboard/` | 302 → login | 200 | 200 | A `solo` member owns the personal org |
+| `/billing/pricing/` | 200 | 200 | 200 | Public |
+| `/orgs/`, `/orgs/new/` | 404 | 404 | 404 | SaaS-only; `solo` default |
+| `/admin/` | 302 → admin login | 302 → admin login | 200 | Staff/superuser |
+| `/healthcheck/`, `/ready/` | 200 | 200 | not probed | Liveness and readiness |
+| `/billing/api/plans/` | 200 | 200 | not probed | Public JSON |
+| `/notifications/webhooks/resend/` | 405 | 405 | not probed | POST-only webhook |
+
+Cells marked `not probed` were not requested by the retained Django client probe: the probe omits
+the two detail routes, and its owner loop stops at the vendor Markdownx upload path before health,
+readiness, the plans API and the webhook. The browser evidence named in the table is anonymous and
+JavaScript-on for the detail pages; it is not evidence for the member or owner cells.
+
+**Restore drills.** The three disposable drills below ran with `-s` and printed their per-run
+records; the cross-database row is the hermetic proof and the candidate dry-run row is the
+generated project's artifact validation, each with its own provenance below.
+
+| Drill | Artifact / snapshot | SHA-256 | Target | Migration state | Outcome / rollback |
+|---|---|---|---|---|---|
+| In-place maintenance | artifact `1`, snapshot `2f2b978a779d4b1c8b12661cd32c8601`, `db-maintenance-project-local-20261130T154121Z-b5980ca6.dump` | `08d4f2eb600664eebd4baa2047e26d6c4d3ca31b258861ee543ee3edba821a0a` | `localhost:33299/qs_maintenance_drill_c6e3a5068317` | backups `0001` `bd19bde8c370fa2f4b1091efbd47aadd1c03e835feee587ed31f4afdd838114a`; orgs `0001`–`0005` `51c177084474a255aace2c95c1ad8214138f3e8ddf43c75bd65fed4c6b79296c`, `e7765541cefe2eb88dd047e58537e392cfbc0056c1c12e86903a7cb244f71090`, `ab01c0900cfea8cec69e60f3122d627e149bf8b7eaca78c991776bd65f900491`, `611046dc10b409cab9171826d8ff6617445a749e838f021124ef45f5b417bfd4`, `fd562f9000d5523b67a81d06a1ef3d438163208ec8aee187082e9fc59d33805e` | Finalized; `Replay marker: none`; attempts retired; `check` passed |
+| In-place rollback | artifact `1`, snapshot `85aacf17595549018bc9822c369340f1`, `db-maintenance-project-local-20261130T154125Z-470d9f11.dump` | `c81b61d5ba82096c723117ab904e85b941e78a1472bb22ae020bf6a6a987c58f` | `localhost:33299/qs_maintenance_drill_379829cb2370` | same backups/orgs set as the in-place row | `rolled_back` attempt; commit probe present; `Safe to clear: yes`; clear command named |
+| Source-lost empty target | artifact `1`, snapshot `4f9fa6d865be498db5f83074a5700621`, `db-replacement-project-local-20261130T154144Z-49a2b995.dump` | `b821c0b63a591e7b2c8ab1b855619b2a85639e5ec372f0f6a26e5e9f76a645f5` | source `qs_replacement_source_2f1c70cb1071`; target `localhost:33300/qs_replacement_target_2f1c70cb1071` (migrated, catalog-empty) | backups `0001` `bd19bde8c370fa2f4b1091efbd47aadd1c03e835feee587ed31f4afdd838114a` | Completed; `source_lost_purges_not_reapplied`, `window_basis=restored_capture`; restored catalog and note; rollback N/A |
+| Cross-database | hermetic fixtures | N/A | N/A | N/A | 72 + 34 passed; live rehearsal operator-gated |
+| Candidate-bound dry run | artifact `1`, `db-app-local-20261130T152638Z-26a5e3bc.dump` | `d54300b525bbf73803d0e473eeae67f5b3424ec4974ae54602bc3a7c8ef8b390` | `db:5432/m5app` (configured fixture endpoint; actual dry-run target unverified; Compose container `m5app_db`) | module migration hashes in the snapshot manifest | `Restore validation completed successfully` (dry run) |
+
+The three disposable rows come from the `-s` reruns described above; the cross-database row is the
+hermetic proof (`quickscale_core/tests/test_dr_engine_cross_database.py` 72 passed and
+`make test-integration MODULE=backups K=purge_barrier` 34 passed; logs `crossdb-core.log` and
+`restore-barrier.log`); the candidate dry-run row is the generated project's artifact validation
+(`backup-create.json` and `restore-dryrun.log`). The dry-run row names the generated project's
+configured PostgreSQL endpoint `db:5432/m5app` from the artifact's recorded source in
+`backup-create.json` and the project Compose configuration; the dry-run log records the validation
+result without repeating the target, so the actual dry-run target is unverified, and the container
+name `m5app_db` is not the database identity.
+
+The replacement target is a freshly created database with no application data; its schema is
+prepared before the restore. The backups adapter reads its retained-report catalog ahead of the
+engine's empty-target preflight, so a caller that reads its catalog must prepare it first. A
+genuinely schema-empty target is rejected with no public relations left behind
+(`test_source_lost_restore_refuses_a_genuinely_schema_empty_target`); the source order places that
+retained-report read before the engine's target preflight and `pg_restore`, and the test records
+the observable rejection with raw diagnostics withheld. Supporting a successful
+restore into such a target would change the purge-history union contract and is a separate
+decision; the 2026-11-30 user decision accepts the prepared-target drill for SA448 and records
+successful schema-empty support as a Track 3 follow-up whose queue placement is deferred to the
+Track 3 owner on v91 (the v0.91 board is edited on v91), and the live operator rehearsal for that
+case remains operator-gated.
+
+Observed: the in-place finalize cleared the marker and retired the attempts; the in-place rollback
+recorded one `rolled_back` attempt with a surviving commit probe and a `Safe to clear` answer; the
+source-lost restore completed with the restored-capture window and restored the catalog and note.
+Expected policy, not re-observed: account data restores as captured and post-capture deletions are
+not replayed; organization purges replay from the target, artifact, retained-report and
+reachable-source histories. The live artifact/target/digest for the operator rehearsal, the live
+cross-database rehearsal, the Phase 4b Railway deploy and the Phase 5 seal remain operator-gated.
+
+**Operator-gated remainder.** Phase 3's split-branch publication, Phase 4b's Railway deploy and
+Phase 5's seal push were not run. The local artifact remote proves the candidate's module bytes,
+not the published split branches; the release tag is local and still at the `577bd443f`
+pre-dispatch checkpoint, and the split refs still need their seal push. SA448 stays open for
+those steps and for the live cross-database rehearsal. The reviewed revision is restamped to the
+local tag, the release gate commands (`make ci-e2e`;
+`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
+merge, and the merge commit records the actual revision and results.
+
+**Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
+deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
+and reviewed the whole delivery as one delta; the review stopped clean. Pending closeout: the
+reviewed revision is restamped to the local `0.90.0` tag, the release gate commands (`make ci-e2e`;
+`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
+merge, and the merge commit records the actual revision and results. After that pending restamp,
+a successful gate on the restamped revision and the merge, only the operator-gated Phase 3,
+Phase 4b, Phase 5 and the live cross-database rehearsal remain.
+
 ---
 
 ## Running a migration iteration

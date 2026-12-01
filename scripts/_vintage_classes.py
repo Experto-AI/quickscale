@@ -321,37 +321,77 @@ def acceptable_step_classes(
     return acceptable
 
 
-def _content_check_target_problem(raw_target: object) -> str | None:
-    """Return why one declared check target is invalid, or ``None``."""
-    if not isinstance(raw_target, dict):
-        return "declares a malformed content/hash target (must be a mapping)"
-
-    path = raw_target.get("path")
-    if not isinstance(path, str) or not path:
-        return "declares a content/hash target with no path"
-    contains = raw_target.get("contains")
-    sha256 = raw_target.get("sha256")
-    required_filter = raw_target.get("logging_handlers_require_filter")
-    enabled_setting = raw_target.get("manifest_enabled_setting")
-    if sum(mode is not None for mode in (contains, sha256, required_filter, enabled_setting)) != 1:
+def _declared_check_modes_problem(raw_target: dict) -> str | None:
+    """Return why the target does not declare exactly one check mode."""
+    yaml_mode = raw_target.get("yaml_path") is not None or raw_target.get("yaml_equals") is not None
+    declared_modes = sum(
+        raw_target.get(field) is not None
+        for field in (
+            "contains",
+            "sha256",
+            "logging_handlers_require_filter",
+            "manifest_enabled_setting",
+        )
+    ) + int(yaml_mode)
+    if declared_modes != 1:
         return (
             "declares a content/hash target with exactly one of "
             "contains/sha256/logging_handlers_require_filter/"
-            "manifest_enabled_setting required"
+            "manifest_enabled_setting/the yaml_path+yaml_equals pair required"
         )
+    return None
+
+
+def _yaml_check_mode_problem(raw_target: dict) -> str | None:
+    """Return why the YAML value mode is malformed, or ``None``."""
+    yaml_path = raw_target.get("yaml_path")
+    yaml_equals = raw_target.get("yaml_equals")
+    if yaml_path is None and yaml_equals is None:
+        return None
+    if (
+        not isinstance(yaml_path, str)
+        or not yaml_path
+        or not isinstance(yaml_equals, str)
+        or not yaml_equals
+    ):
+        return "declares a content/hash target whose yaml_path/yaml_equals pair is incomplete"
+    if any(not segment or segment.strip() != segment for segment in yaml_path.split(".")):
+        return "declares a content/hash target with a malformed yaml_path"
+    return None
+
+
+def _check_mode_value_problem(raw_target: dict) -> str | None:
+    """Return why a declared mode's value is malformed, or ``None``."""
+    contains = raw_target.get("contains")
     if contains is not None and (not isinstance(contains, str) or not contains):
         return "declares a content/hash target with an empty contains value"
+    sha256 = raw_target.get("sha256")
     if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
         return "declares a content/hash target with an invalid sha256 digest"
+    required_filter = raw_target.get("logging_handlers_require_filter")
     if required_filter is not None and (
         not isinstance(required_filter, str) or not required_filter
     ):
         return "declares a content/hash target with an empty logging filter name"
+    enabled_setting = raw_target.get("manifest_enabled_setting")
     if enabled_setting is not None and (
         not isinstance(enabled_setting, str) or not enabled_setting
     ):
         return "declares a content/hash target with an empty manifest enabled setting"
-    return None
+    return _yaml_check_mode_problem(raw_target)
+
+
+def _content_check_target_problem(raw_target: object) -> str | None:
+    """Return why one declared check target is invalid, or ``None``."""
+    if not isinstance(raw_target, dict):
+        return "declares a malformed content/hash target (must be a mapping)"
+    path = raw_target.get("path")
+    if not isinstance(path, str) or not path:
+        return "declares a content/hash target with no path"
+    mode_problem = _declared_check_modes_problem(raw_target)
+    if mode_problem is not None:
+        return mode_problem
+    return _check_mode_value_problem(raw_target)
 
 
 def package_minimum_problem(raw_minimum: object) -> str | None:
@@ -377,8 +417,9 @@ def content_check_problem(raw_check: object) -> str | None:
     Mirrors the packaged declaration loader so the gate and the runtime
     refuse the same shapes without importing each other.  A check declares
     either one target with ``path`` plus exactly one of ``contains``,
-    ``sha256`` and ``logging_handlers_require_filter``, or a non-empty
-    ``targets`` list of such targets (SA336c1).
+    ``sha256``, ``logging_handlers_require_filter``,
+    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair,
+    or a non-empty ``targets`` list of such targets (SA336c1).
     """
     if raw_check is None:
         return "declares no content/hash check"
@@ -402,6 +443,8 @@ def content_check_problem(raw_check: object) -> str | None:
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",
+            "yaml_path",
+            "yaml_equals",
         )
     ):
         return "declares a content/hash check that mixes one target with a targets list"
