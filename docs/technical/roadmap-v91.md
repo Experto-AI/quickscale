@@ -27,7 +27,6 @@ and pass `--base v91` to `ready` and `sync`.
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA397 | Optional |
-| SA559 | Document removal’s retained data behavior | 3 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | SA573, SA397 | Optional |
@@ -87,26 +86,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | — | — | SA559 → SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: — ► — ► SA559 → SA482 … SA525
+Track 3: — ► — ► SA482 → SA489 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA559 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA559 | yes: no open dependency | yes: SA508 closed; SA559 and SA482 are ready | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA482 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA482 is ready (no open dependency) | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 runs SA559 in the early lane; Track 4 waits for SA397 and SA573.
+Track 3 runs SA482 in the early lane; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -381,11 +380,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   recover each necessary postcondition.
   Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** SA397.
 
-- [ ] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
-  After release. **Ownership** CLI remove help and user manual. **Scope and acceptance** Describe
-  the actual retained schema/data contract and verify current help, removed-app wiring and ordinary
-  operators use the same words.
-  **Audit** `cli-remove-keep-data-option-contract`. **Dependencies** —.
+- [x] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
 
 - [ ] **SA521 — Publish local media replacements atomically. Tier 2-full, Track 3.**
   After release. **Ownership** DR local media writer. **Scope and acceptance** Stage in the
@@ -679,6 +674,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
 - `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace` fails on `v91` (`339866cf4`) with a `click.Abort` from `_finalize._abort_after_post_embed_failure`, independent of the SA508 delta. (found in SA508)
+- Three `test_generation_helper_failures.py` cases call removed `_generation_stale` helpers (`_unlink_stale_fifo`, `_unlink_at`) and fail on `v91`; the same failures reproduce on clean `v91` (`202b1f9d2`) outside the SA559 delta. (found in SA559)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

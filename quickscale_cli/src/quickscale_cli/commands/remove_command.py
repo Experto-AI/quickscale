@@ -923,7 +923,10 @@ def _enforce_remove_admission(project_path: Path, module_name: str) -> None:
 @click.option(
     "--keep-data",
     is_flag=True,
-    help="Keep database tables (don't run reverse migrations)",
+    help=(
+        "Hide the retained-data guidance; removal never runs reverse "
+        "migrations or drops tables"
+    ),
 )
 @_interaction.non_interactive_option
 def remove(
@@ -945,10 +948,18 @@ def remove(
       6. Regenerate managed module wiring files
 
     \b
-    ⚠️  WARNING: This may cause data loss!
-    Module database tables and migrations will remain, but the module code
-    will be removed. To change immutable configuration options, remove the
-    module and re-embed with new options.
+    Database tables, their rows and the module's migration records remain.
+    Removal never runs reverse migrations or drops tables, and it removes the
+    module's migration files with its code, so if the module has Django
+    migrations, run reverse migrations BEFORE removal when the data must go.
+    Django also reverses migrations in other apps that depend on the module;
+    inspect the full plan with --plan, confirm the target database and affected
+    apps, and take a backup first. --keep-data only hides this retained-data
+    guidance; it does not change what removal does.
+
+    \b
+    To change immutable configuration options, remove the module and re-embed
+    with new options.
     """
     project_path = Path.cwd()
 
