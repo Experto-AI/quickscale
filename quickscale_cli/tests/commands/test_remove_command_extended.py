@@ -171,6 +171,23 @@ def _write_managed_regions(project_path: Path) -> None:
     )
 
 
+def test_remove_help_states_the_retained_data_contract() -> None:
+    result = CliRunner().invoke(remove, ["--help"], catch_exceptions=False)
+
+    assert result.exit_code == 0
+    normalized = " ".join(result.output.split())
+    assert "--keep-data" in normalized
+    assert "Hide the retained-data guidance" in normalized
+    assert "never runs reverse migrations or drops tables" in normalized
+    assert "tables, their rows and the module's migration records remain" in normalized
+    assert "if the module has Django migrations" in normalized
+    assert "run reverse migrations BEFORE removal" in normalized
+    assert "inspect the full plan with --plan" in normalized
+    assert "confirm the target database and affected apps" in normalized
+    assert "take a backup" in normalized
+    assert "only hides this retained-data guidance" in normalized
+
+
 class TestRemoveHelpers:
     def test_module_tree_move_is_recorded_and_reversible(self, tmp_path: Path) -> None:
         """The module tree moves into the store and compensates back."""
@@ -483,6 +500,39 @@ class TestRemoveCommandIntegration:
 
         assert result.exit_code == 0
         assert "removed successfully" in result.output.lower()
+        assert "database warning" not in result.output.lower()
+        assert "quickscale_auth" not in result.output
+        assert "3. The auth tables" not in result.output
+
+    def test_remove_reports_the_retained_tables_and_reverse_target(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _write_valid_remove_project(tmp_path)
+
+        monkeypatch.chdir(tmp_path)
+        result = CliRunner().invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code == 0
+        normalized = " ".join(result.output.split())
+        assert "does NOT remove database tables" in normalized
+        assert "tables, their rows and its migration records remain" in normalized
+        assert "Removal never runs reverse migrations" in normalized
+        assert "If this module has Django migrations" in normalized
+        assert "BEFORE confirming this removal" in normalized
+        assert "while those files are still installed" in normalized
+        assert "appending --plan to the command" in normalized
+        assert "confirm its target database and every affected app" in normalized
+        assert "depend on it" in normalized
+        assert "take a backup" in normalized
+        assert "migrate quickscale_auth zero" in normalized
+        assert "3. The auth tables" in normalized
+        assert "re-embed compatible module code" in normalized
 
     def test_remove_cancelled(
         self,

@@ -727,9 +727,9 @@ quickscale apply
 
 **Database note**:
 - `quickscale remove <module>` accepts only a bare module slug whose directory resolves inside `modules/`; `.`, `..`, path separators, and symlinks escaping that directory are rejected before any state read or deletion.
-- `quickscale remove` removes module code and state references, but does not automatically drop module tables.
+- `quickscale remove` removes the module code, state references and regenerated managed wiring (the settings and URL registries no longer load the module), but it never runs database migrations or drops module tables. The module's tables, their rows and its migration records remain, and removal deletes the module's migration files with its code, so, if the module has Django migrations, run its reverse migrations before removing it when you need the data gone: `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate quickscale_<module> zero`. Inspect the full plan first by appending `--plan` to that command: Django also reverses migrations in other apps that depend on the module, so confirm the target database and every affected app, and take a backup before executing. Re-adding the module later reuses the retained tables and data.
+- `--keep-data` only hides the retained-data warning and next-step reminder; it does not change what removal does.
 - It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock` in an isolated copy. Before its first write, removal stages verified preimages under `.quickscale/remove-recovery/` and records its phase; an ordinary failure or Ctrl-C restores every preimage (Ctrl-C exits 130), and a later `quickscale remove <module>` continues a safe interrupted removal or refuses for manual reconciliation when a path holds unrecorded bytes. A pending removal record blocks `apply`, `update`, `deploy` and another module's removal. Add `.quickscale/remove-recovery/` to the project's `.dockerignore` if it is missing; removal refuses to stage preimages without it. A same-named user replacement that points somewhere else is left untouched.
-- If you need full data removal, run reverse migrations before/after removal as appropriate for your module.
 
 **Quick decision guide**:
 - Change mutable options only → `quickscale plan --reconfigure` + `quickscale apply`
@@ -787,7 +787,7 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 **CLI Commands (Modules)**:
 - Update installed modules: `quickscale update`; `--yes` accepts the continue prompt's declared default
 - Push module changes: `quickscale push --module <name>`
-- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation
+- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation and `--keep-data` hides the retained-data reminder (removal never drops tables)
 - Project status: `quickscale status`
 
 **CLI Commands (Disaster Recovery & Promotion)**:
