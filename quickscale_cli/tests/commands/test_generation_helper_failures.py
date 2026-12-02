@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import os
+import stat
 from pathlib import Path
 
 import click
@@ -19,6 +20,7 @@ import quickscale_cli.commands._generation_descriptor as _descriptor
 import quickscale_cli.commands._generation_private as _private
 import quickscale_cli.commands._generation_stale as _stale
 import quickscale_cli.commands._generation_stale_cleanup as _cleanup
+import quickscale_cli.commands._generation_stale_fifo as _stale_fifo
 import quickscale_cli.commands._generation_tree as _tree
 
 
@@ -966,31 +968,41 @@ def test_stale_shape_still_matches_reports_an_unreadable_empty_stage(
 def test_unlink_stale_fifo_reports_an_uninspectable_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An lstat fault leaves the FIFO unremoved."""
+    """An lstat fault leaves the FIFO unremoved and owned by this operation."""
     monkeypatch.setattr(
-        _stale.os,
+        _stale_fifo.os,
         "lstat",
         lambda *_args: (_ for _ in ()).throw(OSError(errno.EACCES, "denied")),
     )
 
-    assert _stale._unlink_stale_fifo(tmp_path / "fifo", (0, 0)) is False
+    outcome = _stale_fifo._unlink_stale_fifo(tmp_path / "fifo", (0, 0))
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not inspect the prepared FIFO" in (outcome.cause or "")
 
 
 def test_unlink_stale_fifo_reports_an_unremovable_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refused unlink leaves the FIFO for the next retry."""
+    """A refused unlink keeps the FIFO in its quarantine for manual inspection."""
     fifo = tmp_path / ".qs-fifo-0123456789abcdef"
     os.mkfifo(fifo)
     info = os.lstat(fifo)
     monkeypatch.setattr(
-        _stale.os,
+        _stale_fifo.os,
         "unlink",
         lambda *_args: (_ for _ in ()).throw(OSError(errno.EACCES, "denied")),
     )
 
-    assert _stale._unlink_stale_fifo(fifo, (info.st_dev, info.st_ino)) is False
-    assert fifo.exists()
+    outcome = _stale_fifo._unlink_stale_fifo(fifo, (info.st_dev, info.st_ino))
+
+    assert outcome.removed is False
+    assert outcome.owned is True
+    assert "Could not remove the quarantined FIFO" in (outcome.cause or "")
+    assert outcome.retained is not None
+    assert stat.S_ISFIFO(os.lstat(outcome.retained / "fifo").st_mode)
+    assert not fifo.exists()
 
 
 def test_stale_apply_entry_treats_a_departed_fifo_as_absent(tmp_path: Path) -> None:
@@ -1017,17 +1029,38 @@ def test_stale_apply_entry_reports_an_uninspectable_fifo(
         _stale._stale_apply_entry(fifo)
 
 
-def test_unlink_at_reports_a_refused_descriptor_unlink() -> None:
+def test_remove_empty_fifo_stage_at_reports_a_refused_descriptor_unlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A descriptor-relative unlink refusal is a failed removal."""
-    with pytest.MonkeyPatch.context() as patcher:
-        patcher.setattr(
-            _stale.os,
-            "unlink",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(
-                OSError(errno.EACCES, "denied")
-            ),
+    stage = tmp_path / ".qs-discard-0123456789abcdef"
+    stage.mkdir()
+    marker = stage / ".qs-owner-0123456789ab"
+    marker.write_text("token", encoding="utf-8")
+    stage_info = os.stat(stage)
+    stage_identity = (stage_info.st_dev, stage_info.st_ino)
+    calls: list[tuple[str, tuple[int, int]]] = []
+
+    def refuse_unlink(name: object, *args: object, **kwargs: object) -> None:
+        dir_fd = kwargs.get("dir_fd")
+        if not isinstance(dir_fd, int):
+            raise AssertionError(f"unlink had no descriptor: {name!r}")
+        opened = os.fstat(dir_fd)
+        calls.append((str(name), (opened.st_dev, opened.st_ino)))
+        raise OSError(errno.EACCES, "denied")
+
+    descriptor = _open_directory(tmp_path)
+    monkeypatch.setattr(_descriptor.os, "unlink", refuse_unlink)
+    try:
+        assert (
+            _descriptor._remove_empty_fifo_stage_at(descriptor, stage.name, marker.name)
+            is False
         )
-        assert _stale._unlink_at(0, "entry") is False
+    finally:
+        os.close(descriptor)
+
+    assert calls == [(marker.name, stage_identity)]
+    assert marker.exists()
 
 
 def test_bound_directory_treats_an_unreadable_alias_as_absent(
