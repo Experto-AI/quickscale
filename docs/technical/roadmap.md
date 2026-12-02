@@ -212,7 +212,8 @@ operation or failed release proof that requires early delivery.
 | SA448 | M5 quality check and fix iteration | 1 | — | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA397 | Release v0.90 | 1 | SA396 | Required |
+| SA596 | Migrate the generated deployment contract to Railway IaC | 1 | SA448 | Required |
+| SA397 | Release v0.90 | 1 | SA396, SA596 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -230,31 +231,30 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA448 → SA395 → SA396 | SA397 | — |
+| 1 | SA448 → SA395 → SA396 | SA596 → SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA448 → SA395 … SA396 ► SA397 ► —
+Track 1: SA448 → SA395 … SA396 ► SA596 → SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | yes: (c) as a normal task with Railway approval | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | yes: (d) Phase 5 seal, operator-only | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA448 continues with the Phase 4b Railway
-deploy next.
+Track 2's release-red cleanup has landed on `v90`; SA448 continues with the Phase 5 seal next.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -381,8 +381,11 @@ deletion is operator-gated.
     (2026-12-02), re-pointed the local `0.90.0` tag, and `make publish-module-status`
     reports every branch up to date; Phase 4a reran against them with
     `--split-refs-from-branches` and passed. Assistant-run; each push human-approved.
-  - [ ] (c) Phase 4b Railway deploy of the Phase 4a project, then project cleanup. Assistant-run;
-    the human approves each Railway change.
+  - [x] (c) Phase 4b deployed `m5bapp` from the Phase 4a project (2026-12-02). The new service's
+    Config-as-Code deploy settings were null, so the pre-deploy role was missing; after applying
+    them via the Railway API the fresh deployment ran the pre-deploy (role, migrations, cache
+    table), served `/healthcheck/` and `/ready/` 200 and passed the route walk. The automated gap
+    is SA596; the project deletion was requested (scheduled).
   - [ ] (d) Phase 5 seal: `make seal-modules`, `make seal-status`, override-free
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
@@ -415,6 +418,18 @@ deletion is operator-gated.
   **Dependencies:** SA395; each slice after the previous. **Sizing:** deletion isolated in (c).
   **Gate:** as SA395. why → design-system step 15
 
+- [ ] **SA596 — Migrate the generated deployment contract to Railway IaC. Tier 2-full, Track 1. Plan first.**
+  **Scope:** Phase 4b (2026-12-02) found new Railway services cannot use Config as Code: the new
+  service's `preDeployCommand` and readiness gate are null, so the runtime role is never created.
+  Generate `.railway/railway.ts` and apply it from `quickscale deploy railway`; retire the duplicate
+  deploy settings and update the contract, docs and tests. **Files**
+  `quickscale_core/src/quickscale_core/generator/templates/railway.json.j2`,
+  `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `docs/deployment/railway.md`, `docs/deployment/railway-config-as-code.md`,
+  `docs/technical/generated_project_structure.md`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance:** a fresh project on a new Railway service runs the pre-deploy and `/ready/` gate with
+  no manual settings; the generated-project lane and contract checks pass. **Dependencies:** SA448.
+  **Gate:** task tier plus the generated-project lane. why → SA448 Phase 4b.
+
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
   [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
@@ -430,7 +445,7 @@ deletion is operator-gated.
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA396. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA396, SA596. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Module service, model behavior and convention gates

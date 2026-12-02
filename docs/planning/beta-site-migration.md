@@ -557,11 +557,12 @@ source-lost restore completed with the restored-capture window and restored the 
 Expected policy, not re-observed: account data restores as captured and post-capture deletions are
 not replayed; organization purges replay from the target, artifact, retained-report and
 reachable-source histories. The live artifact/target/digest for the operator rehearsal, the live
-cross-database rehearsal, the Phase 4b Railway deploy and the Phase 5 seal remain operator-gated.
+cross-database rehearsal and the Phase 5 seal remain operator-gated.
 
-**Operator-gated remainder.** Phase 4b's Railway deploy and cleanup, Phase 5's seal and
-override-free apply, and the live cross-database rehearsal remain; the sealed-ref SA395 handoff
-follows them. The split branches are published but mutable until Phase 5 seals them.
+**Operator-gated remainder.** Phase 5's seal and override-free apply, and the live cross-database
+rehearsal remain; the sealed-ref SA395 handoff follows them. Phase 4b passed after the
+service-settings environment correction; its automated IaC path is SA596. The split branches are
+published but mutable until Phase 5 seals them.
 
 **Phase 3 + Phase 4a rerun (2026-12-02).** The reviewed 0.90.0 candidate was restamped to the
 local tag at `f8a332724`, merged into `v90` as `429afe187`, and `make ci-e2e` plus
@@ -577,8 +578,32 @@ Compose stack reported healthy, `/healthcheck/` and `/ready/` returned 200, the 
 Playwright suite passed 67 with 6 skips and 0 failures, the supplemental role walk passed 4, and
 the route/role probe matched every shared matrix cell above and added owner `/healthcheck/` 200,
 `/ready/` 200, `/billing/api/plans/` 200 and `/notifications/webhooks/resend/` 405 (the Markdownx
-GET path keeps its vendor `AttributeError`). Phase 4b, Phase 5 and the live cross-database
-rehearsal remain operator-gated.
+GET path keeps its vendor `AttributeError`). Phase 4b was the next operator-gated step; Phase 5
+and the live cross-database rehearsal remain operator-gated.
+
+**Phase 4b deploy (2026-12-02).** The Phase 4a project at `/tmp/opencode/sa448b/work/m5bapp`
+(all twelve modules; split refs from `feeeb6212`) was deployed to Railway project `m5bapp`
+(`d69fb963-9175-4866-926c-4bdd78fb3fc8`) at `https://m5bapp-production.up.railway.app`. The first
+deployment crashed: the new service carried no `preDeployCommand`, `healthcheckPath` or
+`startCommand`, so `predeploy.sh` never ran, the `quickscale_runtime` role was absent, and the app
+logged `password authentication failed for user "quickscale_runtime"`; the edge answered 502 and
+the healthcheck was not a gate. Railway's public API refused `railwayConfigFile` on the new service
+with "Config as Code (railway.json / railway.toml) is deprecated. Use Infrastructure as Code
+(.railway/railway.ts) instead." The environment was corrected by setting the service instance's
+`startCommand` to `./start.sh`, `preDeployCommand` to `["./predeploy.sh"]`, `healthcheckPath` to
+`/ready/`, `healthcheckTimeout` to `100` and the restart policy through the Railway public API
+(`serviceInstanceUpdate`); a fresh `railway up` recorded that manifest (`89b949e1`). The pre-deploy
+then created `quickscale_runtime` (NOSUPERUSER/NOBYPASSRLS), ran the migrations and the cache table,
+and Gunicorn booted. `/healthcheck/` and `/ready/` returned 200; anonymous `/`, `/blog/`,
+`/listings/`, `/social/`, `/social/embeds/`, `/accounts/login/` and `/billing/pricing/` returned
+200; `/forms/` and `/orgs/` returned 404 (no slug / solo mode); `/admin/` returned 302 to login. With
+the test superuser, `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, `/crm/dashboard/`,
+`/billing/dashboard/`, `/analytics/` and `/settings/` returned 200. Test-only variables were
+`QS_ALLOW_LOCAL_MEDIA=1`, the Phase 4a vendor placeholders and `DJANGO_SUPERUSER_*`. The HTTP
+matrix above is the session's probe output, not a retained log; the retained deployment log
+(`/tmp/opencode/sa448c-deploy-logs4.txt`) records the Gunicorn boot and the pre-deploy, and the
+service answered 404 after the deletion request. The automated deployment path is blocked on
+SA596; the project deletion was requested (scheduled) the same day.
 
 **Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
 deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
@@ -586,8 +611,8 @@ and reviewed the whole delivery as one delta; the review stopped clean. Closeout
 2026-12-02: the reviewed revision was restamped to the local `0.90.0` tag, the release gate
 commands (`make ci-e2e`; `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) ran on that restamped
 candidate before the merge, and the merge commit records the actual revision and results. Phase 3
-published the split branches the same day; the operator-gated Phase 4b, Phase 5 and the live
-cross-database rehearsal remain.
+published the split branches the same day; Phase 4b passed after the service-settings correction
+(SA596 owns the automated IaC path); Phase 5 and the live cross-database rehearsal remain.
 
 ---
 
