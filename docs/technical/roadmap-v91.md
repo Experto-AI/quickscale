@@ -99,9 +99,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (368 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA489 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 3 waits for SA397; Track 4 waits for SA397 and SA573.
