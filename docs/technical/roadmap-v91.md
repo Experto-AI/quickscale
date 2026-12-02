@@ -21,8 +21,7 @@ and pass `--base v91` to `ready` and `sync`.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA482 | Retire duplicate lifecycle write paths | 3 | — | Optional |
-| SA489 | Gate live serving on unfinished restore evidence | 3 | SA482, SA397 | Optional |
+| SA489 | Gate live serving on unfinished restore evidence | 3 | SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
@@ -30,7 +29,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | SA573, SA397 | Optional |
-| SA522 | Separate artifact validation from restore ownership | 3 | SA573, SA482, SA397 | Optional |
+| SA522 | Separate artifact validation from restore ownership | 3 | SA573, SA397 | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522, SA573, SA397 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522, SA397 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523, SA573, SA397 | Optional |
@@ -86,26 +85,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | — | — | SA482 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: — ► — ► SA482 → SA489 … SA525
+Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA482 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA482 | yes: no open dependency | yes: SA482 is ready (no open dependency) | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 runs SA482 in the early lane; Track 4 waits for SA397 and SA573.
+Track 3 now waits for SA397; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -113,7 +112,7 @@ all three change the module-convention tests.
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
-| `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. The archive, schema and replay fence is a watch (writer authority fencing) under Deferred and monitored; SA482 removes the legacy lease branches. |
+| `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. The archive, schema and replay fence is a watch (writer authority fencing) under Deferred and monitored; SA482 removed the legacy lease branches and retired write APIs; the writer authority fencing watch remains. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. SA476 and SA573 verify which downstream files receive the behavior. |
 | `apply-step-ids-persisted-positional` · Apply checkpoint contract | SA511b delivered the live-target retry and migration-stage schema ownership. SA512 protects the effective module set; SA513 preserves provenance and reconciles a restart. SA514 moves the remaining stage consumers onto the same contract. |
 | `project-recovery-admission-procedural` · Project recovery admission | SA508 adds update’s command-specific recovery evidence to the project lock owner; SA507 delivered removal’s durable record and admission. |
@@ -341,27 +340,13 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 
 #### Post-release audit work
 
-- [ ] **SA482 — Delete the legacy lease branches and the retired purge journal. Tier 2-full, Track 3.**
-  After release. **Scope** Make the non-PostgreSQL unit harness take the lease and delete the
-  non-lease marker branches in `dr_engine/_restore.py`. Remove retired journal writers
-  from the runtime facade and delete write-only journal code. Preserve the one-shot read-only import for the
-  journals older releases wrote. Use `quickscale_core.runtime.purge_authority` and orgs'
-  `quickscale_orgs_import_journal_history` as compatibility boundaries. Inventory the
-  purge/lifecycle registrar callbacks the audit counts and guard the approved set at ten or
-  fewer hooks, with one path per hook. **Files** under `quickscale_core/src/quickscale_core/`:
-  `dr_engine/_restore.py`, `runtime/__init__.py`, `runtime/purge_records.py`,
-  `runtime/purge_authority.py`, `purge_records.py`, `_purge_authority_journal.py` (keep its
-  read-only legacy reader) and `_purge_authority_events.py`; the purge registrar, the orgs
-  journal import command, and their owning tests. **Acceptance**
-  The restore flow always uses the lease. The facade exposes the one-shot read-only import
-  and the restore and replay PostgreSQL suites pass. **Dependencies** —. **Sizing** Mostly deletion. **Gate** Task tier with the
-  core DR and orgs PostgreSQL suites. why → arch `recovery-lifecycle-protocol-unowned`
+- [x] **SA482 — Delete the legacy lease branches and the retired purge journal. Tier 2-full, Track 3.**
 
 - [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
   After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
   (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
   admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Pages and readiness return 503 while the marker is set and recover after
-  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** SA482 and SA397. Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
+  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** SA397. Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
   Return 503 from `/ready/` while restore evidence blocks serving, and keep `/healthcheck/`
   independent under D8. Explicitly list middleware bypass paths and distinguish an absent
@@ -394,7 +379,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   for restore claims and refuse stale status writes. Prove a concurrent restore claim survives both
   operations.
   **Audit** T `backup-restore-dry-run-mutates-claim`,`backup-validation-overwrites-restore-claim`.
-  **Dependencies** SA573, SA482, SA397.
+  **Dependencies** SA573, SA397.
   Document the checked status and allowed validation metadata at the catalog owner.
   A validator may record its own permitted evidence while preserving the active restore
   claim and its status. Test delayed validation and dry-run against the same claim.
@@ -675,6 +660,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
 - `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace` fails on `v91` (`339866cf4`) with a `click.Abort` from `_finalize._abort_after_post_embed_failure`, independent of the SA508 delta. (found in SA508)
 - Three `test_generation_helper_failures.py` cases call removed `_generation_stale` helpers (`_unlink_stale_fifo`, `_unlink_at`) and fail on `v91`; the same failures reproduce on clean `v91` (`202b1f9d2`) outside the SA559 delta. (found in SA559)
+- The legacy purge-journal reader retains an unreachable empty-success fallback after the writer-only modes were removed; no current input reaches it. (found in SA482)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

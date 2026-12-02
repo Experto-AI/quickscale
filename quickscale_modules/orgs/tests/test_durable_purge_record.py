@@ -9,6 +9,7 @@ refusals, the lifecycle lease, and the dry-run path.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import StringIO
@@ -269,11 +270,20 @@ def test_purge_keeps_legacy_purge_records_readable(tmp_path: Path) -> None:
         organization_id=uuid.uuid4(),
         purged_at=datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc),
     )
-    write = purge_records.write_canonical_purge_record(
-        legacy,
-        directory=purge_records.get_purge_record_directory(tmp_path),
+    directory = purge_records.get_purge_record_directory(tmp_path)
+    directory.mkdir(parents=True)
+    legacy_path = directory / f"{legacy.organization_id}.json"
+    legacy_path.write_text(
+        json.dumps(
+            {
+                "organization_id": str(legacy.organization_id),
+                "purged_at": legacy.purged_at.isoformat(),
+                "schema_version": legacy.schema_version,
+            }
+        ),
+        encoding="utf-8",
     )
-    purge_records.commit_purge_record(write)
+    legacy_path.with_suffix(".state").write_bytes(b"1")
 
     organization = Organization.objects.create(
         name="Legacy History",
@@ -285,7 +295,7 @@ def test_purge_keeps_legacy_purge_records_readable(tmp_path: Path) -> None:
         directory=purge_records.get_purge_record_directory(tmp_path)
     )
     assert [record.organization_id for record in records] == [legacy.organization_id]
-    assert write.path.exists()
+    assert legacy_path.exists()
 
 
 @pytest.mark.django_db(transaction=True)

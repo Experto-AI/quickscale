@@ -355,11 +355,7 @@ class QuickscaleOrgsConfig(AppConfig):
             clear_organization_replay_on_lease,
             mark_organization_replay_on_lease,
         )
-        from quickscale_modules_orgs._restore_evidence import (
-            begin_restore_attempt,
-            complete_restore_attempt,
-            finish_restore_attempt,
-        )
+        from quickscale_modules_orgs._restore_evidence import finish_restore_attempt
         from quickscale_modules_orgs.models import (
             OrganizationPurgeHistory,
             OrganizationRestoreAttempt,
@@ -373,9 +369,7 @@ class QuickscaleOrgsConfig(AppConfig):
             prepare_restore=prepare_organization_purge_history_restore,
             mark_replay_pending=mark_organization_purge_replay_pending,
             clear_replay_pending=clear_organization_purge_replay_pending,
-            begin_restore_attempt=begin_restore_attempt,
             finish_restore_attempt=finish_restore_attempt,
-            complete_restore_attempt=complete_restore_attempt,
             clear_on_lease=clear_organization_replay_on_lease,
             mark_on_lease=mark_organization_replay_on_lease,
         )

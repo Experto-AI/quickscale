@@ -28,8 +28,6 @@ from quickscale_core.runtime.redaction import mark_safe_restore_detail
 from quickscale_core.purge_authority import (
     PurgeHistoryRecord,
     RestoreAttempt,
-    begin_restore_attempt as _begin_restore_attempt,
-    complete_restore_attempt as _complete_restore_attempt,
     clear_purge_history_replay_pending,
     finish_restore_attempt as _finish_restore_attempt,
     mark_purge_history_replay_pending,
@@ -89,25 +87,6 @@ def build_restore_attempt(
     )
 
 
-def begin_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Offer the attempt to the owners before the marker write.
-
-    An owner that stores the evidence fails closed: a restore that cannot keep
-    its attempt durable must not reach ``pg_restore``, because a later retry
-    could otherwise hide an unrecorded committed attempt from reconciliation.
-    An owner on a target that predates the evidence table returns without
-    recording and without raising; the durable marker write that follows stays
-    the deploy-blocking state, and a successful restore clears it.
-    """
-    try:
-        _begin_restore_attempt(attempt)
-    except PurgeAuthorityError as exc:
-        raise BackupError(
-            "The database restore was refused before pg_restore because the "
-            f"restore-attempt evidence could not be recorded: {exc}"
-        ) from exc
-
-
 def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str | None:
     """Offer a failed attempt's classified safe detail to the owners.
 
@@ -129,22 +108,6 @@ def finish_restore_attempt(attempt: RestoreAttempt, error: BaseException) -> str
         logger.warning("The restore-attempt outcome was not recorded: %s", exc)
         return str(exc)
     return None
-
-
-def complete_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Record the attempt as completed after a successful replay.
-
-    The owner marks its evidence row finished; a failure is a backup error
-    because the success clear must not run while its own attempt is still
-    marked in flight.
-    """
-    try:
-        _complete_restore_attempt(attempt)
-    except PurgeAuthorityError as exc:
-        raise BackupError(
-            "The database restore completed, but its restore-attempt evidence "
-            f"could not be completed: {exc}. Retry the restore before deploying."
-        ) from exc
 
 
 def mark_replay_pending(
