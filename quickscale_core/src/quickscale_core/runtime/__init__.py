@@ -35,9 +35,9 @@ adapters.  It re-exports all symbols from its sub-modules:
   requested.
 * ``runtime.seo`` — the one SEO context builder shared by public views and
   sitemaps.  Loaded only when one of its symbols is requested.
-* ``runtime.purge_records`` — the durable organization-purge record surface
-  (write, commit, read committed and provisional, and remove, plus the fixed
-  project-state path), loaded only when one of its symbols is requested.
+* ``runtime.purge_records`` — the read-only legacy organization-purge record
+  surface (read committed and provisional records plus the fixed project-state
+  path), loaded only when one of its symbols is requested.
 * ``runtime.purge_authority`` — the database purge-history registry and the
   shared purge error (registered history tables, dump exclusion, and restore
   re-application), loaded only when one of its symbols is requested.  The file
@@ -164,13 +164,9 @@ _LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
         "PURGE_RECORD_SCHEMA_VERSION",
         "PurgeRecord",
         "PurgeRecordError",
-        "PurgeRecordWrite",
-        "commit_purge_record",
         "get_purge_record_directory",
         "read_provisional_purge_records",
         "read_purge_records",
-        "remove_canonical_purge_record",
-        "write_canonical_purge_record",
     }
 )
 
@@ -184,8 +180,6 @@ _LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
         "PurgeHistorySource",
         "RecordedPurgeSource",
         "RestoreAttempt",
-        "begin_restore_attempt",
-        "complete_restore_attempt",
         "finish_restore_attempt",
         "prepare_purge_history_restore",
         "register_dump_excluded_table",
@@ -357,13 +351,9 @@ __all__ = [
     "PURGE_RECORD_SCHEMA_VERSION",
     "PurgeRecord",
     "PurgeRecordError",
-    "PurgeRecordWrite",
-    "commit_purge_record",
     "get_purge_record_directory",
     "read_provisional_purge_records",
     "read_purge_records",
-    "remove_canonical_purge_record",
-    "write_canonical_purge_record",
     # One database-privilege and credential-scope classification (from privilege)
     "MAINTENANCE_JOB_ENV_VAR",
     "PRIVILEGED_COMMANDS",
@@ -388,8 +378,6 @@ __all__ = [
     "PurgeHistorySource",
     "RecordedPurgeSource",
     "RestoreAttempt",
-    "begin_restore_attempt",
-    "complete_restore_attempt",
     "finish_restore_attempt",
     "prepare_purge_history_restore",
     "register_dump_excluded_table",

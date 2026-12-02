@@ -381,22 +381,8 @@ def _require_exact_keys(
         )
 
 
-def _encode_event(payload: dict[str, object]) -> bytes:
-    return (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8")
-
-
 def _state_sort_key(state: PurgeIntentState) -> tuple[datetime, str]:
     return (state.intent.recorded_at, str(state.intent.intent_id))
-
-
-def _find_intent(
-    states: tuple[PurgeIntentState, ...],
-    intent_id: uuid.UUID,
-) -> PurgeIntentState | None:
-    for state in states:
-        if state.intent.intent_id == intent_id:
-            return state
-    return None
 
 
 def _legacy_state(record: PurgeRecord) -> PurgeIntentState:

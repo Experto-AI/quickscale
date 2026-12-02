@@ -2445,3 +2445,22 @@ steps:
     title: "Adopt the combined runtime request-redaction contract"
     adoption_steps:
       - "Update the QuickScale dependency to this release: the public `quickscale_core.runtime.settings` facade keeps the Django-free log redaction seam (`redact_sensitive_text` and `RedactionFilter` re-exported from the internal `_log_redaction` module) and keeps the exception reporter's `_RedactedRequest` proxy, whose path accessors retain Django's `force_append_slash` parameter for interface compatibility and discard it. The installed `quickscale-core` pin proves both public behaviors; this is a package step with no project-side edit or confirmation flag."
+
+  - id: sa482-lease-only-restore
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the lease-only restore and read-only purge journal"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.register_purge_history_table` accepts the read/reapply, restore-preparation, replay-marker, failed-attempt and lease-bound marker hooks only. The retired `begin_restore_attempt` and `complete_restore_attempt` hooks and the purge-journal and v1 purge-record write helpers are removed, and the restore pipeline takes the lifecycle lease for every engine. The database purge history remains the sole purge authority; an existing file journal is imported once with `quickscale_orgs_import_journal_history --directory <journal path>`. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. Update the embedded orgs module in the same run so its registration matches the removed hooks."
+
+  - id: sa482-orgs-lease-registration
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/apps.py"
+      contains: "from quickscale_modules_orgs._restore_evidence import finish_restore_attempt"
+    minimum: "0.91.0"
+    title: "Adopt the lease-only orgs restore registration"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): its purge-history registration supplies only the failed-attempt evidence hook, and the attempt is recorded by the lease-bound marker hook in the same verified transaction. The retired begin and completion hooks are gone. The check reads the shipped registration import, so a stale embedded copy leaves the step outstanding."

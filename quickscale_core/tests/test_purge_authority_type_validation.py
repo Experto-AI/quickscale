@@ -64,12 +64,6 @@ def test_require_aware_datetime_refuses_non_datetimes_and_naive_values() -> None
         types_._require_aware_datetime(NAIVE, label="value")
 
 
-def test_timestamp_text_normalizes_to_utc() -> None:
-    value = datetime(2026, 11, 17, 13, 0, tzinfo=timezone.utc)
-
-    assert types_._timestamp_text(value) == "2026-11-17T13:00:00+00:00"
-
-
 def test_parse_uuid_requires_a_string_and_a_uuid_value() -> None:
     path = Path("journal.jsonl")
     with pytest.raises(PurgeAuthorityError, match="must be a string"):
@@ -113,18 +107,13 @@ def test_purge_intent_refuses_malformed_fields() -> None:
         _intent(schema_version=2)
 
 
-def test_purge_intent_payload_names_its_event() -> None:
-    intent = _intent()
-
-    payload = intent.to_dict()
-
-    assert payload["event"] == "intent"
-    assert payload["intent_id"] == str(intent.intent_id)
-    assert payload["organization_id"] == str(intent.organization_id)
-    assert payload["recorded_at"] == "2026-11-17T12:00:00+00:00"
+def test_event_serializers_are_retired() -> None:
+    """The reader-side records expose no writer serialization helper."""
+    for record in (_intent(), _terminal(), _effects()):
+        assert not hasattr(record, "to_dict")
 
 
-def test_purge_terminal_validates_its_fields_and_payload() -> None:
+def test_purge_terminal_validates_its_fields() -> None:
     with pytest.raises(PurgeAuthorityError, match="intent_id must be a UUID"):
         _terminal(intent_id="not-a-uuid")
     with pytest.raises(PurgeAuthorityError, match="organization_id must be a UUID"):
@@ -134,14 +123,8 @@ def test_purge_terminal_validates_its_fields_and_payload() -> None:
     ):
         _terminal(completed_at=NAIVE)
 
-    terminal = _terminal()
-    payload = terminal.to_dict()
 
-    assert payload["event"] == "terminal"
-    assert payload["completed_at"] == "2026-11-17T12:00:00+00:00"
-
-
-def test_purge_effects_validates_its_fields_and_payload() -> None:
+def test_purge_effects_validates_its_fields() -> None:
     with pytest.raises(PurgeAuthorityError, match="intent_id must be a UUID"):
         _effects(intent_id="not-a-uuid")
     with pytest.raises(PurgeAuthorityError, match="organization_id must be a UUID"):
@@ -150,12 +133,6 @@ def test_purge_effects_validates_its_fields_and_payload() -> None:
         PurgeAuthorityError, match="completed_at must be timezone-aware"
     ):
         _effects(completed_at=NAIVE)
-
-    effects = _effects()
-    payload = effects.to_dict()
-
-    assert payload["event"] == "effects"
-    assert payload["completed_at"] == "2026-11-17T12:00:00+00:00"
 
 
 def test_intent_state_refuses_terminal_identity_mismatches() -> None:

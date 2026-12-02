@@ -16,6 +16,23 @@ if TYPE_CHECKING:
     from quickscale_core.purge_authority import PurgeHistoryRecord, RestoreAttempt
 
 
+#: The approved purge-history lifecycle hooks.  The audit counts these as the
+#: registrar's bounded hook set: adding a new destructive entry point requires
+#: a new audit decision, not an eleventh hook beside the existing ones.
+APPROVED_PURGE_HISTORY_HOOKS: tuple[str, ...] = (
+    "read",
+    "reapply",
+    "prepare_restore",
+    "mark_replay_pending",
+    "clear_replay_pending",
+    "finish_restore_attempt",
+    "clear_on_lease",
+    "mark_on_lease",
+)
+
+_MAX_PURGE_HISTORY_HOOKS = 10
+
+
 def _validated_purge_history_registration(
     table_name: str,
     *,
@@ -26,9 +43,7 @@ def _validated_purge_history_registration(
         Callable[[Sequence[PurgeHistoryRecord]], object | None] | None
     ),
     clear_replay_pending: (Callable[[object | None, uuid.UUID | None], None] | None),
-    begin_restore_attempt: Callable[[RestoreAttempt], None] | None,
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None,
-    complete_restore_attempt: Callable[[RestoreAttempt], None] | None,
     mark_on_lease: Callable[..., object] | None,
     clear_on_lease: Callable[..., None] | None,
 ) -> str:
@@ -44,11 +59,19 @@ def _validated_purge_history_registration(
         reapply=reapply,
     )
     _validate_attempt_hooks(
-        begin_restore_attempt,
         finish_restore_attempt,
-        complete_restore_attempt,
         read=read,
         reapply=reapply,
+    )
+    _validate_hook_implementations(
+        read=read,
+        reapply=reapply,
+        prepare_restore=prepare_restore,
+        mark_replay_pending=mark_replay_pending,
+        clear_replay_pending=clear_replay_pending,
+        finish_restore_attempt=finish_restore_attempt,
+        mark_on_lease=mark_on_lease,
+        clear_on_lease=clear_on_lease,
     )
     if mark_on_lease is not None or clear_on_lease is not None:
         if (
@@ -147,31 +170,40 @@ def _accepts_clear_arguments(callback: Callable[..., None]) -> bool:
 
 
 def _validate_attempt_hooks(
-    begin_restore_attempt: Callable[[RestoreAttempt], None] | None,
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None,
-    complete_restore_attempt: Callable[[RestoreAttempt], None] | None,
     *,
     read: Callable[[], Sequence[PurgeHistoryRecord]] | None,
     reapply: Callable[[Sequence[PurgeHistoryRecord]], None] | None,
 ) -> None:
-    """Validate the restore-attempt evidence hook set."""
-    if (begin_restore_attempt is None) != (finish_restore_attempt is None):
+    """Validate the failed-attempt evidence hook."""
+    if finish_restore_attempt is not None and (read is None or reapply is None):
         raise TypeError(
-            "a purge-history table declares both restore-attempt hooks, or neither"
-        )
-    if begin_restore_attempt is not None and (read is None or reapply is None):
-        raise TypeError(
-            "a purge-history table declares restore-attempt hooks only with its "
+            "a purge-history table declares a restore-attempt hook only with its "
             "read and reapply hooks"
         )
-    if begin_restore_attempt is not None and not callable(begin_restore_attempt):
-        raise TypeError("a purge-history restore-attempt recorder must be callable")
     if finish_restore_attempt is not None and not callable(finish_restore_attempt):
         raise TypeError("a purge-history restore-attempt finisher must be callable")
-    if complete_restore_attempt is not None and begin_restore_attempt is None:
+
+
+def _validate_hook_implementations(**hooks: object) -> None:
+    """Refuse an over-cap hook set or one callback serving two hooks."""
+    provided = [hook for hook in hooks.values() if hook is not None]
+    if len(provided) > _MAX_PURGE_HISTORY_HOOKS:
         raise TypeError(
-            "a purge-history table declares a restore-attempt completion only "
-            "with its begin hook"
+            "a purge-history table declares more than "
+            f"{_MAX_PURGE_HISTORY_HOOKS} lifecycle hooks"
         )
-    if complete_restore_attempt is not None and not callable(complete_restore_attempt):
-        raise TypeError("a purge-history restore-attempt completion must be callable")
+    identities = [_hook_identity(hook) for hook in provided]
+    if len(set(identities)) != len(identities):
+        raise TypeError(
+            "each purge-history lifecycle hook must have its own implementation"
+        )
+
+
+def _hook_identity(hook: object) -> object:
+    """Return an identity key without hashing or comparing the callable."""
+    if inspect.ismethod(hook):
+        return ("bound", id(hook.__func__), id(hook.__self__))
+    if inspect.isbuiltin(hook):
+        return ("builtin", id(hook.__self__), hook.__name__)
+    return ("callable", id(hook))

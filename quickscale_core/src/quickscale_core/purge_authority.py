@@ -112,14 +112,11 @@ class PurgeHistorySource:
     (the owner's marker identity), and ``clear_replay_pending`` receives that
     token plus the completing attempt id, so the owner can clear only the
     generation the restore wrote even after a lease loss.  The optional
-    ``begin_restore_attempt`` hook
-    receives the attempt immediately before that marker write, so an owner can
-    record additive per-attempt evidence and a target-database commit probe;
-    ``finish_restore_attempt`` receives the same attempt with a redacted
-    failure detail when a later step raises.  Neither hook may clear the
-    marker.  A begin failure is fail-closed when the owner's evidence table
-    exists, because an unrecorded committed attempt could never be reconciled;
-    a finish failure is reported as a warning on the original error.
+    ``finish_restore_attempt`` hook receives the attempt with a redacted
+    failure detail when a later step raises.  The hook never clears the marker;
+    a finish failure is reported as a warning on the original error.  The
+    lease-bound marker hooks record the attempt evidence in the same verified
+    transaction, so no separate begin or completion hook exists.
     """
 
     table_name: str
@@ -132,9 +129,7 @@ class PurgeHistorySource:
     clear_replay_pending: Callable[[object | None, uuid.UUID | None], None] | None = (
         None
     )
-    begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None
-    complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None
     clear_on_lease: Callable[[Any, object | None, uuid.UUID], None] | None = None
     mark_on_lease: Callable[[Any, RestoreAttempt], object] | None = None
 
@@ -156,9 +151,7 @@ def register_purge_history_table(
     clear_replay_pending: (
         Callable[[object | None, uuid.UUID | None], None] | None
     ) = None,
-    begin_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
     finish_restore_attempt: Callable[[RestoreAttempt, str], None] | None = None,
-    complete_restore_attempt: Callable[[RestoreAttempt], None] | None = None,
     clear_on_lease: Callable[[Any, object | None, uuid.UUID], None] | None = None,
     mark_on_lease: Callable[[Any, RestoreAttempt], object] | None = None,
 ) -> None:
@@ -185,18 +178,14 @@ def register_purge_history_table(
     ``pg_restore``, because a crash after the restore could otherwise leave a
     purged organization served with nothing to detect it.
 
-    An owner that records per-attempt reconciliation evidence passes both
-    ``begin_restore_attempt`` and ``finish_restore_attempt``.  The evidence
-    never clears the marker; when the owner's evidence table exists, a host
-    refuses the restore if the attempt cannot be recorded, because an
-    unrecorded committed attempt could never be reconciled.  A target that
-    predates the owner's table returns without evidence and keeps the marker
-    write and the successful-restore clear.  A ``finish_restore_attempt``
+    An owner that records a failed attempt's outcome passes
+    ``finish_restore_attempt``.  The evidence never clears the marker, and a
     failure is reported as a warning on the original restore error: it never
     clears the marker and never masks that error. PostgreSQL restores require
     ``mark_on_lease`` and ``clear_on_lease`` with the existing marker hooks.
-    They write the marker and attempt evidence using the supplied transaction cursor.
-    The host owns the transaction; the hook never commits or reconnects.
+    They write the marker and attempt evidence using the supplied transaction
+    cursor; the host owns the transaction, so the hook never commits or
+    reconnects.
     """
     normalized = _validated_purge_history_registration(
         table_name,
@@ -205,9 +194,7 @@ def register_purge_history_table(
         prepare_restore=prepare_restore,
         mark_replay_pending=mark_replay_pending,
         clear_replay_pending=clear_replay_pending,
-        begin_restore_attempt=begin_restore_attempt,
         finish_restore_attempt=finish_restore_attempt,
-        complete_restore_attempt=complete_restore_attempt,
         mark_on_lease=mark_on_lease,
         clear_on_lease=clear_on_lease,
     )
@@ -220,9 +207,7 @@ def register_purge_history_table(
             prepare_restore=prepare_restore,
             mark_replay_pending=mark_replay_pending,
             clear_replay_pending=clear_replay_pending,
-            begin_restore_attempt=begin_restore_attempt,
             finish_restore_attempt=finish_restore_attempt,
-            complete_restore_attempt=complete_restore_attempt,
             clear_on_lease=clear_on_lease,
             mark_on_lease=mark_on_lease,
         )
@@ -373,35 +358,6 @@ def prepare_purge_history_restore() -> None:
             ) from exc
 
 
-def begin_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Offer one destructive restore attempt to every registered owner.
-
-    The host calls this immediately before the marker write.  An owner that
-    records additive per-attempt evidence accepts the attempt and a
-    target-database commit probe; an owner without the hook is skipped.  The
-    evidence never clears a marker.  A recording failure raises here and the
-    host refuses the restore before ``pg_restore`` when the owner's evidence
-    table exists, because an unrecorded committed attempt could never be
-    reconciled; a pre-0005 owner returns without evidence and keeps the marker
-    path.
-    """
-    for table_name in sorted(_PURGE_HISTORY_SOURCES):
-        source = _PURGE_HISTORY_SOURCES[table_name]
-        begin = source.begin_restore_attempt
-        if begin is None:
-            continue
-        try:
-            begin(attempt)
-        except PurgeAuthorityError:
-            raise
-        except Exception as exc:
-            raise PurgeAuthorityError(
-                "the restore-attempt evidence for the purge-history table "
-                f"{table_name!r} could not be recorded; raw database "
-                "diagnostics are withheld"
-            ) from exc
-
-
 def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
     """Offer one failed restore attempt's detail to every registered owner.
 
@@ -423,31 +379,6 @@ def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
         except Exception as exc:
             raise PurgeAuthorityError(
                 "the restore-attempt outcome for the purge-history table "
-                f"{table_name!r} could not be recorded; raw database "
-                "diagnostics are withheld"
-            ) from exc
-
-
-def complete_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Record that a restore attempt completed after its replay succeeded.
-
-    The host calls this on the full success path, before the marker clear.  An
-    owner that keeps per-attempt evidence marks its row complete, so a later
-    overlapping attempt's clear can distinguish a finished attempt from one
-    still in flight.  The evidence never clears the marker.
-    """
-    for table_name in sorted(_PURGE_HISTORY_SOURCES):
-        source = _PURGE_HISTORY_SOURCES[table_name]
-        complete = source.complete_restore_attempt
-        if complete is None:
-            continue
-        try:
-            complete(attempt)
-        except PurgeAuthorityError:
-            raise
-        except Exception as exc:
-            raise PurgeAuthorityError(
-                "the restore-attempt completion for the purge-history table "
                 f"{table_name!r} could not be recorded; raw database "
                 "diagnostics are withheld"
             ) from exc
@@ -542,10 +473,7 @@ def mark_purge_history_replay_pending(
     tokens: dict[str, object] = {}
     if lease_cursor is not None:
         for source in _PURGE_HISTORY_SOURCES.values():
-            if (
-                source.mark_replay_pending is not None
-                or source.begin_restore_attempt is not None
-            ) and (
+            if source.mark_replay_pending is not None and (
                 source.clear_on_lease is None
                 or source.mark_on_lease is None
                 or attempt is None
@@ -694,9 +622,7 @@ __all__ = [
     "PurgeHistorySource",
     "RecordedPurgeSource",
     "RestoreAttempt",
-    "begin_restore_attempt",
     "clear_purge_history_replay_pending",
-    "complete_restore_attempt",
     "finish_restore_attempt",
     "mark_purge_history_replay_pending",
     "merge_purge_history",

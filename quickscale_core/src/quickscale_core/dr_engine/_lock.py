@@ -83,6 +83,25 @@ class StagedAdminRestoreUpload:
     size_bytes: int
 
 
+@dataclass(frozen=True)
+class _FileLifecycleLease:
+    """The legacy file lease retained for the non-PostgreSQL unit harness.
+
+    A non-PostgreSQL process has no target database session to lock, so the
+    historical file lease remains the exclusion mechanism.  The restore
+    pipeline takes the same lease-handling path for every engine; the harness
+    replaces the destructive executor and the purge-history writers with test
+    doubles, so its transaction cursor never reaches a real owner hook.
+    """
+
+    lock_path: Path
+
+    @contextmanager
+    def verified_transaction(self) -> Iterator[_FileLifecycleLease]:
+        """Yield the harness lease as the cursor for its doubled writers."""
+        yield self
+
+
 # ---------------------------------------------------------------------------
 # Lock lifecycle
 # ---------------------------------------------------------------------------
@@ -172,7 +191,7 @@ def lifecycle_lease(
     *,
     now: datetime | None = None,
     resolved_connection: Any | None = None,
-) -> Iterator[_PostgreSQLLease | None]:
+) -> Iterator[_PostgreSQLLease | _FileLifecycleLease]:
     """Serialize a purge, restore or media sync across processes and hosts.
 
     A PostgreSQL target takes one session-level advisory lock in the target
@@ -188,8 +207,9 @@ def lifecycle_lease(
     blocks: the new operation checks the legacy path after acquiring the
     advisory lock and refuses while that holder is alive.  New operations never
     create the legacy path.  A non-PostgreSQL process (a unit harness or a
-    local SQLite project) keeps the historical file lease; generated PostgreSQL
-    projects do not.
+    local SQLite project) keeps the historical file lease and yields a
+    file-backed lease, so the restore pipeline has one lease path; generated
+    PostgreSQL projects do not.
 
     *resolved_connection* lets a caller that already resolved the guarded
     connection (the restore path) reuse it.  *now* bounds the legacy file
@@ -208,7 +228,7 @@ def lifecycle_lease(
             busy_message=_LIFECYCLE_LOCK_BUSY_MESSAGE,
         )
         try:
-            yield None
+            yield _FileLifecycleLease(lock_path)
         except BaseException as body_error:
             try:
                 _release_backup_lock(lock_path)
@@ -289,8 +309,11 @@ class _PostgreSQLLease:
             ) from exc
 
 
-def _require_restore_lease(engine: str, lease: _PostgreSQLLease | None) -> None:
-    """Prevent a PostgreSQL restore from taking the file-lease fallback."""
+def _require_restore_lease(
+    engine: str,
+    lease: _PostgreSQLLease | _FileLifecycleLease | None,
+) -> None:
+    """Prevent a PostgreSQL restore from running without a lease session."""
     if lease is None and _primitives._database_engine_family(engine) == "postgresql":
         raise BackupLockError(
             "PostgreSQL restore requires a live lifecycle lease session."

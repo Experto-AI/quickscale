@@ -116,8 +116,8 @@ def _write_declared_content_checks(
     These tests exercise vintage arithmetic and command wiring, not the
     shipped declaration's content.  A confirmation now verifies each manual
     target, so the fixture writes the minimal file each applicable
-    check names.  The project's lockstep pin is written at the current release
-    so a package-only step is provable; a test that exercises an
+    check names.  The project's lockstep pin is written at the declaration's
+    release so a package-only step is provable; a test that exercises an
     older pin replaces the file.  A future sha256 check cannot be preimaged
     here, so it fails loudly instead of silently skipping the check.
     """
@@ -126,7 +126,7 @@ def _write_declared_content_checks(
         pyproject_path.write_text(
             "[tool.poetry.dependencies]\n"
             'python = ">=3.14,<3.15"\n'
-            'quickscale-core = ">=0.90.0,<0.91.0"\n',
+            'quickscale-core = ">=0.91.0,<0.92.0"\n',
             encoding="utf-8",
         )
     for step in load_project_contract_vintage().steps:
@@ -618,7 +618,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     StateManager(project).save(state)
     (project / "pyproject.toml").write_text(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
-        'quickscale-core = ">=0.90.0,<0.91.0"\n'
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
         'redis = "^8.1.0"\n'
         'Django = ">=6.0.8,<6.1.0"\n'
         '\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
@@ -639,7 +639,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
         (module_dir / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-modules-{module}"\n\n'
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
-            'quickscale-core = ">=0.90.0,<0.91.0"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
         )
     _write_declared_content_checks(
         project, package="example", modules=("backups", "social")
@@ -2502,7 +2502,7 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
     """Acceptance: a project whose checks all pass records with no flag."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_core_pin(project, ">=0.91.0,<0.92.0")
     _write_declared_content_checks(project, package="example", modules=())
     state = _state("0.89.0", modules=())
     StateManager(project).save(state)
