@@ -21,6 +21,7 @@ and pass `--base v91` to `ready` and `sync`.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
+| SA595 | Clear the pre-existing v91 CLI and purge-reader leads | 3 | — | Optional |
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA397 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
@@ -85,26 +86,26 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
-| 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA595 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … SA536
-Track 3: — ► — ► SA489 → SA514 … SA525
+Track 3: — ► — ► SA595 → SA489 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: none ready
+Next ready work: SA595 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA489 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 3 | SA595 | yes: no open dependency | yes: SA595 on `v91` in `quickscale-wt-track3`; SA489 then waits for SA397 | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 now waits for SA397; Track 4 waits for SA397 and SA573.
+Track 3 can start SA595 now, then waits for SA397; Track 4 waits for SA397 and SA573.
 Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -341,6 +342,26 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
 #### Post-release audit work
 
 - [x] **SA482 — Delete the legacy lease branches and the retired purge journal. Tier 2-full, Track 3.**
+
+- [ ] **SA595 — Clear the pre-existing v91 CLI and purge-reader leads. Tier 2-fast, Track 3.**
+  After release; runs now on `v91` (no open dependency). **Ownership** CLI generation-helper tests
+  and the core legacy purge-journal reader. **Scope and acceptance** (1) Three
+  `quickscale_cli/tests/commands/test_generation_helper_failures.py` cases
+  (`test_unlink_stale_fifo_reports_an_uninspectable_entry`,
+  `test_unlink_stale_fifo_reports_an_unremovable_entry`,
+  `test_unlink_at_reports_a_refused_descriptor_unlink`) patch `_generation_stale._unlink_at` and
+  call `_generation_stale._unlink_stale_fifo`; those helpers now live in
+  `_generation_stale_fifo`. Retarget the tests at the owning module without weakening their
+  assertions; the file and `make test-unit -- --cli` pass. (2) In
+  `quickscale_core/src/quickscale_core/_purge_authority_journal.py`, the caller of
+  `_read_journal_content` keeps an `if not content: return ()` branch that no input reaches,
+  because the reader already refuses missing, empty and truncated journals. Delete it, keep the
+  three refusals, and add a focused test that an empty journal raises rather than reading as no
+  events. (3) Re-run
+  `test_compose_namespace_recovery::test_startup_binding_survives_parent_exit_under_a_changed_namespace`
+  in the full CLI suite (it passes alone on `88185d5d4`); drop its SA508 lead if green, otherwise
+  fix it here. Remove each closed lead from Deferred and monitored. **Dependencies** none.
+  **Gate** Task tier; `make check QUIET=1` has no remaining red.
 
 - [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
   After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
