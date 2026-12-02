@@ -646,7 +646,7 @@ def test_cleanup_failure_does_not_mask_primary_error(
         type(primary_error), match=re.escape(str(primary_error))
     ) as caught:
         _run_with_teardown(fail_operation, fail_teardown)
-    assert any("teardown also failed" in note for note in caught.value.__notes__)
+    assert any("Teardown also failed" in note for note in caught.value.__notes__)
 
 
 def test_nonzero_teardown_is_reported_after_successful_operation() -> None:
