@@ -205,8 +205,6 @@ class FilesystemPurgeAuthority:
 
     def _read_journal(self, path: Path) -> tuple[PurgeIntentState, ...]:
         content = self._read_journal_content(path)
-        if not content:
-            return ()
         lines = content.splitlines()
         expected_organization_id = _journal_organization_id(path)
         _parse_header(
