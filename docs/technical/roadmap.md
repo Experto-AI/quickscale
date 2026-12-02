@@ -241,19 +241,20 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | yes: (b) and (c) as normal tasks with push and Railway approvals | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | yes: (c) as a normal task with Railway approval | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA448 runs the M5 gates next.
+Track 2's release-red cleanup has landed on `v90`; SA448 continues with the Phase 4b Railway
+deploy next.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -376,9 +377,10 @@ deletion is operator-gated.
   - [x] (a) Local closeout (2026-12-02): `0.90.0` restamped to `f8a332724`, merged into `v90` as
     `429afe187`; serial `make ci-e2e` and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`
     passed on those bytes. Leads (1) and (2) stay under Deferred and monitored.
-  - [ ] (b) Phase 3 publishes the split branches (`make publish-modules`, re-tag,
-    `make publish-module-status`), then Phase 4a reruns against them with
-    `--split-refs-from-branches`. Assistant-run; the human approves each push.
+  - [x] (b) Phase 3 published all twelve split branches from rejoin HEAD `feeeb6212`
+    (2026-12-02), re-pointed the local `0.90.0` tag, and `make publish-module-status`
+    reports every branch up to date; Phase 4a reran against them with
+    `--split-refs-from-branches` and passed. Assistant-run; each push human-approved.
   - [ ] (c) Phase 4b Railway deploy of the Phase 4a project, then project cleanup. Assistant-run;
     the human approves each Railway change.
   - [ ] (d) Phase 5 seal: `make seal-modules`, `make seal-status`, override-free

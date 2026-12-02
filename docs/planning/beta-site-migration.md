@@ -431,9 +431,9 @@ matching commands are `make test-integration MODULE=backups K=maintenance_drill 
 `K=empty_target ARGS='-s'`, and the run logs were retained at
 `/tmp/opencode/m5-verification/restore-maintenance-s.log` and
 `/tmp/opencode/m5-verification/restore-empty-s.log`. The review corrections `37ca5699d`,
-`ea400aeab`, `bf8945856` and the post-triage fixes follow; at this record the local `0.90.0` tag
-remains at the `577bd443f` pre-dispatch checkpoint. The reviewed revision is restamped to that tag
-before the release gate runs on the restamped bytes, ahead of the merge. Commands ran in
+`ea400aeab`, `bf8945856` and the post-triage fixes follow. At this record the local `0.90.0` tag
+was at the `577bd443f` pre-dispatch checkpoint; that tag and its pending restamp were superseded
+on 2026-12-02 (see the Phase 3 + Phase 4a record below). Commands ran in
 `quickscale-wt-track1` with Docker 29.1.3, Docker Compose v2, Python 3.14.6, Poetry 2.4.1,
 PostgreSQL 18.6 clients, Node 24.22.1 and pnpm 11.18.0.
 
@@ -447,7 +447,8 @@ package creates `data/manifests/__pycache__`, which `discover_module_presence` r
 incomplete module, so generation failed. The scan now ignores the runtime `__pycache__` directory,
 with a regression test in `quickscale_core/tests/test_module_discovery.py`.
 
-**Generated-project lane.** The operator-gated Phase 3 split-branch push was not run. The lane used
+**Generated-project lane.** The operator-gated Phase 3 split-branch push was not run at this
+record (it ran on 2026-12-02; see the Phase 3 + Phase 4a record below). The lane used
 the installed-wheel E2E's local artifact-remote technique: the twelve current module trees were
 staged under `e2e/current/<module>` in a local Git repository and the canonical remote was
 redirected to it. `quickscale plan` selected all twelve shipped modules; `quickscale apply
@@ -558,23 +559,35 @@ not replayed; organization purges replay from the target, artifact, retained-rep
 reachable-source histories. The live artifact/target/digest for the operator rehearsal, the live
 cross-database rehearsal, the Phase 4b Railway deploy and the Phase 5 seal remain operator-gated.
 
-**Operator-gated remainder.** Phase 3's split-branch publication, Phase 4b's Railway deploy and
-Phase 5's seal push were not run. The local artifact remote proves the candidate's module bytes,
-not the published split branches; the release tag is local and still at the `577bd443f`
-pre-dispatch checkpoint, and the split refs still need their seal push. SA448 stays open for
-those steps and for the live cross-database rehearsal. The reviewed revision is restamped to the
-local tag, the release gate commands (`make ci-e2e`;
-`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
-merge, and the merge commit records the actual revision and results.
+**Operator-gated remainder.** Phase 4b's Railway deploy and cleanup, Phase 5's seal and
+override-free apply, and the live cross-database rehearsal remain; the sealed-ref SA395 handoff
+follows them. The split branches are published but mutable until Phase 5 seals them.
+
+**Phase 3 + Phase 4a rerun (2026-12-02).** The reviewed 0.90.0 candidate was restamped to the
+local tag at `f8a332724`, merged into `v90` as `429afe187`, and `make ci-e2e` plus
+`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` passed on those bytes. Phase 3 then published
+all twelve split branches from rejoin HEAD `feeeb6212`: the local `0.90.0` tag was re-pointed to
+it, `make publish-module-status` reports every branch up to date (unsealed), and the remote tips
+are analytics `265904c953eb`, auth `f2a9796f602e`, backups `75943d83780b`, billing `73690598fad6`,
+blog `853b0d630f20`, crm `22e328aeb5e5`, forms `f4e8b4e93184`, listings `77a3cd2a5f40`,
+notifications `1974c79f2d62`, orgs `7f6d23533ba6`, social `e65356cca808` and storage
+`553622115530`. Phase 4a reran against those refs: `quickscale apply --split-refs-from-branches
+--yes` embedded all twelve modules (the applied state records each published split SHA), the
+Compose stack reported healthy, `/healthcheck/` and `/ready/` returned 200, the generated
+Playwright suite passed 67 with 6 skips and 0 failures, the supplemental role walk passed 4, and
+the route/role probe matched every shared matrix cell above and added owner `/healthcheck/` 200,
+`/ready/` 200, `/billing/api/plans/` 200 and `/notifications/webhooks/resend/` 405 (the Markdownx
+GET path keeps its vendor `AttributeError`). Phase 4b, Phase 5 and the live cross-database
+rehearsal remain operator-gated.
 
 **Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
 deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
-and reviewed the whole delivery as one delta; the review stopped clean. Pending closeout: the
-reviewed revision is restamped to the local `0.90.0` tag, the release gate commands (`make ci-e2e`;
-`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
-merge, and the merge commit records the actual revision and results. After that pending restamp,
-a successful gate on the restamped revision and the merge, only the operator-gated Phase 3,
-Phase 4b, Phase 5 and the live cross-database rehearsal remain.
+and reviewed the whole delivery as one delta; the review stopped clean. Closeout completed on
+2026-12-02: the reviewed revision was restamped to the local `0.90.0` tag, the release gate
+commands (`make ci-e2e`; `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) ran on that restamped
+candidate before the merge, and the merge commit records the actual revision and results. Phase 3
+published the split branches the same day; the operator-gated Phase 4b, Phase 5 and the live
+cross-database rehearsal remain.
 
 ---
 
