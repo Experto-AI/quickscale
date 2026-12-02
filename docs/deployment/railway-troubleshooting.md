@@ -1,6 +1,6 @@
 # Railway Troubleshooting
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## Troubleshooting
 
@@ -30,13 +30,13 @@ scoop install railway
 ```
 
 **Railway CLI Outdated**:
-✅ **This is now automated!** QuickScale automatically upgrades Railway CLI to v4+ if your version is older.
+✅ **This is now automated!** QuickScale upgrades Railway CLI when it is older than 5.77.1, rechecks the version, and refuses an unverifiable or still-older CLI before remote setup.
 
 You'll see output like:
 ```
-⚠️  Railway CLI version 3.x.x is outdated (need 4.0.0+)
+⚠️  Railway CLI version 5.76.0 is unsupported (need 5.77.1+)
 📦 Upgrading Railway CLI via npm...
-✅ Railway CLI upgraded to 4.x.x
+✅ Railway CLI upgraded to 5.77.1
 ```
 
 **Not Authenticated**:
@@ -75,11 +75,14 @@ Replace ``primary-db`` with the exact PostgreSQL service name shown by
 
 **Pre-flight Check Failures**:
 
-**Missing railway.json**:
+**Legacy railway.json or railway.toml refused**:
 ```
-❌ Error: railway.json not found in project root
+❌ Error: railway.json is present in the project root, but Railway no longer
+reads Config as Code. Delete the root railway.json and railway.toml, then
+re-run 'quickscale deploy railway' so it applies the project contract's
+service settings through the API.
 ```
-**Solution**: Regenerate your project with `quickscale plan` + `quickscale apply` or create railway.json manually.
+**Solution**: Delete the root `railway.json` and `railway.toml`. The deploy applies the contract's settings through Railway's public API; it does not need a Config File, and a legacy file would override the stored settings.
 
 **Missing Dockerfile**:
 ```
@@ -111,7 +114,7 @@ Problem processing request
 - Large projects may take longer than expected (first deploy: 5-10 minutes)
 - Check deployment status: `railway status`
 - View build logs: `railway logs --service <app-name>`
-- Migrations run automatically through railway.json's `deploy.preDeployCommand` (`./predeploy.sh`)
+- Migrations run automatically through the API-applied pre-deploy command (`./predeploy.sh`)
 
 **Migration Failures**:
 
@@ -269,7 +272,7 @@ You may need to add 'myapp-production-abc123.up.railway.app' to ALLOWED_HOSTS.
 **Multi-Service Issues**:
 
 If you see "Multiple services found" errors:
-- Railway CLI v4+ uses `--service` flag for multi-service projects
+- Railway CLI 5.77.1+ uses the `--service`, `--environment` and `--project` flags for multi-service projects
 - Update Railway CLI: `npm update -g @railway/cli`
 - Specify service explicitly: `railway logs --service myapp`
 - The QuickScale CLI automatically handles service selection

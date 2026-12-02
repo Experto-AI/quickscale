@@ -21,6 +21,9 @@ from quickscale_core.manifest.loader_errors import ManifestError
 from quickscale_core.manifest._loader_contract_checks import (
     _parse_contract_content_check,
 )
+from quickscale_core.manifest.loader_railway import (
+    _parse_railway_service_settings,
+)
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
@@ -686,4 +689,7 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
 
         steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
 
-    return ProjectContractVintage(steps=steps)
+    return ProjectContractVintage(
+        steps=steps,
+        railway=_parse_railway_service_settings(data),
+    )

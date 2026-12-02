@@ -1,6 +1,6 @@
 # Railway Deployment Guide
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## Overview
 
@@ -18,7 +18,7 @@ connection before serving under the restricted URL (see
 - Railway account ([railway.app](https://railway.app))
 - Node.js/npm installed (for Railway CLI)
   - **Note**: QuickScale will automatically install/upgrade Railway CLI if needed
-  - Railway CLI v4.0+ is required for multi-service project support
+  - Railway CLI 5.77.1+ is required for the `railway api` command the deploy uses
 - Poetry installed and able to inspect the project (`poetry check --lock`): the deploy preflight
   checks the admitted `pyproject.toml`/`poetry.lock` pair and stops before Railway setup when the
   check cannot complete (missing Poetry, timeout or an interrupted check). Repair the Poetry
@@ -33,13 +33,13 @@ connection before serving under the restricted URL (see
 Railway project setup, including the restricted runtime database role. Before that it:
 - ✅ Checks if npm is installed (warns if missing)
 - ✅ Installs Railway CLI if not present
-- ✅ Upgrades Railway CLI if version < 4.0.0
+- ✅ Upgrades Railway CLI when it is older than 5.77.1 and rechecks the version
 - ✅ Handles authentication via browserless login if not authenticated
-- ✅ Performs pre-flight checks (uncommitted changes, railway.json, Dockerfile, dependencies)
+- ✅ Performs pre-flight checks (uncommitted changes, legacy Railway Config File, Dockerfile, dependencies)
 - ✅ Verifies the lock on the admitted `pyproject.toml`/`poetry.lock` pair and stops if Poetry
   cannot complete the check
 
-**Note**: Railway CLI v4+ is required for multi-service project support. Earlier versions may have API compatibility issues. QuickScale handles this automatically.
+**Note**: Railway CLI 5.77.1+ is required for multi-service project support and the `railway api` command. QuickScale handles the upgrade, refuses an unverifiable or older CLI before remote setup, and never continues with an unsupported version.
 
 ## Quick Start (CLI Automated)
 
@@ -65,7 +65,7 @@ The `quickscale deploy railway` command automatically:
 
 **Pre-flight Checks:**
 - ✅ Checks for uncommitted Git changes (warns but allows continuation)
-- ✅ Verifies railway.json exists and is valid JSON
+- ✅ Refuses a root railway.json or railway.toml: Railway no longer reads Config as Code, and a legacy file would override the API-applied settings
 - ✅ Verifies Dockerfile exists
 - ✅ Checks for required Railway dependencies (gunicorn, psycopg2-binary, dj-database-url, whitenoise)
 - ✅ Refuses a service whose live Railway variable map still carries any retired `QUICKSCALE_*` or `RUNTIME_*` name, naming each replacement before the deploy writes variables or deploys
@@ -73,7 +73,7 @@ The `quickscale deploy railway` command automatically:
 **Railway CLI Management:**
 - ✅ Checks if npm is installed (warns with instructions if missing)
 - ✅ Installs Railway CLI via npm if not present
-- ✅ Upgrades Railway CLI if version < 4.0.0
+- ✅ Upgrades Railway CLI when it is older than 5.77.1 and rechecks the version
 - ✅ Authenticates via browserless login if not logged in (shows pairing code)
 
 **Deployment Setup:**
@@ -86,7 +86,7 @@ The `quickscale deploy railway` command automatically:
 - ✅ Sets DJANGO_SETTINGS_MODULE
 - ✅ **Auto-generates public domain** (e.g., myapp-production-abc123.up.railway.app)
 - ✅ **Auto-configures ALLOWED_HOSTS** with detected domain
-- ✅ Deploys using railway.json config (pre-deploy migrations + static files handled automatically)
+- ✅ Applies the project contract's Railway service settings through the public API, reads them back, refuses a mismatch, clears a legacy Config File path, and then deploys with the verified project, environment and service IDs
 - ✅ Provides deployment URL and next steps
 
 - ✅ Provisions the restricted runtime database role: sets ``QS_RUNTIME_DB_ROLE``,
@@ -94,11 +94,12 @@ The `quickscale deploy railway` command automatically:
   migrates before the new deployment starts, and ``start.sh`` strips the superuser and dedicated backup URLs before
   serving
 
-**Config-First Approach**: QuickScale uses Railway's config-as-code (railway.json) for deployment.
-Generated projects delegate startup to `./start.sh` and privileged pre-deploy work to
-`./predeploy.sh` (`deploy.preDeployCommand`), which provisions the runtime role, runs migrations and
-the cache table before the new deployment is promoted; static files are collected during the Docker
-build.
+**Contract-Applied Settings**: Railway deprecated Config as Code. `quickscale deploy railway`
+applies the project contract's service settings (start command, pre-deploy command, readiness path
+and timeout, restart policy) through Railway's public API before the upload, reads them back, and
+refuses to deploy on a mismatch. Generated projects keep `./start.sh` and privileged pre-deploy work
+in `./predeploy.sh`, which provisions the runtime role, runs migrations and the cache table before
+the new deployment is promoted; static files are collected during the Docker build.
 
 **Note**: Railway projects support multiple services (your app + PostgreSQL). The CLI automatically handles service creation and configuration.
 
@@ -120,7 +121,7 @@ quickscale deploy railway --help
 
 **Note**: Migrations and static file collection are handled automatically: the Railway pre-deploy
 command runs `./predeploy.sh`, and the Docker build collects static files. The `--skip-migrations`
-and `--skip-collectstatic` flags have been removed in favor of the config-first approach.
+and `--skip-collectstatic` flags have been removed in favor of the contract-applied settings.
 
 For an existing generated project, deploy checks the recorded `project_contract` before any
 Railway preflight or remote operation. Projects older than the CLI's runtime-role contract stop and
@@ -166,9 +167,13 @@ railway variable set 'DEBUG=False' --service myapp --skip-deploys
 railway variable set 'DJANGO_SETTINGS_MODULE=myapp.settings.production' --service myapp --skip-deploys
 railway variable set 'QS_RUNTIME_DB_URL=postgresql://quickscale_runtime:password@host:port/db' --service myapp --skip-deploys
 
-# 6. Deploy to app service
-#    railway.json's deploy.preDeployCommand runs ./predeploy.sh, then the
-#    platform starts ./start.sh.
+# 6. Set the service instance settings in the Railway dashboard from the
+#    project contract's typed `railway` values:
+#    docs/technical/generated_project_structure.md#generated-production-deployment-contract.
+#    Delete any root railway.json/railway.toml first: Railway no longer reads
+#    Config as Code and a legacy file would override these settings.
+
+# 7. Deploy to app service
 railway up --service myapp
 ```
 
@@ -288,26 +293,27 @@ Railway projects support multiple services within a single project. When you dep
 
 ### Deployment Workflow
 
-The `quickscale deploy railway` command follows this config-first workflow:
+The `quickscale deploy railway` command follows this contract-applied workflow:
 
 1. **Initialize Project**: Reuses the linked Railway project, and creates one only when the directory is not linked (see **Project Initialization** under Important Notes)
 2. **Add PostgreSQL**: Provisions PostgreSQL 18 database service
 3. **Create App Service**: Creates empty service container via `railway add --service <app-name>`
-4. **Link DATABASE_URL Reference**: Links app `DATABASE_URL` to PostgreSQL with retry/backoff
-5. **Generate Public Domain**: Auto-generates Railway domain (e.g., myapp-production-abc123.up.railway.app)
-6. **Configure Environment (per-variable stdin)**: Writes each variable with `railway variable set KEY --stdin --skip-deploys` — values never reach process arguments, and earlier writes remain when a later one fails — so no deployment starts until step 7
+4. **Apply Service Settings**: Proves the linked project, environment and app service once, applies the contract's settings through `railway api` (`serviceInstanceUpdate`), reads them back, refuses a mismatch, clears a legacy Config File path, rereads the same instance, and refuses unless the settings match and the path is clear
+5. **Link DATABASE_URL Reference**: Links app `DATABASE_URL` to PostgreSQL with retry/backoff and `--skip-deploys`
+6. **Generate Public Domain**: Auto-generates Railway domain (e.g., myapp-production-abc123.up.railway.app)
+7. **Configure Environment (per-variable stdin)**: Writes each variable with `railway variable set KEY --stdin --skip-deploys` — values never reach process arguments, and earlier writes remain when a later one fails — so no deployment starts until step 8
    - SECRET_KEY (generated once, reused on re-deploy)
    - DEBUG=False
    - DJANGO_SETTINGS_MODULE
    - ALLOWED_HOSTS (using generated domain)
    - QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD (generated once, reused on re-deploy), QS_RUNTIME_DB_URL
      (see [Runtime Role Setup](#runtime-role-setup))
-7. **Deploy Application**: Deploys using railway.json config via `railway up --service <app-name>`
-   - railway.json defines Dockerfile builder
+8. **Deploy Application**: Deploys with the verified project, environment and service IDs via `railway up --project <id> --environment <id> --service <id>`
+   - Railway detects the root Dockerfile
    - Dockerfile builds the image (collectstatic runs at build time via an inline
      ``QS_NON_DB_COMMAND=collectstatic`` prefix — a one-shot command-mode
      env var, never persistent environment configuration)
-   - railway.json runs ``./predeploy.sh`` as ``deploy.preDeployCommand`` before the new
+   - the API-applied pre-deploy command runs ``./predeploy.sh`` before the new
      deployment starts; it applies migrations and creates the cache table under the superuser
      ``DATABASE_URL`` with the one-shot      ``QS_PRIVILEGED_COMMAND`` prefix. A failed pre-deploy step aborts promotion and leaves
      the previous deployment serving, but the schema may already be ahead, so migrations must
@@ -329,8 +335,8 @@ The `quickscale deploy railway` command follows this config-first workflow:
 - **Module Vendor Credentials**: the CLI's environment configuration writes the core variables only. Set any credentials the selected modules require (see [Module Vendor Credentials](#module-vendor-credentials)) on the service before the first boot, or the deployment fails its module startup checks.
 - **Project Initialization**: the command checks the live link state with `railway status --json` and runs `railway init` only when the directory is not linked. Railway CLI 5.x keeps directory links in ``~/.railway/config.json`` and writes no ``.railway`` marker, so pre-creating or pre-linking the project with `railway init`/`railway link` is safe: the deploy reuses that link instead of creating a second project (the application service still takes the directory slug as its name). If the link state cannot be read, the command aborts rather than initializing again.
 - Railway CLI v4+ requires explicit service creation with `railway add --service` before deployment.
-- **Config-as-Code**: railway.json is generated with every `quickscale apply` and handles build/deploy configuration.
-- **Automatic Migrations**: The generated `./predeploy.sh` runs before the new deployment starts via `deploy.preDeployCommand`, so migrations happen in the deployment environment with `DATABASE_URL` available and a failed migration never reaches serving. Migrations use the one-shot privileged command mode and clear the runtime URL so the superuser `DATABASE_URL` is used (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
+- **Service Settings**: the project contract is the one source of the applied start command, pre-deploy command, readiness path/timeout and restart policy; `quickscale deploy railway` applies them through the API and reads them back. A root railway.json or railway.toml is refused because Railway no longer reads Config as Code and a legacy file would override the stored settings.
+- **Automatic Migrations**: The generated `./predeploy.sh` runs before the new deployment starts as the API-applied pre-deploy command, so migrations happen in the deployment environment with `DATABASE_URL` available and a failed migration never reaches serving. Migrations use the one-shot privileged command mode and clear the runtime URL so the superuser `DATABASE_URL` is used (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
 - **QS_RUNTIME_DB_URL Required**: Production serving fails closed without it. The CLI deploy sets it together with the role credentials; manual deployments must follow [Runtime Role Setup](#runtime-role-setup).
 - **Live State Required**: Re-deploys abort when Railway variables or services cannot be read. The CLI never treats an unreadable environment as empty, and it requires exactly one PostgreSQL service before writing configuration.
 - **Database URL Validation**: The selected database URL is validated at settings load. Production serving fails closed without `QS_RUNTIME_DB_URL`; the privileged pre-deploy commands require the superuser `DATABASE_URL`.

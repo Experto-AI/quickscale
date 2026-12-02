@@ -19,9 +19,32 @@ from quickscale_cli.commands._module_update_journal import (
     _write_update_journal,
 )
 from quickscale_cli.commands.deployment_commands import railway
+from quickscale_cli.utils._railway_api import RailwayLink
 from quickscale_core.advisory_lock import AdvisoryLock, AdvisoryLockContentionError
 from quickscale_core.apply import LedgerManager, RecoveryLedger
 from quickscale_core.schema.state_schema import StateError, StateManager
+
+
+def _railway_link() -> RailwayLink:
+    """Return the verified link the stubbed settings step hands the upload."""
+    return RailwayLink(
+        project_id="project-id",
+        environment_id="environment-id",
+        environment_name="production",
+        environment_is_fork=False,
+        service_id="service-id",
+        service_name="myapp",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _stub_service_settings_step():
+    """Keep the API settings step off the network for every command-path test."""
+    with patch(
+        "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
+        return_value=_railway_link(),
+    ):
+        yield
 
 
 def _seed_update_journal(project: Path) -> None:
@@ -998,7 +1021,9 @@ def test_deploy_app_step_verifies_before_submission(monkeypatch) -> None:
         raise click.ClickException("project snapshot changed")
 
     with pytest.raises(click.ClickException, match="project snapshot changed"):
-        _deploy_service_config._deploy_app_step("myapp", verify=_refuse)
+        _deploy_service_config._deploy_app_step(
+            "myapp", _railway_link(), verify=_refuse
+        )
 
     deploy.assert_not_called()
 

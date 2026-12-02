@@ -1,232 +1,69 @@
-# Railway Config as Code
+# Railway Service Settings
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
-## Deployment Options
+## Config as Code Is Retired
 
-### Option 1: Docker Deployment (Recommended)
+Railway deprecated `railway.json`/`railway.toml`. New services refuse a Config File, and existing
+services stop reading one on 2027-01-01. Until that cutoff a leftover root file on an existing
+service can still override the stored settings, so the cutover deletes it. QuickScale therefore
+stops generating `railway.json`; the project contract (`project_contract.yml`) is the one source of
+the service settings.
 
-Railway auto-detects the `Dockerfile` in QuickScale projects and builds using Docker.
+## What `quickscale deploy railway` Applies
 
-**Benefits**:
-- Exact production environment matching local development
-- Full control over dependencies and build process
-- Consistent across all deployment platforms
+The command proves the linked project, environment and app service once, then applies the
+contract's typed `railway` values through Railway's public API (`serviceInstanceUpdate`): the start
+command, pre-deploy command, readiness path and timeout, and restart policy. The
+[Generated Production Deployment Contract](../technical/generated_project_structure.md#generated-production-deployment-contract)
+owns the current values; this guide describes the CLI operation, not a second source.
 
-### Option 2: Nixpacks Deployment
+Railway detects the root `Dockerfile`; QuickScale does not set `builder` or `dockerfilePath`, and
+prints the observed build fields with the readback. The deploy reads the settings back, refuses a
+mismatch, sets the HTTP healthcheck type when the readback is not already HTTP, clears a non-null
+Config File path, rereads the same instance, and refuses unless the settings match, the healthcheck
+is HTTP and the path is clear. The upload then passes the verified project, environment and service
+IDs to `railway up`.
 
-Railway can auto-detect Django projects and build using Nixpacks.
+## Existing Services: Cutover
 
-**Benefits**:
-- Faster builds
-- Automatic dependency detection
-- Simpler configuration
+1. Delete the project's root `railway.json` and `railway.toml`.
+2. Record the `sa596-railway-service-settings` adoption with `quickscale update`,
+   `quickscale apply`, or the deploy's adoption confirmation. A plain `quickscale deploy railway`
+   refuses the unrecorded step before any Railway work.
+3. From a clean tree, run `quickscale deploy railway`. It applies the settings and reads them back.
+   The deploy prints the pre-clear Config File path with the verified project, environment and
+   service IDs before it clears the path; record that output before authorizing the cutover. It
+   then rereads the same instance, and refuses unless the settings match, the healthcheck is HTTP
+   and the path is clear.
+4. Record the same-instance cleared path and verified settings in the migration/handoff record. The
+   remote settings are proved by the deploy readback, not by a file check.
 
-### Option 3: Config as Code (railway.json)
+A legacy root file refuses before any settings write or upload.
 
-Railway supports infrastructure-as-code through `railway.json` or `railway.toml` configuration files. QuickScale-generated projects include a railway.json file that configures deployment settings.
+## Manual Deployments
 
-All QuickScale projects generated with `quickscale apply` include a railway.json file that:
-- Uses Dockerfile for consistent builds
-- Runs `./predeploy.sh` as the pre-deploy command (runtime role + migrations + cache table)
-- Delegates runtime startup to `./start.sh` (Gunicorn under the restricted URL, superuser and backup URLs stripped)
-- Collects static files during the Docker build
-- Starts Gunicorn with environment-driven worker defaults
-- Loads `gunicorn.conf.py`, which writes access events through the application's shared JSON
-  formatter and redaction policy (bounded route data; no query string, token-shaped path segment
-  or referrer)
-- Refuses a service-level `GUNICORN_CMD_ARGS` logging override; the check is a conservative text
-  guard, so remove such overrides rather than quoting them, and record the adoption step before a
-  plain deploy
-- Gates the deployment on readiness (`/ready/`); `/healthcheck/` stays DB-free liveness
-- Configures restart policy for reliability
+`railway up` alone does not apply the API settings. A manual operator sets the same values in the
+Railway service settings (start command, pre-deploy command, readiness path and timeout, restart
+policy) before the first upload, deletes any root `railway.json`/`railway.toml`, and then runs
+`railway up`. The generated `predeploy.sh`, `start.sh` and `Dockerfile` keep their roles.
 
-#### Benefits of Config as Code
-- ✅ Version-controlled deployment configuration
-- ✅ Consistent deployments across environments
-- ✅ No manual migration or collectstatic steps
-- ✅ Override Railway dashboard settings
-- ✅ Easier CI/CD integration
-- ✅ Team collaboration on deployment settings
+## Why
 
-#### QuickScale's railway.json Template
+- Railway's Config File is deprecated and stops being read on 2027-01-01.
+- The API path is the one that fixed the Phase 4b null-settings failure on a new service.
+- The contract remains the single source, so the values do not drift between a file and the
+  service.
+- The automated write requires a fork or a project with no other persistent non-fork
+  environment; the deploy refuses a non-fork project that has another persistent non-fork
+  environment. A project-scoped `RAILWAY_TOKEN` that selects a different project or environment is
+  outside the supported session-login flow.
+- The deploy holds the QuickScale project-operation lock and is the sole operator for the run; a
+  concurrent Railway relink is out of scope, and a link that disagrees between the opening reads is
+  refused.
 
-QuickScale generates this railway.json configuration automatically:
+## References
 
-```json
-{
-  "$schema": "https://railway.app/railway.schema.json",
-  "build": {
-    "builder": "DOCKERFILE",
-    "dockerfilePath": "Dockerfile"
-  },
-  "deploy": {
-    "startCommand": "./start.sh",
-    "preDeployCommand": ["./predeploy.sh"],
-    "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 10,
-    "healthcheckPath": "/ready/",
-    "healthcheckTimeout": 100
-  }
-}
-```
-
-**Key Features**:
-- **Pre-Deploy Migrations**: `./predeploy.sh` runs before the new deployment starts; a failure aborts promotion and leaves the previous deployment live, so migrations must stay backward-compatible
-- **Static Files**: The Docker build runs `collectstatic`, so runtime startup stays focused on app boot
-- **Low-Cost Baseline**: Generated projects default to one Gunicorn worker unless you set `GUNICORN_WORKERS` or `WEB_CONCURRENCY`
-- **Worker Precedence**: `GUNICORN_WORKERS` overrides `WEB_CONCURRENCY`; if neither is set, the generated startup uses `1`
-- **Readiness Gate**: Railway monitors `/ready/`, which answers 200 only while the database is reached, no migrations are pending, and the database cache table exists when that backend is selected; `/healthcheck/` remains a DB-free liveness probe
-- **Auto-Restart**: Restarts up to 10 times on failure
-
-`numReplicas` is a separate Railway platform setting. If you add it later, it changes how many containers Railway runs, not how many Gunicorn workers each container starts.
-
-#### Available Configuration Fields
-
-**Build Configuration**:
-- `builder`: `"DOCKERFILE"` (recommended), `"RAILPACK"`, or `"NIXPACKS"` (deprecated)
-- `dockerfilePath`: Path to Dockerfile (default: `"Dockerfile"`)
-- `buildCommand`: Custom build command
-- `watchPatterns`: Files to watch for rebuilds
-
-**Deploy Configuration**:
-- `startCommand`: Command to start your service
-- `preDeployCommand`: Command(s) to run after build and before the new deployment starts (QuickScale runs `./predeploy.sh` for runtime-role provisioning, migrations and the cache table)
-- `restartPolicyType`: `"ON_FAILURE"` (recommended), `"ALWAYS"`, or `"NEVER"`
-- `restartPolicyMaxRetries`: Max restart attempts (default: 10)
-- `healthcheckPath`: Readiness endpoint (QuickScale uses `"/ready/"`; `/healthcheck/` is liveness)
-- `healthcheckTimeout`: Health check timeout in seconds
-- `numReplicas`: Number of replicas (default: 1). QuickScale does not generate this field today; replicas scale container count and are separate from Gunicorn worker count inside each container.
-
-#### Configuration Priority
-
-Railway applies configuration in this order (highest priority first):
-1. **railway.json / railway.toml** (config-as-code)
-2. Railway Dashboard settings
-3. Railway defaults
-
-**Important**: Config-as-code ALWAYS overrides dashboard settings.
-
-#### QuickScale's Hybrid Deployment Approach
-
-QuickScale uses a hybrid approach that combines CLI automation with config-as-code:
-
-**Phase 1: Initial Setup (CLI) - Automated by `quickscale deploy railway`**
-```bash
-railway init                      # Create project (interactive)
-railway add --database postgres   # Add PostgreSQL
-railway add --service myapp       # Create app service
-```
-
-**Phase 2: Domain Generation - Automated**
-```bash
-railway domain --service myapp    # Generate public domain
-```
-
-**Phase 3: Environment Setup (per-variable stdin) - Automated**
-```bash
-# One write per variable: the value travels through stdin, never argv, and
-# --skip-deploys triggers no deployment on its own.
-printf '%s' '<value>' | railway variable set SECRET_KEY --stdin --service myapp --skip-deploys
-printf '%s' '<value>' | railway variable set DEBUG --stdin --service myapp --skip-deploys
-# ... SECRET_KEY, DEBUG, DJANGO_SETTINGS_MODULE, ALLOWED_HOSTS,
-#     QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD, QS_RUNTIME_DB_URL
-```
-
-**Phase 4: Deploy with Config - Automated**
-```bash
-railway up --service myapp        # Uses railway.json automatically
-# Dockerfile: collectstatic runs at build time
-# railway.json preDeployCommand: ./predeploy.sh provisions the runtime role, then runs migrations + cache table
-# railway.json startCommand: ./start.sh strips the superuser and backup URLs and starts gunicorn through gunicorn.conf.py
-```
-
-**Phase 5: Runtime Role - Automated**
-```bash
-# Set in the Phase 3 batch: QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD, QS_RUNTIME_DB_URL.
-# predeploy.sh creates the role and applies the schema first; start.sh serves under the restricted URL.
-```
-
-**Benefits**:
-- ✅ One command deployment: `quickscale deploy railway`
-- ✅ No manual ALLOWED_HOSTS configuration
-- ✅ No separate migration steps
-- ✅ Automatic domain generation
-- ✅ Config-as-code for build and deployment
-- ✅ **Optimized deployments**: Only ONE deployment triggered for environment setup instead of 4+ deployments
-
-#### Migration Strategies
-
-**QuickScale Approach: In preDeployCommand** ✅ Recommended
-```json
-{
-  "deploy": {
-    "preDeployCommand": ["./predeploy.sh"],
-    "startCommand": "./start.sh"
-  }
-}
-```
-- ✅ Runs after the image is built and before the new deployment is promoted
-- ✅ Runs in the deployment environment with `DATABASE_URL` available
-- ✅ A failed migration aborts promotion and leaves the previous deployment serving; migrations must stay backward-compatible because the shared schema may already be ahead
-- ✅ Keeps schema changes out of the container boot path, so a restarted or replaced container does not replay migrations; rolling back the database is a separate, explicit operation
-- ✅ Generated startup keeps the low-cost baseline at 1 Gunicorn worker unless `GUNICORN_WORKERS` or `WEB_CONCURRENCY` is set
-- ✅ Handles redeployments automatically
-- ⚠️  Holds the deployment (not serving traffic) while a large migration runs
-
-**Alternative: In startCommand** ❌ Not used
-```json
-{
-  "deploy": {
-    "startCommand": "QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=\"\" python manage.py migrate --noinput && ./start.sh"
-  }
-}
-```
-- ❌ Every boot mutates the schema, including restarts and rollbacks
-- ❌ A failed migration crash-loops the service instead of preserving the previous deployment
-- ❌ Multiple replicas race the same migration
-
-**QuickScale uses the first approach** because it makes the schema transition an explicit deployment
-step with a promotion boundary. It does not provide a database rollback: migrations must remain
-backward-compatible until the new deployment is accepted.
-
-**Readiness gate:** the deployment's `healthcheckPath` is `/ready/`. It answers 200 only while the
-database is reached, no migrations are pending, and the database cache table exists when that
-backend is selected, so a deployment that reaches it without those prerequisites in place is not
-promoted. A failed pre-deploy command is also aborted by Railway before the new deployment starts.
-`/healthcheck/` stays a DB-free liveness probe.
-
-#### Public Domain Generation
-
-Generate Railway-provided public domain:
-```bash
-railway domain --service myapp
-
-# With custom port
-railway domain --service myapp --port 8000
-
-# JSON output (for automation)
-railway domain --service myapp --json
-```
-
-This generates a URL like `myapp-production-abc123.up.railway.app`.
-
-#### Current Limitations
-- Cannot configure environment variables via config file (use CLI or dashboard)
-- Cannot manage services/databases via config (use CLI)
-- File path must be absolute in Railway dashboard settings
-- JSON syntax errors prevent deployment
-
-#### References
-- [Railway Config as Code Docs](https://docs.railway.com/reference/config-as-code)
-- [Railway JSON Schema](https://railway.app/railway.schema.json)
-- [Railway Django Template](https://github.com/railwayapp-templates/django)
-
-## CI/CD Integration
-
-Railway can deploy automatically from GitHub:
-
-1. Connect your GitHub repository in Railway dashboard
-2. Configure branch-based deployments (e.g., `main` → production)
-3. Every push to main triggers automatic deployment
-4. Use GitHub Actions for testing before Railway deployment
+- [Railway public API](https://docs.railway.com/reference/public-api)
+- [Railway CLI `api`](https://docs.railway.com/cli/api)
+- [Railway Config as Code](https://docs.railway.com/reference/config-as-code)

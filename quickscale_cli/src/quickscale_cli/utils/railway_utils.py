@@ -13,7 +13,17 @@ from quickscale_core.utils.poetry_env import (
     build_isolated_poetry_env as build_isolated_poetry_env,
 )
 
+from quickscale_cli.utils._railway_api import (
+    RailwayApiError as RailwayApiError,
+    RailwayLink as RailwayLink,
+    ServiceInstanceSettings as ServiceInstanceSettings,
+    ensure_service_instance_settings as ensure_service_instance_settings,
+    read_service_instance as read_service_instance,
+    resolve_railway_link as resolve_railway_link,
+)
 from quickscale_cli.utils._railway_cli import (
+    MINIMUM_RAILWAY_CLI_VERSION as MINIMUM_RAILWAY_CLI_VERSION,
+    RAILWAY_SELECTOR_ENV_VARS as RAILWAY_SELECTOR_ENV_VARS,
     check_railway_cli_version as check_railway_cli_version,
     deploy_railway_service as deploy_railway_service,
     get_railway_cli_version as get_railway_cli_version,
@@ -40,6 +50,6 @@ from quickscale_cli.utils._railway_project import (
     get_railway_variables as get_railway_variables,
     link_database_to_service as link_database_to_service,
     verify_dockerfile as verify_dockerfile,
+    verify_no_railway_config_file as verify_no_railway_config_file,
     verify_railway_dependencies as verify_railway_dependencies,
-    verify_railway_json as verify_railway_json,
 )

@@ -602,8 +602,9 @@ the test superuser, `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, 
 `QS_ALLOW_LOCAL_MEDIA=1`, the Phase 4a vendor placeholders and `DJANGO_SUPERUSER_*`. The HTTP
 matrix above is the session's probe output, not a retained log; the retained deployment log
 (`/tmp/opencode/sa448c-deploy-logs4.txt`) records the Gunicorn boot and the pre-deploy, and the
-service answered 404 after the deletion request. The automated deployment path is blocked on
-SA596; the project deletion was requested (scheduled) the same day.
+service answered 404 after the deletion request. SA596 now applies these settings through the
+Railway API before the upload; the retry is SA448 (c2), operator-gated. The project deletion was
+requested (scheduled) the same day.
 
 **Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
 deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
@@ -845,9 +846,14 @@ poetry lock
 git add -A
 git commit -m "chore: rebuild on fresh qs scaffold ($(basename $RECIPIENT))"
 
-# Push and deploy
+# Push and open the PR. Do not let the merge trigger the first migrated
+# deployment: Railway watches this repo, and an auto-deploy does not apply the
+# API service settings. Disable the service's auto-deploy (or keep the merged
+# commit un-deployed), then run the operator-gated
+# `quickscale deploy railway` from the merged checkout. It applies the
+# contract's settings, reads them back, clears any legacy Config File path,
+# and only then deploys.
 git push origin migrate/fresh-scaffold
-# Open PR → merge to main → Railway auto-deploys
 ```
 
 ---
@@ -872,7 +878,7 @@ What happens to each file during the fresh-first workflow.
 | `.quickscale/state.yml` | keep RECIPIENT's authoritative state; reconcile project identity and package-prefixed managed-file keys under the state lock |
 | `<pkg>/settings/modules.py` | auto-generated — keep RECIPIENT's |
 | `<pkg>/urls_modules.py` | auto-generated — keep RECIPIENT's |
-| `railway.json` | auto-generated — keep RECIPIENT's |
+| `railway.json` / `railway.toml` | delete from RECIPIENT — Railway no longer reads Config as Code; `quickscale deploy railway` applies the contract's settings through the API and clears the Config File path |
 | `modules/` | already embedded in RECIPIENT — keep |
 | `frontend/src/App.tsx` | copy from donor (custom routing); shipped gated routes (React.lazy via SA105) guaranteed only for **fresh current-theme recipients**; legacy/customized recipients must review/reconcile App.tsx |
 | `frontend/src/pages/` (custom) | copy pages only in DONOR (Home, About, etc.) |
@@ -978,9 +984,10 @@ that check with the site's pass/fail evidence, and do not move any slice before 
 
 The local port records the exact validation commands, results, ownership changes, required
 environment variable names, release candidate identity, and rollback drill. Keep live evidence
-in the site maintainer's `CUTOVER.md`. The maintainer executes the gated deployment, confirms
-the running revision, verifies the agreed anonymous and authenticated journeys, and records
-the revert rehearsal and data recovery point. Record that owner-only administration and
+in the site maintainer's `CUTOVER.md`. The maintainer executes the gated deployment, records the deploy's pre-clear output (the non-null
+Config File path and verified project/environment/service IDs) before authorizing the clear,
+confirms the same-instance cleared path and settings after the readback, confirms the running revision, verifies the agreed
+anonymous and authenticated journeys, and records the revert rehearsal and data recovery point. Record that owner-only administration and
 public-assets policy hold. Give the release operator the resulting revision and pass/fail
 record for each site. If the candidate code, runtime artifacts, or seals change, repeat the
 affected checks on both shapes before authorizing publication.
@@ -1001,7 +1008,9 @@ listing IDs remain after the deletion. Record the served sitemap check with the 
 [ ] Local smoke-test completed — existing pages intact and new module pages work
 [ ] Result committed or staged in the target repo
 [ ] Module env vars set in Railway (storage, notifications if added)
-[ ] Merged to main and Railway deployment confirmed
+[ ] Recorded the deploy's pre-clear output (the non-null Config File path and verified project/environment/service IDs) before authorizing the clear
+[ ] Merged to main with auto-deploy disabled; the first migrated deployment ran through the operator-gated `quickscale deploy railway` and was confirmed
+[ ] Recorded the same-instance cleared path and verified settings after the deploy readback
 [ ] Migrations visible in Railway logs
 [ ] Production smoke-test passed
 ```

@@ -4173,6 +4173,8 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
         "recipient-urls-modules-marker"
         in (new_package_dir / "urls_modules.py").read_text()
     )
+    # A legacy recipient railway.json is left untouched for the operator's
+    # deployment-contract action to delete.
     assert "recipient-railway-marker" in (recipient / "railway.json").read_text()
 
     assert "donor-app" in (recipient / "frontend" / "src" / "App.tsx").read_text()
@@ -4325,6 +4327,8 @@ def test_run_fresh_first_same_slug_skips_identity_reconciliation_and_copies_only
     assert (
         "recipient-urls-modules-marker" in (package_dir / "urls_modules.py").read_text()
     )
+    # A legacy recipient railway.json is left untouched for the operator's
+    # deployment-contract action to delete.
     assert "recipient-railway-marker" in (recipient / "railway.json").read_text()
 
     assert "donor-app" in (recipient / "frontend" / "src" / "App.tsx").read_text()
@@ -8268,6 +8272,12 @@ def test_run_fresh_first_writes_handoff_prompt_matching_snapshot(
     assert actions["run-local-smoke-checks"].paths == ["."]
     assert actions["set-module-env-vars"].paths == ["modules/auth"]
     assert all(action.rule for action in report.pending_manual_actions)
+    assert "auto-deploy" in actions["create-pr-and-merge"].rule
+    assert "quickscale deploy railway" in actions["deploy-and-verify"].detail
+    assert "retain that evidence" in actions["deploy-and-verify"].detail
+    adoption = actions["adopt-production-deployment-contract"]
+    assert "Do not deploy from the throwaway recipient" in adoption.detail
+    assert "deploy's confirmation" not in adoption.detail
 
     rendered = prompt_path.read_text()
     assert str(recipient) not in rendered
@@ -8538,8 +8548,8 @@ def test_migrated_old_deployment_surfaces_report_the_contract_adoption(
         marker="recipient",
     )
     # The donor predates the readiness view and the media guard; fresh-first
-    # copies both donor files over the fresh scaffold's versions. The fresh
-    # scaffold's recipient-managed railway.json carries the current contract.
+    # copies both donor files over the fresh scaffold's versions. The recipient
+    # still carries a legacy railway.json that the deployment action must delete.
     (donor / "fresh_donor" / "urls.py").write_text(
         "from django.urls import path\n\nurlpatterns = []\n"
     )

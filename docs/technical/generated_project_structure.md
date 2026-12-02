@@ -233,8 +233,18 @@ Railway is the sole supported production path until an operator decision recorde
 [decisions.md](./decisions.md#generated-production-deployment-contract) replaces it. The generated
 artifact carries:
 
-- `railway.json` — `deploy.preDeployCommand` runs `./predeploy.sh`; `deploy.healthcheckPath` is
-  `/ready/`; `startCommand` is `./start.sh`.
+- The project contract's typed `railway` values — the one source of the service instance's start
+  command (`./start.sh`), pre-deploy command (`["./predeploy.sh"]`), readiness path (`/ready/`)
+  and timeout (`100` seconds), and restart policy (`ON_FAILURE`, 10 retries).
+  `quickscale deploy railway` applies them through Railway's public API
+  (`serviceInstanceUpdate`), reads them back, refuses a mismatch, clears a legacy Config File
+  path, rereads the same instance, and only then uploads with the verified project, environment
+  and service IDs. No `railway.json`/`railway.toml` is generated: Railway deprecated Config as
+  Code and stops reading it on 2027-01-01, and a root legacy file refuses before any settings
+  write or upload.
+- Existing projects adopt `sa596-railway-service-settings`: delete any root
+  `railway.json`/`railway.toml`, then run `quickscale update`, `quickscale apply`, or the deploy's
+  adoption confirmation. The deploy's readback, not a file check, proves the remote settings.
 - `predeploy.sh` — the privileged pre-deploy bootstrap: it creates or updates the restricted
   runtime role from `QS_RUNTIME_DB_PASSWORD`, then runs `migrate` and `createcachetable` under
   `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at container boot;
@@ -289,7 +299,7 @@ artifact carries:
 | Advisory lock | `.quickscale/<name>.lock` (project-operation serialization) |
 | Legacy compatibility inputs | `.quickscale/config.yml`, `.quickscale/file_hashes.yml` (read-through imported when `state.yml` lacks consolidated sections; ignored when present) |
 | Project generation | `quickscale_core/generator/` templates and generator logic |
-| Production deployment | `railway.json` (`preDeployCommand`, readiness gate), `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
+| Production deployment | Project contract `railway` settings applied through the Railway API, `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
 | Probes | `/healthcheck/` (liveness), `/ready/` (readiness) |
 | Embedded modules | `modules/<name>/` inside the generated project |
 | Starter theme assets | project `frontend/` and `templates/` directories |

@@ -3852,6 +3852,126 @@ class TestLoadProjectContractVintage:
             "sa379c-generated-shell-failure-detection-v3",
         } <= step_ids
 
+    def test_packaged_declaration_carries_the_railway_service_settings(self) -> None:
+        """The contract is the deploy's one source of the Railway settings."""
+        declaration = load_project_contract_vintage()
+
+        assert declaration.railway is not None
+        assert declaration.railway.api_input() == {
+            "startCommand": "./start.sh",
+            "preDeployCommand": ["./predeploy.sh"],
+            "healthcheckPath": "/ready/",
+            "healthcheckTimeout": 100,
+            "restartPolicyType": "ON_FAILURE",
+            "restartPolicyMaxRetries": 10,
+        }
+        step_ids = {step.id for step in declaration.steps}
+        assert "sa596-railway-service-settings" in step_ids
+        assert "sa321-production-deploy-contract" not in step_ids
+
+    def _railway_declaration(self, railway_body: str) -> str:
+        return (
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: informational\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            f"{railway_body}"
+        )
+
+    @pytest.mark.parametrize(
+        ("railway_body", "match"),
+        [
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                None,
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n"
+                "  unexpected: true\n",
+                "unknown key",
+            ),
+            (
+                "railway:\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "missing required key",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: []\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "non-empty list",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 0\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "positive integer",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: SOMETIMES\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "must be one of",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: -1\n",
+                "non-negative integer",
+            ),
+        ],
+    )
+    def test_railway_service_settings_are_typed(
+        self, tmp_path: Path, railway_body: str, match: str | None
+    ) -> None:
+        """A valid block parses; a malformed one fails closed."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            self._railway_declaration(railway_body), encoding="utf-8"
+        )
+
+        if match is None:
+            declaration = load_project_contract_vintage(declaration_path)
+            assert declaration.railway is not None
+            assert declaration.railway.pre_deploy_command == ("./predeploy.sh",)
+            return
+        with pytest.raises(ManifestError, match=match):
+            load_project_contract_vintage(declaration_path)
+
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""
         with pytest.raises(ManifestError, match="Unable to read"):
