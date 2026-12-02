@@ -12,6 +12,7 @@ import pytest
 
 from quickscale_core.generator.runtime_database import QS_RUNTIME_DB_ROLE
 
+from quickscale_cli.utils._railway_api import RailwayLink
 from quickscale_cli.commands._deploy_steps import (
     _check_and_upgrade_railway_cli,
     _check_poetry_lock_step,
@@ -77,25 +78,25 @@ class TestVerifyRailwayFilesStep:
     """Tests for _verify_railway_files_step"""
 
     @patch("quickscale_cli.utils._railway_project.verify_dockerfile")
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_all_valid(self, mock_json, mock_docker):
-        """Test all files valid"""
-        mock_json.return_value = (True, "")
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_all_valid(self, mock_config, mock_docker):
+        """Test no legacy Config File and a Dockerfile."""
+        mock_config.return_value = (True, "")
         mock_docker.return_value = (True, "")
         _verify_railway_files_step()
 
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_railway_json_invalid(self, mock_json):
-        """Test invalid railway.json"""
-        mock_json.return_value = (False, "Missing file")
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_legacy_config_file_refused(self, mock_config):
+        """Test a legacy root Config File is refused."""
+        mock_config.return_value = (False, "railway.json is present")
         with pytest.raises(SystemExit):
             _verify_railway_files_step()
 
     @patch("quickscale_cli.utils._railway_project.verify_dockerfile")
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_dockerfile_missing(self, mock_json, mock_docker):
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_dockerfile_missing(self, mock_config, mock_docker):
         """Test missing Dockerfile"""
-        mock_json.return_value = (True, "")
+        mock_config.return_value = (True, "")
         mock_docker.return_value = (False, "Missing Dockerfile")
         with pytest.raises(SystemExit):
             _verify_railway_files_step()
@@ -249,11 +250,15 @@ class TestEnsureRailwayCliStep:
     @patch("quickscale_cli.utils._railway_cli.is_npm_installed")
     @patch("quickscale_cli.utils._railway_cli.is_railway_cli_installed")
     def test_install_success(self, mock_installed, mock_npm, mock_install):
-        """Test successful CLI installation"""
+        """Test successful CLI installation then version verification"""
         mock_installed.return_value = False
         mock_npm.return_value = True
         mock_install.return_value = True
-        _ensure_railway_cli_step()
+        with patch(
+            "quickscale_cli.commands._deploy_steps._check_and_upgrade_railway_cli"
+        ) as mock_check:
+            _ensure_railway_cli_step()
+        mock_check.assert_called_once()
 
     @patch("quickscale_cli.utils._railway_cli.install_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.is_npm_installed")
@@ -279,55 +284,54 @@ class TestCheckAndUpgradeRailwayCli:
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
     def test_version_up_to_date(self, mock_get, mock_check):
         """Test when version is up to date"""
-        mock_get.return_value = "4.1.0"
+        mock_get.return_value = "5.77.1"
         mock_check.return_value = True
         _check_and_upgrade_railway_cli()
 
     @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_success(self, mock_get, mock_check, mock_upgrade):
-        """Test successful upgrade"""
-        mock_get.side_effect = ["3.0.0", "4.1.0"]
-        mock_check.return_value = False
+    def test_upgrade_then_recheck(self, mock_get, mock_check, mock_upgrade):
+        """Test an upgrade is followed by a successful recheck."""
+        mock_get.side_effect = ["5.76.0", "5.77.1"]
+        mock_check.side_effect = [False, True]
         mock_upgrade.return_value = True
         _check_and_upgrade_railway_cli()
 
-    @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_fails_continue(
-        self, mock_get, mock_check, mock_upgrade, mock_confirm
-    ):
-        """Test upgrade failure, user continues"""
-        mock_get.return_value = "3.0.0"
+    def test_upgrade_failure_refuses(self, mock_get, mock_check, mock_upgrade):
+        """Test a failed upgrade refuses instead of prompting to continue."""
+        mock_get.return_value = "5.76.0"
         mock_check.return_value = False
         mock_upgrade.return_value = False
-        mock_confirm.return_value = True
-        _check_and_upgrade_railway_cli()
-
-    @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
-    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
-    @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_fails_abort(
-        self, mock_get, mock_check, mock_upgrade, mock_confirm, capsys
-    ):
-        """Test upgrade failure, user aborts"""
-        mock_get.return_value = "3.0.0"
-        mock_check.return_value = False
-        mock_upgrade.return_value = False
-        mock_confirm.return_value = False
-        with pytest.raises(click.Abort):
+        with pytest.raises(click.ClickException, match="Failed to upgrade"):
             _check_and_upgrade_railway_cli()
-        assert "Deployment cancelled" in capsys.readouterr().out
 
+    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
+    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_no_version(self, mock_get):
-        """Test when version cannot be determined"""
+    def test_recheck_after_upgrade_refuses_an_old_cli(
+        self, mock_get, mock_check, mock_upgrade
+    ):
+        """Test a CLI still below the minimum after upgrade is refused."""
+        mock_get.side_effect = ["5.76.0", "5.76.0"]
+        mock_check.side_effect = [False, False]
+        mock_upgrade.return_value = True
+        with pytest.raises(click.ClickException, match="still below"):
+            _check_and_upgrade_railway_cli()
+
+    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
+    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
+    @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
+    def test_no_version_refuses(self, mock_get, mock_check, mock_upgrade):
+        """Test an unverifiable CLI version is refused."""
         mock_get.return_value = None
-        _check_and_upgrade_railway_cli()
+        mock_check.return_value = False
+        mock_upgrade.return_value = False
+        with pytest.raises(click.ClickException, match="Failed to upgrade"):
+            _check_and_upgrade_railway_cli()
 
 
 # ============================================================================
@@ -535,24 +539,41 @@ class TestCreateAppServiceStep:
 class TestDeployAppStep:
     """Tests for _deploy_app_step"""
 
+    @staticmethod
+    def _link() -> RailwayLink:
+        return RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_success(self, mock_deploy):
-        """Test successful deployment"""
+        """Test successful deployment passes the verified IDs."""
         mock_deploy.return_value = Mock(returncode=0, stderr="")
-        _deploy_app_step("myapp")
+        _deploy_app_step("myapp", self._link())
+
+        kwargs = mock_deploy.call_args.kwargs
+        assert kwargs["service_name"] == "myapp"
+        assert kwargs["project_id"] == "project-id"
+        assert kwargs["environment_id"] == "environment-id"
+        assert kwargs["service_id"] == "service-id"
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_failure(self, mock_deploy):
         """Test deployment failure"""
         mock_deploy.return_value = Mock(returncode=1, stderr="build failed")
         with pytest.raises(SystemExit):
-            _deploy_app_step("myapp")
+            _deploy_app_step("myapp", self._link())
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_timeout(self, mock_deploy):
         """Test deployment timeout"""
         mock_deploy.side_effect = TimeoutError("timeout")
-        _deploy_app_step("myapp")
+        _deploy_app_step("myapp", self._link())
 
 
 # ============================================================================
@@ -913,3 +934,140 @@ class TestFacadePatchTargets:
         setter.assert_called_once()
         env_vars = setter.call_args.args[0]
         assert env_vars["DEBUG"] == "False"
+
+
+class TestApplyServiceSettingsStep:
+    """Tests for _apply_service_settings_step"""
+
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.ensure_service_instance_settings"
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link"
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config.load_project_contract_vintage"
+    )
+    def test_prints_the_build_readback(
+        self, mock_load, mock_resolve, mock_ensure, capsys
+    ):
+        """The operator sees the observed builder and Dockerfile path."""
+        from quickscale_cli.utils._railway_api import ServiceInstanceSettings
+        from quickscale_core.manifest import RailwayServiceSettings
+
+        settings = RailwayServiceSettings(
+            start_command="./start.sh",
+            pre_deploy_command=("./predeploy.sh",),
+            healthcheck_path="/ready/",
+            healthcheck_timeout=100,
+            restart_policy_type="ON_FAILURE",
+            restart_policy_max_retries=10,
+        )
+        instance = ServiceInstanceSettings(
+            service_instance_id="instance-id",
+            service_id="service-id",
+            environment_id="environment-id",
+            service_name="myapp",
+            start_command="./start.sh",
+            pre_deploy_command=("./predeploy.sh",),
+            healthcheck_path="/ready/",
+            healthcheck_timeout=100,
+            healthcheck_type="HTTP",
+            restart_policy_type="ON_FAILURE",
+            restart_policy_max_retries=10,
+            railway_config_file=None,
+            builder="RAILPACK",
+            dockerfile_path=None,
+        )
+        from dataclasses import replace
+
+        pre_clear = replace(instance, railway_config_file="old.toml")
+
+        def _ensure(_link, _settings, *, announce_clear=None):
+            if announce_clear is not None:
+                announce_clear(pre_clear)
+            return ("updated", instance)
+
+        mock_load.return_value = Mock(railway=settings)
+        mock_resolve.return_value = RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+        mock_ensure.side_effect = _ensure
+
+        with patch(
+            "quickscale_cli.commands._deploy_service_config._interaction.confirm",
+            return_value=True,
+        ):
+            _deploy_service_config._apply_service_settings_step("myapp")
+
+        output = capsys.readouterr().out
+        assert "builder=RAILPACK" in output
+        assert "dockerfilePath=root Dockerfile detection" in output
+        assert "Pre-clear evidence" in output
+        assert "ConfigFile='old.toml'" in output
+        assert "Instance=instance-id" in output
+        assert "Final readback: Instance=instance-id" in output
+        assert "ConfigFile=None" in output
+        assert "startCommand='./start.sh'" in output
+        assert "preDeployCommand=['./predeploy.sh']" in output
+        assert "healthcheckPath='/ready/'" in output
+        assert "restartPolicyType='ON_FAILURE'" in output
+        assert "restartPolicyMaxRetries=10" in output
+
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._interaction.confirm",
+        return_value=False,
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link",
+        return_value=RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        ),
+    )
+    def test_declining_the_clear_authorization_keeps_the_path(
+        self, mock_resolve, mock_confirm
+    ):
+        """Withholding authorization leaves the Config File path unchanged."""
+        instance = {
+            "id": "instance-id",
+            "serviceId": "service-id",
+            "environmentId": "environment-id",
+            "serviceName": "myapp",
+            "startCommand": "./start.sh",
+            "preDeployCommand": ["./predeploy.sh"],
+            "healthcheckPath": "/ready/",
+            "healthcheckTimeout": 100,
+            "healthcheckType": "HTTP",
+            "restartPolicyType": "ON_FAILURE",
+            "restartPolicyMaxRetries": 10,
+            "railwayConfigFile": "old.toml",
+            "builder": "RAILPACK",
+            "dockerfilePath": None,
+        }
+        mutations: list[dict[str, object]] = []
+
+        def fake_api(query, variables, operation):
+            if "query ServiceInstanceSettings" in query:
+                return {"serviceInstance": dict(instance)}
+            mutations.append(variables["input"])
+            return {"serviceInstanceUpdate": True}
+
+        with patch(
+            "quickscale_cli.commands._deploy_service_config._railway_api._api_data",
+            side_effect=fake_api,
+        ):
+            with pytest.raises(click.ClickException, match="not authorized"):
+                _deploy_service_config._apply_service_settings_step("myapp")
+
+        assert all("railwayConfigFile" not in mutation for mutation in mutations)
+        assert instance["railwayConfigFile"] == "old.toml"

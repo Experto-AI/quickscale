@@ -414,9 +414,10 @@ quickscale deploy railway
 
 It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
 deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
-`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. The generated `railway.json` runs
-`./predeploy.sh` (runtime-role provisioning, migrations and the cache table) before the new
-deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
+`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies the project contract's service
+settings through the Railway API, reads them back, and refuses a mismatch before deploying; the
+applied pre-deploy command runs `./predeploy.sh` (runtime-role provisioning, migrations and the
+cache table) before the new deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
 restricted role
 ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
 There is no manual database step.

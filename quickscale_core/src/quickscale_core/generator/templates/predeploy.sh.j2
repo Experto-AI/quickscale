@@ -4,9 +4,10 @@
 # Runs the privileged one-shot work BEFORE a new deployment starts: it
 # provisions the restricted runtime role, applies migrations under the
 # superuser DATABASE_URL, and lets Django's createcachetable create the table
-# for the selected cache backend (a no-op for Redis). Railway invokes this
-# through railway.json's deploy.preDeployCommand. A manual deployment runs it
-# once against the target database before the serving container starts.
+# for the selected cache backend (a no-op for Redis). Railway invokes this as
+# the service's pre-deploy command applied through the API by
+# `quickscale deploy railway`. A manual deployment runs it once against the
+# target database before the serving container starts.
 #
 # Never put migrations at container boot: a failed or rolled-back deployment
 # leaves the schema ahead of the old image. A failed pre-deploy command aborts

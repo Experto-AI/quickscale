@@ -209,10 +209,9 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA448 | M5 quality check and fix iteration | 1 | SA596 | Required |
-| SA395 | Migrate experto-ai-web | 1 | SA448, SA596 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | — | Required |
+| SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
-| SA596 | Apply generated Railway service settings through the API | 1 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -231,14 +230,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA596 → SA448 → SA395 → SA396 | SA397 | — |
+| 1 | SA448 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA596 → SA448 … SA396 ► SA397 ► —
+Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -247,14 +246,14 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA596 | in progress in `quickscale-wt-track1` (dirty tree) | the live deploy proof is SA448 (c2), operator-gated | when the code, docs, contract and tests are green on the generated-project lane | into `v90` when green; then SA448 reruns its gates, restamps and runs (c2) | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | the live Phase 4b retry (c2) and the later slices are operator-gated | when the restamped candidate passes `make ci-e2e` and `make release-gate` and slices (c2)-(f) are recorded | into `v90` when green; then the release tier and the operator-gated deploy/seal | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA596 runs first; SA448 then retries Phase 4b on the new deploy path as (c2) before the Phase 5 seal.
+Track 2's release-red cleanup has landed on `v90`; SA448 retries Phase 4b on the API-settings deploy path as (c2) before the Phase 5 seal.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -351,47 +350,7 @@ fixed in QuickScale with its test, never by a site-only workaround; the site cha
 code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, deploy, restore and
 deletion is operator-gated.
 
-- [ ] **SA596 — Apply generated Railway service settings through the API. Tier 2-full, Track 1. Plan first.**
-  **Scope:** Phase 4b (2026-12-02) found new Railway services cannot use Config as Code: the new
-  service's `preDeployCommand` and readiness gate are null, so the runtime role is never created.
-  Railway deprecated `railway.json`/`railway.toml`. New services refuse it, and existing services
-  stop reading it on 2027-01-01. Decision (2026-12-02, option B): `quickscale deploy railway` sets
-  the app service instance's start command, pre-deploy command, readiness path and timeout, and
-  restart policy through Railway's public API (`serviceInstanceUpdate`, the call that fixed Phase
-  4b). It reads the settings back, refuses to deploy on a mismatch, and only then deploys. The
-  values come from the project contract, so QuickScale stays their single source. Stop generating
-  `railway.json`. Add an idempotent cutover for an existing service: apply and verify the API
-  settings, then clear the service's Config File path, so a migrated site never depends on the
-  file. Railway's `.railway/railway.ts` IaC (option A, needs Node) and the Python
-  `.railway/railway.py` variant (option C, beta) are a v0.91 watch. **Files**
-  `quickscale_core/src/quickscale_core/generator/templates/railway.json.j2` (retired),
-  `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_cli.py`,
-  `quickscale_cli/src/quickscale_cli/utils/_railway_project.py`, `docs/deployment/railway.md`, `docs/deployment/railway-config-as-code.md`,
-  `docs/technical/generated_project_structure.md`, `quickscale_core/src/quickscale_core/data/project_contract.yml`,
-  the website-migration planning that names `railway.json`, and their tests.
-  **Acceptance:** a fresh project on a new Railway service runs the pre-deploy and `/ready/` gate with
-  no manual settings (proved live by SA448 (c2)); rerunning the deploy changes no settings; the cutover on a service that has a
-  Config File path leaves it cleared with the same settings live; the generated-project lane and
-  contract checks pass. **Dependencies:** — (split out of SA448 slice (c)). **Gate:** task tier plus the generated-project
-  lane; the maintainer runs the live Railway deploy. why → SA448 Phase 4b; Railway's 2027-01-01
-  Config as Code cutoff.
-  **Plan (2026-12-02).** Threat model: interruption at any step then a re-run; `deploy railway` holds the QuickScale lock and is the sole operator, so a concurrent Railway relink or second actor is out of scope. It strips inherited `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID` and `RAILWAY_SERVICE_ID` from every Railway child, opens with an independent read of the checkout's unpinned link, then the settings step and upload are bound to the verified project/environment/service IDs (one link proof at the start; the held lock covers the rest of the run, so no per-write re-proof); it refuses when the provider's write would span another non-fork environment (the mutation's `environmentId` only confines a fork), applies the contract's values through `railway api`, reads them back, refuses a mismatch, then clears a non-null `railwayConfigFile`, rereads the same instance, and refuses unless both the settings match and the path is clear; a matching service is a no-op only when the path is already clear. The upload passes the verified IDs to `railway up`.
-  **Values (all eight of the retired template, decided).** Applied and read back: `startCommand` `./start.sh`, `preDeployCommand` `["./predeploy.sh"]` (the schema type is `[String!]`), `healthcheckPath` `/ready/`, `healthcheckTimeout` 100, `restartPolicyType` `ON_FAILURE`, `restartPolicyMaxRetries` 10. Not set: `builder` and `dockerfilePath` (Railway detects the root `Dockerfile`; the delivery confirms the readback shows the Dockerfile builder and records it). `healthcheckType` exists in the schema: read it back and confirm it is the HTTP path check, or set it if the readback shows otherwise. Keep `Dockerfile.j2`'s `CMD ["./start.sh"]` (prose-only edits there).
-  Any root `railway.json` or `railway.toml` in the uploaded tree refuses before any cutover write or upload (the file would override the stored settings); the site migrations remove it. The Apply `.railway` auto-deploy path is out of scope (CLI 5.x keeps links in its config and creates no `.railway` marker); queue its live-link/recovery alignment as a follow-up task.
-  **Files:** `project_contract.yml` (+ typed `railway:` values), `manifest/{schema,loader_sections}.py`, `templates/railway.json.j2` (delete), new `utils/_railway_api.py`, `utils/_railway_project.py`, `utils/_railway_cli.py`,
-  `commands/{_deploy_steps,_deploy_service_config,deployment_commands}.py`, `README.md.j2`, `OPERATIONS.md.j2`, `start.sh.j2`, `predeploy.sh.j2`, `Dockerfile.j2`, `docs/deployment/railway*.md`, `generated_project_structure.md`, `publish_procedure.md`,
-  `website_migration/{constants,planning}.py`, `docs/planning/beta-site-migration.md` (file table), `docs/index.md`, `docs/technical/decisions.md`, `CHANGELOG.md`, and their tests.
-  **Steps:** (1) typed contract block + loader validation; (2) `railway api` wrapper (project via the unpinned `railway status --json`, linked env via `railway environment list --json`, app service id via `service list --json`) with per-child environment support and mocked-`subprocess` tests;
-  (3) (its own commit: a pre-existing bug) fix `_railway_cli.check_railway_cli_version` for the actual `railway X.Y.Z` output, raise the minimum to 5.77.1 (the release verified here to ship `railway api`), recheck after install/upgrade, and refuse an unverified/unsupported CLI before setup;
-  (4) the settings step runs after the single opening link proof, uses `--skip-deploys` on every app-variable write before the final readback (including the DB-reference write; the Postgres service creation is not an app deployment), then apply → readback → refusal → clear → reread → refusal before `railway up` with the verified IDs;
-  (5) delete the template and update the exact-manifest fixture and emitted prose; (6) update docs, website-migration detection and its rendered handoff (retain the readiness/media check, point to `deploy railway`), the playbook Step 10/checklist (merge cannot trigger the first migrated deployment before the gated `deploy railway`), the surviving SA395/SA396 acceptance and M5 handoff (record the non-null path with the verified IDs before authorizing the clear, then the same-instance after reading), the new `sa596-*` manual contract step (retire `sa321`) and the CHANGELOG.
-  **Contract step:** the deleted user-owned `railway.json` forces a new `manual` step; its check targets the surviving `predeploy.sh` command the API pre-deploy setting names, and its adoption prose says to delete the project's root `railway.json` (and any `railway.toml`) and then run `deploy railway`, and the legacy-file refusal names the same fix;
-  the remote settings are verified by the deploy's readback, not by the file check.
-  **Retiring `sa321`.** The contract has no step-retirement mechanism (only module `retired_options` exist). Remove `sa321` from `project_contract.yml` and prove, with a test, that a project that recorded `sa321` shows no drift and no refusal for the absent id. If the status/apply code does treat it as drift, keep `sa321` with its `content_check` marked `optional` under a new id instead, and record the choice in `decisions.md`. Rollout: the new `sa596-*` id makes `deploy railway` refuse in existing projects until `quickscale update` (or the adoption confirmation) records it; the refusal text and the CHANGELOG bullet say so.
-  **Tests:** core manifest/generator and the focused `TestGeneratedProjectRuntimeSmoke::test_generated_project_boots_through_start_sh_and_serves_healthcheck`; CLI railway/deploy/admission/facade (including the CLI-version, environment-scope, inherited-selector A-local/B-inherited, fresh Postgres provisioning, non-deploying DB-reference write, all-eight-values readback, legacy-file refusal message, recorded-`sa321` no-drift, stale-path no-op, failed-clear and interrupted-clear-before-final-readback cases);
-  website-migration (including the rendered handoff); `roadmap_tool check`; `check-project-contract-vintage`; generated-project lane (`check-generated-deploy-posture`, `check-generated-project-automation`, `check-generated-workflow-lint`).
-  **Stop conditions:** mocked `railway api` proves the opening link proof and inherited-selector stripping, the non-deploying app-variable writes (including fresh Postgres provisioning), apply/readback/refusal/clear/reread/no-op/failed-clear paths, the environment-scope and changed-link refusals, the legacy-file refusal and the CLI-version enforcement; the lane and vintage check are green;
-  no live mutation here — the fresh proof stays in SA448 (c2), and the live Config File cutover is operator-gated in SA395/SA396, whose surviving acceptance and the M5 handoff require the same-instance non-null-before/cleared-after record; the Apply `.railway` alignment is the queued follow-up.
+- [x] **SA596 — Apply generated Railway service settings through the API. Tier 2-full, Track 1. Plan first.**
 
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
   **Scope:** prepare publish
@@ -428,7 +387,7 @@ deletion is operator-gated.
     them via the Railway API the fresh deployment ran the pre-deploy (role, migrations, cache
     table), served `/healthcheck/` and `/ready/` 200 and passed the route walk. The automated gap
     is SA596 (API settings, decided 2026-12-02); the project deletion was requested (scheduled).
-  - [ ] (c2) Retry Phase 4b on the new path after SA596 lands, with its gates rerun and `0.90.0`
+  - [ ] (c2) Retry Phase 4b on the API-settings path, with its gates rerun and `0.90.0`
     restamped: deploy a fresh Phase 4a project to a new Railway service with `quickscale deploy railway`
     alone, with no manual service settings. Record the API settings read back, the pre-deploy log, `/healthcheck/` and `/ready/`, and
     the route walk. A failure is fixed in SA596's code with its test and redeployed until green;
@@ -437,7 +396,7 @@ deletion is operator-gated.
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
-  **Dependencies:** SA596 (split out of slice (c); gates (c2) onward). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** — (gates (c2) onward). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -445,11 +404,13 @@ deletion is operator-gated.
   locally using the [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Prove the environment cutover and run the site's tests against the exact candidate pins and
   seal refs. Remove the site's `railway.json`. (b) the maintainer
-  executes the gated deploy after rehearsing code and data rollback, using the SA596 API settings
-  and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
-  the verified settings and the cleared Config File path. This must land before 2027-01-01. **Files:** the site port,
+  executes the gated deploy after rehearsing code and data rollback, using the contract's
+  API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
+  the non-null Config File path with the verified project/environment/service IDs before
+  authorizing the clear, then the same-instance cleared settings and path after the readback.
+  This must land before 2027-01-01. **Files:** the site port,
   handoff record, and any QuickScale fixes with their tests. **Acceptance:** local checks are green
-  and the maintainer records served pages, login, the tested revert result and the verified Railway settings for the candidate. **Dependencies:** SA448, SA596; (b) after (a).
+  and the maintainer records served pages, login, the tested revert result and the verified Railway settings for the candidate. **Dependencies:** SA448; (b) after (a).
   **Sizing:** the deploy is its own slice. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
@@ -457,12 +418,14 @@ deletion is operator-gated.
   **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port search, gallery, contact questionnaire and logged-in screens locally;
   `properties` stays project-owned on the kit partials. Drop the static `/properties/` sitemap
   entry in this local slice and remove the site's `railway.json`. (b) the maintainer records the
-  gated deploy and tested revert, deploying with the SA596 API settings and cutover as in SA395
+  gated deploy and tested revert, deploying with the API-applied settings and cutover as in SA395
   before 2027-01-01.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
   effects, proves recovery from the named artifact on a disposable target, and deletes the
   approved records. **Files:** the site port, handoff record, and any QuickScale fix with its
-  tests. **Acceptance:** local proof as in SA395, including the sitemap and the verified Railway settings. The maintainer's
+  tests. **Acceptance:** local proof as in SA395, including the sitemap and the verified Railway settings;
+  the handoff records the pre-clear Config File path with the verified IDs and the same-instance
+  cleared path after the readback. The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
@@ -541,6 +504,8 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
+
+- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

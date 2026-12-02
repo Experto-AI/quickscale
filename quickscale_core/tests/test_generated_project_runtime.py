@@ -2662,7 +2662,7 @@ class TestGeneratedProjectRuntimeSmoke:
         ``DATABASE_PUBLIC_URL`` stripped from its environment; a Gunicorn
         ``post_request`` hook records the readiness worker's live environment so
         the assertion covers the worker, not the launcher stand-in. The station runs ``./predeploy.sh``
-        first, exactly as railway.json's ``deploy.preDeployCommand`` does, then
+        first, exactly as the API-applied pre-deploy command does, then
         asserts ``/healthcheck/`` (liveness) and ``/ready/`` (database reached,
         no pending migrations) both answer ``200 text/plain OK``. The station
         then asserts the role really landed with its non-privileged attributes
@@ -2726,8 +2726,8 @@ class TestGeneratedProjectRuntimeSmoke:
         )
 
         # The deployment contract runs the schema bootstrap before the
-        # serving container starts, exactly as railway.json's
-        # deploy.preDeployCommand does.
+        # serving container starts, exactly as the API-applied pre-deploy
+        # command does.
         predeploy_result = subprocess.run(
             ["poetry", "run", "bash", "predeploy.sh"],
             cwd=project_path,

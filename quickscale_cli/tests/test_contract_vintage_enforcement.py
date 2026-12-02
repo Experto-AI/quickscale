@@ -40,6 +40,7 @@ from quickscale_cli.commands import (
     status_command,
 )
 from quickscale_cli.commands.contract_vintage import (
+    check_contract_vintage,
     declared_adoption_step_ids,
     enforce_contract_vintage,
     enforce_shipped_contract_vintage,
@@ -1289,6 +1290,11 @@ def test_deploy_confirm_contract_adoption_records(
         _deploy_steps, "_generate_domain_step", Mock(return_value="example.test")
     )
     monkeypatch.setattr(_deploy_service_config, "_configure_env_vars_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
     monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())
     monkeypatch.setattr(
         _deploy_service_config, "_verify_deployment_step", Mock(return_value=True)
@@ -1315,6 +1321,19 @@ def test_deploy_confirm_contract_adoption_records(
     # Deploy rewrites no managed file or region, so those steps stay behind
     # and the vintage does not advance until an apply/update writes them.
     assert reloaded.project.project_contract == "0.87.0"
+
+
+def test_retired_sa321_recording_is_inert() -> None:
+    """A project that recorded the retired step sees no drift or refusal for it."""
+    result = check_contract_vintage(
+        "0.90.0",
+        {},
+        project_steps=load_project_contract_vintage().steps,
+        adopted_steps=(*_DECLARED_STEP_IDS, "sa321-production-deploy-contract"),
+    )
+
+    assert result["project_steps_behind"] == []
+    assert "sa321-production-deploy-contract" not in json.dumps(result)
 
 
 def test_record_confirmed_adoption_reuses_a_caller_held_lock(
@@ -2120,6 +2139,11 @@ def test_deploy_enforces_vintage_before_preflight(
         _deploy_steps, "_generate_domain_step", Mock(return_value="example.test")
     )
     monkeypatch.setattr(_deploy_service_config, "_configure_env_vars_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
     monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())
     monkeypatch.setattr(
         _deploy_service_config, "_verify_deployment_step", Mock(return_value=True)

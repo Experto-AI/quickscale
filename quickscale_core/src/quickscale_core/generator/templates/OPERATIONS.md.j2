@@ -60,8 +60,8 @@ privileged migrate command and clears the runtime URL, so the superuser
 On Railway, the platform auto-injects `DATABASE_URL` with a superuser connection.
 
 **With `quickscale deploy railway` (automatic):** the deploy sets `QS_RUNTIME_DB_ROLE`
-(`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. Railway runs
-`./predeploy.sh` (from `railway.json`'s `deploy.preDeployCommand`) before the new deployment
+(`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies
+`./predeploy.sh` as the service's pre-deploy command through the Railway API before the new deployment
 starts: it creates or updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role from
 `QS_RUNTIME_DB_PASSWORD`, applies migrations and creates the database cache table under the
 superuser `DATABASE_URL`. When the deployment boots, `start.sh` strips `DATABASE_URL`,

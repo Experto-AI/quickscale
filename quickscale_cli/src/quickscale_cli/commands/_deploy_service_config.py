@@ -16,11 +16,17 @@ import click
 
 
 import quickscale_core.generator.runtime_database as _runtime_database
+import quickscale_cli.commands.interaction as _interaction
+import quickscale_cli.utils._railway_api as _railway_api
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import pathlib as _pathlib
 from quickscale_core.contracts.module_discovery import (
     ImproperlyConfigured as _ConfigurationError,
+)
+from quickscale_core.manifest import (
+    RailwayServiceSettings,
+    load_project_contract_vintage,
 )
 from quickscale_core.runtime._env_retirement import require_no_retired_env_vars
 
@@ -213,11 +219,108 @@ def _configure_env_vars_step(
         sys.exit(1)
 
 
+def _railway_service_settings() -> RailwayServiceSettings:
+    """Return the packaged contract's Railway settings, failing closed."""
+    try:
+        vintage = load_project_contract_vintage()
+    except Exception as error:
+        raise click.ClickException(
+            f"Unable to read the generated-project contract's Railway settings: {error}"
+        ) from error
+    if vintage.railway is None:
+        raise click.ClickException(
+            "The installed quickscale-core contract declares no Railway service "
+            "settings. Install a release that ships the typed 'railway' block and "
+            "re-run the deploy."
+        )
+    return vintage.railway
+
+
+def _apply_service_settings_step(
+    app_service: str,
+    verify: Callable[[], None] | None = None,
+) -> _railway_api.RailwayLink:
+    """Apply the contract's Railway settings and return the proved link.
+
+    The link proof runs once.  The held project-operation lock covers the rest
+    of the run, so the apply, readback, Config File clear and reread all use
+    the same verified project, environment and service IDs.
+    """
+    settings = _railway_service_settings()
+    if verify is not None:
+        verify()
+
+    try:
+        link = _railway_api.resolve_railway_link(app_service)
+    except _railway_api.RailwayApiError as error:
+        raise click.ClickException(str(error)) from error
+
+    def _announce_clear(pre_clear: _railway_api.ServiceInstanceSettings) -> None:
+        """Print the pre-clear evidence the operator records for the cutover."""
+        click.echo(
+            "   Pre-clear evidence (record before authorizing the clear): "
+            f"ConfigFile={pre_clear.railway_config_file!r} · "
+            f"Project={link.project_id} · Environment={link.environment_id} · "
+            f"Service={link.service_id} · Instance={pre_clear.service_instance_id}"
+        )
+        if not _interaction.confirm(
+            "Authorize the Railway Config File path clear with the evidence above?",
+            default=False,
+        ):
+            raise click.ClickException(
+                "Railway Config File cutover not authorized; the path was left "
+                "unchanged."
+            )
+
+    try:
+        outcome, instance = _railway_api.ensure_service_instance_settings(
+            link, settings, announce_clear=_announce_clear
+        )
+    except _railway_api.RailwayApiError as error:
+        raise click.ClickException(str(error)) from error
+    if outcome == "unchanged":
+        click.secho(
+            "✅ Railway service settings already applied; Config File path is clear",
+            fg="green",
+        )
+    else:
+        click.secho(
+            "✅ Railway service settings applied and verified; Config File path is clear",
+            fg="green",
+        )
+    click.echo(
+        f"   Project: {link.project_id} · Environment: {link.environment_id} · "
+        f"Service: {link.service_id} · Instance: {instance.service_instance_id}"
+    )
+    click.echo(
+        "   Final readback: "
+        f"Instance={instance.service_instance_id} · "
+        f"ConfigFile={instance.railway_config_file!r} · "
+        f"healthcheckType={instance.healthcheck_type or 'not reported'} · "
+        f"startCommand={instance.start_command!r} · "
+        f"preDeployCommand={list(instance.pre_deploy_command or ())!r} · "
+        f"healthcheckPath={instance.healthcheck_path!r} · "
+        f"healthcheckTimeout={instance.healthcheck_timeout} · "
+        f"restartPolicyType={instance.restart_policy_type!r} · "
+        f"restartPolicyMaxRetries={instance.restart_policy_max_retries}"
+    )
+    click.echo(
+        "   Build readback: "
+        f"builder={instance.builder or 'not reported'} · "
+        f"dockerfilePath={instance.dockerfile_path or 'root Dockerfile detection'}"
+    )
+    return link
+
+
 def _deploy_app_step(
-    app_service: str, verify: Callable[[], None] | None = None
+    app_service: str,
+    link: _railway_api.RailwayLink,
+    verify: Callable[[], None] | None = None,
 ) -> None:
-    """Deploy application to Railway."""
-    click.echo("💡 Using railway.json for build and deployment configuration")
+    """Deploy application to Railway with the verified link IDs."""
+    click.echo(
+        "💡 Using the project contract's Railway service settings applied through the API"
+    )
     click.echo(
         "💡 The pre-deploy command runs ./predeploy.sh (migrations + cache table)"
     )
@@ -230,6 +333,9 @@ def _deploy_app_step(
             project_path=_pathlib.Path.cwd(),
             service_name=app_service,
             timeout=60,
+            project_id=link.project_id,
+            environment_id=link.environment_id,
+            service_id=link.service_id,
         )
 
         if result.returncode != 0:
@@ -237,17 +343,20 @@ def _deploy_app_step(
             click.echo(f"\n{result.stderr}", err=True)
             click.echo("\n💡 Troubleshooting:", err=True)
             click.echo("   - Check build logs: railway logs", err=True)
-            click.echo("   - Verify railway.json exists in project root", err=True)
             click.echo("   - Verify Dockerfile is present", err=True)
             click.echo("   - Check pyproject.toml dependencies", err=True)
             click.echo(
                 "   - Ensure DATABASE_URL is linked to PostgreSQL service", err=True
             )
+            click.echo(
+                "   - Check the applied service settings in the Railway service",
+                err=True,
+            )
             sys.exit(1)
 
         click.secho("✅ Deployment started", fg="green")
         click.echo("💡 Railway is building and preparing your application...")
-        click.echo("💡 railway.json will:")
+        click.echo("💡 The applied service settings will:")
         click.echo("   1. Run ./predeploy.sh (runtime role + migrations + cache table)")
         click.echo("   2. Start ./start.sh (Gunicorn under the restricted role)")
         click.echo("   3. Gate the deployment on readiness (/ready/)")

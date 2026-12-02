@@ -111,7 +111,7 @@
     "sa306": "Regenerated 2026-10-23 \u2014 the generated .github/workflows/ci.yml frontend-lint job no longer carries the job-level hashFiles(...) guard GitHub rejects before any job starts; the job runs unconditionally because every showcase_react generation emits frontend/package.json (SA306). 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "sa312": "Regenerated 2026-10-24 \u2014 the generated README labels Docker Compose as the local development stack instead of production, its setup steps edit the generated .env instead of copying .env.example over it, and its storage example is space-indented; the generated .dockerignore excludes .quickscale/backups/ and transient .quickscale/*.lock files while keeping the .quickscale/wheels/ cache visible to local-wheel image builds, and .gitignore ignores /static/frontend/; the generated pyproject declares the redis client and production.py fails closed when REDIS_URL selects RedisCache without it (SA312). 5 fixture hashes updated per variant: .dockerignore, .gitignore, README.md, pyproject.toml, testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa572": "Regenerated 2026-11-20 \u2014 the generated start.sh exports QS_SERVING_PROCESS=1 before Gunicorn so the DR credential resolver and the backups admin create/restore dispatch refuse maintenance credentials in the serving worker; an operator job runs in a separate process (SA572). 1 fixture hash updated per variant: start.sh. All unrelated paths, hashes, and modes remain authoritative.",
-    "compose-media-ownership": "Regenerated 2026-11-30 — the generated Compose backend build passes DOCKER_UID/DOCKER_GID and the runtime image chowns /app/media to that identity, so the host-UID backend can write local uploads through the named media volume; 2 fixture hashes updated per variant: Dockerfile and docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
+    "compose-media-ownership": "Regenerated 2026-11-30 \u2014 the generated Compose backend build passes DOCKER_UID/DOCKER_GID and the runtime image chowns /app/media to that identity, so the host-UID backend can write local uploads through the named media volume; 2 fixture hashes updated per variant: Dockerfile and docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "variants": {
       "react_default": {
         "project_name": "testproject",
@@ -159,7 +159,8 @@
     "sa394": "Regenerated 2026-11-14 \u2014 the full quality gate found the generated public-caching test's import block out of Ruff's isort order; tests/test_public_caching.py now groups the quickscale_ui import with the Django third-party imports. 1 fixture hash updated per variant: tests/test_public_caching.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa414": "Regenerated 2026-11-15 \u2014 SA414 makes the generated Vitest lane collect its tests: frontend/vitest.config.ts adds src/test/**/*.test.{ts,tsx} to the include so the emitted island and kit component tests run, and the generated-project lane runs pnpm test:coverage requiring at least one collected test. 1 fixture hash updated per variant: frontend/vitest.config.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "sa415": "Regenerated 2026-11-17 \u2014 SA415 moves the kit's page-shell wiring into the kit: templates/base.html renders the bootstrap and kit scripts through {% qs_shell_head %} and {% qs_shell_scripts %}, and testproject/settings/base.py imports KIT_APPS, KIT_MIDDLEWARE and kit_csp_script_sources() from quickscale_ui.settings instead of copying the app list, middleware pair and CSP hash. 2 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
-    "sa417": "Regenerated 2026-11-17 \u2014 SA417 moves the orgs VIEW-AS debug banner into the kit-owned page shell: templates/base.html calls {% qs_shell_banner %} once at the top of the body, the kit tag renders the orgs warning partial while a debug session is active (and nothing without the orgs module), and the blog, CRM, listings and orgs bases drop their local includes. 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative."
+    "sa417": "Regenerated 2026-11-17 \u2014 SA417 moves the orgs VIEW-AS debug banner into the kit-owned page shell: templates/base.html calls {% qs_shell_banner %} once at the top of the body, the kit tag renders the orgs warning partial while a debug session is active (and nothing without the orgs module), and the blog, CRM, listings and orgs bases drop their local includes. 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
+    "railway-service-settings": "Regenerated 2026-12-02 \u2014 the generated project stops emitting railway.json: the service settings now come from the project contract and `quickscale deploy railway` applies them through the Railway API. Removed railway.json from all three variants; re-hashed README.md, OPERATIONS.md, start.sh, predeploy.sh and Dockerfile for the API-applied settings prose. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -196,7 +197,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
+      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
     },
     "Makefile": {
       "mode": "644",
@@ -204,11 +205,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
+      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
+      "sha256": "6a9ca5cf9fd9497a7d6b485e1d864017a1da6aeac5e629007d57a45791266a58"
     },
     "db/init.sql": {
       "mode": "644",
@@ -388,7 +389,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
+      "sha256": "49f389e95027473346dc73383b5575ea21d392342787dd65f25a08036bbe1c15"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -398,17 +399,13 @@
       "mode": "644",
       "sha256": "4e2f911499ea825f6958cf1bc9ccedbee197b6c2c875db8ab5c9492b39b2e57d"
     },
-    "railway.json": {
-      "mode": "644",
-      "sha256": "b9f35843544e14076c1b7de3b6f660a1e4a14be806c1ffea12d7f7caf70d535b"
-    },
     "scripts/lint.sh": {
       "mode": "755",
       "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
+      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
     },
     "templates/404.html": {
       "mode": "644",
@@ -558,7 +555,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
+      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
     },
     "Makefile": {
       "mode": "644",
@@ -566,11 +563,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
+      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
+      "sha256": "6a9ca5cf9fd9497a7d6b485e1d864017a1da6aeac5e629007d57a45791266a58"
     },
     "db/init.sql": {
       "mode": "644",
@@ -750,7 +747,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
+      "sha256": "49f389e95027473346dc73383b5575ea21d392342787dd65f25a08036bbe1c15"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -760,17 +757,13 @@
       "mode": "644",
       "sha256": "c43df870f867f4d59e7d5e5251f7381ec20c229e57703b85e8a9dff2fa0b65e5"
     },
-    "railway.json": {
-      "mode": "644",
-      "sha256": "b9f35843544e14076c1b7de3b6f660a1e4a14be806c1ffea12d7f7caf70d535b"
-    },
     "scripts/lint.sh": {
       "mode": "755",
       "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
+      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
     },
     "templates/404.html": {
       "mode": "644",
@@ -920,7 +913,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9ec18a491eed7d1180e613d6ab5531e9914ca9a9fbdcb7b83cc545730e00f85e"
+      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
     },
     "Makefile": {
       "mode": "644",
@@ -928,11 +921,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "28847a9310551ca076bf3d64c2eb313de2c173220571e3e46889679994223412"
+      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "3d0f0790688011a01013879699893b5c2d9fb49ceaa63d249d35232ca9a510ea"
+      "sha256": "6a9ca5cf9fd9497a7d6b485e1d864017a1da6aeac5e629007d57a45791266a58"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1116,7 +1109,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "a61b4a0e1384ce6f503fd7322f3e722a5087782fe4680d2ae564569931ae726d"
+      "sha256": "49f389e95027473346dc73383b5575ea21d392342787dd65f25a08036bbe1c15"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -1126,17 +1119,13 @@
       "mode": "644",
       "sha256": "c43df870f867f4d59e7d5e5251f7381ec20c229e57703b85e8a9dff2fa0b65e5"
     },
-    "railway.json": {
-      "mode": "644",
-      "sha256": "b9f35843544e14076c1b7de3b6f660a1e4a14be806c1ffea12d7f7caf70d535b"
-    },
     "scripts/lint.sh": {
       "mode": "755",
       "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "45cfada5d12cf9570de062f04746af398109d0b66334d9e05bb5f1f38370b483"
+      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
     },
     "templates/404.html": {
       "mode": "644",

@@ -200,31 +200,35 @@ def check_uncommitted_changes() -> tuple[bool, str]:
         return False, ""
 
 
-def verify_railway_json() -> tuple[bool, str]:
+def verify_no_railway_config_file() -> tuple[bool, str]:
     """
-    Verify that railway.json exists and is valid JSON.
+    Verify that the project carries no legacy Railway Config File.
+
+    ``quickscale deploy railway`` applies the service settings through the
+    public API, and a root ``railway.json`` or ``railway.toml`` would override
+    the stored settings.  The deploy refuses either file before its first
+    cutover write or upload.
 
     Returns
     -------
         Tuple of (is_valid, error_message)
-        - is_valid: True if file exists and is valid JSON
-        - error_message: Error description if validation fails, empty string otherwise
+        - is_valid: True when neither legacy file exists
+        - error_message: The refusal naming the file and the fix, empty otherwise
 
     """
-    railway_json_path = Path("railway.json")
-
-    try:
-        payload = read_regular_bytes(railway_json_path)
-    except ProjectInputError as e:
-        return False, f"Error reading railway.json: {e}"
-    if payload is None:
-        return False, "railway.json not found in project root"
-
-    try:
-        json.loads(payload.decode("utf-8"))
-        return True, ""
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        return False, f"railway.json is not valid JSON: {e}"
+    for name in ("railway.json", "railway.toml"):
+        try:
+            payload = read_regular_bytes(Path(name))
+        except ProjectInputError as e:
+            return False, f"Error reading {name}: {e}"
+        if payload is not None:
+            return False, (
+                f"{name} is present in the project root, but Railway no longer "
+                "reads Config as Code. Delete the root railway.json and "
+                "railway.toml, then re-run 'quickscale deploy railway' so it "
+                "applies the project contract's service settings through the API."
+            )
+    return True, ""
 
 
 def verify_dockerfile() -> tuple[bool, str]:
@@ -653,6 +657,7 @@ def link_database_to_service(
                     f"DATABASE_URL=${{{{{database_service}.DATABASE_URL}}}}",
                     "--service",
                     service,
+                    "--skip-deploys",
                 ],
                 timeout=45,
             )

@@ -508,6 +508,8 @@ Which gate a given change owes is decided by tier, not by habit:
 replaces it; the generated artifact (pre-deploy migrations, `/ready/` readiness, `/healthcheck/`
 liveness, media refusal) is in [Generated Project Structure](./generated_project_structure.md#generated-production-deployment-contract).
 
+**Railway settings source:** The project contract's typed `railway` values are the one source of the service instance's start command, pre-deploy command, readiness path and timeout, and restart policy; `quickscale deploy railway` applies them through Railway's public API, reads them back, refuses a mismatch, clears a legacy Config File path, and only then deploys. Generated projects no longer emit `railway.json`/`railway.toml`, and a root legacy file is refused. **Retired contract step:** The declared `sa321-production-deploy-contract` step is removed; a project that recorded it keeps an inert id because the shipped checks iterate the currently declared steps, so an absent recorded id is neither drift nor a refusal and no step-retirement mechanism is added.
+
 ### Launcher One-Shot Command-Env Contract {#launcher-one-shot-command-env-contract}
 
 **Rule:** Generated project startup scripts

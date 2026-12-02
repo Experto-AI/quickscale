@@ -51,8 +51,8 @@ from quickscale_cli.utils.railway_utils import (
     set_railway_variables_batch as set_railway_variables_batch,
     upgrade_railway_cli as upgrade_railway_cli,
     verify_dockerfile as verify_dockerfile,
+    verify_no_railway_config_file as verify_no_railway_config_file,
     verify_railway_dependencies as verify_railway_dependencies,
-    verify_railway_json as verify_railway_json,
 )
 from quickscale_cli.commands._deploy_service_config import (
     runtime_database_url as runtime_database_url,
@@ -70,6 +70,7 @@ import quickscale_cli.commands._deploy_service_config as _deploy_service_config
 
 _SNAPSHOT_FILES = (
     "railway.json",
+    "railway.toml",
     "Dockerfile",
     ".dockerignore",
     "predeploy.sh",
@@ -264,8 +265,10 @@ def railway(
     """
     Deploy project to Railway with automated setup.
 
-    This command uses a config-first approach:
-    - railway.json defines build and deployment configuration
+    This command uses the project contract as the settings source:
+    - the contract's Railway service settings are applied through the public API,
+      read back, and verified before the upload; a legacy root railway.json or
+      railway.toml is refused
     - ./predeploy.sh provisions the runtime role, runs migrations and the cache
       table before the deployment
     - ./start.sh strips the superuser database URLs and starts Gunicorn under
@@ -410,6 +413,13 @@ def railway(
             )
             _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
+        # Step 6b: Apply the contract's Railway service settings through the API
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+        click.echo("\n🛠️  Applying Railway service settings...")
+        railway_link = _deploy_service_config._apply_service_settings_step(
+            app_service, verify=_verify_admission
+        )
+
         # Step 7: Link DATABASE_URL from PostgreSQL to app service
         _verify_admitted_snapshot(project_path, snapshot, lock)
         click.echo("\n🔗 Linking DATABASE_URL to app service...")
@@ -444,7 +454,9 @@ def railway(
 
         # Step 10: Deploy to app service
         click.echo("\n🚢 Deploying application...")
-        _deploy_service_config._deploy_app_step(app_service, verify=_verify_admission)
+        _deploy_service_config._deploy_app_step(
+            app_service, railway_link, verify=_verify_admission
+        )
 
         # Step 11: Verify environment variables
         click.echo("\n🔍 Verifying environment configuration...")

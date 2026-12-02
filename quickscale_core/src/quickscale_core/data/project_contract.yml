@@ -121,6 +121,19 @@ step_classes_since: "0.90.0"
 runtime_adoption_since: "0.90.0"
 step_identity_since: "0.90.0"
 
+# Railway service-instance settings applied through the public API by
+# `quickscale deploy railway` before it uploads.  The keys are the
+# `ServiceInstanceUpdateInput` field names.  `builder` and `dockerfilePath`
+# stay unset: Railway detects the root Dockerfile.
+railway:
+  startCommand: "./start.sh"
+  preDeployCommand:
+    - "./predeploy.sh"
+  healthcheckPath: "/ready/"
+  healthcheckTimeout: 100
+  restartPolicyType: "ON_FAILURE"
+  restartPolicyMaxRetries: 10
+
 steps:
   - id: sa192-shared-design
     class: manual
@@ -794,19 +807,17 @@ steps:
       - "From a clean tree, run quickscale update when any module is embedded, so the embedded manifests carry the project_blocks declarations before the regions render, then commit the region changes; a project with no embedded modules runs quickscale apply. A project without every marker pair keeps its current bytes until it adopts that region, and a half-present pair fails explicitly."
       - "Remove the notifications ANYMAIL block from settings/base.py: the notifications adapter now writes ANYMAIL into the managed settings/modules.py when live Resend delivery is configured. A project that supplied extra ANYMAIL keys merges its own dictionary after globals().update(MODULE_SETTINGS) instead of before it, because the managed settings now win."
 
-  - id: sa321-production-deploy-contract
+  - id: sa596-railway-service-settings
     class: manual
     content_check:
-      path: "railway.json"
-      contains: "\"preDeployCommand\""
-    minimum: "0.89.0"
-    prose_only: true
-    title: "Adopt the generated production deployment contract"
+      path: "predeploy.sh"
+      contains: "quickscale_core.runtime.env launcher-env predeploy"
+    minimum: "0.90.0"
+    title: "Adopt the API-applied Railway service settings"
     adoption_steps:
-      - "Compare and manually adopt the current railway.json: add deploy.preDeployCommand [\"./predeploy.sh\"], point deploy.healthcheckPath at \"/ready/\", and keep startCommand \"./start.sh\". Railway is the supported production path; a self-hosted production Compose profile is not shipped."
-      - "Create predeploy.sh from the current template and make it executable in the image (Dockerfile: chmod +x /app/start.sh /app/predeploy.sh). Remove the migrate and createcachetable steps from start.sh, and move runtime-role provisioning there too: it belongs to predeploy.sh and is covered by the later `sa485-runtime-role-provisioning` step. Railway runs predeploy.sh before the new deployment starts, and a failed pre-deploy step aborts the deployment."
-      - "Compare and manually adopt the current <package>/urls.py and settings/production.py: /healthcheck/ stays a DB-free liveness endpoint, /ready/ answers 200 only while the database is reachable and no migrations are pending, and both are exempt from SECURE_SSL_REDIRECT. Production serving refuses django.core.files.storage.FileSystemStorage unless QS_ALLOW_LOCAL_MEDIA=1 marks a development or test deployment; configure the storage module with S3-compatible object storage instead."
-      - "Compare and manually adopt the current OPERATIONS.md and README.md production sections: migrations run in predeploy.sh, never at container boot; the readiness endpoint is the Railway deployment gate; and the local Docker Compose stack is not a production deployment."
+      - "Delete the project's root railway.json and railway.toml files. Railway deprecated Config as Code: new services refuse it and existing services stop reading it on 2027-01-01, so `quickscale deploy railway` applies the start command, pre-deploy command, readiness path and timeout, and restart policy through the Railway public API. Keep predeploy.sh, start.sh and the contract's pre-deploy command."
+      - "Update the QuickScale dependency to this release and record this step with `quickscale update`, `quickscale apply`, or the deploy's adoption confirmation. A plain `quickscale deploy railway` refuses the unrecorded step before any Railway work and names it."
+      - "Run `quickscale deploy railway`: it applies the contract's settings, reads them back, refuses a mismatch, prints the pre-clear Config File path with the verified project/environment/service IDs, clears the path, rereads the same instance, and refuses unless the settings match, the healthcheck is HTTP and the path is clear. Record that pre-clear output before authorizing the cutover. The content check here proves the surviving predeploy.sh launcher; the remote settings and the same-instance cleared path are proved by the deploy's readback."
 
   - id: release-2026-10-29-action-pins
     class: informational

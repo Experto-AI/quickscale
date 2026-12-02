@@ -5530,7 +5530,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
     ):
-        """Railway deploy must be skipped when railway.json does not exist."""
+        """Railway deploy must be skipped for an unlinked project, and no railway.json is generated."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
             success=True,
             embedded_modules=[],
@@ -5558,7 +5558,8 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
 
-        # Confirm railway.json does NOT exist at output_path
+        # The generator emits no railway.json; the Apply `.railway` trigger
+        # remains out of scope and the unlinked project skips the deploy.
         railway_json = ctx.output_path / "railway.json"
         assert not railway_json.exists()
 

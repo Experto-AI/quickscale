@@ -920,6 +920,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     restore-hook contracts, and DR capture's remote, sidecar and persistence failures now fail the
     unit lane when regressed; no production behavior changes.
 
+  - **Railway settings are applied through the API.** `quickscale deploy railway` applies the
+    project contract's start command, pre-deploy command, readiness path and timeout, and restart
+    policy through Railway's public API, reads them back, refuses a mismatch, clears a legacy
+    Config File path, and deploys only afterward. Generated projects no longer emit
+    `railway.json`/`railway.toml`, and a root legacy file is refused; an existing project
+    records the new adoption step before a plain deploy proceeds.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

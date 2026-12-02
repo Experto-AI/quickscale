@@ -321,12 +321,12 @@ _REVIEWED_PROMPTS = (
     ),
     ReviewedPrompt(
         "deploy railway",
-        "_deploy_steps.py",
-        "_check_and_upgrade_railway_cli",
-        "'Continue with current version?'",
+        "_deploy_service_config.py",
+        "_announce_clear",
+        "'Authorize the Railway Config File path clear with the evidence above?'",
         1,
         _TERMINAL,
-        "Declining to run an outdated Railway CLI cancels the deployment.",
+        "Declining the Config File cutover authorization leaves the path unchanged and cancels the deployment.",
         "test_deploy_railway_terminal_decline_exits_aborted",
     ),
 )

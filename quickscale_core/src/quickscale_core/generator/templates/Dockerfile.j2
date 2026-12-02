@@ -234,10 +234,9 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 
 # Run start.sh: it strips the superuser and backup database URLs and execs gunicorn under
 # the restricted runtime role. Role provisioning and schema work run in
-# ./predeploy.sh before the deployment starts (railway.json
-# deploy.preDeployCommand). It is the CMD rather than only the railway.json
-# startCommand because Railway does not reliably apply Config-as-Code
-# startCommand to newly created services; readiness checks the database,
-# pending migrations and the selected database cache table before the
-# deployment serves traffic.
+# ./predeploy.sh before the deployment starts (the API-applied pre-deploy
+# command). The CMD keeps the generated launcher in the image, and the deploy
+# also applies it as the service start command through the Railway API;
+# readiness checks the database, pending migrations and the selected database
+# cache table before the deployment serves traffic.
 CMD ["./start.sh"]

@@ -187,15 +187,13 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 
 
 # Recipient-managed files the fresh-first path preserves without donor
-# overwrite.  ``railway.json`` carries deploy configuration; the theme's
-# managed seam declaration, key manifest, and module hooks, the managed
-# Tailwind source list, the managed UI kit stylesheet, the managed island
-# registry, the managed dev-proxy route list, the managed CI environment file,
-# and the operations page are regenerated in the recipient by
-# ``quickscale apply``/``quickscale update``, so donor content never belongs
+# overwrite.  The theme's managed seam declaration, key manifest, and module
+# hooks, the managed Tailwind source list, the managed UI kit stylesheet, the
+# managed island registry, the managed dev-proxy route list, the managed CI
+# environment file, and the operations page are regenerated in the recipient
+# by ``quickscale apply``/``quickscale update``, so donor content never belongs
 # over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
-    "railway.json",
     TAILWIND_SOURCES_RELATIVE_PATH,
     KIT_STYLES_RELATIVE_PATH,
     ISLAND_ENTRIES_RELATIVE_PATH,
@@ -248,7 +246,14 @@ DONOR_ARTIFACT_NAMES: tuple[str, ...] = (
     "coverage.xml",
 )
 
-DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = ("poetry.lock",)
+# Root files never carried between trees.  The retired Railway Config Files
+# are listed here because Railway no longer reads them and the migration's
+# deployment-contract action has the operator delete any root copy.
+DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = (
+    "poetry.lock",
+    "railway.json",
+    "railway.toml",
+)
 
 DONOR_ARTIFACT_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo")
 
@@ -395,7 +400,6 @@ _FRESH_FIRST_MODE_REQUIRED_SPECS: dict[str, tuple[RequiredPathSpec, ...]] = {
         RequiredPathSpec("Dockerfile", "file", "fresh scaffold Dockerfile"),
         RequiredPathSpec("docker-compose.yml", "file", "fresh scaffold compose file"),
         RequiredPathSpec("start.sh", "file", "fresh scaffold runtime launcher"),
-        RequiredPathSpec("railway.json", "file", "fresh scaffold Railway metadata"),
     ),
 }
 

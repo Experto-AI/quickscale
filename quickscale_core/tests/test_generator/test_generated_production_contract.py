@@ -10,7 +10,6 @@ development flag permits it.
 from __future__ import annotations
 
 from collections.abc import Callable
-import json
 import os
 import re
 import subprocess
@@ -69,14 +68,26 @@ def _render(template_name: str, **overrides: object) -> str:
     return environment.get_template(template_name).render(context)
 
 
-def test_railway_config_runs_migrations_pre_deploy() -> None:
-    """Railway's pre-deploy step is the artifact's schema gate."""
-    config = json.loads(_render("railway.json.j2"))
-    deploy = config["deploy"]
+def test_project_contract_carries_the_api_railway_settings() -> None:
+    """The contract is the one source of the deploy's Railway settings."""
+    from quickscale_core.manifest import load_project_contract_vintage
 
-    assert deploy["preDeployCommand"] == ["./predeploy.sh"]
-    assert deploy["startCommand"] == "./start.sh"
-    assert deploy["healthcheckPath"] == "/ready/"
+    railway = load_project_contract_vintage().railway
+
+    assert railway is not None
+    assert railway.api_input() == {
+        "startCommand": "./start.sh",
+        "preDeployCommand": ["./predeploy.sh"],
+        "healthcheckPath": "/ready/",
+        "healthcheckTimeout": 100,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+    }
+
+
+def test_railway_config_template_is_retired() -> None:
+    """No generated Config File may override the API-applied settings."""
+    assert not (_TEMPLATE_DIR / "railway.json.j2").exists()
 
 
 def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:
