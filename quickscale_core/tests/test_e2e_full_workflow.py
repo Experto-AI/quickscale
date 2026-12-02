@@ -2372,12 +2372,33 @@ class TestDockerIntegration:
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
+        # The core test lane sets QS_SKIP_POETRY_LOCK=1 for hermetic generation.
+        # A production generation always writes poetry.lock and the emitted
+        # Dockerfile copies it without a wildcard, so create the lock here
+        # before the image build reads the project.
+        lock_result = subprocess.run(
+            ["poetry", "lock"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "poetry lock failed after pinning the local lockstep wheels: "
+            f"{lock_result.stderr}"
+        )
 
         scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-warm-build")
+        # The lane scope labels every resource for cleanup, but the Compose
+        # namespace must be unique per checkout: the namespace owner guard
+        # refuses a second checkout using the same name, and each test is its
+        # own generated project.
+        compose_project = f"{scope[:40]}-{project_name}"[:63]
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,
-            "COMPOSE_PROJECT_NAME": scope,
+            "COMPOSE_PROJECT_NAME": compose_project,
             "QS_RESOURCE_PREFIX": scope,
             "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),
@@ -2437,11 +2458,32 @@ class TestDockerIntegration:
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
+        # The core test lane sets QS_SKIP_POETRY_LOCK=1 for hermetic generation.
+        # A production generation always writes poetry.lock and the emitted
+        # Dockerfile copies it without a wildcard, so create the lock here
+        # before the image build reads the project.
+        lock_result = subprocess.run(
+            ["poetry", "lock"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "poetry lock failed after pinning the local lockstep wheels: "
+            f"{lock_result.stderr}"
+        )
         scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-no-cleanup")
+        # The lane scope labels every resource for cleanup, but the Compose
+        # namespace must be unique per checkout: the namespace owner guard
+        # refuses a second checkout using the same name, and each test is its
+        # own generated project.
+        compose_project = f"{scope[:40]}-{project_name}"[:63]
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,
-            "COMPOSE_PROJECT_NAME": scope,
+            "COMPOSE_PROJECT_NAME": compose_project,
             "QS_RESOURCE_PREFIX": scope,
             "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),

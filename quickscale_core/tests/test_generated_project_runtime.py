@@ -1017,12 +1017,14 @@ def _install_project_dependencies(
         encoding="utf-8"
     ), "the generated lock must include the Redis cache client"
 
+    # The all-module proof installs roughly 80 distributions; this bound covers
+    # a loaded concurrent E2E lane rather than a hung install.
     install_result = subprocess.run(
         ["poetry", "install", "--no-interaction"],
         cwd=project_path,
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=600,
         env=poetry_env,
     )
     install_output = f"{install_result.stdout}\n{install_result.stderr}"

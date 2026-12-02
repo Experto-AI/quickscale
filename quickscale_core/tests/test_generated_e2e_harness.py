@@ -169,10 +169,11 @@ CSP_SEED = "<script>window.__qsSeededInline = true;</script></body>"
 CSP_FOREIGN_ORIGIN_SEED = (
     '<link rel="stylesheet" href="http://127.0.0.1:9/seeded.css" /></head>'
 )
-FAILURE_DETECTION_SCRIPT = (
-    '<script type="module" '
-    "src=\"{% static 'quickscale_ui/js/qs-errors.js' %}\"></script>"
-)
+#: The kit-owned shell head is the project-level hook that loads the
+#: failure-detection module; a page without it never marks the document ready,
+#: so removing the tag seeds the same fault the retired explicit script line
+#: used to.
+SHELL_HEAD_TAG = "{% qs_shell_head %}"
 
 
 def _csp_exempt_origin_script_seed(vite_port: int) -> str:
@@ -1232,7 +1233,7 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
 
         # A shell without the kit's failure-detection module never marks the
         # document ready, so the ready check must fail.
-        original = _seed(base_template, FAILURE_DETECTION_SCRIPT, "")
+        original = _seed(base_template, SHELL_HEAD_TAG, "")
         try:
             django_process = _restart_django(
                 django_process,

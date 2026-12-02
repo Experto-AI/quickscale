@@ -1519,12 +1519,15 @@ def test_repository_head_range_is_clean() -> None:
         # Shallow checkouts have no HEAD^; the full-history CI job
         # "Project Contract Vintage Gate" runs this range check instead.
         pytest.skip("HEAD^ is unavailable in this (shallow) checkout")
+    # A merged release branch can bring a long second-parent history into the
+    # HEAD^ range. The checker is correctness-only; this bound guards a hang
+    # and must clear the measured range scan.
     result = subprocess.run(
         [sys.executable, str(CHECKER), "--base-ref", "HEAD^"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=600,
         check=False,
     )
 
