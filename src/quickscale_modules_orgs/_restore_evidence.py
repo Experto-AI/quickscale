@@ -16,25 +16,19 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from django.db import DatabaseError, connection, connections
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone as django_timezone
 
 from quickscale_core.runtime import RestoreAttempt
 
-from quickscale_modules_orgs._purge_history import (
-    REPLAY_PENDING_ORGANIZATION_ID,
-    RESTORE_PROBE_APP,
-)
+from quickscale_modules_orgs._purge_history import RESTORE_PROBE_APP
 from quickscale_modules_orgs.models import (
     OrganizationPurgeHistory,
     OrganizationRestoreAttempt,
     RESTORE_ATTEMPT_OUTCOME_COMMITTED,
-    RESTORE_ATTEMPT_OUTCOME_COMPLETED,
     RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
     RESTORE_ATTEMPT_OUTCOME_PREPARING,
     RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
-    RESTORE_ATTEMPT_OUTCOME_STARTED,
     RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
     TERMINAL_RESTORE_ATTEMPT_OUTCOMES,
 )
@@ -159,16 +153,6 @@ class RestoreAttemptEvidence:
         )
 
 
-def _attempt_probe_supported(attempt: RestoreAttempt) -> bool:
-    """Return whether the archive replaces the exact recorder relation."""
-    relation = _probe_relation()
-    return bool(
-        attempt.archive_tables is not None
-        and relation is not None
-        and relation in attempt.archive_tables
-    )
-
-
 def _attempt_history(attempt: RestoreAttempt) -> tuple[RestoreHistoryEntry, ...]:
     """Return this table's authoritative history snapshot in stable order."""
     table_name = OrganizationPurgeHistory._meta.db_table
@@ -187,53 +171,6 @@ def _attempt_history(attempt: RestoreAttempt) -> tuple[RestoreHistoryEntry, ...]
             key=lambda entry: (str(entry.organization_id), str(entry.purge_id)),
         )
     )
-
-
-def begin_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Record the attempt and its commit probe immediately before the marker.
-
-    When the evidence table exists this is fail-closed: a write failure reaches
-    the DR engine and refuses the restore before ``pg_restore``, because an
-    unrecorded committed attempt could never be reconciled.  A target still at
-    migration 0004 has no table; the hook returns without evidence so the
-    marker write and the successful-restore clear keep the retry path working,
-    and the report says the evidence is unavailable until the next ``migrate``.
-    The table is dump-excluded, so a restore never replaces it and a retry
-    keeps every earlier attempt in the chain.  The probe is written only when
-    the archive carries a definition for the exact recorder relation.
-    """
-    alias = OrganizationPurgeHistory.objects.db
-    if (
-        OrganizationRestoreAttempt._meta.db_table
-        not in connections[alias].introspection.table_names()
-    ):
-        return
-    marker_row = OrganizationPurgeHistory.objects.filter(
-        organization_id=REPLAY_PENDING_ORGANIZATION_ID
-    ).first()
-    marker_pending = marker_row is not None and marker_row.replay_pending
-    existing_attempts = OrganizationRestoreAttempt.objects.exists()
-    legacy_marker = marker_pending and not existing_attempts
-    probe_supported = _attempt_probe_supported(attempt)
-    probe_name = f"qs-restore-{attempt.attempt_id.hex}"
-    history = _attempt_history(attempt)
-    row = OrganizationRestoreAttempt.objects.create(
-        attempt_id=attempt.attempt_id,
-        started_at=attempt.started_at,
-        source=attempt.source,
-        target_database=attempt.target_database,
-        cross_database=attempt.cross_database,
-        forward=attempt.forward,
-        probe_supported=probe_supported,
-        probe_name=probe_name if probe_supported else "",
-        outcome=RESTORE_ATTEMPT_OUTCOME_PREPARING,
-        legacy_marker=legacy_marker,
-        history=[entry.as_payload() for entry in history],
-    )
-    if probe_supported:
-        _write_probe(probe_name)
-    row.outcome = RESTORE_ATTEMPT_OUTCOME_STARTED
-    row.save(update_fields=["outcome"])
 
 
 def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
@@ -282,30 +219,6 @@ def finish_restore_attempt(attempt: RestoreAttempt, detail: str) -> None:
     )
 
 
-def complete_restore_attempt(attempt: RestoreAttempt) -> None:
-    """Mark the attempt completed after a successful restore and replay.
-
-    A pre-0005 target has no evidence table and returns; the marker token still
-    protects its clear.  The host calls this before the clear so an overlapping
-    attempt's clear does not treat this finished attempt as in flight.
-    """
-    alias = OrganizationPurgeHistory.objects.db
-    if (
-        OrganizationRestoreAttempt._meta.db_table
-        not in connections[alias].introspection.table_names()
-    ):
-        return
-    # A missing or already terminal row is a no-op; a concurrent clear may
-    # have superseded this attempt while its restore finished.
-    OrganizationRestoreAttempt.objects.using(alias).filter(
-        attempt_id=attempt.attempt_id,
-    ).exclude(outcome__in=TERMINAL_RESTORE_ATTEMPT_OUTCOMES).update(
-        outcome=RESTORE_ATTEMPT_OUTCOME_COMPLETED,
-        finished_at=django_timezone.now(),
-        detail="",
-    )
-
-
 def probe_found_for(
     evidence: RestoreAttemptEvidence | None,
 ) -> bool | None:
@@ -318,29 +231,6 @@ def probe_found_for(
     ):
         return None
     return _probe_exists(evidence.probe_name)
-
-
-def _probe_relation() -> str | None:
-    """Return the schema-qualified relation that holds the probe, if present."""
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT n.nspname || '.' || c.relname "
-                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE c.oid = to_regclass(%s)",
-                [RESTORE_PROBE_TABLE],
-            )
-            row = cursor.fetchone()
-    except DatabaseError:
-        return None
-    return str(row[0]) if row is not None else None
-
-
-def _write_probe(probe_name: str) -> None:
-    """Write one attempt's probe into the target's migration recorder table."""
-    MigrationRecorder.Migration.objects.using(
-        OrganizationPurgeHistory.objects.db
-    ).get_or_create(app=RESTORE_PROBE_APP, name=probe_name)
 
 
 def _probe_exists(probe_name: str) -> bool:

@@ -9,10 +9,12 @@ supersession rule, the latest-terminal choice, and the dry-run report.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,8 +23,6 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, connection
 from django.test import override_settings
 
-from quickscale_core._purge_authority_journal import FilesystemPurgeAuthority
-from quickscale_core._purge_authority_types import PurgeIntent
 from quickscale_core.runtime import lifecycle_lease
 from quickscale_modules_orgs.models import (
     Organization,
@@ -43,61 +43,137 @@ def _prepare_journal_directory(base_dir: Path) -> Path:
     return directory
 
 
-def _authority(base_dir: Path) -> FilesystemPurgeAuthority:
-    return FilesystemPurgeAuthority(base_dir=base_dir)
+def _append_event(
+    directory: Path,
+    organization_id: uuid.UUID,
+    event: dict[str, object],
+) -> None:
+    """Append one legacy journal event, creating the stream header first."""
+    path = directory / f"{organization_id}.jsonl"
+    if not path.exists():
+        path.write_text(
+            json.dumps(
+                {
+                    "event": "stream",
+                    "organization_id": str(organization_id),
+                    "schema_version": 1,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event) + "\n")
+
+
+def _record_intent(
+    directory: Path,
+    organization_id: uuid.UUID,
+    *,
+    recorded_at: datetime,
+    intent_id: uuid.UUID | None = None,
+) -> SimpleNamespace:
+    intent_id = intent_id or uuid.uuid4()
+    _append_event(
+        directory,
+        organization_id,
+        {
+            "event": "intent",
+            "intent_id": str(intent_id),
+            "organization_id": str(organization_id),
+            "recorded_at": recorded_at.isoformat(),
+        },
+    )
+    return SimpleNamespace(intent_id=intent_id)
 
 
 def _record_terminal(
-    authority: FilesystemPurgeAuthority,
+    base_dir: Path,
     organization_id: uuid.UUID,
     *,
     recorded_at: datetime = _RECORDED_AT,
     completed_at: datetime = _COMPLETED_AT,
     intent_id: uuid.UUID | None = None,
-) -> PurgeIntent:
-    intent = PurgeIntent(
-        intent_id=intent_id or uuid.uuid4(),
-        organization_id=organization_id,
+) -> SimpleNamespace:
+    directory = _journal_directory(base_dir)
+    intent = _record_intent(
+        directory,
+        organization_id,
         recorded_at=recorded_at,
+        intent_id=intent_id,
     )
-    authority.record_intent(intent)
-    authority.mark_effects_complete(intent, completed_at=completed_at)
-    authority.mark_terminal(intent, completed_at=completed_at)
+    _append_event(
+        directory,
+        organization_id,
+        {
+            "event": "effects",
+            "intent_id": str(intent.intent_id),
+            "organization_id": str(organization_id),
+            "completed_at": completed_at.isoformat(),
+        },
+    )
+    _append_event(
+        directory,
+        organization_id,
+        {
+            "event": "terminal",
+            "intent_id": str(intent.intent_id),
+            "organization_id": str(organization_id),
+            "completed_at": completed_at.isoformat(),
+        },
+    )
     return intent
 
 
 def _record_heal(
-    authority: FilesystemPurgeAuthority,
+    base_dir: Path,
     organization_id: uuid.UUID,
     *,
     intent_id: uuid.UUID,
     completed_at: datetime,
     effects_completed_at: datetime,
-) -> PurgeIntent:
-    intent = PurgeIntent(
-        intent_id=intent_id,
-        organization_id=organization_id,
+) -> SimpleNamespace:
+    directory = _journal_directory(base_dir)
+    intent = _record_intent(
+        directory,
+        organization_id,
         recorded_at=completed_at,
+        intent_id=intent_id,
     )
-    authority.record_intent(intent)
-    authority.mark_effects_complete(intent, completed_at=effects_completed_at)
-    authority.mark_terminal(intent, completed_at=completed_at)
+    _append_event(
+        directory,
+        organization_id,
+        {
+            "event": "effects",
+            "intent_id": str(intent.intent_id),
+            "organization_id": str(organization_id),
+            "completed_at": effects_completed_at.isoformat(),
+        },
+    )
+    _append_event(
+        directory,
+        organization_id,
+        {
+            "event": "terminal",
+            "intent_id": str(intent.intent_id),
+            "organization_id": str(organization_id),
+            "completed_at": completed_at.isoformat(),
+        },
+    )
     return intent
 
 
 def _record_pending(
-    authority: FilesystemPurgeAuthority,
+    base_dir: Path,
     organization_id: uuid.UUID,
     *,
     recorded_at: datetime = _RECORDED_AT,
-) -> PurgeIntent:
-    intent = PurgeIntent(
-        intent_id=uuid.uuid4(),
-        organization_id=organization_id,
+) -> SimpleNamespace:
+    return _record_intent(
+        _journal_directory(base_dir),
+        organization_id,
         recorded_at=recorded_at,
     )
-    authority.record_intent(intent)
-    return intent
 
 
 def _run_import(*, base_dir: Path, **options: Any) -> str:
@@ -125,12 +201,11 @@ def _journal_snapshot(base_dir: Path) -> dict[str, tuple[bytes, int]]:
 @pytest.mark.django_db
 def test_import_records_one_history_row_per_terminal_purge(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     first_organization = uuid.uuid4()
     second_organization = uuid.uuid4()
-    first_intent = _record_terminal(authority, first_organization)
+    first_intent = _record_terminal(tmp_path, first_organization)
     second_intent = _record_terminal(
-        authority,
+        tmp_path,
         second_organization,
         completed_at=_COMPLETED_AT + timedelta(seconds=1),
     )
@@ -156,9 +231,8 @@ def test_import_records_one_history_row_per_terminal_purge(tmp_path: Path) -> No
 @pytest.mark.django_db
 def test_rerun_adds_nothing(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
-    _record_terminal(authority, organization_id)
+    _record_terminal(tmp_path, organization_id)
 
     _run_import(base_dir=tmp_path)
     first_row = OrganizationPurgeHistory.objects.get(
@@ -179,11 +253,10 @@ def test_rerun_adds_nothing(tmp_path: Path) -> None:
 @pytest.mark.django_db
 def test_unreconciled_pending_intent_refuses_with_no_rows(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     pending_organization = uuid.uuid4()
     terminal_organization = uuid.uuid4()
-    _record_pending(authority, pending_organization)
-    _record_terminal(authority, terminal_organization)
+    _record_pending(tmp_path, pending_organization)
+    _record_terminal(tmp_path, terminal_organization)
     before = _journal_snapshot(tmp_path)
 
     with pytest.raises(CommandError, match="pending intent"):
@@ -196,11 +269,10 @@ def test_unreconciled_pending_intent_refuses_with_no_rows(tmp_path: Path) -> Non
 @pytest.mark.django_db
 def test_pending_after_the_latest_terminal_refuses(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
-    _record_terminal(authority, organization_id)
+    _record_terminal(tmp_path, organization_id)
     _record_pending(
-        authority,
+        tmp_path,
         organization_id,
         recorded_at=_COMPLETED_AT + timedelta(seconds=1),
     )
@@ -216,11 +288,10 @@ def test_failed_heal_after_a_completed_purge_refuses_with_no_new_rows(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     completed_organization = uuid.uuid4()
     other_organization = uuid.uuid4()
     completed = _record_terminal(
-        authority,
+        tmp_path,
         completed_organization,
         recorded_at=_RECORDED_AT,
         completed_at=_COMPLETED_AT + timedelta(seconds=10),
@@ -233,11 +304,11 @@ def test_failed_heal_after_a_completed_purge_refuses_with_no_new_rows(
     # A tombstone heal backdates its intent to the original purge time and then
     # fails before recording effects or a terminal.
     _record_pending(
-        authority,
+        tmp_path,
         completed_organization,
         recorded_at=_COMPLETED_AT,
     )
-    _record_terminal(authority, other_organization)
+    _record_terminal(tmp_path, other_organization)
 
     with pytest.raises(CommandError, match="pending intent"):
         _run_import(base_dir=tmp_path)
@@ -256,16 +327,23 @@ def test_failed_heal_after_a_completed_purge_refuses_with_no_new_rows(
 @pytest.mark.django_db
 def test_healed_retry_pending_before_terminal_is_imported(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
-    _record_pending(authority, organization_id)
-    retry = PurgeIntent(
-        intent_id=uuid.uuid4(),
-        organization_id=organization_id,
+    _record_pending(tmp_path, organization_id)
+    retry = _record_intent(
+        _journal_directory(tmp_path),
+        organization_id,
         recorded_at=_COMPLETED_AT,
     )
-    authority.record_intent(retry)
-    authority.mark_terminal(retry, completed_at=_COMPLETED_AT)
+    _append_event(
+        _journal_directory(tmp_path),
+        organization_id,
+        {
+            "event": "terminal",
+            "intent_id": str(retry.intent_id),
+            "organization_id": str(organization_id),
+            "completed_at": _COMPLETED_AT.isoformat(),
+        },
+    )
 
     _run_import(base_dir=tmp_path)
 
@@ -277,11 +355,10 @@ def test_healed_retry_pending_before_terminal_is_imported(tmp_path: Path) -> Non
 @pytest.mark.django_db
 def test_the_latest_terminal_wins_when_a_purge_was_retried(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
-    _record_terminal(authority, organization_id)
+    _record_terminal(tmp_path, organization_id)
     latest = _record_terminal(
-        authority,
+        tmp_path,
         organization_id,
         recorded_at=_COMPLETED_AT + timedelta(seconds=1),
         completed_at=_COMPLETED_AT + timedelta(seconds=2),
@@ -299,14 +376,13 @@ def test_existing_row_keeps_its_completion_when_the_identity_changes(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
     OrganizationPurgeHistory.objects.create(
         organization_id=organization_id,
         purge_id=uuid.uuid4(),
         completed_at=_RECORDED_AT,
     )
-    terminal = _record_terminal(authority, organization_id)
+    terminal = _record_terminal(tmp_path, organization_id)
 
     output = _run_import(base_dir=tmp_path)
 
@@ -322,9 +398,8 @@ def test_normal_terminal_does_not_advance_the_recorded_completion(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
-    normal = _record_terminal(authority, organization_id)
+    normal = _record_terminal(tmp_path, organization_id)
     OrganizationPurgeHistory.objects.create(
         organization_id=organization_id,
         purge_id=normal.intent_id,
@@ -344,16 +419,15 @@ def test_healed_terminal_keeps_the_heal_identity_and_original_completion(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
     normal = _record_terminal(
-        authority,
+        tmp_path,
         organization_id,
         recorded_at=_RECORDED_AT,
         completed_at=_COMPLETED_AT + timedelta(seconds=10),
     )
     heal = _record_terminal(
-        authority,
+        tmp_path,
         organization_id,
         recorded_at=_COMPLETED_AT,
         completed_at=_COMPLETED_AT,
@@ -377,9 +451,8 @@ def test_healed_terminal_keeps_the_heal_identity_and_original_completion(
 @pytest.mark.django_db
 def test_import_does_not_delete_an_existing_organization(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization = Organization.objects.create(name="Restored Org", slug="restored-org")
-    _record_terminal(authority, organization.pk)
+    _record_terminal(tmp_path, organization.pk)
 
     _run_import(base_dir=tmp_path)
 
@@ -411,8 +484,7 @@ def test_unreadable_journal_refuses(tmp_path: Path) -> None:
 @pytest.mark.django_db
 def test_import_leaves_the_journal_untouched(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
-    _record_terminal(authority, uuid.uuid4())
+    _record_terminal(tmp_path, uuid.uuid4())
     before = _journal_snapshot(tmp_path)
 
     _run_import(base_dir=tmp_path)
@@ -423,8 +495,7 @@ def test_import_leaves_the_journal_untouched(tmp_path: Path) -> None:
 @pytest.mark.django_db
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
-    _record_terminal(authority, uuid.uuid4())
+    _record_terminal(tmp_path, uuid.uuid4())
 
     output = _run_import(base_dir=tmp_path, dry_run=True)
 
@@ -444,7 +515,6 @@ def test_purge_id_recorded_for_another_organization_refuses(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     shared_purge_id = uuid.uuid4()
     stored_organization = uuid.uuid4()
     journal_organization = uuid.uuid4()
@@ -454,7 +524,7 @@ def test_purge_id_recorded_for_another_organization_refuses(
         completed_at=_RECORDED_AT,
     )
     _record_terminal(
-        authority,
+        tmp_path,
         journal_organization,
         intent_id=shared_purge_id,
     )
@@ -471,10 +541,9 @@ def test_purge_id_recorded_for_another_organization_refuses(
 @pytest.mark.django_db
 def test_duplicate_purge_id_across_journals_refuses(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     shared_purge_id = uuid.uuid4()
-    _record_terminal(authority, uuid.uuid4(), intent_id=shared_purge_id)
-    _record_terminal(authority, uuid.uuid4(), intent_id=shared_purge_id)
+    _record_terminal(tmp_path, uuid.uuid4(), intent_id=shared_purge_id)
+    _record_terminal(tmp_path, uuid.uuid4(), intent_id=shared_purge_id)
 
     with pytest.raises(CommandError, match="more than one organization"):
         _run_import(base_dir=tmp_path)
@@ -488,10 +557,9 @@ def test_concurrent_history_write_refuses_without_partial_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
-    _record_terminal(authority, uuid.uuid4())
+    _record_terminal(tmp_path, uuid.uuid4())
     _record_terminal(
-        authority,
+        tmp_path,
         uuid.uuid4(),
         completed_at=_COMPLETED_AT + timedelta(seconds=1),
     )
@@ -525,23 +593,22 @@ def test_concurrent_history_write_refuses_without_partial_rows(
 @pytest.mark.django_db
 def test_repeated_heals_keep_the_latest_completion_identity(tmp_path: Path) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
     organization_id = uuid.uuid4()
     _record_terminal(
-        authority,
+        tmp_path,
         organization_id,
         recorded_at=_RECORDED_AT,
         completed_at=_COMPLETED_AT,
     )
     earlier_heal = _record_heal(
-        authority,
+        tmp_path,
         organization_id,
         intent_id=uuid.UUID("00000000-0000-0000-0000-000000000002"),
         completed_at=_COMPLETED_AT,
         effects_completed_at=_COMPLETED_AT + timedelta(seconds=1),
     )
     latest_heal = _record_heal(
-        authority,
+        tmp_path,
         organization_id,
         intent_id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
         completed_at=_COMPLETED_AT,
@@ -566,8 +633,7 @@ def test_import_refuses_while_another_lifecycle_operation_holds_the_lock(
     tmp_path: Path,
 ) -> None:
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
-    _record_terminal(authority, uuid.uuid4())
+    _record_terminal(tmp_path, uuid.uuid4())
 
     with lifecycle_lease(tmp_path, connection.settings_dict):
         with pytest.raises(CommandError, match="lifecycle"):
@@ -591,8 +657,7 @@ def test_empty_journal_directory_imports_nothing(tmp_path: Path) -> None:
 def test_import_requires_an_explicit_directory_after_retirement(tmp_path: Path) -> None:
     """The import never falls back to the retired project setting."""
     _prepare_journal_directory(tmp_path)
-    authority = _authority(tmp_path)
-    _record_terminal(authority, uuid.uuid4())
+    _record_terminal(tmp_path, uuid.uuid4())
 
     with override_settings(
         QS_PURGE_AUTHORITY_DIRECTORY=str(_journal_directory(tmp_path)),
