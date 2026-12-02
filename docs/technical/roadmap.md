@@ -242,12 +242,12 @@ Track 1: SA448 → SA395 … SA396 ► SA596 → SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA448 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | yes: (d) Phase 5 seal, operator-only | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
+| 1 | SA448 | yes: no open dependency | yes: (d) Phase 5 seal, operator-only | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
