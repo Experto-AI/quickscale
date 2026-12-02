@@ -241,12 +241,12 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA448 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | in progress; pending local closeout and operator-gated Phases 3, 4b, 5 and the live cross-database rehearsal | yes: after the restamped gate and merge | after the operator gates record the stamped revision and sealed refs | after the restamped gate; closes after the operator gates | — |
+| 1 | SA448 | yes: no open dependency | yes: (b) and (c) as normal tasks with push and Railway approvals | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -368,14 +368,23 @@ deletion is operator-gated.
   and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
   candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Record the stamped revision and sealed module refs before handing it to SA395.
-  **Progress (2026-11-30, post-triage):** criteria (3)–(5) are fixed and the delivery is ready to
-  merge as one delta. Pending closeout: the local `0.90.0` tag restamps to the reviewed revision,
-  `make ci-e2e` / `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` run on that restamped
-  candidate, and the merge commit records the actual revision and results. Leads (1) and (2) stay
-  recorded under Deferred and monitored.
-  **Remaining:** after those local closeout steps, only the operator-gated Phase 3 split-branch
-  publication, Phase 4b Railway deploy, Phase 5 seal push and the live cross-database rehearsal
-  remain; record the stamped revision and sealed module refs before the SA395 handoff.
+  **Slices.** Run in order; each runs as a normal task. On a failure in any slice, fix under SA448 with
+  tests (a fix past Tier 2 splits into its own ticket first), rerun `make ci-e2e` and
+  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`, restamp `0.90.0`, merge into `v90`, then
+  follow the publish [re-entry loop](publish_procedure.md#re-entry-loop-for-phase-4a4b-defects)
+  and retry the failed slice. The same defect surviving two passes stops for triage.
+  - [x] (a) Local closeout (2026-12-02): `0.90.0` restamped to `f8a332724`, merged into `v90` as
+    `429afe187`; serial `make ci-e2e` and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`
+    passed on those bytes. Leads (1) and (2) stay under Deferred and monitored.
+  - [ ] (b) Phase 3 publishes the split branches (`make publish-modules`, re-tag,
+    `make publish-module-status`), then Phase 4a reruns against them with
+    `--split-refs-from-branches`. Assistant-run; the human approves each push.
+  - [ ] (c) Phase 4b Railway deploy of the Phase 4a project, then project cleanup. Assistant-run;
+    the human approves each Railway change.
+  - [ ] (d) Phase 5 seal: `make seal-modules`, `make seal-status`, override-free
+    `quickscale apply`. Operator-only per the publish procedure's automation boundary.
+  - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
+  - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
   **Dependencies:** —. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
