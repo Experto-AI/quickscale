@@ -926,6 +926,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     Config File path, and deploys only afterward. Generated projects no longer emit
     `railway.json`/`railway.toml`, and a root legacy file is refused; an existing project
     records the new adoption step before a plain deploy proceeds.
+  - **Concurrent E2E Poetry installs are isolated.** `scripts/test_e2e.sh` runs generated-project
+    Poetry with the keyring disabled and bounded request retries, and each core E2E run, lane and
+    xdist worker uses its own Poetry cache, removed at session end.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

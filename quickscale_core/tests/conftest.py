@@ -1,6 +1,5 @@
 """Pytest configuration for quickscale_core tests."""
 
-import fcntl
 import os
 import re
 import shutil
@@ -54,9 +53,11 @@ def _poetry_cache_directory(base_dir: Path | None = None) -> Path:
 
     The Core and CLI lanes run concurrently and xdist reuses worker ids across
     runs, so a cache keyed only by the worker id can collide with another run
-    or lane.  Each segment is normalized to a safe path component; a direct
-    pytest run without the E2E runner falls back to ``local``/``main`` values
-    and still gets an isolated cache.
+    or lane.  Each segment is normalized to a safe path component.  A direct
+    pytest run without the E2E runner falls back to ``local``/``main`` values,
+    so its cache is per worker, not per run: two concurrent non-runner xdist
+    sessions share it, and the first to finish removes it (a known limit
+    outside the runner).
     """
 
     def segment(value: str) -> str:
@@ -99,35 +100,6 @@ def _isolate_poetry_cache_per_worker() -> Path | None:
     return cache_dir
 
 
-def _remove_poetry_cache_when_idle(cache_dir: Path) -> None:
-    """Remove a worker cache only when no guarded Poetry command owns it."""
-    if not cache_dir.exists():
-        return
-    lock_path = os.environ.get("_QS_E2E_POETRY_LOCK")
-    if lock_path:
-        try:
-            lock_handle = open(lock_path, "a+", encoding="utf-8")
-        except OSError:
-            return
-        try:
-            try:
-                fcntl.flock(
-                    lock_handle.fileno(),
-                    fcntl.LOCK_EX | fcntl.LOCK_NB,
-                )
-            except BlockingIOError:
-                # An interrupted worker's guard still owns the cache; the
-                # runner's run-scoped cleanup removes it after that command.
-                return
-            # Hold exclusive ownership through deletion; releasing first
-            # would let a queued Poetry command start against a removed cache.
-            shutil.rmtree(cache_dir, ignore_errors=True)
-        finally:
-            lock_handle.close()
-    else:
-        shutil.rmtree(cache_dir, ignore_errors=True)
-
-
 @pytest.fixture(scope="session", autouse=True)
 def isolated_poetry_cache() -> Iterator[None]:
     """Apply the per-session Poetry cache and remove it at session end.
@@ -140,7 +112,7 @@ def isolated_poetry_cache() -> Iterator[None]:
     cache_dir = _isolate_poetry_cache_per_worker()
     yield
     if cache_dir is not None:
-        _remove_poetry_cache_when_idle(cache_dir)
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
 
 _HERMETIC_POETRY_LOCK_CONTENT = """\

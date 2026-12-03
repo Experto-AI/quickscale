@@ -7,7 +7,7 @@
 # - Starts PostgreSQL containers
 # - Installs Playwright browsers
 # - Runs comprehensive Core and CLI E2E tests
-# - Serializes generated-project Poetry operations across lanes and workers
+# - Gives the core lane's generated-project Poetry calls a run/worker-scoped cache
 # - Cleans up each lane's containers afterward
 #
 # Usage:
@@ -375,21 +375,7 @@ stop_heartbeat() {
 
 cleanup_temp_files() {
     stop_heartbeat
-    # A guarded Poetry command started by an interrupted worker can outlive
-    # the lane.  Wait (bounded) for the run lock before removing its cache and
-    # lock files; if the lock is still held at the deadline, defer removal
-    # rather than deleting state a live command still uses.
-    if [ -n "${_QS_E2E_POETRY_LOCK:-}" ] && [ -f "$_QS_E2E_POETRY_LOCK" ]; then
-        if ! python3 "$SCRIPT_DIR/e2e_poetry_cleanup_wait.py" \
-            "$_QS_E2E_POETRY_LOCK" \
-            "$WORKER_TEMP_DIR" \
-            "${_QS_E2E_POETRY_QUEUE_TIMEOUT:-}" \
-            "${_QS_E2E_POETRY_LOCK_TIMEOUT:-}" \
-            "${_QS_E2E_POETRY_INSTALL_TIMEOUT:-}"; then
-            echo "Deferring cleanup of $WORKER_TEMP_DIR: a guarded Poetry command still holds $_QS_E2E_POETRY_LOCK" >&2
-            return 0
-        fi
-    elif [ -n "${WORKER_TEMP_DIR:-}" ] && [ -d "$WORKER_TEMP_DIR" ]; then
+    if [ -n "${WORKER_TEMP_DIR:-}" ] && [ -d "$WORKER_TEMP_DIR" ]; then
         rm -rf "$WORKER_TEMP_DIR"
     fi
 }
@@ -599,34 +585,13 @@ RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
 export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
 
-# Generated-project Poetry calls share host-wide state (the keyring backend,
-# HTTP cache and download pool).  One run-scoped lock and cache root are
-# exported to both lanes; a `poetry` wrapper on PATH sends every lock/install
-# call through them, including the CLI lane's installed-wheel subprocesses.
-# Both live under the run's temporary directory, so a finished or interrupted
-# run leaves nothing behind.
-export _QS_E2E_POETRY_LOCK="$WORKER_TEMP_DIR/poetry.lock"
+# The core lane's generated-project Poetry calls must not share one HTTP/artifact
+# cache across its xdist workers.  The core conftest derives one cache per run,
+# lane and worker under this run-scoped base; the CLI lane does not read it and
+# keeps the ambient Poetry cache.  The base lives under the run's temporary
+# directory, which the EXIT trap removes after a normal or signalled exit; a
+# SIGKILLed run leaves it behind, and a re-run is isolated by its own directory.
 export _QS_E2E_POETRY_CACHE_BASE="$WORKER_TEMP_DIR/poetry-cache"
-# Admission covers every permitted Core/CLI worker's install before a queued
-# command is rejected: two lanes times the worker count times the install
-# deadline, plus one lock command's margin.
-E2E_POETRY_CALLERS=$(( E2E_XDIST_WORKERS > 0 ? E2E_XDIST_WORKERS : 1 ))
-export _QS_E2E_POETRY_QUEUE_TIMEOUT="$(( 2 * E2E_POETRY_CALLERS * 600 + 300 ))"
-
-# Resolve the real Poetry before the wrapper directory joins PATH, then put a
-# `poetry` shim ahead of it for both lanes.  The shim passes `poetry run`,
-# `poetry build` and every other command straight through; only generated-
-# project lock/install calls take the lock and the per-worker cache.
-E2E_REAL_POETRY="$(command -v poetry)"
-export _QS_E2E_REAL_POETRY="$E2E_REAL_POETRY"
-E2E_WRAPPER_BIN="$WORKER_TEMP_DIR/bin"
-mkdir -p "$E2E_WRAPPER_BIN"
-cat > "$E2E_WRAPPER_BIN/poetry" <<EOF
-#!/usr/bin/env bash
-exec python3 "$PROJECT_ROOT/scripts/e2e_poetry_wrapper.py" "\$@"
-EOF
-chmod +x "$E2E_WRAPPER_BIN/poetry"
-export PATH="$E2E_WRAPPER_BIN:$PATH"
 
 # Allocate lane ports in the parent before concurrent workers are launched.
 # Asking the kernel for a free port independently inside each worker can return
@@ -756,10 +721,12 @@ run_e2e_lane() {
     export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
     export COMPOSE_PROJECT_NAME="$lane_compose_project"
     # A generated-project install must not depend on the caller's keyring
-    # backend or unbounded registry retries.  POETRY_CACHE_DIR stays as the
-    # lane's prepared repository value so `poetry run pytest` selects the same
-    # environment the install stage prepared; the core conftest derives the
-    # generated-project caches from _QS_E2E_POETRY_CACHE_BASE.
+    # backend.  The request settings raise Poetry's per-request timeout from its
+    # 15 s default and add three bounded download retries (the default is none).
+    # POETRY_CACHE_DIR stays as the lane's prepared repository value so
+    # `poetry run pytest` selects the environment the install stage prepared;
+    # the core conftest derives the generated-project caches from
+    # _QS_E2E_POETRY_CACHE_BASE.
     export POETRY_KEYRING_ENABLED="false"
     export POETRY_REQUESTS_TIMEOUT="60"
     export POETRY_REQUESTS_MAX_RETRIES="3"

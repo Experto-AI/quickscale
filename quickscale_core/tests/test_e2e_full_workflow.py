@@ -30,7 +30,6 @@ from pathlib import Path
 import pytest
 from e2e_poetry import (
     POETRY_TIMEOUT_EXIT_CODE,
-    poetry_adapter_call,
     run_poetry_install,
     run_poetry_lock,
 )
@@ -368,8 +367,7 @@ class TestGeneratedProjectDependencyInstallSmoke:
         assert 'djangorestframework = "^3.18.2"' in pyproject_content
         assert 'sqlparse = ">=0.6.0"' in pyproject_content
 
-        with poetry_adapter_call():
-            assert _install_module_dependencies(project_path, "forms") is True
+        assert _install_module_dependencies(project_path, "forms") is True
 
         import_result = subprocess.run(
             [
@@ -548,14 +546,12 @@ class TestGeneratedProjectDependencyInstallSmoke:
                 )
             )
 
-        with poetry_adapter_call():
-            assert _run_poetry_lock(project_path) is True
+        assert _run_poetry_lock(project_path) is True
         # The lock assertion belongs here, after the local-artifact rewrite
         # above: the lockstep core pin is unpublished until release, so
         # generation alone cannot produce a resolvable lock.
         assert (project_path / "poetry.lock").exists()
-        with poetry_adapter_call():
-            assert _run_poetry_install(project_path) is True
+        assert _run_poetry_install(project_path) is True
 
         verification_code = (
             "import importlib.metadata, json, sys\n"
