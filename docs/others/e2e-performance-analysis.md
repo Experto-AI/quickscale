@@ -87,6 +87,7 @@ Most E2E tests generate a fresh project into `tmp_path` and then install its dep
   - After (cold per-run cache): 115 s, 125 s, 124 s. About **3.7× slower**.
 - Under a flaky network this changes from slow to failing. Run 2 shows three core tests stopped at `poetry install timed out after 600 s` while still downloading.
 - The CLI lane is not affected. It keeps the ambient Poetry cache.
+- Addressed by P1b in the SA597 follow-up (persistent per-checkout, lane and worker caches; see the SA597 body in the roadmap).
 
 ### C3. The generated `Dockerfile` defeats build caching
 

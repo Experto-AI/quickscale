@@ -1,15 +1,19 @@
-"""Tests for the ``docker_compose_project_name`` xdist-isolation fixture.
+"""Tests for the core conftest's xdist-isolation fixtures and Poetry helpers.
 
-These tests exercise ``_build_docker_compose_project_name()`` directly
-(the pure helper behind the session-scoped fixture) so they are
-deterministic and need no Docker daemon.
+These tests exercise the pure helpers behind the session-scoped fixtures
+(the Docker Compose project name and the persistent, locked Poetry cache)
+directly, so they are deterministic and need no Docker daemon or network.
 """
 
+import fcntl
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from typing import Final
@@ -155,41 +159,65 @@ class TestDockerComposeProjectName:
 
 
 class TestPoetryCacheIsolation:
-    """The generated-project Poetry cache is unique per run, lane and worker."""
+    """The generated-project Poetry cache is persistent per checkout, lane and worker."""
 
-    def test_directory_names_run_lane_and_worker(
+    @pytest.fixture
+    def unset_poetry_cache_dir(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Unset POETRY_CACHE_DIR so monkeypatch restores it after the helper exports it."""
+        monkeypatch.setenv("POETRY_CACHE_DIR", "unset-by-test")
+        monkeypatch.delenv("POETRY_CACHE_DIR")
+
+    @staticmethod
+    def _entry(root: Path, name: str, *, age_days: float, key: str = "0" * 16) -> Path:
+        """Create one cache entry whose lock was last used ``age_days`` ago."""
+        cache_dir = root / key / name
+        cache_dir.mkdir(parents=True)
+        (cache_dir / "artifact.whl").write_text("wheel", encoding="utf-8")
+        lock_path = cache_dir.with_name(f"{name}.lock")
+        lock_path.write_text("", encoding="utf-8")
+        used = time.time() - age_days * 24 * 60 * 60
+        os.utime(lock_path, (used, used))
+        return cache_dir
+
+    def test_directory_names_checkout_lane_and_worker(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The directory carries the run, lane and xdist worker identities."""
+        """The directory carries the checkout key, lane and xdist worker."""
         monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "qs-e2e-abc123")
         monkeypatch.setenv("_QS_E2E_LANE", "core")
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw2")
-        assert _CONFTEST._poetry_cache_directory(base_dir=tmp_path) == (
-            tmp_path / "qs-poetry-cache-qs-e2e-abc123-core-gw2"
+        assert _CONFTEST._poetry_cache_directory(root=tmp_path) == (
+            tmp_path / _CONFTEST._checkout_key() / "core-gw2"
         )
 
-    def test_directory_uses_runner_cache_base(
+    def test_checkout_key_is_stable_and_distinct_per_checkout(self) -> None:
+        """Each checkout path gets its own stable 16-hex key."""
+        first = _CONFTEST._checkout_key(Path("/work/quickscale"))
+        assert first == _CONFTEST._checkout_key(Path("/work/quickscale"))
+        assert first != _CONFTEST._checkout_key(Path("/work/quickscale-wt-track2"))
+        assert re.fullmatch(r"[0-9a-f]{16}", first)
+        assert _CONFTEST._checkout_key() == _CONFTEST._checkout_key(
+            Path(__file__).resolve().parents[2]
+        )
+
+    def test_directory_defaults_the_worker_outside_xdist(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The runner's run-scoped base nests every lane/worker cache."""
-        cache_base = tmp_path / "run"
-        monkeypatch.setenv("_QS_E2E_POETRY_CACHE_BASE", str(cache_base))
-        monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "run-1")
+        """A session without an xdist worker id uses the ``main`` segment."""
         monkeypatch.setenv("_QS_E2E_LANE", "cli")
         monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-        assert _CONFTEST._poetry_cache_directory() == (
-            cache_base / "qs-poetry-cache-run-1-cli-main"
+        assert _CONFTEST._poetry_cache_directory(tmp_path) == (
+            tmp_path / _CONFTEST._checkout_key() / "cli-main"
         )
 
     def test_directory_sanitizes_and_defaults_segments(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """Unsafe characters are normalized and empty segments fall back."""
-        monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "QS E2E/1")
+        """Unsafe characters and dots are normalized and empty segments fall back."""
         monkeypatch.setenv("_QS_E2E_LANE", "")
-        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-        assert _CONFTEST._poetry_cache_directory(base_dir=tmp_path).name == (
-            "qs-poetry-cache-qs_e2e_1-local-gw0"
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", "GW 0.lock")
+        assert _CONFTEST._poetry_cache_directory(root=tmp_path).name == (
+            "local-gw_0_lock"
         )
 
     def test_ambient_cache_dir_is_honored_outside_the_runner(
@@ -200,64 +228,222 @@ class TestPoetryCacheIsolation:
         monkeypatch.delenv("_QS_E2E_POETRY_CACHE_BASE", raising=False)
         assert _CONFTEST._isolate_poetry_cache_per_worker() is None
 
-    def test_runner_cache_base_overrides_an_ambient_cache(
+    @pytest.mark.usefixtures("unset_poetry_cache_dir")
+    def test_direct_xdist_session_gets_a_private_temporary_cache(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Outside the runner sessions never wait on a lock and never share a cache."""
+        monkeypatch.delenv("_QS_E2E_POETRY_CACHE_BASE", raising=False)
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+        session = _CONFTEST.isolated_poetry_cache.__wrapped__()
+        next(session)
+        cache_dir = Path(os.environ["POETRY_CACHE_DIR"])
+        # A concurrent session in another process starts without the export.
+        monkeypatch.delenv("POETRY_CACHE_DIR")
+        other = _CONFTEST._isolate_poetry_cache_per_worker()
+        try:
+            assert other is not None and other[1] is None
+            assert other[0] != cache_dir
+            assert cache_dir.is_dir()
+            assert cache_dir.parent == Path(tempfile.gettempdir())
+        finally:
+            if other is not None:
+                shutil.rmtree(other[0])
+        with pytest.raises(StopIteration):
+            next(session)
+        assert not cache_dir.exists()
+
+    @pytest.mark.usefixtures("unset_poetry_cache_dir")
+    def test_runner_root_overrides_an_ambient_cache_and_holds_the_lock(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The run-scoped base still derives per-worker caches under the runner."""
-        monkeypatch.setenv("POETRY_CACHE_DIR", "/operator/cache")
+        """Under the runner the session exports and locks its own cache."""
         monkeypatch.setenv("_QS_E2E_POETRY_CACHE_BASE", str(tmp_path))
-        monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "run")
         monkeypatch.setenv("_QS_E2E_LANE", "core")
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-        cache_dir = _CONFTEST._isolate_poetry_cache_per_worker()
+        lease = _CONFTEST._isolate_poetry_cache_per_worker()
+        assert lease is not None
+        cache_dir, descriptor = lease
+        assert descriptor is not None
         try:
-            assert cache_dir == tmp_path / "qs-poetry-cache-run-core-gw0"
-            assert os.environ["POETRY_CACHE_DIR"] == str(cache_dir)
-        finally:
-            if cache_dir is not None:
-                shutil.rmtree(cache_dir, ignore_errors=True)
-
-    def test_isolation_creates_the_cache_directory(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        """The helper creates and exports a directory for this session."""
-        # Record the variable first so monkeypatch restores it even though
-        # the helper under test exports it directly.
-        monkeypatch.setenv("POETRY_CACHE_DIR", "unset-by-test")
-        monkeypatch.delenv("POETRY_CACHE_DIR")
-        monkeypatch.setenv("_QS_E2E_POETRY_CACHE_BASE", str(tmp_path))
-        monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "run")
-        monkeypatch.setenv("_QS_E2E_LANE", "core")
-        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
-        cache_dir = _CONFTEST._isolate_poetry_cache_per_worker()
-        try:
-            assert cache_dir == tmp_path / "qs-poetry-cache-run-core-gw1"
+            assert cache_dir == tmp_path / _CONFTEST._checkout_key() / "core-gw0"
             assert cache_dir.is_dir()
             assert os.environ["POETRY_CACHE_DIR"] == str(cache_dir)
+            probe = os.open(cache_dir.with_name("core-gw0.lock"), os.O_RDWR)
+            try:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(probe)
         finally:
-            if cache_dir is not None:
-                shutil.rmtree(cache_dir, ignore_errors=True)
+            os.close(descriptor)
 
-    def test_session_fixture_removes_the_cache_at_teardown(
+    @pytest.mark.usefixtures("unset_poetry_cache_dir")
+    def test_session_fixture_keeps_the_cache_and_releases_the_lock(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The session fixture exports the cache and removes it at session end."""
-        # Record the variable first so monkeypatch restores it even though
-        # the helper under test exports it directly.
-        monkeypatch.setenv("POETRY_CACHE_DIR", "unset-by-test")
-        monkeypatch.delenv("POETRY_CACHE_DIR")
+        """The cache survives session end for the next run; the lock does not."""
         monkeypatch.setenv("_QS_E2E_POETRY_CACHE_BASE", str(tmp_path))
-        monkeypatch.setenv("_QS_E2E_RUN_SCOPE", "run")
         monkeypatch.setenv("_QS_E2E_LANE", "core")
         monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
         session = _CONFTEST.isolated_poetry_cache.__wrapped__()
         next(session)
-        cache_dir = tmp_path / "qs-poetry-cache-run-core-gw3"
+        cache_dir = tmp_path / _CONFTEST._checkout_key() / "core-gw3"
         assert os.environ["POETRY_CACHE_DIR"] == str(cache_dir)
         (cache_dir / "entry").write_text("cache", encoding="utf-8")
         with pytest.raises(StopIteration):
             next(session)
-        assert not cache_dir.exists()
+        assert (cache_dir / "entry").read_text(encoding="utf-8") == "cache"
+        probe = os.open(cache_dir.with_name("core-gw3.lock"), os.O_RDWR)
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(probe)
+
+    def test_second_session_waits_for_the_first(self, tmp_path: Path) -> None:
+        """Two runs from one checkout wait on the cache lock rather than share it."""
+        cache_dir = tmp_path / "0" / "core-gw0"
+        first = _CONFTEST._lock_poetry_cache(cache_dir)
+        acquired: list[int] = []
+        waiter = threading.Thread(
+            target=lambda: acquired.append(_CONFTEST._lock_poetry_cache(cache_dir))
+        )
+        try:
+            waiter.start()
+            waiter.join(timeout=0.5)
+            assert waiter.is_alive() and not acquired
+        finally:
+            os.close(first)
+        waiter.join(timeout=10)
+        assert not waiter.is_alive() and len(acquired) == 1
+        os.close(acquired[0])
+
+    def test_waiter_relocks_the_new_file_after_a_cleanup_unlinked_its_lock(
+        self, tmp_path: Path
+    ) -> None:
+        """A waiter on a removed lock file locks the recreated file, not the orphan."""
+        cache_dir = self._entry(tmp_path, "core-gw0", age_days=15)
+        lock_path = cache_dir.with_name("core-gw0.lock")
+        cleaner = os.open(lock_path, os.O_RDWR)
+        fcntl.flock(cleaner, fcntl.LOCK_EX)
+        acquired: list[int] = []
+        waiter = threading.Thread(
+            target=lambda: acquired.append(_CONFTEST._lock_poetry_cache(cache_dir))
+        )
+        try:
+            waiter.start()
+            waiter.join(timeout=0.5)
+            assert waiter.is_alive() and not acquired
+            # The cleanup's removal sequence, run while it holds the old lock.
+            shutil.rmtree(cache_dir)
+            lock_path.unlink()
+        finally:
+            os.close(cleaner)
+        waiter.join(timeout=10)
+        assert not waiter.is_alive() and len(acquired) == 1
+        try:
+            assert os.fstat(acquired[0]).st_ino == os.stat(lock_path).st_ino
+            assert cache_dir.is_dir()
+        finally:
+            os.close(acquired[0])
+
+    def test_lock_is_retaken_when_its_file_was_replaced(self, tmp_path: Path) -> None:
+        """A descriptor whose lock file was unlinked no longer counts as held."""
+        lock_path = tmp_path / "core-gw0.lock"
+        lock_path.write_text("", encoding="utf-8")
+        descriptor = os.open(lock_path, os.O_RDWR)
+        try:
+            assert _CONFTEST._is_locked_path(descriptor, lock_path)
+            lock_path.unlink()
+            assert not _CONFTEST._is_locked_path(descriptor, lock_path)
+            lock_path.write_text("", encoding="utf-8")
+            assert not _CONFTEST._is_locked_path(descriptor, lock_path)
+        finally:
+            os.close(descriptor)
+
+    def test_cleanup_removes_only_unlocked_stale_caches(self, tmp_path: Path) -> None:
+        """Stale unlocked caches go; fresh or held ones stay."""
+        stale = self._entry(tmp_path, "core-gw0", age_days=15)
+        fresh = self._entry(tmp_path, "core-gw1", age_days=1)
+        held = self._entry(tmp_path, "core-gw2", age_days=15)
+        holder = os.open(held.with_name("core-gw2.lock"), os.O_RDWR)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        try:
+            removed = _CONFTEST._remove_stale_poetry_caches(tmp_path)
+        finally:
+            os.close(holder)
+
+        assert removed == [stale]
+        assert not stale.exists()
+        assert not stale.with_name("core-gw0.lock").exists()
+        assert (fresh / "artifact.whl").is_file()
+        assert (held / "artifact.whl").is_file()
+
+    def test_cleanup_reclaims_another_checkout_and_its_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """A deleted worktree's stale caches and emptied key directory are removed."""
+        stale = self._entry(tmp_path, "core-gw0", age_days=30, key="f" * 16)
+        assert _CONFTEST._remove_stale_poetry_caches(tmp_path) == [stale]
+        assert not (tmp_path / ("f" * 16)).exists()
+
+    def test_cleanup_leaves_entries_it_cannot_prove_it_owns(
+        self, tmp_path: Path
+    ) -> None:
+        """Foreign names, lockless dirs and symlinked entries are never removed."""
+        old = time.time() - 30 * 24 * 60 * 60
+        foreign_dir = tmp_path / "not-a-checkout-key"
+        foreign_dir.mkdir()
+        (foreign_dir / "core-gw0.lock").write_text("", encoding="utf-8")
+        os.utime(foreign_dir / "core-gw0.lock", (old, old))
+        lockless = tmp_path / ("a" * 16) / "core-gw0"
+        lockless.mkdir(parents=True)
+        target = tmp_path / "outside"
+        target.mkdir()
+        (target / "keep").write_text("keep", encoding="utf-8")
+        linked = tmp_path / ("b" * 16)
+        linked.mkdir()
+        (linked / "core-gw0").symlink_to(target)
+        (linked / "core-gw0.lock").write_text("", encoding="utf-8")
+        os.utime(linked / "core-gw0.lock", (old, old))
+
+        aside = tmp_path / ("c" * 16)
+        self._entry(tmp_path, "core-gw0", age_days=30, key="c" * 16)
+        (aside / "core-gw0.removing").symlink_to(target)
+
+        assert _CONFTEST._remove_stale_poetry_caches(tmp_path) == []
+        assert (aside / "core-gw0" / "artifact.whl").is_file()
+        assert (foreign_dir / "core-gw0.lock").exists()
+        assert lockless.is_dir()
+        assert (target / "keep").is_file()
+        assert (linked / "core-gw0").is_symlink()
+
+    def test_cleanup_finishes_an_interrupted_removal(self, tmp_path: Path) -> None:
+        """A moved-aside copy left by an interrupted cleanup is removed next time."""
+        stale = self._entry(tmp_path, "core-gw0", age_days=15)
+        stale.rename(stale.with_name("core-gw0.removing"))
+
+        assert _CONFTEST._remove_stale_poetry_caches(tmp_path) == [stale]
+        assert not (tmp_path / ("0" * 16)).exists()
+
+    def test_session_discards_a_moved_aside_copy_and_keeps_its_cache(
+        self, tmp_path: Path
+    ) -> None:
+        """Reusing a cache whose old copy was being removed starts from a whole cache."""
+        cache_dir = self._entry(tmp_path, "core-gw0", age_days=0)
+        leftover = cache_dir.with_name("core-gw0.removing")
+        leftover.mkdir()
+        (leftover / "partial.whl").write_text("partial", encoding="utf-8")
+
+        descriptor = _CONFTEST._lock_poetry_cache(cache_dir)
+        os.close(descriptor)
+
+        assert not leftover.exists()
+        assert (cache_dir / "artifact.whl").is_file()
+
+    def test_cleanup_of_a_missing_root_is_a_no_op(self, tmp_path: Path) -> None:
+        """A first run has no root yet and nothing to remove."""
+        assert _CONFTEST._remove_stale_poetry_caches(tmp_path / "absent") == []
 
 
 class TestPoetryHelpers:

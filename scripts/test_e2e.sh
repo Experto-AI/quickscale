@@ -7,7 +7,8 @@
 # - Starts PostgreSQL containers
 # - Installs Playwright browsers
 # - Runs comprehensive Core and CLI E2E tests
-# - Gives the core lane's generated-project Poetry calls a run/worker-scoped cache
+# - Gives the core lane's generated-project Poetry calls a persistent,
+#   flock-guarded cache per checkout, lane and worker
 # - Cleans up each lane's containers afterward
 #
 # Usage:
@@ -586,12 +587,17 @@ validate_scope "$RUN_SCOPE"
 export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
 
 # The core lane's generated-project Poetry calls must not share one HTTP/artifact
-# cache across its xdist workers.  The core conftest derives one cache per run,
-# lane and worker under this run-scoped base; the CLI lane does not read it and
-# keeps the ambient Poetry cache.  The base lives under the run's temporary
-# directory, which the EXIT trap removes after a normal or signalled exit; a
-# SIGKILLed run leaves it behind, and a re-run is isolated by its own directory.
-export _QS_E2E_POETRY_CACHE_BASE="$WORKER_TEMP_DIR/poetry-cache"
+# cache across its xdist workers, nor start cold on every run.  The core conftest
+# derives one persistent cache per checkout, lane and worker under this root,
+# holds its flock for the test session (a second run from the same checkout
+# waits) and removes caches unused for 14 days; the CLI lane does not read it
+# and keeps the ambient Poetry cache.  A relative XDG_CACHE_HOME is ignored, as
+# the XDG base-directory specification requires.
+E2E_CACHE_HOME="${XDG_CACHE_HOME:-}"
+if [[ "$E2E_CACHE_HOME" != /* ]]; then
+    E2E_CACHE_HOME="$HOME/.cache"
+fi
+export _QS_E2E_POETRY_CACHE_BASE="$E2E_CACHE_HOME/quickscale-e2e"
 
 # Allocate lane ports in the parent before concurrent workers are launched.
 # Asking the kernel for a free port independently inside each worker can return
@@ -799,7 +805,10 @@ run_e2e_lane() {
     echo -e "${YELLOW}[$lane_label] pytest-docker will automatically start PostgreSQL${NC}"
     echo ""
 
-    pytest_cmd=(poetry run pytest "$lane_tests" -m e2e "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra)
+    # Per-test durations (the slowest 30 at 5 s and up) make each lane's cost
+    # measurable from its log.
+    pytest_cmd=(poetry run pytest "$lane_tests" -m e2e "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra
+        --durations=30 --durations-min=5)
     if [ "$SHOW_FULL_OUTPUT" = false ]; then
         pytest_cmd+=(-q)
     fi
