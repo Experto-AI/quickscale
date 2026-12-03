@@ -54,6 +54,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/ticket-id-exceptions.md](planning/ticket-id-exceptions.md): where ticket IDs may stay outside the roadmaps, by exact location and value
 - [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
+- [others/e2e-performance-analysis.md](others/e2e-performance-analysis.md): parallel E2E run-time analysis and the warm Poetry cache follow-up
 
 ## Audits (open findings only; not authoritative)
 - [arch-audit.md](others/arch-audit.md), [tech-audit.md](others/tech-audit.md), [coherence-audit.md](others/coherence-audit.md)
