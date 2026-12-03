@@ -603,8 +603,62 @@ the test superuser, `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, 
 matrix above is the session's probe output, not a retained log; the retained deployment log
 (`/tmp/opencode/sa448c-deploy-logs4.txt`) records the Gunicorn boot and the pre-deploy, and the
 service answered 404 after the deletion request. SA596 now applies these settings through the
-Railway API before the upload; the retry is SA448 (c2), operator-gated. The project deletion was
-requested (scheduled) the same day.
+Railway API before the upload; the retry was SA448 (c2), operator-gated (recorded below). The
+project deletion was requested (scheduled) the same day.
+
+<a id="phase-4b-api-settings-retry"></a>
+**Phase 4b API-settings retry (2026-12-03).** SA448 (c2) reran the release gates on the
+`c34c186a7` `v90` tip after the SA596 merge `f0d922c00` (the local `0.90.0` tag was restamped to
+it), then ran the initial deploy of a fresh all-module Phase 4a project with `quickscale deploy
+railway` alone, with no service setting applied by hand. The aggregate `_QS_E2E_INTEGRATION_REF=v90
+make ci-e2e` exited nonzero: its static, unit, integration, coverage and CLI lanes passed, but
+three core E2E tests failed on concurrent `poetry lock`/`install` inside generated projects
+(`test_complete_project_lifecycle` in both workflow classes and
+`test_all_module_initial_migrations_apply_from_embedded_sources`); the same node ids passed
+serially (`3 passed in 91.00s`), so the red is recorded as a flaky harness failure, not a
+candidate defect. Because that aggregate exited before its dedicated lane, `make test-bypassrls`
+did not run inside it; the lane was run separately under `setsid -w` after its direct invocation
+was refused by the provision script's process-group guard, and it exited 0. The `make release-gate
+SKIP_STEPS_COVERED_BY_CI_E2E=1` invocation was then interrupted during its UI-snapshot step (the
+Playwright base-image pull exceeded that run's time limit); its module-seal, 43
+migration-topology and generated-project-smoke checks passed in that run, and the UI-snapshot
+step re-ran green separately, matching 52 kit and 14 generated-page references plus 24 guard
+tests. The aggregate is not recorded as a green release-tier run: every check is green across the
+named runs, with the flaky trio and the separate BYPASSRLS and snapshot runs called out.
+
+The fresh project at `/tmp/opencode/sa448c2/work/m5c2app` embedded all twelve published split
+branches and pinned core/UI from the local 0.90.0 wheelhouse; `quickscale apply
+--split-refs-from-branches --yes` completed, and the local probe
+(`/tmp/opencode/sa448c2-local-probes.txt`) recorded a healthy Compose stack with `/healthcheck/`,
+`/ready/`, `/`, `/blog/`, `/listings/`, `/social/` and `/social/embeds/` 200. The initial deploy
+created Railway project `gleaming-perfection` (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), environment
+`production` (`b0b9cf0c-ae3a-4ae9-bcc8-01e4526d0559`), service `m5c2app`
+(`6e88a53e-f598-486d-a000-261b51d04bb9`) and instance
+`12d9c985-d30e-44a3-89c4-c9d51ce8c679`, serving
+`https://m5c2app-production.up.railway.app`. The API settings write and readback recorded
+`ConfigFile=None · healthcheckType=HTTP · startCommand='./start.sh' ·
+preDeployCommand=['./predeploy.sh'] · healthcheckPath='/ready/' · healthcheckTimeout=100 ·
+restartPolicyType='ON_FAILURE' · restartPolicyMaxRetries=10`, with builder `RAILPACK` and root
+`Dockerfile` detection; no service setting was applied by hand.
+
+The first pre-deploy stopped on the documented vendor-credential gap
+(`quickscale_analytics.E003: POSTHOG_API_KEY … is empty`), not on the SA596 deploy path. The
+session then set the Phase 4a test-only variables, `QS_ALLOW_LOCAL_MEDIA=1` and the
+`DJANGO_SUPERUSER_*` values and ran `railway redeploy --service m5c2app --yes`; those recovery
+commands are session-reported, while the retained run log records the resulting boot. The
+pre-deploy created/updated `quickscale_runtime` (NOSUPERUSER/NOBYPASSRLS), applied the migrations
+and the cache table, then Gunicorn booted and `/ready/` returned 200. The live probe returned
+`/healthcheck/` 200, `/ready/` 200, anonymous `/`, `/blog/`, `/listings/`, `/social/`,
+`/social/embeds/`, `/billing/pricing/`, `/accounts/login/`, `/accounts/signup/`, `/settings/` and
+`/billing/api/plans/` 200, `/forms/` and `/orgs/` 404, `/admin/`, `/accounts/profile/` and the
+other login-required pages 302, and `/notifications/webhooks/resend/` 405; the signed-in
+superuser saw `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, `/crm/dashboard/`,
+`/billing/dashboard/`, `/analytics/` and `/settings/` 200; the vendor `/markdownx/upload/` GET
+surface returned 500 (it is not a page, and no traceback was retained for this deploy). Logs are
+retained at `/tmp/opencode/sa448c2-{ci-e2e,retry1,release-gate,ui-snapshots}.log` and
+`/tmp/opencode/sa448c2-{deploy,build-logs,run-logs,http-probes,local-probes,bypassrls2,delete,delete-status}.{log,txt}`.
+The `railway delete --project a6f0eb89-24f3-4851-b7db-6afbdfa460d4 --yes` request exited 0, and
+`railway status` in the project directory then reported `Project is deleted`.
 
 **Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
 deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
