@@ -248,7 +248,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
-| 2 | SA597 | in progress in `quickscale-wt-track2` (dirty tree) | — | — | — | — |
+| 2 | SA597 | in progress in `quickscale-wt-track2` (8 commits ahead) | no: user triage of the open findings | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after a clean review of `484dfa482..HEAD`, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
@@ -498,6 +498,19 @@ deletion is operator-gated.
   serial rerun. Merge into `v90` (then `v90` into `v91`). **Dependencies:** —.
   **Sizing:** harness fix only; a product-side cause past Tier 2 splits out. **Gate:** release
   tier (touches shared test infrastructure). why → SA448 (d) needs a green unscoped release tier
+  **Progress:** checkpoint `28437927f` on `wt-track2`, not merged, red: repo-source-interpreter
+  (bare `python3` at `scripts/test_e2e.sh:383,626` executes repository `.py` files; use the
+  project interpreter).
+  **Closure criteria:** (0) the bare-python3 commit-hook failure is fixed; (1) the run-directory
+  teardown keeps admission closed unless removal is confirmed, reports incomplete removal, and
+  passes a live-contender test at the unlink-to-removal interleaving; (2) the runner admission
+  budget counts one pytest process per lane when xdist is disabled and is pinned at the runner
+  boundary; (3) two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs exit 0 with no
+  serial rerun; (4) `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes.
+  **Triage required:** two delivery cycles ended without a clean round; the next dispatch records
+  keep, defer or drop for the two open review criteria before any further review cycle.
+  **Resume:** Read `git log -1 28437927f` first. The next delivery reviews `484dfa482..HEAD` as
+  one delta, checkpoint included.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
