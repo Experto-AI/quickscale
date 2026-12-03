@@ -248,13 +248,13 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
-| 2 | SA597 | in progress in `quickscale-wt-track2` (8 commits ahead) | yes: triage recorded; simplified plan in the SA597 body (baseline, simplify, measure) | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after a clean review of `484dfa482..HEAD`, serialized queue | — |
+| 2 | SA597 follow-up (warm per-worker Poetry cache + `--durations`) | yes: simplified harness merged into `v90` (`b338803ad`) | yes: second triage recorded; follow-up scope in the SA597 body | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after one clean review of the follow-up, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA597 now fixes the parallel core E2E flake so SA448 (d) can re-gate on an unscoped green `make ci-e2e`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup has landed on `v90`; SA597's simplified harness is merged (`b338803ad`) but both aggregate runs were red on network failures, so SA597 now restores a warm isolated Poetry cache before re-gating; SA448 (d) still waits on an unscoped green `make ci-e2e`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -563,6 +563,37 @@ deletion is operator-gated.
   (record full traces here; do not rebuild the wrapper/admission machinery); an aggregate needs a
   serial rerun or `make retry`; the keyring must stay enabled for a private index. Per review
   convergence this is the one post-triage cycle: if it ends unclean, stop for triage again.
+  **Delivered (2026-12-03):** steps 1–5 done; delivery `520568f60`, merged into `v90` as
+  `b338803ad`; one review round, no blocking findings, five advisories fixed as comment/doc edits
+  (unreviewed). `v90` not yet merged into `v91`.
+  **Release check (step 6), both red, all on network:** logs in `~/qs-evidence/sa597/`
+  (`ci-e2e-1.log`, `ci-e2e-2.log`). Run 1: exit 2; Core 42 passed (837 s); CLI 1 failed
+  (`test_installed_wheel…` at `quickscale up`: Docker Hub `connect: network is unreachable` over
+  IPv6; this host has no IPv6 default route, IPv4 reachable). Run 2: exit 2; Core 5 failed
+  (2360 s): both `test_complete_project_lifecycle` and
+  `test_embedded_auth_module_boots_and_serves_login` on `poetry install timed out after 600 s`
+  (rc 124, still downloading), both `TestDockerIntegration` tests on the frontend container
+  `exited (1)` after npm `GET … error (23)` retries; CLI 3 failed (3655 s):
+  `test_up_down_lifecycle`, `test_up_with_build_flag`, `test_up_reconciles_own_running_backend` on
+  `failed to resolve source metadata for docker.io/docker/dockerfile:1 … dial tcp 52.6.192.2:443:
+  i/o timeout` (IPv4). None shows the recorded contention symptom (`Item does not exist!`). The
+  cold per-run cache (diagnostic 31–35 s → 115–125 s) multiplies PyPI downloads, which made the
+  600 s stalls likelier. Analysis: `docs/others/e2e-performance-analysis.md` (§4 C2, §5 P1, §6).
+  **Triage 2 (user, 2026-12-03):** keep `b338803ad` on `v90` (no revert); this authorizes one new
+  delivery cycle for the follow-up below, under the same convergence rule.
+  **Follow-up scope (approved):** (P1) replace the cold per-run core-lane Poetry cache with a
+  persistent cache keyed by checkout, lane and worker (for example
+  `~/.cache/quickscale-e2e/<checkout-hash>/core-gw<N>`), guarded by a plain `flock` on the
+  directory so two runs from one checkout wait rather than share; age-based cleanup instead of
+  per-run `rmtree`; update the guard test for the new scope. (P0) add `--durations=30
+  --durations-min=5` to the lane pytest command in `scripts/test_e2e.sh`. Measure the core
+  diagnostic three times before and after (target: near the pre-SA597 31–35 s on a warm cache).
+  Then one Adaptive-mini review, merge into `v90`, and resume step 6.
+  **Stop rule for step 6 (amended):** stop for triage on a contention symptom (`Item does not
+  exist!`, a corrupt or partial cache artifact, a hash mismatch, or `Cannot install X.` without a
+  network cause). Network failures (a `poetry install` timeout while still downloading, Docker
+  Hub, npm or PyPI connect/timeout errors) are recorded here with their error text and the
+  aggregate is rerun unscoped; a serial rerun or `make retry` is still not allowed.
   **Resume:** read this body, then `git log -1 28437927f` for what the checkpoint built and
   rejected.
 
