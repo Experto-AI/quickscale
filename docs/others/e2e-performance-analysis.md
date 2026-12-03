@@ -189,6 +189,52 @@ After P0, either split the 12- and 13-test classes, or move to `--dist loadgroup
 - For changes in one area, run only that lane: `scripts/test_e2e.sh` already supports lane and test selection.
 - Document the expected wall time and how to tell "quiet" from "hung".
 
+### Further ideas (brainstorm, 2026-12-03)
+
+These came after P0 and P1b landed (`69f74b165`, merged into `v90` at `7a3010c74`). The first `--durations` data, from run 3 on `7a3010c74` (green: Core 42 passed in 1335 s with `-n 3`, CLI 57 passed in 1883 s), backs them:
+
+- CLI lane: the `TestDevelopmentCommandsE2E` tests in the slowest-30 list add up to about 1,630 s, so that one `loadscope` scope on one worker sets most of the CLI lane's 1,883 s. By count the class is 21% of the lane. By time it is about 87%.
+- Core lane: four tests take 550 to 575 s each and make up most of the lane: the two `test_complete_project_lifecycle` tests, `test_embedded_auth_module_boots_and_serves_login` and `test_backend_image_reuse_and_warm_build`.
+
+#### P8. Split the long scopes (low cost, measured)
+
+Split `TestDevelopmentCommandsE2E`, or give its tests `xdist_group` marks so they spread across workers. Do the same for the four ~550 s core tests. Order the scopes so the slowest start first. Expected effect: the CLI lane drops from about 31 min to about 15 to 18 min. This is the biggest measured gain. It overlaps P6, but now has data behind it.
+
+#### P9. Local mirrors take the network out of the critical path (medium cost, local only)
+
+Run a caching PyPI proxy (devpi or proxpi), Verdaccio for npm, and a Docker registry pull-through mirror (`registry-mirrors` in `daemon.json`). Point the E2E lanes at them through environment variables, and leave the product defaults unchanged. This covers every network failure seen so far in one change: PyPI stalls, Docker Hub timeouts, the IPv6 route and npm. It is the strongest option for reliability. Risk: one more local service to keep running. Fall back to direct access when the mirror is down.
+
+#### P10. Fewer installs per test (medium cost)
+
+- Use a fixed `poetry.lock` for generated test projects, so only one dedicated test runs `poetry lock` and the others skip dependency resolution.
+- Keep one virtualenv per worker for each lock hash. `poetry install --sync` then does almost nothing when the lock has not changed.
+- The three core tests that install the same dependency set (FullE2E lifecycle, ModuleEmbed lifecycle, embedded auth) share one installed project per class. This extends P4.
+
+#### P11. Build the Docker dependency layer once per run (medium cost, test-side only)
+
+Build a dependency image once from the locked set, and have test builds start `FROM` it through a build argument. Alternatively, share BuildKit cache across the run with `--cache-to/--cache-from type=local`. This gets most of P2's benefit for the tests without changing generated output. P2 can still follow as the product fix.
+
+#### P12. Per-test ceiling (very low cost)
+
+Add `pytest-timeout`, about 15 min per test, to the E2E lanes. A stall then fails at the ceiling, not after stacked retries of up to 60 min. This is simpler than P3 because it does not touch the Dockerfile.
+
+#### P13. Host-level network fixes (no code)
+
+Prefer IPv4 in `/etc/gai.conf`, or turn off IPv6 in the Docker daemon. Run 1 failed on an IPv6 route that was unreachable.
+
+#### P14. Stream lane output (low cost)
+
+Prefix each lane's lines with `[Core]` or `[CLI]` and stream them, or tail each lane's log file, instead of buffering until both lanes finish. This removes the "quiet or hung?" question in C7.
+
+#### P15. Move the gate, not the suite (policy)
+
+- Let the release gate accept the GitHub E2E workflow run on the tag, which took about 17 min on a fast network, or a run on a cloud VM.
+- Or define a smoke tier, one lifecycle test per lane, for routine `ci-e2e`, and run the full suite only at release.
+
+#### P16. Warm-up script (low cost)
+
+Add one script that fills the per-worker Poetry caches and pulls the base images. Run it before a release check or off-hours, so the gated runs start warm.
+
 ## 6. Interaction with SA597 and the v90 release
 
 - SA597's acceptance needs two consecutive green unscoped `ci-e2e` runs on the merged `v90` tip. Run 1 was red (CLI: Docker Hub IPv6) and run 2 was red (core: 3 × `poetry install` 600 s timeouts; CLI: 3 × Docker Hub timeouts). **Acceptance is not met.**
@@ -207,6 +253,8 @@ After P0, either split the 12- and 13-test classes, or move to `--dist loadgroup
 - **D5.** Should projects be shared in read-only test classes (P4), and should mocked tests move out of the `e2e` mark?
 - **D6.** What wall-time target counts as done, for example under 25 minutes on a healthy network for the full unscoped run?
 - **D7.** Should the run include a pre-flight network check (P5)?
+- **D8.** Are local mirrors (P9) acceptable as a local-only dependency of the E2E lanes, with a fallback to direct network access?
+- **D9.** Should the release gate accept a GitHub or cloud E2E run instead of a home-network run, or should routine `ci-e2e` run a smoke tier (P15)?
 
 ## 8. Suggested order
 
@@ -215,6 +263,13 @@ After P0, either split the 12- and 13-test classes, or move to `--dist loadgroup
 3. P3 (fail fast in tests) and P4 (shared read-only projects, move mocked tests).
 4. P2 (Dockerfile caching), as its own product ticket.
 5. P6 (rebalance), only if P0 data still shows an idle tail on some workers.
+
+Revised after P0 and P1b landed (`69f74b165`). Earlier items keep their place unless named here:
+
+1. P8 (split the long scopes): the measured long pole, and low cost.
+2. P12 (per-test ceiling), P13 (host network fixes) and P14 (stream lane output): cheap.
+3. P9 (local mirrors), or P10 and P11 if mirrors are rejected (D8).
+4. P15 is a policy decision that can be taken at any point (D9).
 
 ## Appendix: raw evidence
 
