@@ -246,14 +246,14 @@ Next ready work: SA448 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after the reviewed c2 evidence delta; slices (d)-(f) are operator-gated | — |
+| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next, followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup has landed on `v90`; SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -391,16 +391,24 @@ deletion is operator-gated.
     restamped to `c34c186a7`; the aggregate `make ci-e2e` stopped on three flaky parallel core
     E2E tests that passed serially, so the dedicated BYPASSRLS lane it skipped was run
     separately and passed; the release-gate steps passed (its UI-snapshot step re-ran green
-    after the first run's image-pull limit). The initial deploy used `quickscale deploy railway`
+    after the first run's image-pull limit). Because the aggregate was not green, the
+    `SKIP_STEPS_COVERED_BY_CI_E2E=1` release gate it ran does not count as the release tier;
+    (d) re-gates first. The initial deploy used `quickscale deploy railway`
     alone, with no manual service settings, to Railway project `gleaming-perfection`
     (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), service `m5c2app`
     (`6e88a53e-f598-486d-a000-261b51d04bb9`). The API applied and read back the contract's
     service settings with no Config File path; the pre-deploy role, migrations and cache
     table, `/healthcheck/`, `/ready/` and the route walk passed; project deletion was
-    requested. The only stop was the documented vendor-credential gap at first pre-deploy
+    deleted (`railway status`: project is deleted). The only stop was the documented vendor-credential gap at first pre-deploy
     (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
     Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
-  - [ ] (d) Phase 5 seal: `make seal-modules`, `make seal-status`, override-free
+  - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
+    `make ci-e2e` must exit 0 (if the parallel core E2E lock/install failures recur, fix the
+    harness under SA448 with tests; a serial rerun does not substitute), then
+    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes, then restamp `0.90.0`
+    to that tip with no commit in between. No module file changed since the (b) split publish
+    (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
+    only modules it reports outdated. Then `make seal-modules`, `make seal-status`, override-free
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
@@ -512,6 +520,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- Three core E2E tests fail on Poetry lock/install under the aggregate parallel `make ci-e2e` and pass serially (2026-12-03, on `c34c186a7`). A recurrence blocks the release tier and needs a harness fix, not a serial rerun. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
