@@ -242,13 +242,13 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: SA597 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA597 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
-| 2 | SA597 | yes: no open dependency | — | — | — | — |
+| 2 | SA597 | in progress; SA597 plan in review | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
@@ -498,6 +498,11 @@ deletion is operator-gated.
   serial rerun. Merge into `v90` (then `v90` into `v91`). **Dependencies:** —.
   **Sizing:** harness fix only; a product-side cause past Tier 2 splits out. **Gate:** release
   tier (touches shared test infrastructure). why → SA448 (d) needs a green unscoped release tier
+  **Plan (2026-12-03).** **Threat model:** interruption at any step then a re-run; in scope: the concurrent core E2E pytest-xdist workers and the core/CLI lanes of one `make ci-e2e` run; out of scope: a second concurrent aggregate, non-E2E Poetry users, and private-index credentials.
+  **Cause:** the recorded `c34c186a7` aggregate failed three core node ids under `-n 4` on three shared-state symptoms: a Poetry keyring probe against the session Secret Service (`Item does not exist!`), a PyPI wheel stream that read-timed out (`Cannot install django.`), and a 180 s wall-clock cap that killed a progressing install. Per-worker caches and in-project venvs isolate paths, not the keyring singleton, the HTTP read or the fixed budget.
+  **Files:** `scripts/test_e2e.sh` (lane env `POETRY_KEYRING_ENABLED=false`, `POETRY_REQUESTS_TIMEOUT=60`, `POETRY_REQUESTS_MAX_RETRIES=3`, run-scoped `_QS_E2E_POETRY_LOCK`, unset ambient `POETRY_CACHE_DIR`); `quickscale_core/tests/conftest.py` (run/lane/worker Poetry cache with cleanup); new `quickscale_core/tests/e2e_poetry.py` (cross-process lock); `quickscale_core/tests/test_e2e_full_workflow.py` and `test_generated_project_runtime.py` (serialize generated-project `poetry lock`/`install`, align lock/install timeouts at 300/600 s, keep stdout+stderr in failures); `scripts/test_e2e_parallel.py` and `quickscale_core/tests/test_e2e_xdist_fixtures.py` tests.
+  **Steps:** (1) reproduce the three node ids under `-n 4 --dist loadscope` on the current tip and capture full stdout; (2) add the lane environment and the run/lane/worker cache; (3) add the lock helper and use it at every real generated-project `poetry lock`/`install` in the core E2E suite; (4) align the timeouts and failure messages; (5) add the isolation and serialization tests; (6) run the focused node ids twice under `-n 4`, then the full core lane; (7) merge into `v90`, run `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` twice on the merged tip with no serial rerun, then `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`, then merge `v90` into `v91`.
+  **Tests:** new lock/scope tests; `pytest scripts/test_e2e_parallel.py quickscale_core/tests/test_e2e_xdist_fixtures.py -q`; `make test-e2e K='test_complete_project_lifecycle or test_all_module_initial_migrations_apply_from_embedded_sources'` twice; the two merged-tip aggregates and the release gate. **Stop conditions:** the focused node ids still fail with the lock and isolation in place; a test asserts a raw Poetry argv the serialized helper cannot wrap; an aggregate needs a serial rerun or `make retry`; the keyring must stay enabled for a private index in the lane.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
