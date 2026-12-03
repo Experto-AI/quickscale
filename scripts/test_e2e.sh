@@ -7,6 +7,7 @@
 # - Starts PostgreSQL containers
 # - Installs Playwright browsers
 # - Runs comprehensive Core and CLI E2E tests
+# - Gives the core lane's generated-project Poetry calls a run/worker-scoped cache
 # - Cleans up each lane's containers afterward
 #
 # Usage:
@@ -584,6 +585,14 @@ RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
 export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
 
+# The core lane's generated-project Poetry calls must not share one HTTP/artifact
+# cache across its xdist workers.  The core conftest derives one cache per run,
+# lane and worker under this run-scoped base; the CLI lane does not read it and
+# keeps the ambient Poetry cache.  The base lives under the run's temporary
+# directory, which the EXIT trap removes after a normal or signalled exit; a
+# SIGKILLed run leaves it behind, and a re-run is isolated by its own directory.
+export _QS_E2E_POETRY_CACHE_BASE="$WORKER_TEMP_DIR/poetry-cache"
+
 # Allocate lane ports in the parent before concurrent workers are launched.
 # Asking the kernel for a free port independently inside each worker can return
 # the same just-released ephemeral port to both lanes, making otherwise
@@ -711,6 +720,16 @@ run_e2e_lane() {
     export _QS_E2E_APP_PORT="$lane_app_port"
     export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
     export COMPOSE_PROJECT_NAME="$lane_compose_project"
+    # A generated-project install must not depend on the caller's keyring
+    # backend.  The request settings raise Poetry's per-request timeout from its
+    # 15 s default and add three bounded download retries (the default is none).
+    # POETRY_CACHE_DIR stays as the lane's prepared repository value so
+    # `poetry run pytest` selects the environment the install stage prepared;
+    # the core conftest derives the generated-project caches from
+    # _QS_E2E_POETRY_CACHE_BASE.
+    export POETRY_KEYRING_ENABLED="false"
+    export POETRY_REQUESTS_TIMEOUT="60"
+    export POETRY_REQUESTS_MAX_RETRIES="3"
 
     lane_exact_scopes() {
         local worker_index

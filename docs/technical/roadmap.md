@@ -502,6 +502,15 @@ deletion is operator-gated.
   red: repo-source-interpreter (bare `python3` at `scripts/test_e2e.sh:383,626`). Two cycles
   ended unclean on edge cases of the checkpoint's own admission/teardown machinery; the plan's
   baseline diagnostic was never recorded, so the cause is still a hypothesis.
+  **Measured (2026-12-03, on `ebf9cbfe9`; plan steps 1–4):** (2) baseline on a detached
+  `484dfa482`, three diagnostic runs: 3 passed each (35 s, 31 s, 31 s), none of the recorded
+  error strings, so the race does not reproduce in the focused diagnostic alone; (3) simplified
+  harness, three runs: 3 passed each (115 s, 125 s, 124 s, slower from cold per-run caches), no
+  Poetry error and no cache directory left behind; the full core E2E lane under `-n 4` with the
+  core lane env: 42 passed (586 s), no cache directory left behind; (4) the plain lock is not
+  added. A first
+  three runs that invoked the venv interpreter directly failed the all-module provenance check on
+  the harness's own `_` variable (the plan's `poetry run pytest` does not), not on Poetry.
   **Triage (user, 2026-12-03):** (0) bare-python3 hook red — keep (cleared by the removals
   below); (1) run-directory teardown live-contender test — drop: it covers a Poetry process that
   survives an interrupted run, and the re-run is isolated by its own run-scoped directory;

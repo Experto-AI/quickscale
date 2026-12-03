@@ -50,7 +50,12 @@ with event_log.open("a", encoding="utf-8") as stream:
         "ENV|"
         f"{lane}|{os.environ['_QS_E2E_RESOURCE_SCOPE']}|"
         f"{os.environ['_QS_E2E_COMPOSE_PROJECT_NAME']}|"
-        f"{os.environ['COMPOSE_PROJECT_NAME']}\n"
+        f"{os.environ['COMPOSE_PROJECT_NAME']}|"
+        f"{os.environ.get('_QS_E2E_POETRY_CACHE_BASE', '')}|"
+        f"{os.environ.get('POETRY_KEYRING_ENABLED', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_TIMEOUT', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_MAX_RETRIES', '')}|"
+        f"{os.environ.get('POETRY_CACHE_DIR', '')}\n"
     )
     stream.write(f"START|{lane}|{os.getpid()}\n")
     stream.flush()
@@ -277,9 +282,34 @@ def test_pytest_compose_project_is_disjoint_from_resource_scope(tmp_path: Path) 
     assert result.returncode == 0, result.stdout + result.stderr
     environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
     assert len(environments) == 2
-    for _event, _lane, resource_scope, pytest_compose_project, compose_project in environments:
+    for _event, _lane, resource_scope, pytest_compose_project, compose_project, *_ in environments:
         assert pytest_compose_project != resource_scope
         assert compose_project == pytest_compose_project
+
+
+def test_lane_environment_bounds_poetry_and_scopes_its_cache(tmp_path: Path) -> None:
+    """Both lanes get the Poetry env and one run-scoped cache base, removed at exit."""
+    ambient_cache = "/tmp/ambient-poetry-cache"
+    result = _run(tmp_path, POETRY_CACHE_DIR=ambient_cache)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert {fields[1] for fields in environments} == {"core", "cli"}
+    cache_bases = {fields[5] for fields in environments}
+    assert len(cache_bases) == 1 and "" not in cache_bases
+    cache_base = cache_bases.pop()
+    assert cache_base.endswith("/poetry-cache")
+    # The base lives under the run's temporary directory, which the runner
+    # removes on exit.
+    assert not Path(cache_base).parent.exists()
+    for fields in environments:
+        assert fields[6] == "false"
+        assert fields[7] == "60"
+        assert fields[8] == "3"
+        # The lane keeps the cache its `poetry run pytest` environment was
+        # prepared with; the core conftest derives generated-project caches
+        # from the run-scoped base instead.
+        assert fields[9] == ambient_cache
 
 
 def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path) -> None:
