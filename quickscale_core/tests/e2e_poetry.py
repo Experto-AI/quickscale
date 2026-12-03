@@ -3,10 +3,11 @@
 The core E2E suite runs generated-project ``poetry lock`` and ``poetry install``
 in several xdist workers while the CLI lane runs concurrently.  The runner
 disables the keyring and bounds registry requests for every lane
-(``scripts/test_e2e.sh``), and ``conftest.py`` gives each run, lane and worker
-its own Poetry cache.  These helpers add one deadline per command, sized for a
-loaded concurrent lane rather than a hung one, and keep both output streams on
-a deadline so a failure shows how far the command got.
+(``scripts/test_e2e.sh``), and ``conftest.py`` gives each checkout, lane and
+worker its own persistent, flock-guarded Poetry cache.  These helpers add one
+deadline per command, sized for a loaded concurrent lane rather than a hung
+one, and keep both output streams on a deadline so a failure shows how far the
+command got.
 """
 
 from __future__ import annotations

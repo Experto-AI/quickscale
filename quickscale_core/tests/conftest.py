@@ -1,11 +1,16 @@
 """Pytest configuration for quickscale_core tests."""
 
+import errno
+import fcntl
+import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -46,73 +51,250 @@ _materialize_bundled_manifests()
 
 
 _CACHE_SCOPE_RE = re.compile(r"[^a-z0-9_-]+")
+_CHECKOUT_ROOT = Path(__file__).resolve().parents[2]
+_CHECKOUT_KEY_RE = re.compile(r"^[0-9a-f]{16}$")
+_CACHE_LOCK_RE = re.compile(r"^[a-z0-9_-]+\.lock$")
+POETRY_CACHE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 
 
-def _poetry_cache_directory(base_dir: Path | None = None) -> Path:
-    """Return the run/lane/worker-scoped Poetry cache directory.
+def _checkout_key(checkout: Path = _CHECKOUT_ROOT) -> str:
+    """Return the stable cache key of one checkout (worktree) path."""
+    return hashlib.sha256(str(checkout).encode("utf-8")).hexdigest()[:16]
 
-    The Core and CLI lanes run concurrently and xdist reuses worker ids across
-    runs, so a cache keyed only by the worker id can collide with another run
-    or lane.  Each segment is normalized to a safe path component.  A direct
-    pytest run without the E2E runner falls back to ``local``/``main`` values,
-    so its cache is per worker, not per run: two concurrent non-runner xdist
-    sessions share it, and the first to finish removes it (a known limit
-    outside the runner).
+
+def _poetry_cache_directory(root: Path) -> Path:
+    """Return the checkout/lane/worker-scoped persistent Poetry cache directory.
+
+    The Core and CLI lanes run concurrently, xdist reuses worker ids across
+    runs and several checkouts (worktrees) run E2E suites, so the cache is
+    keyed by all three.  Lane and worker segments are normalized to safe path
+    components without dots, so the sibling ``.lock`` name is unambiguous.
     """
 
     def segment(value: str) -> str:
         normalized = _CACHE_SCOPE_RE.sub("_", value.lower()).strip("_")
         return normalized or "local"
 
-    if base_dir is not None:
-        base = base_dir
-    elif os.environ.get("_QS_E2E_POETRY_CACHE_BASE"):
-        base = Path(os.environ["_QS_E2E_POETRY_CACHE_BASE"])
-    else:
-        base = Path(tempfile.gettempdir())
-    run_scope = segment(os.environ.get("_QS_E2E_RUN_SCOPE", "local"))
     lane = segment(os.environ.get("_QS_E2E_LANE", "local"))
     worker = segment(os.environ.get("PYTEST_XDIST_WORKER", "main"))
-    return base / f"qs-poetry-cache-{run_scope}-{lane}-{worker}"
+    return root / _checkout_key() / f"{lane}-{worker}"
 
 
-def _isolate_poetry_cache_per_worker() -> Path | None:
-    """Give each test session its run/lane/worker Poetry cache.
+def _cache_lock_path(cache_dir: Path) -> Path:
+    """Return the lock file guarding one cache directory."""
+    return cache_dir.with_name(f"{cache_dir.name}.lock")
+
+
+def _cache_removal_path(cache_dir: Path) -> Path:
+    """Return where a cache is moved while it is being removed."""
+    return cache_dir.with_name(f"{cache_dir.name}.removing")
+
+
+def _is_locked_path(descriptor: int, lock_path: Path) -> bool:
+    """Return whether ``descriptor`` still is the file at ``lock_path``.
+
+    A cleanup unlinks a lock file while holding it, so a waiter that opened
+    the old file must not treat the lock it eventually gets as current.
+    """
+    try:
+        current = os.stat(lock_path, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    held = os.fstat(descriptor)
+    return (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino)
+
+
+def _lock_poetry_cache(cache_dir: Path) -> int:
+    """Hold the cache's ``flock`` for this session and return its descriptor.
+
+    A second run from the same checkout waits here until the first one ends,
+    rather than sharing the cache.  The lock file's modification time records
+    the last session that used the cache, which drives the age cleanup.
+    """
+    lock_path = _cache_lock_path(cache_dir)
+    while True:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            descriptor = os.open(
+                lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
+            )
+        except FileNotFoundError:
+            # A cleanup removed the emptied checkout directory in between.
+            continue
+        try:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(
+                    f"waiting for Poetry cache lock {lock_path} (held by another run)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            if _is_locked_path(descriptor, lock_path):
+                os.utime(descriptor)
+                # An interrupted age cleanup leaves the moved-away cache here.
+                removal_dir = _cache_removal_path(cache_dir)
+                if removal_dir.exists():
+                    shutil.rmtree(removal_dir)
+                cache_dir.mkdir(exist_ok=True)
+                return descriptor
+        except BaseException:
+            os.close(descriptor)
+            raise
+        os.close(descriptor)
+
+
+def _remove_stale_cache_entry(lock_path: Path, cutoff: float) -> bool:
+    """Remove one cache and its lock when unused since ``cutoff`` and unlocked.
+
+    Only a regular lock file that this process can lock without waiting, and
+    whose cache is a real directory (or already gone), is removed.  The cache
+    is first moved aside and its lock unlinked last, so an interrupted removal
+    never leaves a partial cache in place: the next session on that cache, or
+    the next cleanup, finishes removing the moved-aside copy.
+    """
+    try:
+        descriptor = os.open(lock_path, os.O_RDWR | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        # A symlink or directory under a lock name is not an entry this
+        # module created.
+        if error.errno in (errno.ELOOP, errno.EISDIR):
+            return False
+        raise
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        held = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(held.st_mode)
+            or not _is_locked_path(descriptor, lock_path)
+            or held.st_mtime >= cutoff
+        ):
+            return False
+        cache_dir = lock_path.with_name(lock_path.name.removesuffix(".lock"))
+        removal_dir = _cache_removal_path(cache_dir)
+        if any(
+            path.is_symlink() or (path.exists() and not path.is_dir())
+            for path in (cache_dir, removal_dir)
+        ):
+            return False
+        if removal_dir.exists():
+            shutil.rmtree(removal_dir)
+        if cache_dir.exists():
+            cache_dir.rename(removal_dir)
+            shutil.rmtree(removal_dir)
+        lock_path.unlink()
+        return True
+    finally:
+        os.close(descriptor)
+
+
+def _remove_stale_poetry_caches(root: Path) -> list[Path]:
+    """Remove caches under ``root`` unused for ``POETRY_CACHE_MAX_AGE_SECONDS``.
+
+    Covers every checkout's caches, so a deleted worktree's caches are
+    reclaimed too.  Only entries matching the layout this module creates
+    (``<16-hex checkout key>/<lane>-<worker>.lock``) are considered; a held
+    lock is never waited on or removed.  Returns the removed cache paths.
+    """
+    if not root.is_dir():
+        return []
+    cutoff = time.time() - POETRY_CACHE_MAX_AGE_SECONDS
+    removed: list[Path] = []
+    for checkout_dir in sorted(root.iterdir()):
+        if (
+            not _CHECKOUT_KEY_RE.match(checkout_dir.name)
+            or checkout_dir.is_symlink()
+            or not checkout_dir.is_dir()
+        ):
+            continue
+        try:
+            entries = sorted(checkout_dir.iterdir())
+        except FileNotFoundError:
+            # Another session's cleanup removed the emptied directory.
+            continue
+        for lock_path in entries:
+            if _CACHE_LOCK_RE.match(lock_path.name) and _remove_stale_cache_entry(
+                lock_path, cutoff
+            ):
+                removed.append(
+                    lock_path.with_name(lock_path.name.removesuffix(".lock"))
+                )
+        try:
+            checkout_dir.rmdir()
+        except OSError as error:
+            # A non-empty or concurrently removed checkout directory stays.
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+                raise
+    return removed
+
+
+def _isolate_poetry_cache_per_worker() -> tuple[Path, int | None] | None:
+    """Give this test session its own Poetry cache.
 
     The e2e/runtime tests shell out to ``poetry lock``/``poetry install`` in
     generated projects (see ``test_generated_project_runtime.py`` and
     ``test_e2e_full_workflow.py``). Under several workers they otherwise hit
     Poetry's shared global cache (``~/.cache/pypoetry``) at once, corrupting
-    entries or serializing on its global lock and wedging the run.  A
-    run/lane/worker cache dir removes the contention.  Honors an explicit
-    ``POETRY_CACHE_DIR`` override outside the E2E runner; under the runner
-    every test process derives its own cache from the run-scoped base, leaving
-    the lane's prepared repository Poetry cache in place for its launch.
+    entries or serializing on its global lock and wedging the run.
+
+    Under the E2E runner (``_QS_E2E_POETRY_CACHE_BASE`` set) the session holds
+    the lock of its persistent checkout/lane/worker cache, which stays warm
+    between runs; Poetry writes archives and HTTP entries through a temporary
+    file and an atomic rename, and drops a corrupt metadata entry on read, so
+    a run interrupted mid-download leaves no partial artifact that a re-run
+    reads.  The lane's prepared repository Poetry cache stays in place for its
+    launch.  A direct xdist session outside the runner (such as the core unit
+    lane) never waits on that lock: it gets a private temporary cache removed
+    at session end, unless an explicit ``POETRY_CACHE_DIR`` is set.  Returns
+    the cache directory and the held lock descriptor (``None`` for a private
+    temporary cache).
     """
-    runner_base = os.environ.get("_QS_E2E_POETRY_CACHE_BASE")
-    if runner_base is None and (
-        "POETRY_CACHE_DIR" in os.environ or not os.environ.get("PYTEST_XDIST_WORKER")
-    ):
+    runner_root = os.environ.get("_QS_E2E_POETRY_CACHE_BASE")
+    if runner_root:
+        root = Path(runner_root)
+        cache_dir = _poetry_cache_directory(root)
+        descriptor = _lock_poetry_cache(cache_dir)
+        try:
+            _remove_stale_poetry_caches(root)
+        except BaseException:
+            os.close(descriptor)
+            raise
+        os.environ["POETRY_CACHE_DIR"] = str(cache_dir)
+        return cache_dir, descriptor
+    if "POETRY_CACHE_DIR" in os.environ or not os.environ.get("PYTEST_XDIST_WORKER"):
         return None
-    cache_dir = _poetry_cache_directory()
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = Path(tempfile.mkdtemp(prefix="qs-poetry-cache-"))
     os.environ["POETRY_CACHE_DIR"] = str(cache_dir)
-    return cache_dir
+    return cache_dir, None
 
 
 @pytest.fixture(scope="session", autouse=True)
 def isolated_poetry_cache() -> Iterator[None]:
-    """Apply the per-session Poetry cache and remove it at session end.
+    """Hold the session's Poetry cache for the session and release it at the end.
 
-    A session fixture rather than conftest import time is deliberate: the
-    xdist controller imports this conftest too, and setting the variable at
-    import time would leak the controller's cache into every worker's inherited
-    environment.  The fixture runs in each worker process instead.
+    A runner cache persists for the next run and only its lock is released; a
+    private temporary cache is removed.  A session fixture rather than
+    conftest import time is deliberate: the xdist controller imports this
+    conftest too, and setting the variable at import time would leak the
+    controller's cache into every worker's inherited environment.  The fixture
+    runs in each worker process instead.
     """
-    cache_dir = _isolate_poetry_cache_per_worker()
-    yield
-    if cache_dir is not None:
-        shutil.rmtree(cache_dir, ignore_errors=True)
+    lease = _isolate_poetry_cache_per_worker()
+    try:
+        yield
+    finally:
+        if lease is not None:
+            cache_dir, descriptor = lease
+            if descriptor is None:
+                shutil.rmtree(cache_dir, ignore_errors=True)
+            else:
+                os.close(descriptor)
 
 
 _HERMETIC_POETRY_LOCK_CONTENT = """\

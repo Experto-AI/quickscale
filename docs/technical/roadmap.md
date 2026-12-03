@@ -248,7 +248,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
-| 2 | SA597 follow-up (warm per-worker Poetry cache + `--durations`) | yes: simplified harness merged into `v90` (`b338803ad`) | yes: second triage recorded; follow-up scope in the SA597 body | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after one clean review of the follow-up, serialized queue | — |
+| 2 | SA597 | in progress in `quickscale-wt-track2` (dirty tree) | yes: second triage recorded; follow-up scope in the SA597 body | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after one clean review of the follow-up, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
@@ -547,7 +547,7 @@ deletion is operator-gated.
   on Poetry; (5) one Adaptive-mini review of `484dfa482..HEAD` under this threat model; (6) merge
   into `v90`, run `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` twice on the merged tip, then
   `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`, then merge `v90` into `v91` and close.
-  **Tests:** a guard test pins the lane env and the run/lane/worker cache scope
+  **Tests:** a guard test pins the lane env and the checkout/lane/worker cache, lock and age cleanup
   (`scripts/test_e2e_parallel.py`, `quickscale_core/tests/test_e2e_xdist_fixtures.py`); core
   diagnostic `PYTHONPATH=$PWD:$PWD/quickscale_core:$PWD/quickscale_core/src poetry run pytest
   quickscale_core/tests/test_e2e_full_workflow.py::TestFullE2EWorkflow::test_complete_project_lifecycle
@@ -594,6 +594,12 @@ deletion is operator-gated.
   network cause). Network failures (a `poetry install` timeout while still downloading, Docker
   Hub, npm or PyPI connect/timeout errors) are recorded here with their error text and the
   aggregate is rerun unscoped; a serial rerun or `make retry` is still not allowed.
+  **Follow-up delivered (2026-12-03):** persistent core Poetry cache per checkout, lane and worker
+  under `$XDG_CACHE_HOME/quickscale-e2e/`, `flock`-held per session, unlocked caches unused 14 days
+  removed; lane pytest adds `--durations=30 --durations-min=5`. Core diagnostic, 3 passed each:
+  before (cold per-run cache) 107 s, 134 s, 101 s; after, cold first run 105 s, warm 31 s, 32 s,
+  31 s; no recorded error string. Full core lane under `-n 4` (warm): 42 passed (352 s; before,
+  cold per-run cache: 586 s). Delivery: the follow-up commit on `wt-track2` (sha at merge).
   **Resume:** read this body, then `git log -1 28437927f` for what the checkpoint built and
   rejected.
 

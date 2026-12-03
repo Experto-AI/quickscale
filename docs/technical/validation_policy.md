@@ -488,25 +488,28 @@ it fires, it forces serial lanes and sets the runner's internal
  `_QS_E2E_XDIST_WORKERS` value was supplied. Only `_QS_E2E_NO_MEMORY_GUARD=1`
 bypasses this clamp; the threshold overrides do not bypass it.
 
-**Progress and provenance:**
+**Progress, provenance and caches:**
 
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `_QS_E2E_HEARTBEAT_INTERVAL` | `60` | Seconds between progress lines during the concurrent-lane phase. Each tick prints total elapsed time plus per-lane silence (`running` vs `running, quiet 7m`); durations over an hour use `2h05m` form. |
 | `_QS_E2E_INTEGRATION_REF` | `v87` | Ref the provenance banner compares the checkout against. The banner prints the checkout path, the script's HEAD, and `OUT OF DATE — N commit(s) behind` when the checkout lags. |
+| `XDG_CACHE_HOME` | `~/.cache` | The core E2E lane keeps one generated-project Poetry cache per checkout, lane and xdist worker under `$XDG_CACHE_HOME/quickscale-e2e/`. A test session holds its cache's `flock`, so a second run from the same checkout waits; a session removes unlocked caches unused for 14 days. |
 
 <a id="reading-a-long-e2e-run"></a>
 ### Reading a Long E2E Run
 
-Two distinct conditions, each with its own signal:
+Three distinct conditions; a cache lock wait shares the stuck-lane signal:
 
 | Condition | Signal | Meaning | Remedy |
 | --- | --- | --- | --- |
 | Stuck lane | heartbeat `quiet Nm` | lane produced no log output for N minutes | inspect that lane's log; abort if genuinely hung |
 | Out-of-date checkout | provenance banner `OUT OF DATE` | bash is executing older script text than the integration ref | re-launch the run from an up-to-date checkout |
+| Cache lock wait | Core heartbeat `quiet Nm` while another run from the same checkout is active | core workers wait for that run's Poetry cache `flock` | let the other run finish, or stop it |
 
-Neither signal is a verdict on its own. A quiet stretch is normal during a Docker
-image build or `pnpm install`. An out-of-date banner is expected when `make ci-e2e`
+No signal is a verdict on its own. A quiet stretch is normal during a Docker
+image build or `pnpm install`, and a quiet Core lane while another run from the same
+checkout is active is a cache lock wait, not a hang. An out-of-date banner is expected when `make ci-e2e`
 is launched from a pinned worktree while fixes land in a sibling tree — bash
 executes the script text the run started with, so a mid-run commit is never picked
 up. Check the banner before attributing a failure to the code under test.
