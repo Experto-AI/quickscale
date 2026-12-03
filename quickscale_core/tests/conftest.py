@@ -1,9 +1,13 @@
 """Pytest configuration for quickscale_core tests."""
 
+import fcntl
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -42,27 +46,101 @@ def _materialize_bundled_manifests() -> None:
 _materialize_bundled_manifests()
 
 
-def _isolate_poetry_cache_per_worker() -> None:
-    """Give each xdist worker its own Poetry cache to avoid global-lock contention.
+_CACHE_SCOPE_RE = re.compile(r"[^a-z0-9_-]+")
+
+
+def _poetry_cache_directory(base_dir: Path | None = None) -> Path:
+    """Return the run/lane/worker-scoped Poetry cache directory.
+
+    The Core and CLI lanes run concurrently and xdist reuses worker ids across
+    runs, so a cache keyed only by the worker id can collide with another run
+    or lane.  Each segment is normalized to a safe path component; a direct
+    pytest run without the E2E runner falls back to ``local``/``main`` values
+    and still gets an isolated cache.
+    """
+
+    def segment(value: str) -> str:
+        normalized = _CACHE_SCOPE_RE.sub("_", value.lower()).strip("_")
+        return normalized or "local"
+
+    if base_dir is not None:
+        base = base_dir
+    elif os.environ.get("_QS_E2E_POETRY_CACHE_BASE"):
+        base = Path(os.environ["_QS_E2E_POETRY_CACHE_BASE"])
+    else:
+        base = Path(tempfile.gettempdir())
+    run_scope = segment(os.environ.get("_QS_E2E_RUN_SCOPE", "local"))
+    lane = segment(os.environ.get("_QS_E2E_LANE", "local"))
+    worker = segment(os.environ.get("PYTEST_XDIST_WORKER", "main"))
+    return base / f"qs-poetry-cache-{run_scope}-{lane}-{worker}"
+
+
+def _isolate_poetry_cache_per_worker() -> Path | None:
+    """Give each test session its run/lane/worker Poetry cache.
 
     The e2e/runtime tests shell out to ``poetry lock``/``poetry install`` in
     generated projects (see ``test_generated_project_runtime.py`` and
-    ``test_e2e_full_workflow.py``). Under ``-n auto`` many workers hit Poetry's
-    shared global cache lock (``~/.cache/pypoetry``) at once and serialize or
-    deadlock, wedging the whole run and leaving orphaned ``poetry`` processes.
-    A per-worker cache dir removes the contention. Runs at conftest import time
-    so the env var is set before any test shells out. Honors an explicit
-    ``POETRY_CACHE_DIR`` override and is a no-op outside xdist.
+    ``test_e2e_full_workflow.py``). Under several workers they otherwise hit
+    Poetry's shared global cache (``~/.cache/pypoetry``) at once, corrupting
+    entries or serializing on its global lock and wedging the run.  A
+    run/lane/worker cache dir removes the contention.  Honors an explicit
+    ``POETRY_CACHE_DIR`` override outside the E2E runner; under the runner
+    every test process derives its own cache from the run-scoped base, leaving
+    the lane's prepared repository Poetry cache in place for its launch.
     """
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if not worker or "POETRY_CACHE_DIR" in os.environ:
-        return
-    cache_dir = Path(tempfile.gettempdir()) / f"qs-poetry-cache-{worker}"
+    runner_base = os.environ.get("_QS_E2E_POETRY_CACHE_BASE")
+    if runner_base is None and (
+        "POETRY_CACHE_DIR" in os.environ or not os.environ.get("PYTEST_XDIST_WORKER")
+    ):
+        return None
+    cache_dir = _poetry_cache_directory()
     cache_dir.mkdir(parents=True, exist_ok=True)
     os.environ["POETRY_CACHE_DIR"] = str(cache_dir)
+    return cache_dir
 
 
-_isolate_poetry_cache_per_worker()
+def _remove_poetry_cache_when_idle(cache_dir: Path) -> None:
+    """Remove a worker cache only when no guarded Poetry command owns it."""
+    if not cache_dir.exists():
+        return
+    lock_path = os.environ.get("_QS_E2E_POETRY_LOCK")
+    if lock_path:
+        try:
+            lock_handle = open(lock_path, "a+", encoding="utf-8")
+        except OSError:
+            return
+        try:
+            try:
+                fcntl.flock(
+                    lock_handle.fileno(),
+                    fcntl.LOCK_EX | fcntl.LOCK_NB,
+                )
+            except BlockingIOError:
+                # An interrupted worker's guard still owns the cache; the
+                # runner's run-scoped cleanup removes it after that command.
+                return
+            # Hold exclusive ownership through deletion; releasing first
+            # would let a queued Poetry command start against a removed cache.
+            shutil.rmtree(cache_dir, ignore_errors=True)
+        finally:
+            lock_handle.close()
+    else:
+        shutil.rmtree(cache_dir, ignore_errors=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_poetry_cache() -> Iterator[None]:
+    """Apply the per-session Poetry cache and remove it at session end.
+
+    A session fixture rather than conftest import time is deliberate: the
+    xdist controller imports this conftest too, and setting the variable at
+    import time would leak the controller's cache into every worker's inherited
+    environment.  The fixture runs in each worker process instead.
+    """
+    cache_dir = _isolate_poetry_cache_per_worker()
+    yield
+    if cache_dir is not None:
+        _remove_poetry_cache_when_idle(cache_dir)
 
 
 _HERMETIC_POETRY_LOCK_CONTENT = """\

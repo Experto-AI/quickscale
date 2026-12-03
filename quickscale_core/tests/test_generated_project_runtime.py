@@ -39,6 +39,11 @@ from urllib.parse import quote_plus, urlsplit
 
 import pytest
 import yaml
+from e2e_poetry import (
+    POETRY_TIMEOUT_EXIT_CODE,
+    run_poetry_install,
+    run_poetry_lock,
+)
 
 from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_DEFAULT_PASSWORD,
@@ -991,18 +996,12 @@ def _install_project_dependencies(
     """
     _pin_project_core_dependency(project_path)
     poetry_env = _standalone_generated_env() if strict else build_isolated_poetry_env()
-    lock_result = subprocess.run(
-        ["poetry", "lock"],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env=poetry_env,
-    )
+    lock_result = run_poetry_lock(project_path, env=poetry_env)
     lock_output = f"{lock_result.stdout}\n{lock_result.stderr}"
     if (
         not strict
         and lock_result.returncode != 0
+        and lock_result.returncode != POETRY_TIMEOUT_EXIT_CODE
         and _is_poetry_network_failure(lock_output)
     ):
         pytest.skip("PyPI is unreachable in this environment")
@@ -1019,18 +1018,12 @@ def _install_project_dependencies(
 
     # The all-module proof installs roughly 80 distributions; this bound covers
     # a loaded concurrent E2E lane rather than a hung install.
-    install_result = subprocess.run(
-        ["poetry", "install", "--no-interaction"],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        env=poetry_env,
-    )
+    install_result = run_poetry_install(project_path, env=poetry_env)
     install_output = f"{install_result.stdout}\n{install_result.stderr}"
     if (
         not strict
         and install_result.returncode != 0
+        and install_result.returncode != POETRY_TIMEOUT_EXIT_CODE
         and _is_poetry_network_failure(install_output)
     ):
         pytest.skip("PyPI is unreachable in this environment")
@@ -1624,16 +1617,23 @@ def test_install_project_dependencies_strict_network_failure_is_not_skipped(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "lock"])
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "lock"],
             1,
             stdout="",
             stderr="Connection error: PyPI is unreachable",
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: pytest.fail("install must not run"),
+    )
     with pytest.raises(AssertionError, match="Poetry lock failed"):
         _install_project_dependencies(tmp_path, strict=True)
     assert calls == [["poetry", "lock"]]
@@ -1650,22 +1650,62 @@ def test_install_project_dependencies_lock_failure_reports_labelled_streams(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        assert command == ["poetry", "lock"]
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "lock"],
             1,
             stdout=stdout_marker,
             stderr=stderr_marker,
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
     with pytest.raises(AssertionError) as failure:
         _install_project_dependencies(tmp_path, strict=True)
     message = str(failure.value)
     assert "Poetry lock failed" in message
     assert f"stdout: {stdout_marker}" in message
     assert f"stderr: {stderr_marker}" in message
+
+
+def test_install_project_dependencies_timeout_is_not_a_network_skip(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A command deadline fails with both streams instead of skipping."""
+    monkeypatch.setattr(
+        sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
+    )
+    (tmp_path / "poetry.lock").write_text(
+        '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
+        encoding="utf-8",
+    )
+    lock_success = subprocess.CompletedProcess(
+        ["poetry", "lock"], 0, stdout="", stderr=""
+    )
+    install_timeout = subprocess.CompletedProcess(
+        ["poetry", "install", "--no-interaction"],
+        POETRY_TIMEOUT_EXIT_CODE,
+        stdout="install progress",
+        stderr="install timed out after 600 s\nConnection error; retrying",
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "run_poetry_lock", lambda *_args, **_kwargs: lock_success
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: install_timeout,
+    )
+
+    with pytest.raises(AssertionError) as failure:
+        _install_project_dependencies(tmp_path)
+
+    message = str(failure.value)
+    assert "install progress" in message
+    assert "Connection error; retrying" in message
+    assert "timed out after 600 s" in message
 
 
 def test_install_project_dependencies_install_failure_reports_labelled_streams(
@@ -1680,25 +1720,31 @@ def test_install_project_dependencies_install_failure_reports_labelled_streams(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
-        if command == ["poetry", "lock"]:
-            # A successful lock produces the file the helper inspects; the
-            # generated pyproject declares the Redis cache client.
-            (tmp_path / "poetry.lock").write_text(
-                '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
-                encoding="utf-8",
-            )
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        assert command == ["poetry", "install", "--no-interaction"]
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "lock"])
+        # A successful lock produces the file the helper inspects; the
+        # generated pyproject declares the Redis cache client.
+        (tmp_path / "poetry.lock").write_text(
+            '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(["poetry", "lock"], 0, stdout="", stderr="")
+
+    def fake_install(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "install", "--no-interaction"])
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "install", "--no-interaction"],
             1,
             stdout=stdout_marker,
             stderr=stderr_marker,
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_install", fake_install)
     with pytest.raises(AssertionError) as failure:
         _install_project_dependencies(tmp_path)
     message = str(failure.value)

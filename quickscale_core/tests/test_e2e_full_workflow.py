@@ -21,12 +21,19 @@ import selectors
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import tomllib
 import urllib.parse
 from pathlib import Path
 
 import pytest
+from e2e_poetry import (
+    POETRY_TIMEOUT_EXIT_CODE,
+    poetry_adapter_call,
+    run_poetry_install,
+    run_poetry_lock,
+)
 from quickscale_cli.utils.docker_utils import get_docker_compose_command
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
@@ -324,17 +331,13 @@ class TestGeneratedProjectDependencyInstallSmoke:
         # bounded lockstep pin cannot resolve from PyPI.  Pin it to the local
         # wheel (the development-install path) before refreshing the lock.
         _pin_project_core_dependency(project_path)
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,
+        lock_result = run_poetry_lock(
+            project_path,
             env=build_isolated_poetry_env(),
         )
         assert lock_result.returncode == 0, (
             "Poetry lock failed after pinning core to the local wheel: "
-            f"{lock_result.stderr}"
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
         assert (project_path / "poetry.lock").exists()
 
@@ -365,7 +368,8 @@ class TestGeneratedProjectDependencyInstallSmoke:
         assert 'djangorestframework = "^3.18.2"' in pyproject_content
         assert 'sqlparse = ">=0.6.0"' in pyproject_content
 
-        assert _install_module_dependencies(project_path, "forms") is True
+        with poetry_adapter_call():
+            assert _install_module_dependencies(project_path, "forms") is True
 
         import_result = subprocess.run(
             [
@@ -544,12 +548,14 @@ class TestGeneratedProjectDependencyInstallSmoke:
                 )
             )
 
-        assert _run_poetry_lock(project_path) is True
+        with poetry_adapter_call():
+            assert _run_poetry_lock(project_path) is True
         # The lock assertion belongs here, after the local-artifact rewrite
         # above: the lockstep core pin is unpublished until release, so
         # generation alone cannot produce a resolvable lock.
         assert (project_path / "poetry.lock").exists()
-        assert _run_poetry_install(project_path) is True
+        with poetry_adapter_call():
+            assert _run_poetry_install(project_path) is True
 
         verification_code = (
             "import importlib.metadata, json, sys\n"
@@ -997,27 +1003,15 @@ class TestFullE2EWorkflow:
 
         # Regenerate lock and install with the new path dependencies
         poetry_env = build_isolated_poetry_env()
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=poetry_env,
-        )
+        lock_result = run_poetry_lock(project_path, env=poetry_env)
         assert lock_result.returncode == 0, (
-            f"poetry lock failed after adding orgs dep: {lock_result.stderr}"
+            "poetry lock failed after adding orgs dep: "
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
-        install_result = subprocess.run(
-            ["poetry", "install", "--no-interaction"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            env=poetry_env,
-        )
+        install_result = run_poetry_install(project_path, env=poetry_env)
         assert install_result.returncode == 0, (
-            f"poetry install failed after adding orgs dep: {install_result.stderr}"
+            "poetry install failed after adding orgs dep: "
+            f"{install_result.stdout}\n{install_result.stderr}"
         )
 
         # ── Create an app with the forbidden manager-only model ────────
@@ -1560,35 +1554,27 @@ class TestFullE2EWorkflow:
         _pin_project_core_dependency(project_path)
         # First, regenerate lock file to match current Python version
         poetry_env = build_isolated_poetry_env()
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,  # 2 minutes timeout for lock
-            env=poetry_env,
-        )
+        lock_result = run_poetry_lock(project_path, env=poetry_env)
         lock_output = f"{lock_result.stdout}\n{lock_result.stderr}"
-        if lock_result.returncode != 0 and _is_poetry_network_failure(lock_output):
+        if (
+            lock_result.returncode != 0
+            and lock_result.returncode != POETRY_TIMEOUT_EXIT_CODE
+            and _is_poetry_network_failure(lock_output)
+        ):
             pytest.skip("PyPI is unreachable in this environment")
-        assert lock_result.returncode == 0, f"Poetry lock failed: {lock_result.stderr}"
+        assert lock_result.returncode == 0, f"Poetry lock failed:\n{lock_output}"
 
         # Then install dependencies from the updated lock file
-        install_result = subprocess.run(
-            ["poetry", "install", "--no-interaction"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=180,  # 3 minutes timeout for installation
-            env=poetry_env,
-        )
+        install_result = run_poetry_install(project_path, env=poetry_env)
         install_output = f"{install_result.stdout}\n{install_result.stderr}"
-        if install_result.returncode != 0 and _is_poetry_network_failure(
-            install_output
+        if (
+            install_result.returncode != 0
+            and install_result.returncode != POETRY_TIMEOUT_EXIT_CODE
+            and _is_poetry_network_failure(install_output)
         ):
             pytest.skip("PyPI is unreachable in this environment")
         assert install_result.returncode == 0, (
-            f"Poetry install failed: {install_result.stderr}"
+            f"Poetry install failed:\n{install_output}"
         )
 
     def _get_local_repo_branch(self) -> str:
@@ -2150,6 +2136,44 @@ def test_collect_static_uses_isolated_poetry_env(
     assert passed_env["DJANGO_SETTINGS_MODULE"] == f"{tmp_path.name}.settings.test_e2e"
 
 
+def test_lifecycle_install_timeout_is_not_a_network_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A lifecycle command deadline fails with both streams instead of skipping."""
+    import test_generated_project_runtime
+
+    monkeypatch.setattr(
+        test_generated_project_runtime,
+        "_pin_project_core_dependency",
+        lambda _path: None,
+    )
+    lock_success = subprocess.CompletedProcess(
+        ["poetry", "lock"], 0, stdout="", stderr=""
+    )
+    install_timeout = subprocess.CompletedProcess(
+        ["poetry", "install", "--no-interaction"],
+        POETRY_TIMEOUT_EXIT_CODE,
+        stdout="install progress",
+        stderr="install timed out after 600 s\nConnection error; retrying",
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "run_poetry_lock", lambda *_args, **_kwargs: lock_success
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: install_timeout,
+    )
+
+    with pytest.raises(AssertionError) as failure:
+        TestFullE2EWorkflow()._install_project_dependencies(tmp_path)
+
+    message = str(failure.value)
+    assert "install progress" in message
+    assert "Connection error; retrying" in message
+    assert "timed out after 600 s" in message
+
+
 def test_repo_poetry_command_remains_ambient() -> None:
     """Maintainer-repository Poetry commands intentionally inherit the environment."""
     from unittest.mock import patch
@@ -2376,17 +2400,13 @@ class TestDockerIntegration:
         # A production generation always writes poetry.lock and the emitted
         # Dockerfile copies it without a wildcard, so create the lock here
         # before the image build reads the project.
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=300,
+        lock_result = run_poetry_lock(
+            project_path,
             env=build_isolated_poetry_env(),
         )
         assert lock_result.returncode == 0, (
             "poetry lock failed after pinning the local lockstep wheels: "
-            f"{lock_result.stderr}"
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
 
         scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-warm-build")
@@ -2462,17 +2482,13 @@ class TestDockerIntegration:
         # A production generation always writes poetry.lock and the emitted
         # Dockerfile copies it without a wildcard, so create the lock here
         # before the image build reads the project.
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=300,
+        lock_result = run_poetry_lock(
+            project_path,
             env=build_isolated_poetry_env(),
         )
         assert lock_result.returncode == 0, (
             "poetry lock failed after pinning the local lockstep wheels: "
-            f"{lock_result.stderr}"
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
         scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-no-cleanup")
         # The lane scope labels every resource for cleanup, but the Compose

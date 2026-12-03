@@ -27,6 +27,7 @@ if args[:3] == ["run", "playwright", "install"]:
 assert args[:2] == ["run", "pytest"], args
 lane = os.environ["_QS_E2E_LANE"]
 event_log = Path(os.environ["FAKE_E2E_EVENT_LOG"])
+path_head = os.environ.get("PATH", "").split(os.pathsep)[0]
 
 
 def handle_signal(signum, _frame):
@@ -50,7 +51,17 @@ with event_log.open("a", encoding="utf-8") as stream:
         "ENV|"
         f"{lane}|{os.environ['_QS_E2E_RESOURCE_SCOPE']}|"
         f"{os.environ['_QS_E2E_COMPOSE_PROJECT_NAME']}|"
-        f"{os.environ['COMPOSE_PROJECT_NAME']}\n"
+        f"{os.environ['COMPOSE_PROJECT_NAME']}|"
+        f"{os.environ.get('_QS_E2E_POETRY_LOCK', '')}|"
+        f"{os.environ.get('_QS_E2E_POETRY_CACHE_BASE', '')}|"
+        f"{os.environ.get('POETRY_KEYRING_ENABLED', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_TIMEOUT', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_MAX_RETRIES', '')}|"
+        f"{os.environ.get('POETRY_CACHE_DIR', '')}|"
+        f"{os.environ.get('_QS_E2E_REAL_POETRY', '')}|"
+        f"{os.environ.get('PATH', '').split(os.pathsep)[0]}|"
+        f"{os.path.exists(os.path.join(path_head, 'poetry'))}|"
+        f"{os.environ.get('_QS_E2E_POETRY_QUEUE_TIMEOUT', '')}\n"
     )
     stream.write(f"START|{lane}|{os.getpid()}\n")
     stream.flush()
@@ -277,9 +288,51 @@ def test_pytest_compose_project_is_disjoint_from_resource_scope(tmp_path: Path) 
     assert result.returncode == 0, result.stdout + result.stderr
     environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
     assert len(environments) == 2
-    for _event, _lane, resource_scope, pytest_compose_project, compose_project in environments:
+    for _event, _lane, resource_scope, pytest_compose_project, compose_project, *_ in environments:
         assert pytest_compose_project != resource_scope
         assert compose_project == pytest_compose_project
+
+
+def test_lane_environment_serializes_and_isolates_poetry(tmp_path: Path) -> None:
+    """Both lanes share one run-scoped lock and keep the prepared Poetry cache."""
+    ambient_cache = "/tmp/ambient-poetry-cache"
+    result = _run(tmp_path, POETRY_CACHE_DIR=ambient_cache)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert len(environments) == 2
+    lock_paths = {fields[5] for fields in environments}
+    cache_bases = {fields[6] for fields in environments}
+    assert len(lock_paths) == 1 and "" not in lock_paths
+    assert len(cache_bases) == 1 and "" not in cache_bases
+    lock_path = lock_paths.pop()
+    assert lock_path.endswith("/poetry.lock")
+    assert cache_bases.pop().endswith("/poetry-cache")
+    real_poetry = {fields[11] for fields in environments}
+    wrapper_bins = {fields[12] for fields in environments}
+    wrapper_present = {fields[13] for fields in environments}
+    assert len(real_poetry) == 1 and "" not in real_poetry
+    assert len(wrapper_bins) == 1
+    wrapper_bin = wrapper_bins.pop()
+    assert real_poetry.pop() != os.path.join(wrapper_bin, "poetry")
+    assert wrapper_present == {"True"}
+    for fields in environments:
+        assert fields[7] == "false"
+        assert fields[8] == "60"
+        assert fields[9] == "3"
+        # The lane keeps the cache its `poetry run pytest` environment was
+        # prepared with; the wrapper and conftest derive generated-project
+        # caches from the run-scoped base instead.
+        assert fields[10] == ambient_cache
+
+
+def test_runner_admission_budget_counts_one_process_per_lane(tmp_path: Path) -> None:
+    """Serial-in-lane runs still budget one Poetry caller per lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="0")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    budgets = {event.split("|")[14] for event in _events(tmp_path) if event.startswith("ENV|")}
+    assert budgets == {"1500"}
 
 
 def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path) -> None:

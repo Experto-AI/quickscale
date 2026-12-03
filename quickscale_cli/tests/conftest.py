@@ -68,6 +68,13 @@ def _materialize_bundled_manifests() -> None:
 _materialize_bundled_manifests()
 
 
+def _poetry_caller_timeout() -> int:
+    """Cover the E2E wrapper's admission and command budgets plus a margin."""
+    queue = int(os.environ.get("_QS_E2E_POETRY_QUEUE_TIMEOUT", "4800"))
+    command = int(os.environ.get("_QS_E2E_POETRY_LOCK_TIMEOUT", "300"))
+    return queue + command + 60
+
+
 @pytest.fixture(scope="session")
 def local_core_wheelhouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Return a wheelhouse holding the local quickscale-core and -ui wheels.
@@ -132,6 +139,46 @@ def local_core_wheelhouse_env(
     return local_core_wheelhouse
 
 
+def _pin_generated_project(project_path: Path, wheelhouse: Path) -> None:
+    """Pin a generated project to the local wheels and refresh its lock."""
+    from quickscale_cli.utils._dependency_sync_ops import (
+        sync_project_core_dependency,
+        sync_project_ui_dependency,
+    )
+
+    assert sync_project_core_dependency(project_path, wheelhouse), (
+        "the generated project should declare the bounded quickscale-core "
+        "lockstep pin that the local wheel replaces"
+    )
+    assert sync_project_ui_dependency(project_path, wheelhouse), (
+        "the generated project should declare the bounded quickscale-ui "
+        "lockstep pin that the local wheel replaces"
+    )
+    # Re-lock the pinned local wheels before any image build: the generated
+    # Dockerfile requires poetry.lock, and a lock from the pre-pin PyPI
+    # pins would be stale.
+    from quickscale_core.utils.poetry_env import build_isolated_poetry_env
+
+    # The E2E runner's `poetry` wrapper owns queue admission (bounded
+    # separately from the command deadline).  The caller budget is derived
+    # from those same configured budgets so admission cannot consume the
+    # admitted command's execution allowance.
+    lock_result = subprocess.run(
+        ["poetry", "lock"],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        timeout=_poetry_caller_timeout(),
+        env=build_isolated_poetry_env(),
+    )
+    assert lock_result.returncode == 0, (
+        "the pinned local wheels must produce a poetry.lock before an "
+        "image build:\n"
+        f"stdout:\n{lock_result.stdout}\n"
+        f"stderr:\n{lock_result.stderr}"
+    )
+
+
 @pytest.fixture
 def pin_generated_project_core(local_core_wheelhouse: Path):
     """Return a callable that pins a generated project to the local core wheel.
@@ -140,37 +187,9 @@ def pin_generated_project_core(local_core_wheelhouse: Path):
     or install a generated project directly must apply the same local-artifact
     pin themselves.
     """
-    from quickscale_cli.utils._dependency_sync_ops import (
-        sync_project_core_dependency,
-        sync_project_ui_dependency,
-    )
 
     def _pin(project_path: Path) -> None:
-        assert sync_project_core_dependency(project_path, local_core_wheelhouse), (
-            "the generated project should declare the bounded quickscale-core "
-            "lockstep pin that the local wheel replaces"
-        )
-        assert sync_project_ui_dependency(project_path, local_core_wheelhouse), (
-            "the generated project should declare the bounded quickscale-ui "
-            "lockstep pin that the local wheel replaces"
-        )
-        # Re-lock the pinned local wheels before any image build: the generated
-        # Dockerfile requires poetry.lock, and a lock from the pre-pin PyPI
-        # pins would be stale.
-        from quickscale_core.utils.poetry_env import build_isolated_poetry_env
-
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            env=build_isolated_poetry_env(),
-        )
-        assert lock_result.returncode == 0, (
-            "the pinned local wheels must produce a poetry.lock before an "
-            f"image build: {lock_result.stderr}"
-        )
+        _pin_generated_project(project_path, local_core_wheelhouse)
 
     return _pin
 

@@ -302,7 +302,11 @@
                 "quickscale_core/tests/generator/test_themes.py",
                 "quickscale_core/tests/fixtures/sa90_emission_manifests.json",
                 "quickscale_core/tests/test_e2e_xdist_fixtures.py",
-                "quickscale_core/tests/conftest.py"
+                "quickscale_core/tests/conftest.py",
+                "quickscale_core/tests/e2e_poetry.py",
+                "quickscale_cli/tests/conftest.py",
+                "scripts/e2e_poetry_cleanup_wait.py",
+                "scripts/e2e_poetry_wrapper.py"
             ]
         },
         {
