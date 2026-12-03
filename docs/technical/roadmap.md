@@ -209,7 +209,8 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA448 | M5 quality check and fix iteration | 1 | — | Required |
+| SA597 | Fix the parallel core E2E lock/install flake | 2 | — | Required |
+| SA448 | M5 quality check and fix iteration | 1 | SA597 | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -231,29 +232,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA448 → SA395 → SA396 | SA397 | — |
-| 2 | — | — | — |
+| 2 | SA597 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA448 → SA395 … SA396 ► SA397 ► —
-Track 2: — ► — ► —
+Track 2: SA597 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: SA597 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
-| 2 | — | no queued work | — | — | — | — |
+| 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
+| 2 | SA597 | yes: no open dependency | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup has landed on `v90`; SA597 now fixes the parallel core E2E flake so SA448 (d) can re-gate on an unscoped green `make ci-e2e`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -403,8 +404,8 @@ deletion is operator-gated.
     (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
     Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
   - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
-    `make ci-e2e` must exit 0 (if the parallel core E2E lock/install failures recur, fix the
-    harness under SA448 with tests; a serial rerun does not substitute), then
+    `make ci-e2e` must exit 0 (SA597 fixes the parallel core E2E lock/install flake first; if
+    it still recurs, fix it under SA448 with tests; a serial rerun does not substitute), then
     `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes, then restamp `0.90.0`
     to that tip with no commit in between. No module file changed since the (b) split publish
     (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
@@ -412,7 +413,7 @@ deletion is operator-gated.
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
-  **Dependencies:** — (gates (c2) onward). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** SA597 (gates (d) onward; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
@@ -482,6 +483,22 @@ deletion is operator-gated.
 
 - [x] **SA594 — Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor. Tier 2-full, Track 2.**
 
+- [ ] **SA597 — Fix the parallel core E2E lock/install flake. Tier 2-full, Track 2.**
+  **Scope:** the aggregate `make ci-e2e` on `c34c186a7` (2026-12-03, SA448 c2) failed three core
+  E2E tests on concurrent `poetry lock`/`install` inside generated projects
+  (`test_complete_project_lifecycle` in both workflow classes and
+  `test_all_module_initial_migrations_apply_from_embedded_sources`); the same node ids passed
+  serially. Reproduce the race under the aggregate's parallelism, find the shared state the
+  concurrent generated-project installs contend on (Poetry cache, wheelhouse, virtualenv or
+  lock paths), and isolate or serialize it in the E2E harness. Product code changes only if the
+  cause is in a generated-project or CLI install path, with its test. **Files:** the core E2E
+  harness and fixtures, the `ci-e2e` target if its parallelism changes, and their tests.
+  **Acceptance:** a test or harness guard pins the isolation; the unscoped
+  `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` exits 0 on the merged tip, twice in a row, with no
+  serial rerun. Merge into `v90` (then `v90` into `v91`). **Dependencies:** —.
+  **Sizing:** harness fix only; a product-side cause past Tier 2 splits out. **Gate:** release
+  tier (touches shared test infrastructure). why → SA448 (d) needs a green unscoped release tier
+
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 #### Migration-bound audit work
@@ -520,7 +537,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
-- Three core E2E tests fail on Poetry lock/install under the aggregate parallel `make ci-e2e` and pass serially (2026-12-03, on `c34c186a7`). A recurrence blocks the release tier and needs a harness fix, not a serial rerun. (found in SA448)
+- Three core E2E tests fail on Poetry lock/install under the aggregate parallel `make ci-e2e` and pass serially (2026-12-03, on `c34c186a7`). A recurrence blocks the release tier and needs a harness fix, not a serial rerun; scheduled as SA597. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
