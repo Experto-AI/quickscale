@@ -358,9 +358,18 @@ deploy to coordinate, and it does not remove the dependency on module APIs.
 (see [module-extension.md](./module-extension.md)). When you do need a template override, copy the
 module template into the project's `templates/` directory at the same relative path — for example,
 `modules/auth/.../templates/account/login.html` becomes `templates/account/login.html`. Django
-searches `templates/` before module templates, so your copy wins. The cost is drift: your copy no
+searches `templates/` before module templates, so your copy wins. The path is the one under the
+module's own `templates/` folder, which starts with the module's app label, not its Python package
+name: the blog's post list is `templates/quickscale_blog/post_list.html`, not
+`templates/quickscale_modules_blog/...`. A copy at the wrong path changes nothing and raises no
+error, so after adding one, load the page and confirm your edit shows. The cost is drift: your copy no
 longer receives the module's fixes to that template, including security and accessibility fixes,
-and nothing warns you. Override as few templates as possible, keep a list of them, and do not
+and nothing warns you. Only the copied file freezes: the kit tags it calls (`{% qs_header %}` and
+the other `qs_ui` partials) and any module template it includes (such as the blog's
+`_post_card.html`) still come from the module and the installed QuickScale version, so they keep
+changing on upgrade unless you copy them too. To undo an override, delete your copy; the module's
+current template serves the page from the next restart or deploy, and your edits survive only in
+Git history. Override as few templates as possible, keep a list of them, and do not
 override a template only to restyle it. Module pages extend your `base.html`, so change shared
 colors and radii in `frontend/design/tokens.css`, change shell structure in `base.html`, run `pnpm dev`
 for DEBUG development or rebuild for deployment, and leave each page's own styling to the module
@@ -375,7 +384,8 @@ and renders nothing.
 **After every update:**
 
 1. Run the project's test suite, including frontend tests.
-2. Exercise the React pages that call module APIs (orgs, forms, CRM, and any project API).
+2. Exercise the pages that use the updated modules, including any project page or island that
+   calls a module API (orgs, forms, CRM, and any project API).
 3. For each overridden template, compare your copy with the updated module version
    (`git diff <commit-before-update> -- modules/<name>/templates/` shows what changed) and port
    relevant changes.
