@@ -240,12 +240,12 @@ Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA395 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | yes: no open dependency | the deploy (b) is maintainer-gated and must land before 2027-01-01; (a1) recorded 2026-12-04 | when (a2) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings (a2 closure criteria in the task body) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -373,7 +373,18 @@ deletion is operator-gated.
   pages, logged-in screens and tokens to Tailwind 4; the contact client to
   `/forms/api/contact/submit/`; the `predeploy.sh`/`start.sh` split, `/ready/` and
   `gunicorn.conf.py`; then prove the environment cutover. Run the site's tests against the exact
-  candidate pins and seal refs. Remove the site's `railway.json`. (b) the maintainer
+  candidate pins and seal refs. Remove the site's `railway.json`.
+  (a2) **progress 2026-12-04** — the local port is implemented on the site branch
+  `migrate/v0.90.0` at `ecf793e` (checkpoint; not merged) with the salvage note
+  `9897fcc62` on `wt-track1`; the local site gates are green, but the independent review
+  has not reached a clean round. **Closure criteria:** (1) Playwright's Django child uses
+  the disposable `*_e2e` database even when a retained `QS_RUNTIME_DB_URL` is set;
+  (2) `QS_DB_HOST_PORT` resolves to one endpoint for Compose and every fixture phase;
+  (3) the hosted CI Playwright step receives `_QS_E2E_FIXTURE=1`; (4) the four scoped
+  `make test-e2e-*` targets run through the safe fixture setup. Then re-review
+  `5154d6d..HEAD` as one delta and rerun the site's Gate. Two delivery cycles ended
+  without a clean round, so the next dispatch is the user's keep/defer/drop triage before
+  another review cycle. **Resume:** read `git log -1 9897fcc62` first. (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
   the non-null Config File path with the verified project/environment/service IDs before
