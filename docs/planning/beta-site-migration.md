@@ -669,6 +669,58 @@ candidate before the merge, and the merge commit records the actual revision and
 published the split branches the same day; Phase 4b passed after the service-settings correction
 (SA596 owns the automated IaC path); Phase 5 and the live cross-database rehearsal remain.
 
+<a id="sa395-handoff-record"></a>
+
+**Phase 5 seal, cross-database rehearsal and SA395 handoff (2026-12-04).** This closes SA448 and
+hands the candidate to SA395.
+
+- **Stamped revision.** `0.90.0` = `ed98fbd28025593f3e78c5df25b752d79eae0010` on `v90` (local
+  annotated tag; not pushed). Release tier: SA597 run 5's unscoped `make ci-e2e` on `7a3010c74`
+  (docs-only diff to the tip) and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on
+  `ed98fbd28` (`~/qs-evidence/sa448d/release-gate.log`, exit 0).
+- **Wheels** (`make install` from a clean `ed98fbd28` checkout; a rebuild reproduced the same
+  hashes, `~/qs-evidence/sa448d/wheels-ed98fbd28.sha256`):
+
+  | Wheel | SHA-256 |
+  |---|---|
+  | `quickscale-0.90.0-py3-none-any.whl` | `a2993396266c5b478ef77c28f8a25dba0cfc2ce5536d8efcc105df60de2c9a41` |
+  | `quickscale_cli-0.90.0-py3-none-any.whl` | `97b72951aa7d1e1271c2d33f1611ad6e15e09727edb49a4102a07c33a3267d31` |
+  | `quickscale_core-0.90.0-py3-none-any.whl` | `e1d3fe2deaf75fbb12b9e23fafe0c04aa3c0d77372636ad46eb642f09f4d996a` |
+  | `quickscale_ui-0.90.0-py3-none-any.whl` | `930f00b88090a259cf8d4b8f0756234cc711b953c5783da6d743b75fad379691` |
+
+- **Sealed module refs** (`splits/<module>-module/0.90.0` on `origin`; tag object → commit):
+
+  | Module | Tag object | Sealed commit |
+  |---|---|---|
+  | analytics | `33c3fa43ad00` | `265904c953ebf35dd94343f0f96d4c2a9ede37bf` |
+  | auth | `6c3d9659e1e6` | `f2a9796f602eb6f3e7e47dd6cbb9c43165dc6fb2` |
+  | backups | `4a18b2e66ff1` | `75943d83780be9790da93a8d1c054bb4b566433e` |
+  | billing | `2932f1ad7c30` | `73690598fad6d8e6050ec41989320208cfcf9a08` |
+  | blog | `7595de97ca37` | `853b0d630f2081547be12d0f732a714e1b8ec79c` |
+  | crm | `8de5d643c5d7` | `22e328aeb5e50ad0520f7470dedacac84aa7d247` |
+  | forms | `4b58caad8da5` | `f4e8b4e93184f279d8392b71dcfb903b55881b4b` |
+  | listings | `17b7252b32d2` | `77a3cd2a5f400799602be43eb909f5ff09505bdc` |
+  | notifications | `be60ae2bcadc` | `1974c79f2d62f8ebff09d4b2200eb179a6725748` |
+  | orgs | `ff0c4912b26e` | `7f6d23533ba6789db7e65de23fb5cbbd890684af` |
+  | social | `8189730e36eb` | `e65356cca8080c8dc0ff242602d3bc4260f9909e` |
+  | storage | `c5be22963843` | `553622115530fe5bae809ff99a3b5d696abc74a0` |
+
+- **Seal and override-free apply.** `make seal-modules VERSION=0.90.0` (operator) sealed 12 of 12
+  and its trailing status reported every module `sealed@0.90.0 up to date`. A fresh all-module
+  project completed `quickscale apply --yes` with no split-ref flag; each embedded commit equals
+  its sealed commit above (`~/qs-evidence/sa448d/seal-vs-embed.txt`), and `/healthcheck/`,
+  `/ready/`, `/`, `/blog/`, `/listings/` and `/social/` returned 200.
+- **Live cross-database rehearsal.** On that project's local PostgreSQL, a capture of `m5dapp`
+  restored into a fresh, migrated `m5dapp_xdb` through the DR adapter (`execute_database_restore`)
+  with the source history read over `QS_BACKUPS_SOURCE_DB_URL`. A purge made on the source after
+  the capture was re-applied (`purge_history_reapplied`); captured accounts and listing survived,
+  the purged organization and a post-capture listing were absent, no replay marker or attempt
+  remained, and the source kept serving. Same-server only. Evidence: `~/qs-evidence/sa448e/`.
+- **For SA395.** Build the site from the wheels and sealed refs above and verify the installed
+  versions, wheel hashes and module refs before starting traffic. Donor revision and migration
+  route are recorded by SA395. If the candidate code, wheels or seals change, repeat the affected
+  checks before authorizing publication.
+
 ---
 
 ## Running a migration iteration
