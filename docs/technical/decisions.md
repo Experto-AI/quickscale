@@ -870,7 +870,7 @@ tooling and any coding-agent session inside it.** A locally available site check
 inspected read-only for migration planning; this does not authorize site edits or access to
 the live deployment. This boundary belongs to the two-repo maintainer workflow
 (`quickscale_devtools/website_migration/`,
-[beta-site-migration.md](../planning/beta-site-migration.md)).
+[project migration procedure](project_migration_procedure.md)).
 
 **Why:** the sites are maintainer-operated; a local checkout is not evidence of deployed state.
 
@@ -880,11 +880,11 @@ contract's correctness in the templates it emits. Live inspection and patching r
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is
 closed on discovery with a pointer to this section. Record the manual-verification ask as a
-maintainer to-do in [beta-site-migration.md](../planning/beta-site-migration.md); the roadmap
+maintainer to-do in the project's migration record (see [§ Migration records](project_migration_procedure.md#7-migration-records)); the roadmap
 tracks repo-local implementation work, not manual maintainer operations against external
 infrastructure.
 
-**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [beta-site-migration.md](../planning/beta-site-migration.md)
+**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [project_migration_procedure.md](project_migration_procedure.md)
 
 ---
 

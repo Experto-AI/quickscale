@@ -24,18 +24,21 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
-  - **Site migration intake records ownership.** The beta-site migration playbook records local
+  - **Site migration intake records ownership.** The v0.90 candidate migration record holds local
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
-  - **Site migration intake records candidate fixtures.** The beta-site migration playbook records
+  - **Site migration intake records candidate fixtures.** The v0.90 candidate migration record holds
     each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
     site-owned edits the migration still needs.
-  - **Site migration records each deferred protection's avoiding workflow.** The beta-site migration
-    playbook names, for every deferred protection, the avoiding workflow the site migration uses,
-    including checking apply or deploy admission rather than `quickscale status` for a pending apply
-    recovery.
-  - **Site migration records the candidate seam inventory.** The beta-site migration playbook names
-    the current candidate's routes, templates and settings for each deferred delivery seam, the
-    generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
+  - **Site migration records each deferred protection's avoiding workflow.** The v0.90 candidate
+    migration record names, for every deferred protection, the avoiding workflow the site migration
+    uses, including checking apply or deploy admission rather than `quickscale status` for a pending
+    apply recovery.
+  - **Site migration records the candidate seam inventory.** The v0.90 candidate migration record
+    names the current candidate's routes, templates and settings for each deferred delivery seam,
+    the generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
+  - **The v0.90 migration records are split by scope.** The candidate evidence and each site
+    record live under `docs/planning/migrations/`, and the migration procedure carries the
+    file-classification, runtime-source, continuation and checklist guidance.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.

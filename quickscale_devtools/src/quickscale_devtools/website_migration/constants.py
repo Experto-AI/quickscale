@@ -416,7 +416,7 @@ MODE_REQUIRED_SPECS: dict[
 
 
 # The recipient regeneration step runs the shipped apply command from a staging
-# directory named after the slug, exactly as the migration playbook does. A
+# directory named after the slug, exactly as the project migration procedure does. A
 # fresh project with --no-docker still asks two confirmation questions: the
 # apply gate and the destructive/remote-phase gate. Answer both with "yes" so
 # the target stays non-interactive; any further prompt reaches EOF and aborts,
@@ -491,7 +491,7 @@ VERIFICATION_COMMAND_TIMEOUT_SECONDS = 600
 # them, plus image-declared volumes the run-owned database container mounted
 # outside that model, even when a command fails. Host-run commands
 # (`poetry run pytest`) keep using the operator's PostgreSQL 18 service
-# documented in the migration playbook.
+# documented in the project migration procedure.
 RECIPIENT_SERVICES_COMPOSE_PROJECT_PREFIX = "qs-website-verify-"
 RECIPIENT_SERVICES_PROJECT_ENV = "COMPOSE_PROJECT_NAME"
 RECIPIENT_SERVICES_CONTAINER_DATABASE_PORT = 5432

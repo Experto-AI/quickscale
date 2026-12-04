@@ -143,7 +143,7 @@ These rules, Decisions locked, ownership and resuming a track apply to both this
 | Parity gates (2026-11-19, user decision) | arch `parity-gates-instead-of-single-source` options 1 + 2 | Derive instead of pin wherever wave F touches a copy; one cleanup task (SA490); the "remove a copy" rule in Rules. |
 | Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. The required generated lockfile closes the separate lockfile red flag. |
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
-| Migration hazard placement (2026-11-29, user decision) | [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
+| Migration hazard placement (2026-11-29, user decision) | [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
 with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
@@ -210,10 +210,9 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | — | Required |
-| SA598 | Move the v0.90 migration records and retire the playbook | 1 | — | Required |
 | SA599 | Refine experto-ai-web before bap-web | 1 | — | Required |
-| SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | SA598, SA599 | Required |
-| SA396 | Migrate bap-web | 1 | SA598, SA600 | Required |
+| SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | SA599 | Required |
+| SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -232,30 +231,30 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA598 → SA599 → SA600 → SA395 → SA396 | SA397 | — |
+| 1 | SA599 → SA600 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA598 → SA599 … SA396 ► SA397 ► —
+Track 1: SA599 → SA600 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA598 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA598 | yes: no open dependency | yes: documentation move; the (a2) records merged 2026-12-04 | when the v0.90 records move and every link resolves | after a clean review; serialized queue | — |
+| 1 | SA599 | in progress in `quickscale-wt-track1` (dirty tree) | yes: plan first; the (a2) records landed 2026-12-04 | when every page renders from Django templates under one header and footer, the blog-off link and sitemap check passes, and the site's `make check` and `make test-e2e` pass | after a clean review; serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 (a1) applied the seven-module candidate state on 2026-12-04 and SA395 (a2) is delivered on the site branch `migrate/v0.90.0`; slice (b) remains the maintainer deploy.
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/migrations/v0.90-candidate.md#sa395-handoff-record). SA395 (a1) applied the seven-module candidate state on 2026-12-04 and SA395 (a2) is delivered on the site branch `migrate/v0.90.0`; slice (b) remains the maintainer deploy.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -355,24 +354,24 @@ deletion is operator-gated.
 - [x] **SA596 — Apply generated Railway service settings through the API. Tier 2-full, Track 1. Plan first.**
 
 - [x] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  Closed 2026-12-04; the candidate, seals and evidence are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record).
+  Closed 2026-12-04; the candidate, seals and evidence are in the [SA395 handoff record](../planning/migrations/v0.90-candidate.md#sa395-handoff-record).
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
   **Scope:** step 15. experto goes first because it carries the least risk (four selected modules, no
   project apps, no data cleanup), but it has the widest version gap. It predates the supported
   `>=0.88.0` source window (no `quickscale-core`/UI pin, Python `^3.12`, Tailwind 3, no
   `predeploy.sh`, old Forms route), so the route is the **prompt-driven port**, not the migration
-  tool. Apply the confirmed D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  tool. Apply the confirmed D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090)
   and experto's row of its site-owned edits.
   (a1) **delivered 2026-12-04** — seven-module applied state from the sealed refs, migrations and
-  new-module routes verified on the local fixture; see the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record).
+  new-module routes verified on the local fixture; see the [SA395 handoff record](../planning/migrations/v0.90-candidate.md#sa395-handoff-record).
   Reconcile and re-apply locally: reconcile the intent-less legacy `apply-recovery.yml` through
   the reviewed `--discard-recovery` path (keep a copy as evidence; never delete it), expand the
   desired state with the required orgs, notifications and storage (three applied modules become
   seven), regenerate the module wiring from the candidate pins and seal refs, and verify the new
   modules' routes and migrations on the migrated fixture before any port work.
   (a2) port locally on the a1 result using the
-  [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff):
+  [M5 candidate handoff](../planning/migrations/v0.90-candidate.md#m5-candidate-and-operator-handoff):
   pages, logged-in screens and tokens to Tailwind 4; the contact client to
   `/forms/api/contact/submit/`; the `predeploy.sh`/`start.sh` split, `/ready/` and
   `gunicorn.conf.py`; then prove the environment cutover. Run the site's tests against the exact
@@ -383,16 +382,17 @@ deletion is operator-gated.
   step sets `_QS_E2E_FIXTURE=1`, and `make test-e2e` plus the four scoped `make test-e2e-*`
   targets share one disposable-fixture target and run environment. The whole site delta
   `5154d6d..5534542` re-reviewed clean and the site Gate is green; see the
-  [a2 record](../planning/beta-site-migration.md#sa395-a2-local-port).
+  [a2 record](../planning/migrations/v0.90-experto-ai-web.md#sa395-a2-local-port).
   (2) `QS_DB_HOST_PORT` stays the deferred lead below. **Threat model:** interruption then a
   re-run of any fixture phase; actors are `make test-e2e`, the four scoped targets, the hosted CI
   e2e job and a direct Playwright run that passes the config guard; out of scope is a shell-exported
   `QS_DB_HOST_PORT` that differs from `.env` (deferred).
   (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
-  API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
-  the non-null Config File path with the verified project/environment/service IDs before
-  authorizing the clear, then the same-instance cleared settings and path after the readback.
+  API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code;
+  when the deploy prompts for a Config File clear, record the printed pre-clear path with the
+  verified project/environment/service IDs before authorizing it, then the final readback
+  (same-instance settings and the Config File value, including `None` when no path existed).
   This must land before 2027-01-01. **Files:** the site port,
   handoff record, and any QuickScale fixes with their tests. **Acceptance:** (a1) the apply
   completes with the seven-module applied state; an apply without recovery flags (the legacy
@@ -409,26 +409,7 @@ deletion is operator-gated.
   separate slices. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
-- [ ] **SA598 — Move the v0.90 migration records and retire the playbook. Tier 2-fast, Track 1.**
-  **Scope:** the generic [project migration procedure](project_migration_procedure.md) is the
-  guide every migration follows; `docs/planning/beta-site-migration.md` still mixes a bap-web
-  guide with the v0.90 records. After SA395 (a2) merges (it edits that file), move the candidate-level
-  records (M5 intake, workflow preflight, deferred seams, candidate fixture rehearsal,
-  merged-candidate verification, quality check and fix iteration, the SA395 handoff record and
-  the M5 candidate and operator handoff) to `docs/planning/migrations/v0.90-candidate.md`, and the
-  SA395 (a1)/(a2) records to `docs/planning/migrations/v0.90-experto-ai-web.md`. Move any guide
-  content the procedure, [generated-file ownership](generated_file_ownership.md) or the tool's
-  own docs do not already hold (file classification, effective runtime sources, the AI
-  continuation guide, checklists) into the procedure, then delete the playbook. Repoint every
-  link and anchor (both roadmaps, the audits, `decisions.md`, `generated_file_ownership.md`,
-  `docs/index.md`) and update the procedure's records section. SA396 writes its record to
-  `docs/planning/migrations/v0.90-bap-web.md`. Content moves verbatim except headings and link
-  paths. **Files:** the playbook, the two new records, the procedure, and the linking docs.
-  **Acceptance:** no link or anchor points at the deleted file; every moved record is
-  byte-identical apart from headings and link paths; `roadmap_tool.py check`, `sync --check` and
-  `check-audits` pass. **Dependencies:** SA395 (a2) landed 2026-12-04; (b) is operator-gated and
-  does not edit these records. **Sizing:** documentation move only.
-  **Gate:** the roadmap tool checks. why → procedure §7
+- [x] **SA598 — Move the v0.90 migration records and retire the playbook. Tier 2-fast, Track 1.**
 
 - [ ] **SA599 — Refine experto-ai-web before bap-web. Tier 2-full, Track 1. Plan first.**
   **Scope:** finish the experto-ai-web port on the site branch `migrate/v0.90.0` before the bap-web
@@ -480,13 +461,13 @@ deletion is operator-gated.
   where; an item that only concerns experto's prompt-driven port says so. **Files:** the
   procedure and the experto record. **Acceptance:** each listed insight is in the procedure's
   checklist or explicitly marked experto-only with the reason; SA396's record lists every item
-  as applied or not applicable. **Dependencies:** SA598 (it edits the procedure), SA599.
+  as applied or not applicable. **Dependencies:** SA599.
   **Sizing:** documentation only. **Gate:** the roadmap tool checks. why → user request 2026-12-04
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
-  D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090)
   and bap-web's row of its site-owned edits. (a1) confirm the donor revision first: production runs
   `86ba951b`, and local `main` `2735f0ac` adds notifications module changes. The tool refuses the
   donor until its preflight passes, so adopt these steps in the donor: the Tailwind 4
@@ -523,15 +504,16 @@ deletion is operator-gated.
   exclusions, the nested-allauth Auth routes, the project apps and overrides, every page served
   as a Django template with its content in the HTML under one header and footer, and the
   verified Railway settings;
-  the handoff records the pre-clear Config File path with the verified IDs and the same-instance
-  cleared path after the readback. The maintainer's
+  the handoff records the deploy's printed pre-clear path and verified IDs when a clear is
+  prompted, and the final readback (same-instance settings and the Config File value, including
+  `None` when no path existed). The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
-  of its experto-ai-web lessons checklist (SA600); the bap-web record marks each item applied or
+  of its experto-ai-web lessons checklist (SA600); the bap-web record (`docs/planning/migrations/v0.90-bap-web.md`) marks each item applied or
   not applicable.
-  **Dependencies:** SA598, SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
+  **Dependencies:** SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run and local proof (a2), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
@@ -603,7 +585,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; see the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090) and the [merged-candidate verification](../planning/beta-site-migration.md#merged-candidate-verification-sa476)). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; see the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090) and the [merged-candidate verification](../planning/migrations/v0.90-candidate.md#merged-candidate-verification-sa476)). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)

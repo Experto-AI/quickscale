@@ -1,6 +1,6 @@
 """Regeneration for the iterate website-migration mode.
 
-The iterate mode replaces the playbook's interactive ``plan`` + ``apply``
+The iterate mode replaces the manual interactive ``plan`` + ``apply``
 staging sequence with one deterministic step: read slug, package, theme, and
 modules from the donor's ``quickscale.yml``, write the recipient's desired
 state, run the shipped ``quickscale apply`` command from a staging directory
