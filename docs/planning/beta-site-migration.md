@@ -721,6 +721,71 @@ hands the candidate to SA395.
   route are recorded by SA395. If the candidate code, wheels or seals change, repeat the affected
   checks before authorizing publication.
 
+**SA395 (a1) state reconciliation and seven-module apply (2026-12-04).** Work ran in the
+`experto-ai-web` checkout on local branch `migrate/v0.90.0`, cut from donor `develop`
+`fec3fac2973b2123cdd37bb01355262bb0a1bdae`; the route is the prompt-driven port. Site commits:
+`e9a3c8e` (inventory reset), `ddfcbc6` (lock ignore and state reconcile), `32ebf80` (dependency
+floors), the apply's seven `Add module:` checkpoints, and `5154d6d` (applied state).
+
+- **Recovery reconciliation.** The legacy `.quickscale/apply-recovery.yml` (2026-05-23) carried a
+  pre-SA317 applied-state snapshot with no apply intent and none of the current ledger's
+  `git_index_checkpoint`; the original is preserved byte-for-byte at
+  `~/qs-evidence/sa395/apply-recovery.legacy-2026-05-23.yml`. The reviewed `--discard-recovery`
+  path requires a loadable ledger, so a compatibility copy carrying `git_index_checkpoint: pending`
+  was reconciled through that path: it rebound a fresh intent and replaced the pointer, rolling
+  back no effect. The interrupted analytics 0.80.0 tree (embedded but never applied) is preserved
+  at `~/qs-evidence/sa395/modules-analytics-0.80.0.tar.gz` and in the site history; it was removed
+  so the candidate apply could re-embed analytics from its sealed tag, because the ledger is not
+  applied-state proof.
+- **Site module divergence.** The old embedded auth/blog/forms trees carried site-local edits
+  (auth 32, blog 21 and forms 23 files changed versus the candidate); the candidate content
+  supersedes the stale copies. The divergence inventory is
+  `~/qs-evidence/sa395/module-divergence-summary.txt` plus `divergence-auth.diff` and
+  `divergence-forms.diff`; slice (a2) re-expresses the real site behavior that survives the port.
+- **Applied state and identities.** The candidate apply needed these corrections, in order. The
+  first `--discard-recovery` invocation was refused before embedding because the live
+  `.quickscale/state.lock` was untracked and the pre-candidate `.gitignore` lacked the generated
+  `.quickscale/*.lock` ignore. With that ignore adopted, the next invocation passed the sealed tags
+  through `--split-ref`; that override resolves remote branches only, so it was refused before
+  embedding. The corrected default sealed-tag invocation embedded all seven modules and stopped at
+  `poetry lock` on the site's pre-candidate dependency floors. After those floors were adopted, the
+  resume (`quickscale apply --confirm-contract-adoption --yes`, reusing the recorded intent and
+  completed embeds) completed with exit 0. A later `quickscale apply --confirm-contract-adoption
+  --yes` returned "Nothing else to do. Configuration matches applied state." (exit 0), and no
+  `apply-recovery.yml` remains. An unflagged `quickscale apply` is refused at the generated-project
+  contract-vintage gate (93/186 steps satisfied) before any mutation, with no recovery ledger on
+  disk; slice (a2) adopts the remaining steps and closes that gate. `quickscale status` reports all
+  seven modules at v0.90.0 with clean module-content and version drift. The installed
+  `quickscale_core` and `quickscale_ui` are 0.90.0 from the local wheels whose SHA-256 values equal
+  the handoff table. The applied module commits equal the seal table: analytics `265904c953eb…`,
+  auth `f2a9796f602e…`, blog `853b0d630f20…`, forms `f4e8b4e93184…`, notifications
+  `1974c79f2d62…`, orgs `7f6d23533ba6…`, storage `553622115530…`.
+- **Fixture checks.** Fresh local PostgreSQL 18.7 database `experto_ai_web_a1`: `manage.py migrate`
+  exit 0 (quickscale_auth, blog, forms, notifications and orgs `0001`–`0005` applied);
+  `migrate --check` exit 0; `manage.py check` exit 0 (one expected `quickscale_orgs.W008`
+  tenant-M2M warning covered by the deferred MIG decision). The commands ran with `DATABASE_URL`
+  set to that fresh database, a non-live `QS_NOTIFICATIONS_WEBHOOK_SECRET` (`whsec_` plus base64;
+  no live secret is recorded here), and the generated non-serving `QS_ALLOW_BYPASSRLS=1`
+  allowance for the local superuser role. The checked-in `.env.example` keeps the signing secret
+  blank and deployment supplies the live value. New-module routes resolve and answer as documented
+  for solo/local mode: `/analytics/` 302 (login), `/orgs/` 404 (solo),
+  `/notifications/webhooks/resend/` 405 (POST-only), `/markdownx/upload/` and
+  `/markdownx/markdownify/` 302. The site test suite reports 28 passed, 7 errors because the
+  pre-candidate SQLite test settings cannot run the candidate modules' PostgreSQL migration SQL;
+  slice (a2) adopts the candidate PostgreSQL test settings. Existing auth/blog page rendering still
+  needs the a2 kit shell adoption (`qs_ui`, `django_htmx`, form renderer); the outstanding contract
+  steps recorded in state are the a2 port work.
+- **Environment and artifacts.** Docker 29.1.3, Compose 2.40.3, Python 3.14.6, Poetry 2.4.1,
+  PostgreSQL 18.7 (Compose), Node 24.22.1, pnpm 11.18.0. Local apply evidence:
+  `~/qs-evidence/sa395/apply-a1*.log`, `migrate-a1.log`, `migrate-check-a1.log`,
+  `django-check-a1.log`, `route-probe-a1.log`, `new-module-routes-a1.log`, `site-tests-a1.log` and
+  `installed-versions-a1.log`.
+- **No QuickScale code change.** The candidate CLI's `--split-ref` override resolves remote
+  branches only, so the sealed tags are consumed by the default 0.90.0 path. Two site-owned edits
+  were needed for the candidate wiring to start: `.gitignore` gained the generated
+  `.quickscale/*.lock` ignore, and user-owned `settings/base.py` imports `MODULE_SETTINGS_SCHEMA`
+  (read by the managed module settings check).
+
 ---
 
 ## Running a migration iteration
