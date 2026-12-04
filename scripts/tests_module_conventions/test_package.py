@@ -454,7 +454,7 @@ def test_coverage_target_control() -> None:
 
 
 def test_pyproject_template_control() -> None:
-    """Rule 18: the module pyproject files follow one template (SA293 (c))."""
+    """Rule 18: the module pyproject files follow one template."""
     module = _golden_module()
     template = module.root_files["pyproject.toml"]
     assert _violations(checker.rule_18_package_tooling, module) == []
@@ -913,7 +913,7 @@ def test_listed_capability_name_and_constant_pass() -> None:
 
 
 def test_capability_vocabulary_is_read_from_core() -> None:
-    """Rule 4: the closed set is core's declaration, not a harness literal (SA296 (d))."""
+    """Rule 4: the closed set is core's declaration, not a harness literal."""
 
     def _collect(name: str) -> Module:
         return _with_files(

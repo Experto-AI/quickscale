@@ -458,7 +458,7 @@ class TestCheckCoveragePolicy:
             _cleanup(path)
 
     def test_covered_exceeds_statements_fails_closed(self) -> None:
-        """covered_lines > num_statements exits 2."""
+        """A coverage line count above the statement count exits 2."""
         files = {
             "quickscale_core/src/foo.py": {
                 "summary": {
@@ -2007,7 +2007,7 @@ class TestCheckQuietSectionDispatch:
         assert "_mod_log.txt" in section
 
     # ------------------------------------------------------------------
-    # REV-002: Ruff test-directory parity in QUIET mode
+    # Ruff test-directory parity in QUIET mode
     # ------------------------------------------------------------------
 
     def test_quiet_ruff_includes_core_cli_test_dirs(self, tmp_path: Path) -> None:
@@ -2152,7 +2152,7 @@ class TestCheckQuietSectionDispatch:
         assert "q_test_dirs" not in quiet_then
 
     # ------------------------------------------------------------------
-    # SA120 — QUIET=1 frontend lint dispatch parity
+    # QUIET=1 frontend lint dispatch parity
     # ------------------------------------------------------------------
 
     def test_quiet_lint_frontend_dispatched(self, tmp_path: Path) -> None:
@@ -2244,7 +2244,7 @@ class TestCheckQuietSectionDispatch:
         )
 
     # ------------------------------------------------------------------
-    # SA120-REV-002: absent-tool behavior (no host node/pnpm dep)
+    # absent-tool behavior (no host node/pnpm dep)
     # ------------------------------------------------------------------
 
     @staticmethod
@@ -2383,7 +2383,7 @@ class TestCheckQuietSectionDispatch:
         )
 
     # ------------------------------------------------------------------
-    # SA120-REV-003: quiet-mode output / failure semantics
+    # quiet-mode output / failure semantics
     # ------------------------------------------------------------------
 
     def test_quiet_frontend_lint_success_suppresses_banner(self, tmp_path: Path) -> None:
@@ -2462,7 +2462,7 @@ class TestCheckQuietSectionDispatch:
         )
 
     # ------------------------------------------------------------------
-    # SA120-REV-004: common-gate failure prevents frontend dispatch
+    # common-gate failure prevents frontend dispatch
     # ------------------------------------------------------------------
 
     def test_quiet_frontend_lint_not_dispatched_when_gate_fails(self, tmp_path: Path) -> None:
@@ -2940,7 +2940,7 @@ class TestCheckNormalFrontendLint:
         )
 
     # ------------------------------------------------------------------
-    # SA120-REV-004: common-gate failure prevents frontend dispatch
+    # common-gate failure prevents frontend dispatch
     # ------------------------------------------------------------------
 
     def test_normal_frontend_lint_not_dispatched_when_gate_fails(self, tmp_path: Path) -> None:

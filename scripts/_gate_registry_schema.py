@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Private sibling: the authoritative gate-registry schema (SA267).
+Private sibling: the authoritative gate-registry schema.
 
 ``check_gate_parity`` re-exports every name in this module as its pre-split
 surface; the strict-JSON loader, the registry-level validators, and the
 decomposed ``_validate_registry`` live here so the facade stays inside the
 file-size and complexity thresholds, and the per-gate metadata validators live
-in the ``_gate_registry_metadata`` sibling (SA278b) so this module does too.
+in the ``_gate_registry_metadata`` sibling so this module does too.
 Diagnostic messages, field paths, and the order in which the first violation
 is reported are the pre-split contract and are pinned by the parity controls.
 """

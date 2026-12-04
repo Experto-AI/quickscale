@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _QS_INTEGRATION_JOBS validation helper (SA91).
+# _QS_INTEGRATION_JOBS validation helper.
 #
 # Source this script to use qs_validate_jobs() and _kill_descendants().
 # These are shared between test_integration.sh and the harness test suite.

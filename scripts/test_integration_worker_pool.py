@@ -1,5 +1,5 @@
 """
-Focused tests for the SA91 parallel-worker-pool.
+Focused tests for the parallel-worker-pool.
 
 Tests ``qs_validate_jobs()``, ``_kill_descendants()``, and the worker-pool
 helpers (``_qs_build_worker_order``, ``_qs_enforce_worker_bound``,

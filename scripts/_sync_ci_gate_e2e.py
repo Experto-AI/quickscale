@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Private sibling: the E2E workflow projection for ``sync_ci_gate_jobs`` (SA267).
+Private sibling: the E2E workflow projection for ``sync_ci_gate_jobs``.
 
 The E2E path allowlist region is rendered from the registry's ``e2e-trigger``
 membership plus the derived wheel-build input inventory; the facade re-exports

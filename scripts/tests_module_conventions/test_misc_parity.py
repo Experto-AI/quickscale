@@ -1,10 +1,10 @@
 """
-Behavioral controls for the ``rules_misc`` split (SA267).
+Behavioral controls for the ``rules_misc`` split.
 
 The statement-flow mechanics, the ready()-scope analysis, rule 10's error
 homes, and rules 20/45/50 live in private siblings (``_misc_flow``,
 ``_misc_ready``, ``_misc_checks``, ``_misc_rules``) behind the ``rules_misc``
-facade.  SA267 has closed, so SA279 retired the pre-split surface pins; these
+facade.  The split has closed, so the pre-split surface pins are retired; these
 controls keep the split's structural invariants and the exact ordered findings
 of representative corpora captured from the pre-split module, so a later change
 cannot silently drop, reorder, or reword them.

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-SA9.6 / SA89b — Bidirectional module-core import-linter gate.
+Bidirectional module-core import-linter gate.
 
-Forward direction (SA9.6):
+Forward direction:
     Scans ``quickscale_modules/*/src/`` for imports from ``quickscale_core`` and
     rejects any import that targets a module other than the public runtime
     facades (``quickscale_core.runtime`` or
     ``quickscale_core.runtime.manifest``).
 
-Reverse direction (SA89b):
+Reverse direction:
     Scans ``quickscale_core/src/quickscale_core/`` for imports from
     ``quickscale_modules``.  Zero imports from modules are permitted in core
     source; all module interaction must go through the injected fail-hard

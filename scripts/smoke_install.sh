@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# QuickScale installed-artifact smoke gate (SA110)
+# QuickScale installed-artifact smoke gate
 #
-# Provisions an installed wheel venv via the SA112a seam
+# Provisions an installed wheel venv via the installed-wheel provisioner seam
 # ``quickscale_provision_installed_venv REPO_ROOT OUTPUT_DIR`` (see
 # scripts/_installed_wheel_venv.sh): builds all wheels from per-run staged
 # copies (never touches source pyproject.toml), installs them into a throwaway
@@ -10,13 +10,13 @@
 # traceback; the 19th runs ``quickscale status`` outside a project and asserts
 # exit 1, the expected diagnostic, and no traceback; the 20th runs
 # ``quickscale plan`` from an external workdir with all 12 modules via scripted
-# stdin, exercising the full module-implication graph (SA111a).  All probes
+# stdin, exercising the full module-implication graph.  All probes
 # execute from an external workdir with a sanitized environment.
 #
 # Stage isolation guarantees concurrent build/publish activity cannot share
 # backups, rewritten metadata, or dist directories.
 #
-# --- SA109 negative regression proof (for QG use) ---
+# --- installed-artifact regression proof (for QG use) ---
 # The env var _QS_SMOKE_REGRESSION_CORE can point to a disposable modified
 # copy of quickscale_core.  When set, the smoke gate stages from that copy
 # instead of the real source tree.  The QG uses this to prove the gate goes
@@ -27,10 +27,10 @@
 #   rm -rf "$REGRESSION_DIR/src/quickscale_core/data/manifests"
 #   _QS_SMOKE_REGRESSION_CORE="$REGRESSION_DIR" make smoke-install
 #   # Expected: exit 1 — gate red, ImproperlyConfigured from discovery
-#   # (same SA109 failure class), NOT an ImportError.
+#   # (same installed-artifact failure class), NOT an ImportError.
 #   rm -rf "$REGRESSION_DIR"
 #   make smoke-install
-#   # Expected: exit 0 — gate green with SA109 fix in place.
+#   # Expected: exit 0 — gate green with installed-artifact regression fix in place.
 #
 # The manifests removal semantically disables the bundled-manifest fallback
 # while preserving all Python import contracts (discover_bundled_module_names
@@ -209,7 +209,7 @@ if [[ -n "$CANDIDATE_DIST_DIR" && -z "$CANDIDATE_MANIFEST" ]] \
     exit 1
 fi
 
-echo "🔍 Smoke Install Gate (SA110) — version $VERSION"
+echo "🔍 Smoke Install Gate — version $VERSION"
 if [[ -n "$CANDIDATE_DIST_DIR" ]]; then
     echo "   Mode: verified release candidate"
 else
@@ -388,13 +388,13 @@ if ! run_smoke_probe "quickscale status (outside project, expect exit 1)" \
     FAILED=1
 fi
 
-# quickscale plan probe (SA111a): non-interactive with all 12 modules via
+# quickscale plan probe: non-interactive with all 12 modules via
 # scripted stdin, exercising the full module-implication graph from an
 # installed context.  Must exit 0 with no traceback.
 PLAN_TEST_DIR="$(mktemp -d -p "$SMOKE_WORK_DIR" quickscale-plan-test-XXXXXX)"
 (
     cd "$PLAN_TEST_DIR"
-    # Prevent source-tree leakage through environment variables (SA111a).
+    # Prevent source-tree leakage through environment variables.
     unset PYTHONPATH
     unset PYTHONHOME
     echo "    🔍 quickscale plan testproj (all 12 modules, expect exit 0)"

@@ -1,5 +1,5 @@
 """
-Hermetic tests for SA117 public module apply verification.
+Hermetic tests for public module apply verification.
 
 Tests for ``verify_public_module_apply.py``. All tests use fake executables,
 temporary directories, and bare local remotes — no production mutation, no
@@ -642,7 +642,7 @@ class TestComputeStateDigest:
 
 
 # ---------------------------------------------------------------------------
-# Mismatch before mutation (SA117-CR-003)
+# Mismatch before mutation (a mismatch-before-mutation review)
 # ---------------------------------------------------------------------------
 
 

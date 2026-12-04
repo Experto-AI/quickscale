@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Blocking actionlint gate over the generated GitHub workflows (SA306).
+Blocking actionlint gate over the generated GitHub workflows.
 
 The gate renders one fresh ``showcase_react`` project offline (the direct
 generator API with ``QS_SKIP_POETRY_LOCK=1``, the same path the sibling

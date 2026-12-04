@@ -1,7 +1,7 @@
 """
 The ENV-naming guard: QS_ product variables, _QS_ tooling variables.
 
-Implements the naming plan's guard (SA372 (c), ``docs/planning/naming-conventions.md``
+Implements the naming plan's guard (``docs/planning/naming-conventions.md``
 §Tooling) and the roadmap's ENV rules 1-4.  It is a repository-population scan,
 not a Module Conventions rule number: it reads the corpus's shipped packages and
 tooling populations and reports

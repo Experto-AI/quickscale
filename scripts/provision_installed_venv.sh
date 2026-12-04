@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QuickScale installed-wheel venv provisioner wrapper (SA112a)
+# QuickScale installed-wheel venv provisioner wrapper
 #
 # Thin standalone entrypoint around the sourceable seam
 # quickscale_provision_installed_venv (see scripts/_installed_wheel_venv.sh).

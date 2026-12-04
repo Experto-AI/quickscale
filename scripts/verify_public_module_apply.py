@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 r"""
-SA117 — Public module application verification.
+Public module application verification.
 
 Validates that a public module can be safely applied to a target project
 without unintended side effects.  Operates on process execution contracts,
@@ -558,7 +558,7 @@ def _build_parser() -> argparse.ArgumentParser:
     """Return the argument parser."""
     parser = argparse.ArgumentParser(
         prog="verify_public_module_apply.py",
-        description="SA117 public module apply verification.",
+        description="public module apply verification.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

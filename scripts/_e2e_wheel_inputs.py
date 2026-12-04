@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Shared E2E wheel-build input inventory (SA548).
+Shared E2E wheel-build input inventory.
 
 The E2E wheel build consumes a derived set of repository inputs: ``VERSION``,
 the root and declared package READMEs, the workspace roster and its registry,

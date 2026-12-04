@@ -1,4 +1,4 @@
-"""Control cases for the ENV-naming guard (SA372 (c))."""
+"""Control cases for the ENV-naming guard."""
 
 from __future__ import annotations
 

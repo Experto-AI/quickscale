@@ -1,10 +1,10 @@
 """
-Behavioral controls for the ``rules_analytics`` split (SA267).
+Behavioral controls for the ``rules_analytics`` split.
 
 The capture-surface and event-stem mechanics and the session-credential scan
 live in private siblings (``_analytics_events`` and
-``_analytics_session_keys``) behind the ``rules_analytics`` facade.  SA267 has
-closed, so SA279 retired the pre-split surface pins; these controls keep the
+``_analytics_session_keys``) behind the ``rules_analytics`` facade.  The gate-script split has
+closed, so the pre-split surface pins are retired; these controls keep the
 split's structural invariants and the exact ordered findings of representative
 corpora captured from the pre-split module, so a later change cannot silently
 drop, reorder, or reword them.

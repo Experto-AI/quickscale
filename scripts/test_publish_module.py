@@ -9,7 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-# The SA267(b) split keeps each seam in the sibling that defines or resolves
+# The the gate-script split keeps each seam in the sibling that defines or resolves
 # it: shared base names live in ``_publish_module_core``, git collaborators in
 # ``_publish_module_git``, and the publish/status/seal/cli families in their
 # own private siblings (decisions.md, Split-Facade Seams).
@@ -81,7 +81,7 @@ def test_list_modules_fails_closed_when_authoritative_contract_is_missing(
 
 
 # ---------------------------------------------------------------------------
-# F-002: direct single-module selector must require authoritative-inventory
+# Direct single-module selector must require authoritative-inventory
 # membership before release-authority checks, origin prompts, subtree split,
 # or push.
 # ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ def _spy_post_guard_path(monkeypatch: pytest.MonkeyPatch, reached: list[str]) ->
 def test_direct_selector_rejects_unknown_module_before_prompts_or_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """F-002: an unknown module fails before any release/prompt/split/push path."""
+    """An unknown module fails before any release/prompt/split/push path."""
     base = tmp_path / "quickscale_modules"
     base.mkdir()
     _write_manifests(base, module_discovery.discover_bundled_module_names())
@@ -145,7 +145,7 @@ def test_direct_selector_rejects_unknown_module_before_prompts_or_mutation(
 def test_direct_selector_rejects_unapproved_thirteenth_before_prompts_or_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """F-002: an unapproved thirteenth real module fails before mutation."""
+    """An unapproved thirteenth real module fails before mutation."""
     base = tmp_path / "quickscale_modules"
     base.mkdir()
     _write_manifests(base, module_discovery.discover_bundled_module_names() + ["reports"])
@@ -175,7 +175,7 @@ def test_direct_selector_rejects_unapproved_thirteenth_before_prompts_or_mutatio
 def test_direct_selector_preserves_valid_authoritative_module_flow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """F-002: a valid authoritative name proceeds past the guard unchanged."""
+    """A valid authoritative name proceeds past the guard unchanged."""
     names = module_discovery.discover_bundled_module_names()
     base = tmp_path / "quickscale_modules"
     base.mkdir()
@@ -219,7 +219,7 @@ def test_direct_selector_preserves_valid_authoritative_module_flow(
 def test_require_authoritative_module_rejects_unknown_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """F-002: a name absent from a healthy inventory hits the generic rejection."""
+    """A name absent from a healthy inventory hits the generic rejection."""
     authoritative_names = [f"module_{index:02d}" for index in range(12)]
     monkeypatch.setattr(core_module, "_list_modules", lambda: authoritative_names)
 
@@ -270,7 +270,7 @@ def test_release_gates_require_local_config_before_mutation(
 
 
 # ---------------------------------------------------------------------------
-# SA136d: the seal contract is deliberately tested against a scripted runner.
+# the seal contract is deliberately tested against a scripted runner.
 # These tests must not create refs or contact a remote.  The response ledger
 # mirrors the check-then-act queue from the approved plan, so a production
 # implementation cannot accidentally replace a reread with a cached value.
@@ -1019,7 +1019,7 @@ class TestSealCliAndStatus:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """F-007 binds both seal dispatches before gates or remote work."""
+        """Binds both seal dispatches before gates or remote work."""
         (tmp_path / "VERSION").write_text("0.87.0\n")
         (tmp_path / "quickscale_modules").mkdir()
         _patch_selector_surroundings(tmp_path, monkeypatch)
@@ -1064,7 +1064,7 @@ class TestSealCliAndStatus:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """F-007 does not bypass the existing release-gate sentinel."""
+        """Does not bypass the existing release-gate sentinel."""
         (tmp_path / "VERSION").write_text(f"{VERSION}\n")
         (tmp_path / "quickscale_modules").mkdir()
         _patch_selector_surroundings(tmp_path, monkeypatch)
@@ -1311,7 +1311,7 @@ class TestSealCliAndStatus:
     def test_status_accepts_lightweight_direct_target_fallback(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """F-008 status accepts a direct target when no peeled record exists."""
+        """Status accepts a direct target when no peeled record exists."""
         calls: list[str] = []
         monkeypatch.setattr(git_module, "resolve_split_tag", lambda module, version: TAG)
 
@@ -1472,28 +1472,37 @@ class TestCliArgumentMatrix:
             (["--status", "--seal"], "not allowed with argument"),
             (["--status", "--seal-all"], "not allowed with argument"),
             (["--seal", "--seal-all"], "not allowed with argument"),
-            (["--publish-outdated", "--status"], "--publish-outdated is disabled in SA117 Phase 4"),
+            (
+                ["--publish-outdated", "--status"],
+                "--publish-outdated is disabled in the publish contract",
+            ),
             (
                 ["--publish-outdated", "--seal", MODULE, "--version", VERSION],
-                "--publish-outdated is disabled in SA117 Phase 4",
+                "--publish-outdated is disabled in the publish contract",
             ),
             (
                 ["--publish-outdated", "--seal-all", "--version", VERSION],
-                "--publish-outdated is disabled in SA117 Phase 4",
+                "--publish-outdated is disabled in the publish contract",
             ),
-            (["--publish-outdated", MODULE], "--publish-outdated is disabled in SA117 Phase 4"),
-            (["--publish-outdated", "--clean"], "--publish-outdated is disabled in SA117 Phase 4"),
+            (
+                ["--publish-outdated", MODULE],
+                "--publish-outdated is disabled in the publish contract",
+            ),
+            (
+                ["--publish-outdated", "--clean"],
+                "--publish-outdated is disabled in the publish contract",
+            ),
             (
                 ["--publish-outdated", "--version", VERSION],
-                "--publish-outdated is disabled in SA117 Phase 4",
+                "--publish-outdated is disabled in the publish contract",
             ),
             (
                 ["--publish-outdated", "--previous-version", PREVIOUS_VERSION],
-                "--publish-outdated is disabled in SA117 Phase 4",
+                "--publish-outdated is disabled in the publish contract",
             ),
             (
                 ["--publish-outdated", "--expected-remote-sha", "a" * 40],
-                "--publish-outdated is disabled in SA117 Phase 4",
+                "--publish-outdated is disabled in the publish contract",
             ),
             (["--status", MODULE], "--status does not accept a module name"),
             (["--status", "--clean"], "--clean is only supported with publish actions"),
@@ -1576,7 +1585,7 @@ class TestCliArgumentMatrix:
         output = capsys.readouterr().out
 
         assert code == 1
-        assert "--publish-outdated is disabled in SA117 Phase 4" in output
+        assert "--publish-outdated is disabled in the publish contract" in output
         assert "force-with-lease safety contract" in output
         assert "Traceback" not in output
         assert bootstrap_calls == []

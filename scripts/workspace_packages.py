@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-One workspace-package roster for every gate (SA425).
+One workspace-package roster for every gate.
 
 The roster lives in ``scripts/gate_registry.json`` under ``packages``.  Each
 entry names the Make section that owns the package, its source and test roots,

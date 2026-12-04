@@ -20,7 +20,7 @@ from _publish_module_git import GitError
 
 def _report_publish_outdated_disabled() -> None:
     """Emit the stable Phase 4 diagnostic without bootstrapping Git."""
-    _core._print_error("--publish-outdated is disabled in SA117 Phase 4")
+    _core._print_error("--publish-outdated is disabled in the publish contract")
     _core._print_info(
         "Batch --publish-outdated used bare --force, which violates the "
         "force-with-lease safety contract."
@@ -68,7 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--publish-outdated",
         action="store_true",
         help=(
-            "[DISABLED in SA117 Phase 4] Previously targeted missing or outdated "
+            "[DISABLED in the publish contract] Previously targeted missing or outdated "
             "split branches. Now exits with safety guidance: publish only an "
             "outdated observed branch; recover an absent branch."
         ),

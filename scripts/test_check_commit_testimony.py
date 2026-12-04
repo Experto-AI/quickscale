@@ -1,4 +1,4 @@
-"""Hermetic contracts for the behavioural-commit testimony gate (SA166)."""
+"""Hermetic contracts for the behavioural-commit testimony gate."""
 
 from __future__ import annotations
 

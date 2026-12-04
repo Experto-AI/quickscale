@@ -1,12 +1,12 @@
 """
-Behavioral controls for the ``rules_settings`` split (SA267).
+Behavioral controls for the ``rules_settings`` split.
 
 Rule 1's settings-name clauses, rule 3's read scan, rule 12's manifest-option
 schema, rule 42's snapshot location scan, and rule 43's optional-sender scans
 live in private siblings (``_settings_names``, ``_settings_reads``,
 ``_settings_manifest``, ``_settings_snapshots``, ``_settings_senders``) behind
-the ``rules_settings`` facade.  SA267 has closed, so SA279 retired the pre-split
-surface pins; these controls keep the split's structural invariants and the
+the ``rules_settings`` facade. The split has closed, so the pre-split surface pins are retired;
+these controls keep the split's structural invariants and the
 exact ordered findings of representative corpora captured from the pre-split
 module, so a later change cannot silently drop, reorder, or reword them.
 """

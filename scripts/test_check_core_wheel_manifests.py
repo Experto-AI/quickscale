@@ -1,5 +1,5 @@
 """
-Focused tests for ``scripts/check_core_wheel_manifests.py`` (SA284).
+Focused tests for ``scripts/check_core_wheel_manifests.py``.
 
 The checker content-checks the core wheel the publish workflow uploads; these
 tests build synthetic wheels in the real member layout and prove the pass and

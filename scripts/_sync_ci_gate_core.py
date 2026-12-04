@@ -173,7 +173,7 @@ def _hosted_gates(gates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Return the hosted-context gates in their registry-declared order.
 
     The registry's per-gate ``hosted`` metadata owns the order, display name,
-    and check-step label the hosted-workflow projection consumes (SA275a);
+    and check-step label the hosted-workflow projection consumes;
     this helper fails closed when a hosted gate does not carry it.
     """
     hosted = [gate for gate in gates if "hosted" in gate["required_contexts"]]
@@ -236,7 +236,7 @@ def _locate_hosted_jobs(
     Locate the registry-bound hosted jobs by their registry-owned display names.
 
     Display metadata is registry data, so the generated job IDs may be stale
-    before an edit: a registry ``ci_job`` (F-005) or Make-target change must be
+    before an edit: a registry ``ci_job`` or Make-target change must be
     projectable by ``--write`` without treating the previously generated job
     IDs as drift.
     """
@@ -292,7 +292,7 @@ def _locate_hosted_job_headers(
     Locate the registry-bound hosted job header lines by their display names.
 
     Use registry-owned display metadata to find the (possibly stale) hosted job
-    IDs; this permits a registry ``ci_job`` (F-005) or Make-target edit while
+    IDs; this permits a registry ``ci_job`` or Make-target edit while
     keeping the bootstrap independent of generated job text.
     """
     headers = _top_level_job_headers(lines)

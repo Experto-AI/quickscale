@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA284 — content-check the built quickscale-core wheel's bundled manifests.
+Check the built quickscale-core wheel's bundled manifests.
 
 The wheel the publish workflow uploads must carry every module manifest the
 installed runtime reads, at ``quickscale_core/data/manifests/<name>/module.yml``

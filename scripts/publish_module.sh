@@ -7,7 +7,7 @@
 # quickscale_core.utils.git_utils for module-path and branch resolution,
 # replacing the hardcoded conventions that previously lived here.
 #
-# Phase 4 (SA117): All mutating single-module publish calls require
+# Phase 4: All mutating single-module publish calls require
 # a freshly observed exact ``--expected-remote-sha <40-hex-remote-sha>``.
 # Use via Makefile:
 #   make publish-module MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha>

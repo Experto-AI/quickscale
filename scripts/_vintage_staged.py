@@ -1,12 +1,12 @@
 """
-Staged-index contract vintage checks for the SA267(d) split.
+Staged-index contract vintage checks for the gate-script split.
 
 ``--staged`` is the pre-commit path: there is no revision to execute, so the
 emission-mapping comparison is unavailable and the index is the after side of
 every check.  The facade imports these names from this defining sibling, never
 through the facade (decisions.md, Split-Facade Seams).  Behavior is unchanged
-from the pre-split module; SA316 added the staged runtime-watch controls and
-SA412 added the staged per-step identity check.
+from the pre-split module; the runtime-watch rule added the staged runtime-watch controls and
+the step-identity rule added the staged per-step identity check.
 """
 
 from __future__ import annotations

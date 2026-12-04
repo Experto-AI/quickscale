@@ -1,5 +1,5 @@
 """
-Focused regression tests for the SA46 CSRF-exempt AST gate.
+Focused regression tests for the CSRF-exempt AST gate.
 
 These tests validate that the tightened AST gate correctly:
 
@@ -235,7 +235,7 @@ class TestBodyAlwaysExits:
 
 
 # ---------------------------------------------------------------------------
-# _literal_truthiness  —  direct literal-truthiness tests (CR-SA46-REV-002)
+# _literal_truthiness  —  direct literal-truthiness tests (literal-folding review)
 # ---------------------------------------------------------------------------
 
 
@@ -322,7 +322,7 @@ class TestLiteralTruthiness:
     def test_nonempty_set(self) -> None:
         assert self._truth("{1}") is True
 
-    # --- Unpacked containers (CR-SA46-REV-UNPACK-001) ----------------------
+    # --- Unpacked containers (unpacked-container review) ----------------------
 
     def test_starred_list_is_uncertain(self) -> None:
         """``[*x]`` — starred unpack makes runtime length uncertain."""
@@ -340,7 +340,7 @@ class TestLiteralTruthiness:
         """``{**x}`` — dict unpack makes runtime length uncertain."""
         assert self._truth("{**x}") is None
 
-    # --- Mixed fixed+unpack containers (CR-SA46-REV-UNPACK-001) ------------
+    # --- Mixed fixed+unpack containers (unpacked-container review) ------------
 
     def test_mixed_list_guaranteed_truthy(self) -> None:
         """``[1, *x]`` — mixed fixed+unpack is guaranteed nonempty."""
@@ -416,7 +416,7 @@ class TestLiteralTruthiness:
         """``--1`` (nested unary) is not folded — operand is not Constant."""
         assert self._truth("--1") is None
 
-    # --- ``ast.Not`` literal folding (CR-SA46-REV-003) ---------------------
+    # --- ``ast.Not`` literal folding (signed-literal review) ---------------------
 
     def test_not_true(self) -> None:
         """``not True`` is falsey."""
@@ -506,7 +506,7 @@ class TestLiteralTruthiness:
         """``not x`` (non-constant) is not folded."""
         assert self._truth("not x") is None
 
-    # --- ``ast.Not`` on unpacked containers (CR-SA46-REV-UNPACK-001) ------
+    # --- ``ast.Not`` on unpacked containers (unpacked-container review) ------
 
     def test_not_starred_list_is_uncertain(self) -> None:
         """``not [*x]`` — starred unpack makes operand uncertain."""
@@ -524,7 +524,7 @@ class TestLiteralTruthiness:
         """``not {**x}`` — dict unpack makes operand uncertain."""
         assert self._truth("not {**x}") is None
 
-    # --- ``not`` on mixed fixed+unpack containers (CR-SA46-REV-UNPACK-001)
+    # --- ``not`` on mixed fixed+unpack containers (unpacked-container review)
 
     def test_not_mixed_list_guaranteed_falsey(self) -> None:
         """``not [1, *x]`` — mixed fixed+unpack is guaranteed truthy, not is falsey."""
@@ -542,7 +542,7 @@ class TestLiteralTruthiness:
         r"""``not {\"k\": 1, **x}`` — mixed fixed+unpack is guaranteed truthy, not is falsey."""
         assert self._truth('not {"k": 1, **x}') is False
 
-    # --- ``ast.Invert`` literal folding (CR-SA46-REV-003) ------------------
+    # --- ``ast.Invert`` literal folding (signed-literal review) ------------------
 
     def test_invert_int_zero(self) -> None:
         """``~0`` is truthy (``~0 == -1``)."""
@@ -564,7 +564,7 @@ class TestLiteralTruthiness:
         """``~x`` (non-constant) is not folded."""
         assert self._truth("~x") is None
 
-    # --- ``UAdd``/``USub`` over ``bool`` (CR-SA46-REV-003) -----------------
+    # --- ``UAdd``/``USub`` over ``bool`` (signed-literal review) -----------------
 
     def test_uadd_bool_true(self) -> None:
         """``+True`` is truthy."""
@@ -942,7 +942,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 0
 
     # ------------------------------------------------------------------
-    # Compile-time truthy literal handling (CR-SA46-001)
+    # Compile-time truthy literal handling (literal-coverage review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_true_else_unreachable_fails(self) -> None:
@@ -1005,7 +1005,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Additional literal type coverage (CR-SA46-001 resolution)
+    # Additional literal type coverage (literal-coverage review resolution)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonzero_float_is_reachable_passes(self) -> None:
@@ -1123,7 +1123,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # complex and Ellipsis literal coverage  (CR-SA46-REV-002)
+    # complex and Ellipsis literal coverage  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonzero_complex_is_reachable_passes(self) -> None:
@@ -1186,7 +1186,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # ast.Set literal coverage  (CR-SA46-REV-002)
+    # ast.Set literal coverage  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonempty_set_is_reachable_passes(self) -> None:
@@ -1214,7 +1214,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Signed numeric literal reachability  (CR-SA46-REV-002)
+    # Signed numeric literal reachability  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_neg_int_reachable_passes(self) -> None:
@@ -1263,7 +1263,7 @@ class TestCsrfExemptVisitorFunctionLevel:
 
     # ------------------------------------------------------------------
     # Unary literal reachability — ``not`` / ``~`` / unary-on-bool
-    # (CR-SA46-REV-003)
+    # (signed-literal review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_not_zero_is_reachable_passes(self) -> None:
@@ -1367,7 +1367,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         )
         assert _get_violation_count(source) == 0
 
-    # --- Unpacked-container reachability (CR-SA46-REV-UNPACK-001) --------
+    # --- Unpacked-container reachability (unpacked-container review) --------
 
     def test_helper_under_if_not_starred_list_is_reachable_passes(self) -> None:
         """Helper inside ``if not [*x]:`` is reachable (uncertain condition)."""
@@ -1461,7 +1461,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         )
         assert _get_violation_count(source) == 0
 
-    # --- Mixed fixed+unpack container reachability (CR-SA46-REV-UNPACK-001)
+    # --- Mixed fixed+unpack container reachability (unpacked-container review)
 
     def test_helper_under_if_not_mixed_list_is_unreachable_fails(self) -> None:
         """Helper inside ``if not [1, *x]:`` is unreachable (guaranteed truthy)."""
@@ -1556,7 +1556,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Terminal-exit propagation through if/elif/else  (CR-SA46-REV-001)
+    # Terminal-exit propagation through if/elif/else  (terminal-exit review)
     # ------------------------------------------------------------------
 
     def test_helper_after_if_true_return_unreachable_fails(self) -> None:

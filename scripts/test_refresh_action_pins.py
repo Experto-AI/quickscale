@@ -1,5 +1,5 @@
 """
-Hermetic tests for the release-time action-pin refresh tool (SA212).
+Hermetic tests for the release-time action-pin refresh tool.
 
 Every network lookup is injected, so the suite needs no GitHub access.  The
 catalog-owned path is exercised against a copied generator and a copied
@@ -489,7 +489,7 @@ def test_refresh_requires_a_generated_workflow(
 def test_generated_template_pins_are_refreshed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SA253: a stale pin in the generated ci.yml.j2 source is refreshed in place."""
+    """A stale pin in the generated ci.yml.j2 source is refreshed in place."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
     shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")

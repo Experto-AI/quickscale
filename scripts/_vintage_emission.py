@@ -1,5 +1,5 @@
 """
-Emission-mapping, watched-template, and runtime-surface derivation for SA267(d).
+Emission-mapping, watched-template, and runtime-surface derivation for the gate-script split.
 
 The watched template set is derived from the generator's authoritative emission
 mapping, and each compared revision's own generator package is evaluated to
@@ -10,7 +10,7 @@ is a generated-project contract change while a private (``_``-prefixed) module
 refactor is not.  The facade imports these names from this defining sibling,
 never through the facade (decisions.md, Split-Facade Seams).  Behavior is
 unchanged from the pre-split module except for the runtime derivation added by
-SA316.
+the runtime-watch rule.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def _watched_template_paths() -> frozenset[str]:
     """
     Repo-relative template sources the generator emits into projects.
 
-    Derived from the authoritative emission mapping (SA211), not a path list,
+    Derived from the authoritative emission mapping, not a path list,
     so a template that joins the generated project joins the rule without a
     second edit here.  A derivation failure is a gate input error, never a
     pass.

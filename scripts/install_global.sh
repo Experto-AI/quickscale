@@ -142,7 +142,7 @@ build_with_poetry_compatible_python() {
     run_in_compatible_poetry_env "$pkg_dir" poetry build  # non-core wheel build
 }
 
-# Build quickscale_core through the one shared core-build step (SA285 (b)):
+# Build quickscale_core through the one shared core-build step:
 # the step materializes the bundled module manifests and builds the wheel in
 # the selected compatible-Python Poetry environment.
 build_core_with_shared_step() {
@@ -365,7 +365,7 @@ load_release_packages
 prepare_release_packages
 
 # Build every coordinated-release package from the roster.  quickscale_core
-# routes through the one shared core-build step (SA285 (b)); every other
+# routes through the one shared core-build step ; every other
 # package builds with Poetry.
 for pkg in "${RELEASE_PACKAGES[@]}"; do
     pkg_dir="$ROOT/$pkg"

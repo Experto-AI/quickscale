@@ -1,5 +1,5 @@
 """
-Git plumbing and ref selection for the SA267(d) ``check_project_contract_vintage`` split.
+Git plumbing and ref selection for the gate-script split ``check_project_contract_vintage`` split.
 
 Every revision question the vintage gate asks — tree existence, file contents
 at a commit or in the index, parents, merge resolutions, ancestry, and the

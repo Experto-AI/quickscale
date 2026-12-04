@@ -1,10 +1,10 @@
 """
-Behavioral controls for the ``rule_44`` split (SA268).
+Behavioral controls for the ``rule_44`` split.
 
 Rule 44's membership environment, expression scanner, and statement scanner
 live in the private siblings (``_rule44_names``, ``_rule44_expressions``,
-``_rule44_statements``) behind the ``rule_44`` facade.  SA268 has closed, so
-SA279 retired the pre-split surface pins; these controls keep the split's
+``_rule44_statements``) behind the ``rule_44`` facade.  The harness split has closed, so
+the pre-split surface pins are retired; these controls keep the split's
 structural invariants and the exact ordered findings of representative corpora
 captured from the pre-split module, so a later change cannot silently drop,
 reorder, or reword them.

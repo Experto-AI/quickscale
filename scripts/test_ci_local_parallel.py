@@ -992,7 +992,7 @@ def test_help_documents_stage_selection_without_new_numbered_headings() -> None:
     for flag in ("--skip-install", "--from NAME", "--only NAME[,...]"):
         assert flag in help_text
     numbered = re.findall(r"^\s*(\d+)\.\s+", help_text, re.MULTILINE)
-    # The numbered headings are the runtime stage markers (SA280 (b) retired
+    # The numbered headings are the runtime stage markers (the manifest materializer retired
     # the stage-5 manifest-sync gate, so 5 is deliberately absent).
     assert numbered == ["1", "2", "3", "4", "6", "7", "8", "9", "10", "11", "12"]
 

@@ -1,11 +1,11 @@
 """
 Fail when a parity test reintroduces a frozen pre-split surface.
 
-SA267's and SA268's slices split the gate scripts and the conformance harness
+The splits divided the gate scripts and the conformance harness
 into facades plus private siblings and added a parity test per family whose
 ``FROZEN_SURFACE`` pinned every module-level name the pre-split module
-published.  SA267 and SA268 have closed, so SA278 retired the gate-parity name
-lists and SA279 the harness's; every parity file keeps only its behavioral
+published. The splits have closed, so the pre-split surface pins are retired; every parity file
+keeps only its behavioral
 corpus and its structural invariants.  This control keeps the retirement
 closed: a ``test_*_parity.py`` anywhere under ``scripts/`` that defines a
 module-level ``FROZEN_*`` name fails the suite.

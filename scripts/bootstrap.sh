@@ -121,7 +121,7 @@ else
 fi
 
 # Provision PostgreSQL test roles if Docker is available and a PG container
-# is running (SA59.3).  Handles both CI-local parity and local dev setup.
+# is running.  Handles both CI-local parity and local dev setup.
 if [ "$_DOCKER_AVAILABLE" = true ]; then
     # Find a running PostgreSQL container
     PG_CONTAINER=""
@@ -132,7 +132,7 @@ if [ "$_DOCKER_AVAILABLE" = true ]; then
         fi
     done
     if [ -n "$PG_CONTAINER" ]; then
-        echo "📋 Provisioning PostgreSQL test roles (SA59.3)..."
+        echo "📋 Provisioning PostgreSQL test roles..."
         _QS_PG_CONTAINER="$PG_CONTAINER" ./scripts/provision_test_roles.sh --docker && \
             echo "✓ PostgreSQL test roles provisioned" || \
             echo "⚠️  Could not provision test roles (may need manual setup)"

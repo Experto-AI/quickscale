@@ -215,7 +215,7 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     environment-variable name, and a QuickScale-defined one carries the module
     stem (rule 35's projection).
 
-    SA263 adds the credential-default clauses: a credential reference option's
+    The credential-default rule adds: a credential reference option's
     default is either the controlled vocabulary's vendor name or one of the
     per-option authorized QuickScale names, and an operator's own name stays
     allowed — the rule fixes the convention default, never the override.

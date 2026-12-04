@@ -1,7 +1,7 @@
 """
-Behavioral controls for the SA267(d) ``check_module_core_imports`` refactor.
+Behavioral controls for the gate-script split ``check_module_core_imports`` refactor.
 
-SA267 has closed, so SA278 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the exact gate diagnostics captured from the pre-split module as
 behavioral tests, so a later change cannot silently drop, reorder, or reword
 them.

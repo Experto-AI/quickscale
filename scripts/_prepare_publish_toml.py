@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pyproject metadata preparation for the shared wheel stations (SA548).
+Pyproject metadata preparation for the shared wheel stations.
 
 The publish, E2E, global-install and installed-wheel stations all stage the
 same coordinated-sibling dependency and package README metadata.  This private

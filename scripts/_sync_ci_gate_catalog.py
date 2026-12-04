@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Private sibling: the static gate wiring catalog for ``sync_ci_gate_jobs`` (SA267).
+Private sibling: the static gate wiring catalog for ``sync_ci_gate_jobs``.
 
 Marker strings, the consumer-``needs`` policy, and the hand-owned exemption
 sets the generator validates every registry against.  Per-gate ordering and
 presentation metadata (``hosted``, ``publish``, ``help``) are fields of
-``gate_registry.json``, not catalog data (SA275a).  The facade re-exports this
+``gate_registry.json``, not catalog data.  The facade re-exports this
 module's names; the projection and CLI siblings import the defining names
 directly.
 """

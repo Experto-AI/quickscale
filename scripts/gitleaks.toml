@@ -1,4 +1,4 @@
-# gitleaks configuration for the QuickScale secret-scanning gate (SA202, SA326).
+# gitleaks configuration for the QuickScale secret-scanning gate.
 #
 # The default ruleset is extended, never replaced.  This file holds structural
 # exclusions only: generated scratch trees and non-source directories that are

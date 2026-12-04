@@ -2,7 +2,7 @@
 """Exercise fresh-first website migration compatibility on isolated generated projects."""
 
 # The implementation lives in private ``_website_migration_smoke_*`` siblings
-# (SA267): ``_website_migration_smoke_support`` (fixture generation, verification
+#: ``_website_migration_smoke_support`` (fixture generation, verification
 # shims, migration execution, and the shared assertion helpers) and
 # ``_website_migration_smoke_cases`` (the smoke cases).  This module owns the
 # entrypoint and re-exports the pre-split surface for unchanged import paths,

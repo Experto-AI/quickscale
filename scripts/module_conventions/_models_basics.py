@@ -133,7 +133,7 @@ def _builder_bindings(
     package_files: Mapping[str, str],
 ) -> dict[str, tuple[str, str | None]]:
     """
-    Map ``models.py`` bindings to own-package files (SA239).
+    Map ``models.py`` bindings to own-package files.
 
     A binding is ``(file, function)`` for a function import and
     ``(file, None)`` for a module import; imports outside the module's own
@@ -182,7 +182,7 @@ def _resolve_upload_to_builder(
     module_name: str,
     package_files: Mapping[str, str],
 ) -> tuple[str, str] | None:
-    """Resolve one ``upload_to`` target to its ``(file, function)`` (SA239)."""
+    """Resolve one ``upload_to`` target to its ``(file, function)``."""
     if isinstance(target, ast.Name):
         if target.id in local_functions:
             return ("models.py", target.id)
@@ -217,7 +217,7 @@ def _upload_to_builders(
     tree: ast.Module,
     field_class_names: set[str],
 ) -> list[tuple[str, str]]:
-    """Resolve every ``upload_to`` registration to ``(file, function)`` (SA239)."""
+    """Resolve every ``upload_to`` registration to ``(file, function)``."""
     package_files = {
         rel: text
         for rel, text in module.files.items()
@@ -246,7 +246,7 @@ def _upload_to_builders(
 
 
 def _path_suffix_reads(node: ast.AST) -> list[ast.Attribute]:
-    """Return every ``Path(...).suffix`` read inside one AST subtree (SA239)."""
+    """Return every ``Path(...).suffix`` read inside one AST subtree."""
     reads: list[ast.Attribute] = []
     for inner in ast.walk(node):
         if not isinstance(inner, ast.Attribute) or inner.attr != "suffix":

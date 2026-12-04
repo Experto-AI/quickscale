@@ -1,7 +1,7 @@
 """
-Behavioral controls for the SA267(c) ``check_security_gates`` script split.
+Behavioral controls for the gate-script split ``check_security_gates`` script split.
 
-SA267 has closed, so SA278 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the split's structural invariants and the exact gate diagnostics
 captured from the pre-split module as behavioral tests, so a later change
 cannot silently drop, reorder, or reword them.

@@ -1,5 +1,5 @@
 """
-Version and pyproject/manifest parsing for the SA267(d) split.
+Version and pyproject/manifest parsing for the gate-script split.
 
 The lockstep-pin derivation, PEP 440 minimum extraction, module.yml and
 pyproject reading, and the management-command discovery live here.  The facade

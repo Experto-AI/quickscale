@@ -20,7 +20,7 @@ local-vs-published SHAs, and explicit next-action guidance.  --status stays
 read-only and never fails closed; the mutating flows continue to fail closed
 with the same explicit next-action guidance.
 
-The implementation lives in private ``_publish_module_*`` siblings (SA267):
+The implementation lives in private ``_publish_module_*`` siblings:
 ``_publish_module_core`` (root, output, inventory, version checks),
 ``_publish_module_git`` (runner bindings, seal SHA/ref helpers, working-tree
 checks), ``_publish_module_seal`` (the seal state machine),
@@ -42,7 +42,7 @@ paths, so a test's seam is the sibling that defines the name
         poetry run python scripts/publish_module.py --status [--version <version>]
         poetry run python scripts/publish_module.py --publish-outdated [--clean]
 
-    Phase 4 (SA117): All mutating single-module publish calls require
+    Phase 4: All mutating single-module publish calls require
     ``--expected-remote-sha``.  The value must be a freshly observed
     exact 40-hex SHA.  ``--status`` rejects the flag; the disabled
     ``--publish-outdated`` action accepts it only long enough to emit its
@@ -327,14 +327,14 @@ def _run_single_publish_action(runner: GitRunner, args: argparse.Namespace) -> N
 
     # Validate module name shape BEFORE any path resolution or subtree
     # operations so invalid input fails closed with a clean error instead
-    # of an uncaught traceback (CR-M5-P1-001).
+    # of an uncaught traceback.
     try:
         validate_module_name(module_name)
     except GitError as e:
         _print_error(str(e))
         sys.exit(1)
 
-    # F-002: reject any direct selection absent from the authoritative
+    # Reject any direct selection absent from the authoritative
     # shipped-module inventory before the release-authority gate, origin
     # validation, prompts, subtree split, or push.  An unapproved
     # inventory addition (count drift) fails closed here, before any

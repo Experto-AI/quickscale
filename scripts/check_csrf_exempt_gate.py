@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA46 — Hard-fail AST lint gate requiring csrf_exempt + an approved verification helper.
+Hard-fail AST lint gate requiring csrf_exempt + an approved verification helper.
 
 Scans every workspace package root from the one roster in
 ``scripts/gate_registry.json`` and every ``quickscale_modules/*/src/`` tree for
@@ -341,7 +341,7 @@ def _container_truthiness(node: ast.expr) -> bool | None:
     # ``{*x}``, ``{**x}``) have runtime-dependent length — the unpacked
     # iterable could be empty, making the container empty.  Treat such
     # containers as uncertain (``None``) so ``not`` folding stays
-    # conservative (CR-SA46-REV-UNPACK-001).
+    # conservative (unpacked-container review).
     if isinstance(node, (ast.Tuple, ast.List)):
         # ``ast.Starred`` elements indicate unpacking (``*args``).
         # Pure unpack-only containers (``[*x]``, ``(*x,)``) have
@@ -681,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
         helpers_display = ", ".join(sorted(APPROVED_VERIFICATION_HELPERS))
         print(
             f"\n❌ {total} unprotected csrf_exempt usage(s) found "
-            f"(hard-fail after SA46).\n"
+            f"(hard-fail after the CSRF-exempt gate).\n"
             f"Every csrf_exempt callsite must call one of:\n"
             f"    {helpers_display}\n"
         )

@@ -1,5 +1,5 @@
 """
-Per-step project-contract identity for the SA412 vintage rule.
+Per-step project-contract identity for the step-identity rule.
 
 An adopted project step's id certifies the evidence it declared: its class, its
 content/hash check (every target and its optionality), and a package step's
@@ -40,7 +40,7 @@ from _vintage_manifest import (
     _index_declared_step_bodies,
 )
 
-#: Declaration key that activates the per-step identity rule (SA412).
+#: Declaration key that activates the per-step identity rule.
 STEP_IDENTITY_FIELD = "step_identity_since"
 _STEP_IDENTITY_BASELINES: dict[str, str | None] = {}
 
@@ -53,7 +53,7 @@ def _canonical_digest(value: object) -> str:
 
 def _semantic_step_digest(step: DeclaredStep) -> str:
     """
-    Return the digest of the evidence a step id certifies (SA412).
+    Return the digest of the evidence a step id certifies.
 
     The semantic projection is the class, the content/hash check with every
     target and its optionality, and a package step's minimum pin.  Prose
@@ -82,7 +82,7 @@ def _step_identity_violations(
     after: Mapping[str, DeclaredStep],
 ) -> list[Violation]:
     """
-    Fail an existing step whose body changed without a new identity (SA412).
+    Fail an existing step whose body changed without a new identity.
 
     A step is compared only against the compared revisions that declare the
     same id; a body inherited unchanged from one of them is not authored here
@@ -142,7 +142,7 @@ def _ordinary_commit_identity_violations(
     paths: tuple[str, ...],
     enabled: bool,
 ) -> list[Violation]:
-    """Return identity violations for one non-merge commit (SA412)."""
+    """Return identity violations for one non-merge commit."""
     if not enabled or DECLARATION_PATH not in paths:
         return []
     return _step_identity_violations(
@@ -159,7 +159,7 @@ def _merge_commit_identity_violations(
     resolution_paths: tuple[str, ...],
     enabled: bool,
 ) -> list[Violation]:
-    """Return identity violations for one merge resolution (SA412)."""
+    """Return identity violations for one merge resolution."""
     if not enabled or DECLARATION_PATH not in resolution_paths:
         return []
     return _step_identity_violations(
@@ -171,7 +171,7 @@ def _merge_commit_identity_violations(
 
 
 def _staged_identity_checked(revisions: tuple[str, ...]) -> bool:
-    """Return whether either compared revision's history carries the rule (SA412)."""
+    """Return whether either compared revision's history carries the rule."""
     return any(_step_identity_introduction(revision) is not None for revision in revisions)
 
 
@@ -180,7 +180,7 @@ def _staged_identity_violations(
     changed_paths: tuple[str, ...],
     enabled: bool,
 ) -> list[Violation]:
-    """Return identity violations for the staged index (SA412)."""
+    """Return identity violations for the staged index."""
     if (
         not enabled
         or DECLARATION_PATH not in changed_paths

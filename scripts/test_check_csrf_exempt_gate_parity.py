@@ -1,7 +1,7 @@
 """
-Behavioral controls for the SA267(c) ``check_csrf_exempt_gate`` refactor.
+Behavioral controls for the gate-script split ``check_csrf_exempt_gate`` refactor.
 
-SA267 has closed, so SA278 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the exact truthiness verdicts captured from the pre-split fold and the
 gate's exact findings output as behavioral tests, so a later change cannot
 silently drop, relocate, or reword them.
@@ -17,7 +17,7 @@ import pytest
 
 #: ``(expression source, verdict)`` captured from the pre-split fold.  The
 #: corpus covers every documented fold family, the unpack-uncertainty
-#: conservatism (CR-SA46-REV-UNPACK-001), and non-constant expressions.
+#: conservatism (unpacked-container review), and non-constant expressions.
 TRUTHINESS_CASES = (
     ("True", True),
     ("False", False),
@@ -131,7 +131,7 @@ def test_violation_keeps_its_exact_findings_output(
         f"  views.py:{lineno}  function get applies csrf_exempt without calling an "
         "approved verification helper (_enforce_csrf)\n"
         "\n"
-        "❌ 1 unprotected csrf_exempt usage(s) found (hard-fail after SA46).\n"
+        "❌ 1 unprotected csrf_exempt usage(s) found (hard-fail after the CSRF-exempt gate).\n"
         "Every csrf_exempt callsite must call one of:\n"
         "    _enforce_csrf\n"
         "\n"

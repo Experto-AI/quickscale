@@ -32,7 +32,7 @@ def _validate_hosted_marker_region(
     """
     Prove the hosted-job marker region owns exactly the named top-level jobs.
 
-    The region's job IDs may be stale (registry ci_job rename, F-005);
+    The region's job IDs may be stale (registry ci_job rename);
     registry-owned display names keep the marked-region checks independent of
     generated job text while still requiring exactly the hosted jobs.
     """

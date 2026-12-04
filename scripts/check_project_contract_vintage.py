@@ -42,18 +42,18 @@ namespace in applied state, so a colliding id would let a project that adopted
 the other step pass the new text.  Merge resolutions are compared against
 every parent.
 
-SA336a also classifies each new step.  A changed emitted template is mapped to
+The step-class rule also classifies each new step.  A changed emitted template is mapped to
 the generated destination it produces, and the destination decides the
 acceptable class (managed, region, manual, informational, or package); a
 change that maps to a user-owned destination requires ``manual``, and a new
 manual step must declare its content/hash check.  Test, docs, CI-pin, and
-lockfile-only changes are ``informational``.  SA336c2 admits ``package`` only
+lockfile-only changes are ``informational``.  The step-class rule admits ``package`` only
 for a runtime-only change and requires its ``package_minimum``, because the
 installed lockstep pin proves that release and nothing about a project file.
 The rule applies from ``step_classes_since`` onward, so historical commits
 reviewed under the id-only rule stay exempt.
 
-SA412 binds each existing step id to the evidence it certifies.  A commit that
+The step-identity rule binds each existing step id to the evidence it certifies.  A commit that
 changes an adopted step's semantic body — class, content/hash check and its
 targets, optionality, or a package step's minimum pin — must give the changed
 step a new id; the same id under changed evidence would let a project that
@@ -98,7 +98,7 @@ Exit codes:
     2 - Git or input failure; the gate fails closed
 """
 
-# The implementation lives in private ``_vintage_*`` siblings (SA267, SA412):
+# The implementation lives in private ``_vintage_*`` siblings:
 # ``_vintage_git`` (git plumbing, ref selection, and ancestry),
 # ``_vintage_emission`` (the emission mapping, watched-template, and runtime
 # derivations), ``_vintage_identity`` (the per-step identity digests, boundary,

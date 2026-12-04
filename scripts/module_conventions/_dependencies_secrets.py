@@ -16,7 +16,7 @@ from scripts.module_conventions.core import (
     _string_assignments,
 )
 
-# Rule 35's listed exception.  The env-var rename (SA372) is complete, so only
+# Rule 35's listed exception.  The env-var rename is complete, so only
 # the ``QS_`` spelling stays listed: backups' restore gate reads the one-shot
 # destructive-restore flag the DR engine must not read itself and ``apply`` does
 # not project as a setting.

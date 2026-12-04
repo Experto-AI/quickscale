@@ -1113,7 +1113,7 @@ def test_module_knowledge_branch_and_constant_controls() -> None:
 
 
 def test_string_form_module_name_controls() -> None:
-    """Rule 37 reads module identities in core and kit strings (SA440)."""
+    """Rule 37 reads module identities in core and kit strings."""
     corpus = _corpus(
         _golden_module("alpha"),
         _golden_module("backups"),
@@ -1371,7 +1371,7 @@ def test_module_list_template_control() -> None:
 
 
 def test_single_name_template_branch_and_constant_control() -> None:
-    """A single module name in a core template fails rule 37 (SA320 (c))."""
+    """A single module name in a core template fails rule 37."""
     corpus = _corpus(_golden_module("alpha"), _golden_module("beta"))
     branch = replace(
         corpus,

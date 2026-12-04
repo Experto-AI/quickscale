@@ -191,7 +191,7 @@ def test_url_chain_duplicate_control(
 
 
 def test_dev_proxy_mount_literal_control() -> None:
-    """Rule 7: a hand-listed module mount in the Vite config fails (SA487)."""
+    """Rule 7: a hand-listed module mount in the Vite config fails."""
     module = _golden_module()
     vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
 
@@ -245,7 +245,7 @@ def test_dev_proxy_mount_literal_control() -> None:
 
 
 def test_dev_proxy_default_only_mount_control() -> None:
-    """Rule 7 sees a mount that only a projection's default declares (SA487)."""
+    """Rule 7 sees a mount that only a projection's default declares."""
     module = _golden_module()
     manifest = copy.deepcopy(module.manifest)
     manifest["derivation"]["wiring_projections"] = [
@@ -269,7 +269,7 @@ def test_dev_proxy_default_only_mount_control() -> None:
 
 
 def test_dev_proxy_option_scoped_mount_control() -> None:
-    """Rule 7 sees an option mount with the loader's default static type (SA487)."""
+    """Rule 7 sees an option mount with the loader's default static type."""
     module = _golden_module()
     manifest = copy.deepcopy(module.manifest)
     manifest["derivation"]["option_derivations"]["cdn_url"]["wiring_projections"] = [
@@ -2065,14 +2065,14 @@ def test_route_findings_keep_duplicates() -> None:
     ],
 )
 def test_route_detectors_propagate_module_syntax_errors(detector) -> None:
-    """A module file the detector parses still raises SyntaxError (SA267)."""
+    """A module file the detector parses still raises SyntaxError."""
     broken = _with_files(_golden_module(), views="def broken(:\n")
     with pytest.raises(SyntaxError):
         _violations(detector, broken)
 
 
 def test_url_detector_propagates_urls_syntax_errors() -> None:
-    """Rule 7 parses ``urls.py`` and its adapter and still fails closed (SA267)."""
+    """Rule 7 parses ``urls.py`` and its adapter and still fails closed."""
     for key in ("urls", "adapter"):
         broken = _with_files(_golden_module(), **{key: "def broken(:\n"})
         with pytest.raises(SyntaxError):

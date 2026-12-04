@@ -157,7 +157,7 @@ def _observe_remote_branch_sha(module_name: str, runner: GitRunner) -> str | Non
 
 
 # ---------------------------------------------------------------------------
-# SA136d seal primitives
+# Seal state machine primitives
 # ---------------------------------------------------------------------------
 
 _SEAL_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")

@@ -1,7 +1,7 @@
 """
 Seal primitives for the ``publish_module`` facade and its private siblings.
 
-The SA136d check-then-act seal state machine lives here in small phases so no
+The the seal state machine check-then-act logic lives here in small phases so no
 function crosses the complexity gate; every git collaborator is resolved
 through :mod:`_publish_module_git` at call time (decisions.md,
 Split-Facade Seams).

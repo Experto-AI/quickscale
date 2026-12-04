@@ -227,7 +227,7 @@ THEME_TS_TEST_MARKER = "/test/"
 
 #: Rule 7's dev-proxy scan target: the generated theme's Vite config keeps only
 #: the project-owned core routes; module mounts come from the managed route
-#: list rendered from the manifests (SA487).
+#: list rendered from the manifests.
 THEME_DEV_PROXY_CONFIG = "generator/templates/themes/showcase_react/vite.config.ts"
 
 
@@ -333,7 +333,7 @@ def _projection_declared_url_values(projection: Mapping[str, Any]) -> list[Any]:
 
 def _dev_proxy_mount_literal_violations(corpus: Corpus) -> list[str]:
     """
-    Rule 7 over the theme's Vite dev-proxy table (SA487).
+    Rule 7 over the theme's Vite dev-proxy table.
 
     A module mount written as a proxy path literal repeats the manifest's
     declaration, so the proxy drifts as soon as a module joins or leaves the
