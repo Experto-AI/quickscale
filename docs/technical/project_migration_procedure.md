@@ -162,8 +162,81 @@ copy of the ledger. **Who:** agent, on local fixtures only.
   After a fix in the tool, generator, theme or CLI run `make install`; after a module fix also
   commit, re-point the local tag and `make publish-modules`.
 - A partial run resumes from its report (`completed_steps`, `skipped_steps`, `changed_files`,
-  `pending_manual_actions`) and `MIGRATION_PROMPT.md`, never by rerunning earlier mutations. Work
-  the prompt's remaining items as the port below.
+  `pending_manual_actions`), never by rerunning earlier mutations; an iterate journal recovers
+  first as above. Only a run that completed its verification stack writes
+  `MIGRATION_PROMPT.md`, so work its remaining items as the port below when the current run
+  wrote it.
+
+**Effective runtime sources.** The compatibility preflight preserves donor precedence; the
+fresh-first workflow takes each runtime source from this owner:
+
+| Mode | `settings/production.py` | `start.sh` | `Dockerfile` |
+|---|---|---|---|
+| Fresh-first | donor | recipient | recipient |
+
+**Fresh-first file classification.** Before any mutation the tool classifies every donor file —
+generated-untouched, generated-customized, project-owned, module-edited or build artifact — and a
+donor file that matches no class blocks the run and is named in the report. The frontend rows
+that name `App.tsx`, `main.tsx`, `pages/`, `hooks/useModules.ts` or components describe legacy
+donors that still carry the React SPA: the current `showcase_react` theme emits Django templates
+and the generated `frontend/src/components/kit/` (preserved through migration), and none of the
+retired SPA client files, so a fresh recipient has none of those retired files and a legacy
+donor's copies last only until the port replaces them. What happens to each file during the
+fresh-first workflow:
+
+| File / directory | Disposition (DONOR=existing project) |
+|-----------------|--------------------------------------|
+| `Dockerfile` | keep RECIPIENT's (already correct) |
+| `start.sh` | keep RECIPIENT's, fixing package refs during identity reconciliation; it strips the superuser and dedicated backup database URLs and runs no schema work |
+| `predeploy.sh` | keep RECIPIENT's; it provisions the runtime role and owns migrations and the cache table as Railway's pre-deploy command |
+| `docker-compose.yml` | keep RECIPIENT's |
+| `.pre-commit-config.yaml` | keep RECIPIENT's |
+| `frontend/vite.config.ts`, `tsconfig*.json` | keep RECIPIENT's |
+| `frontend/src/hooks/useModules.ts` | keep RECIPIENT's (legacy SPA donor only) — project-agnostic (no baked identity; runtime from `window.__QUICKSCALE__`) |
+| `frontend/src/main.tsx` | keep RECIPIENT's (legacy SPA donor only; byte-identical only among projects from the same theme version, and customized copies must be compared and reviewed — parity is not proven) |
+| `pyproject.toml` | keep RECIPIENT's; add any missing path deps from donor |
+| `frontend/package.json` | keep RECIPIENT's identity and scripts; merge donor-only `dependencies`/`devDependencies` and report every version conflict, keeping the recipient's version |
+| `quickscale.yml` | keep RECIPIENT's (already has target modules) |
+| `.quickscale/state.yml` | keep RECIPIENT's authoritative state; reconcile project identity and package-prefixed managed-file keys under the state lock |
+| `<pkg>/settings/modules.py` | auto-generated — keep RECIPIENT's |
+| `<pkg>/urls_modules.py` | auto-generated — keep RECIPIENT's |
+| `railway.json` / `railway.toml` | delete from RECIPIENT — `quickscale deploy railway` refuses a root legacy file, applies the contract's settings through the API and clears the Config File path before the platform cutoff stops reading it; see the [Railway service settings guide](../deployment/railway-config-as-code.md) |
+| `modules/` | already embedded in RECIPIENT — keep |
+| `frontend/src/App.tsx` | copy from donor (custom routing; legacy SPA donor only); the port replaces it with project templates |
+| `frontend/src/pages/` (custom) | copy pages only in DONOR (legacy SPA donor; Home, About, etc.) |
+| `frontend/src/pages/` (scaffold) | keep RECIPIENT's (legacy SPA donor; the current theme has no scaffold page files to preserve) |
+| `frontend/src/components/` (custom) | copy from donor (legacy SPA donor: home/, layout/, shared/, seo/, properties/) |
+| `frontend/src/components/ui/` | keep RECIPIENT's when present (legacy SPA donor) |
+| `frontend/src/components/` (new modules) | copy from donor when present (legacy SPA donor; every donor component directory except `kit` and `ui` is copied over the recipient) |
+| `frontend/src/assets/`, `data/`, `types/`, `stores/` | copy from donor |
+| `<pkg>/urls.py`, `views.py`, `middleware.py`, `sitemaps.py`, `context_processors.py` | copy from donor |
+| `<pkg>/settings/production.py` | copy from donor |
+| `<pkg>/settings/base.py`, `local.py` | keep RECIPIENT's |
+| `<project app>/` (beside `manage.py`) | detect, copy from donor without `migrations/`, register in `<pkg>/settings/base.py`, mount its `urls.py` in `<pkg>/urls.py`, regenerate migrations before `migrate` |
+| `media/`, `.env`, `poetry.lock` | never copy; the throwaway recipient's `.env` receives identity-only reconciliation for local verification and remains excluded from repo replacement |
+
+**Partial-run continuation (agent).** When the maintainer tool is only partially implemented or stops
+before local verification completes:
+
+1. Read this procedure, the current [v0.89.0 release note](../releases/release-v0.89.0.md), and the
+   historical [v0.81.0 tooling note](../releases/release-v0.81.0.md) before changing the automation
+   behavior.
+2. Treat the provided `DONOR` and `RECIPIENT` values as authoritative rather than inferring roles
+   from directory names.
+3. For an iterate run that stopped with a promotion journal (the report's regeneration phase failed,
+   or its pending action is `rerun-to-recover-promotion`), rerun the same iterate command first.
+   Journal recovery restores the previous recipient before the commit point or finishes the
+   recorded cleanup after it, and only then does regeneration begin. Resume from the last completed
+   deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a
+   completed run — for a fresh-first run, or for an iterate run already past the promotion boundary
+   with no journal, instead of rerunning earlier destructive steps.
+4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the
+   phases, after any journal-backed iterate retry has completed.
+5. If a step would require guessing about module adoption, deploy timing, or secrets, stop, record
+   the skipped work in `skipped_steps`, and leave the operator follow-up in
+   `pending_manual_actions`.
+6. The minimum handoff payload for partial automation is `mode`, `completed_steps`,
+   `skipped_steps`, `changed_files`, and `pending_manual_actions`.
 
 **Port route.** On the Phase 2 result, adopt the remaining contract steps until an unflagged
 `quickscale apply` reports "Configuration matches applied state", then port the project-owned
@@ -197,13 +270,20 @@ iteration only.
 ### Phase 5 — Gated deploy and revert
 
 **Entry:** Phase 4 closed; the maintainer has rehearsed code and data rollback on a
-non-production environment. **Do (maintainer):** set the environment the candidate needs (runtime
-role password and URL, module keys, storage backend, removal of retired names); disable the
-platform's auto-deploy so a merge does not deploy; run `quickscale deploy railway`, recording the
-pre-clear Config File path with the verified project/environment/service IDs before authorizing
-the clear, then the same-instance cleared path and settings after the readback; confirm the
-running revision, served pages, login and the agreed journeys; record the tested revert and the
-data recovery point.
+non-production environment. **Do (maintainer):** transfer the tested recipient into the site's
+own repository on a migration branch so the verified additions, changes and intended deletions
+all land (for example, a root `railway.json`/`railway.toml` stays deleted): keep the site's
+history, exclude `.git`, `media/`, `.env` and `poetry.lock`, and regenerate the lockfile in the
+site checkout before committing and pushing. Open the migration branch as a pull request, get its
+review and approval, set the environment the candidate needs (runtime role password and URL,
+module keys, storage backend, removal of retired names), and disable the platform's auto-deploy
+so the merge does not deploy. Merge the approved branch, deploy from a clean checkout of that
+merged revision with `quickscale deploy railway`; when it prompts for a Config File clear, record
+the printed pre-clear path and verified project/environment/service IDs before authorizing the
+clear; after it finishes, record the final readback (same-instance IDs, the applied settings, and
+the Config File value, including an explicit `None` when no path existed); confirm the running
+revision, served pages, login and the agreed journeys; record the tested revert and the data
+recovery point.
 **Exit:** the maintainer's record in the project's `CUTOVER.md` and the migration record.
 **Who:** operator only.
 
@@ -226,8 +306,8 @@ On a branch of the project: `quickscale update` (module code) or add the module 
 `quickscale.yml` and `quickscale apply` (new module); `quickscale manage migrate`; run the
 project's tests; set any new module environment variables (see
 [module environment](#module-environment-variables)); merge, then deploy through the operator gate.
-Fresh current-theme generations ship every module surface as dormant files; if one is missing,
-stop and reconcile it before continuing.
+Fresh current-theme generations render every selected module's pages through Django templates;
+verify the module's pages and routes resolve rather than looking for client-side files.
 
 ## 4. Slicing, review and tickets
 
@@ -336,9 +416,11 @@ test; **project** = project-owned code; **operator** = a gated human action).
   needs 2.24.4 or later; check `docker compose version`.
 - **Docker Hub IPv6 pulls fail** (`network is unreachable`) on hosts without an IPv6 route;
   pull over IPv4.
-- **Host-run tests need a database-creating role.** Export `QS_RUNTIME_DB_URL=` so the test
-  database is created through the superuser `DATABASE_URL`, with `QS_ALLOW_BYPASSRLS=1` as
-  `make test-backend` sets it.
+- **Host-run tests need a PostgreSQL 18 service and a database-creating role.** Host-run
+  `poetry run pytest` reads the recipient `.env`, needs a PostgreSQL 18 service on
+  `localhost:5432`, and runs with the generated `make test-backend` allowance. Export
+  `QS_RUNTIME_DB_URL=` so the test database is created through the superuser `DATABASE_URL`, with
+  `QS_ALLOW_BYPASSRLS=1` as `make test-backend` sets it.
 
 ### Troubleshooting
 
@@ -357,6 +439,8 @@ test; **project** = project-owned code; **operator** = a gated human action).
   pre-deploy logs.
 - The Dockerfile's PostgreSQL client step fails: the base image must be the explicit
   `-bookworm` variant.
+- The `django-markdownx` import fails at startup: the blog module requires it; confirm the fresh
+  scaffold includes it before rerunning `poetry lock && poetry install`.
 
 ### Module environment variables
 
@@ -398,16 +482,21 @@ it changed. A lesson that changes no step stays a pending lead in the roadmap in
 
 ## 7. Migration records
 
-Each migration keeps one record at `docs/planning/migrations/<release>-<project>.md` holding its
-intake measurements, route and slices, gap ledger, per-slice evidence (commands, results,
-revisions, evidence paths), review state and triage, and the maintainer's deploy summary.
-Live evidence stays in the project's `CUTOVER.md`. The v0.90 records are still in
-[beta-site-migration.md](../planning/beta-site-migration.md) until they move.
+Each migration keeps its records under `docs/planning/migrations/`: one candidate-level record
+(`<release>-candidate.md`) and one record per migrated project (`<release>-<project>.md`). A
+record holds its intake measurements, route and slices, gap ledger, per-slice evidence
+(commands, results, revisions, evidence paths), review state and triage, and the maintainer's
+deploy summary.
+Live evidence stays in the project's `CUTOVER.md`. The v0.90 records are the
+[candidate record](../planning/migrations/v0.90-candidate.md) and the
+[experto-ai-web record](../planning/migrations/v0.90-experto-ai-web.md); the pending bap-web
+migration writes `docs/planning/migrations/v0.90-bap-web.md`.
 
 ### Gap ledger
 
 A tool-route migration lists every gap an iteration finds in its record; a row closes only on the
-evidence it names, and the final iteration runs with every row closed.
+evidence it names, and the final iteration runs with every row closed. Closed rows are deleted;
+their evidence lives in git history.
 
 | ID | Found in iteration | Gap | Kind | Resolution | Evidence | Status |
 |---|---|---|---|---|---|---|
@@ -425,3 +514,34 @@ nested `adoption_steps`), are the work the tool and this procedure have not abso
 count was **186 steps / 343 sub-steps** on 2026-12-04 (the v0.90 candidate). The target is zero:
 each recurring manual step becomes tool behavior or a generated default. Record the count, its date and the counting method
 with each release.
+
+
+## 9. Checklists
+
+### Initial catch-up checklist
+
+```
+[ ] DONOR and RECIPIENT paths confirmed
+[ ] Fresh-first throwaway recipient prepared
+[ ] Local smoke-test completed — existing pages intact and new module pages work
+[ ] Tested recipient transferred into the site repository on a migration branch (history preserved; intended deletions carried; `.git`, `media/`, `.env` and `poetry.lock` excluded; lockfile regenerated in the site checkout)
+[ ] Module env vars set in Railway (storage, notifications if added)
+[ ] When the deploy prompts for a Config File clear, recorded the printed pre-clear path and verified project/environment/service IDs before authorizing it
+[ ] Migration branch reviewed and approved; merged with auto-deploy disabled; the deploy ran from a clean checkout of the merged revision through the operator-gated `quickscale deploy railway` and was confirmed
+[ ] Recorded the final deploy readback: same-instance IDs, the applied settings, and the Config File value (`None` when no path existed)
+[ ] Migrations visible in Railway logs
+[ ] Production smoke-test passed
+```
+
+### Ongoing maintenance checklist
+
+```
+[ ] Branch created
+[ ] quickscale update ran (for module code updates)
+[ ] quickscale apply ran (for new module additions)
+[ ] quickscale manage migrate ran
+[ ] The installed modules' pages and routes resolve through the project's Django templates; the retired SPA client files are absent by design, so do not reconcile them as missing
+[ ] pytest passes; pnpm test passes
+[ ] Env vars set in Railway for any new modules
+[ ] Merged to main; Railway deployment confirmed
+```
