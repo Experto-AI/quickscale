@@ -786,6 +786,84 @@ floors), the apply's seven `Add module:` checkpoints, and `5154d6d` (applied sta
   `.quickscale/*.lock` ignore, and user-owned `settings/base.py` imports `MODULE_SETTINGS_SCHEMA`
   (read by the managed module settings check).
 
+**SA395 (a2) local port (2026-12-04).** The prompt-driven port ran in the `experto-ai-web`
+checkout on `migrate/v0.90.0` from the a1 state (`5154d6d`), donor `develop`
+`fec3fac2973b2123cdd37bb01355262bb0a1bdae`; the port commits are `de836e5`, `e0076a6`, `2e43c60`, `6ad630b`, `4db2ac8`, `4780bf0`, `37969fd`, `60962ec`, `e4041fc`, `dcb1983`, `764e9ab` and ecf793e.
+
+- **Generated-project contract.** `.quickscale/state.yml` records 186/186 steps and `quickscale
+  status` reports no managed-file, region or module drift. On a fresh `experto_ai_web_a2` PostgreSQL
+  18.7 database, `quickscale apply --confirm-contract-adoption --yes --no-docker` regenerated the
+  managed wiring and recorded every step; a subsequent unflagged `quickscale apply --yes
+  --no-docker` exits 0 with "Nothing else to do. Configuration matches applied state." The
+  `sa214-design-layer` token import stays double-quoted after Prettier.
+- **Site port.** The site settings, URLconf, views, context processors, sitemaps, Makefile/CI/Compose
+  managed regions, Dockerfile, `.env.example`, ignore files, `OPERATIONS.md`, `gunicorn.conf.py`,
+  `predeploy.sh`/`start.sh` and tests are on the 0.90 shapes; `railway.json` is removed. The starter
+  templates-first shell and the dashboard/profile/settings/social/error pages are added. The
+  project-owned marketing SPA is kept on the Tailwind 4 design layer
+  (`frontend/design/tokens.css`, `@tailwindcss/vite`, `templates/spa.html`); dormant scaffold pages
+  and stale tracked coverage/build artifacts are removed. The two candidate wheels
+  (`quickscale_core`/`quickscale_ui` 0.90.0, SHA-256 equal to the handoff table) are committed so a
+  clean checkout and CI install the exact candidate. Vite serves the SPA from `/` in development,
+  proxies the backend through `QS_BACKEND_DEV_ORIGIN` (Compose sets `http://backend:8000`), aliases
+  the django-vite prefix for DEBUG islands, and supplies the React Refresh preamble for the
+  Django-origin SPA. Playwright owns server startup in CI; the Django-origin and unmocked contact
+  submit browser checks pass. The retained `postgres_data` bootstrap is documented and verified by
+  applying `db/init.sql` to the existing volume. The Compose stack also ran with
+  `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174`: its `predeploy.sh` migrated the
+  retained database, the Vite proxy returned 201 for a real contact POST, and
+  `/dashboard/` and the shell's `alpine.js` answered through the proxy. The Vite
+  browser origin is a trusted CSRF origin; a seeded member logs in through the
+  host and the remapped Compose origin. The host make targets load the project
+  `.env`, the backend test target clears the serving runtime URL, and
+  `make test-e2e` builds, migrates and seeds before running Chromium. Backup
+  output is excluded from the Docker context.
+- **Forms, Analytics and Auth.** `quickscale.yml` sets `forms.api_enabled: true`; the contact client
+  posts to `/forms/api/contact/submit/`. The migrated `contact` preset answers 201 for the site
+  payload; an unknown field answers 400 in the composed error shape. Analytics tracking-off is the
+  configured local debug exclusion (`QS_ANALYTICS_ENABLED=True`, `QS_ANALYTICS_EXCLUDE_DEBUG=True`,
+  `DEBUG=True`): the resolved page config is `enabled=false` with a blank key/host. Because Forms
+  requires Analytics enabled at this candidate, the production fixture used a non-live
+  `POSTHOG_API_KEY`; production serving needs a non-empty key unless the Forms/Analytics coupling is
+  relaxed later. Tracking-on eligibility and the staff exclusion are also asserted at the page
+  boundary. Effective Auth routes are login/signup/password-reset 200 and profile 302, with rendered
+  noindex metadata on the anonymous pages and the authenticated profile; direct allauth owns login
+  and the auth module owns profile.
+- **Evidence.** Fresh `experto_ai_web_a2`: `migrate --noinput` 0, `migrate --check` 0, `manage.py
+  check` 0 (expected `quickscale_orgs.W008`). Site `make check` 0: ruff/format/mypy, ESLint/Prettier/
+  TypeScript, 63 backend tests passed with the tenant-isolation suite deselected, 35 frontend tests
+  at 99.53% statements; the same gate passed with `QS_FRONTEND_HOST_PORT=5174`. `pnpm build` 0.
+  `make test-e2e` in CI mode passed 55 Chromium tests against the disposable `experto_ai_web_e2e`
+  database; the retained `experto_ai_web` fixture counts stayed 1/1, the E2E database held 1/1, a
+  direct seed without `_QS_E2E_FIXTURE=1` or with a non-`_e2e` database was refused, and
+  A malformed `E2E_DB=experto_ai_web#_e2e` also exited 2 before any migration or seed write. The E2E target pins the fixture frontend to 5173 and the backend to 8000, honors `QS_DB_HOST_PORT` through creation, migration, seed and serving, and a direct `pnpm test:e2e` without the fixture guard is refused; the 55-test run with an inherited remapped proxy override left the retained database at 1/1. The Medium importer previews before creating taxonomy rows, with a dry-run regression. The host-origin and
+  Compose-origin login POSTs returned 302 to `/accounts/profile/` and the profile 200. The Compose
+  contact POST returned 201. A `backups/sentinel.txt` was absent from the image built with the
+  current context. Production-shaped launcher fixture `experto_ai_web_serve`: `./predeploy.sh` 0
+  (runtime role, migrations and cache table), then `./start.sh` served `/ready/` 200 and
+  `/healthcheck/` 200 through the restricted `QS_RUNTIME_DB_URL` with the JSON access log;
+  `QS_ALLOW_LOCAL_MEDIA=1` was the test-deployment media allowance. Contract 186/186 and the
+  unflagged `quickscale apply --yes --no-docker` 0. The retained-volume bootstrap and the Compose db
+  healthcheck were verified. `bash -n`, the `gunicorn.conf.py` import, `launcher-env
+  start`/`predeploy`, `runtime-url-name`, `docker compose config -q`, and the production
+  `collectstatic --dry-run` (`QS_NON_DB_COMMAND=collectstatic`, `QS_SKIP_MODULE_CHECKS=all`) all
+  exit 0. Roadmap check, sync-check and audit links pass; the roadmap tests pass. Logs are
+  `/tmp/opencode/a2-*` and `c2-*`.
+- **Remaining.** Slice (b) is the maintainer-gated deploy. The maintained Railway environment must
+  set `QS_RUNTIME_DB_PASSWORD`/`QS_RUNTIME_DB_URL`, a non-empty PostHog key while Forms is enabled,
+  the durable storage backend or the approved local-media allowance, remove any retired
+  `QUICKSCALE_*` names, and apply the service settings through `quickscale deploy railway`; the live
+  form definitions are operator-verified then. No QuickScale product-code change was needed.
+
+**Review state (2026-12-04, salvage; blocked).** The independent review has not reached a clean
+round. The site checkpoint is `migrate/v0.90.0` at `ecf793e`; the review range is
+`5154d6d..ecf793e`. Open closure criteria: (1) Playwright's Django child must use the disposable
+`*_e2e` database even when a retained `QS_RUNTIME_DB_URL` is present; (2) `QS_DB_HOST_PORT` must
+resolve to one endpoint for Compose and every fixture phase; (3) the hosted CI Playwright step must
+receive `_QS_E2E_FIXTURE=1`; (4) the four scoped `make test-e2e-*` targets must run through the safe
+fixture setup. Two delivery cycles ended without a clean round, so the next dispatch is the user's
+keep/defer/drop triage before another review cycle.
+
 ---
 
 ## Running a migration iteration
