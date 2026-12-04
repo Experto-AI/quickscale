@@ -83,10 +83,7 @@
         check-gate-suites isolation-conformance \
         security-negative-probes refresh-action-pins \
         check-gate-parity check-ci-gate-generation \
-        lockstep-check lockstep-emit lockstep-lock lockstep-lock-diff \
-        publication-capture publication-verify publication-authorize publication-rollback \
-        module-apply-probe module-origin-check module-container-check \
-        help help-release
+        help
 
 # Default Python command (uses root Poetry environment)
 PYTHON ?= poetry run python
@@ -101,13 +98,6 @@ unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_
 single_quote := '
 shell_quote = '$(subst $(single_quote),$(single_quote)\$(single_quote)$(single_quote),$(1))'
 
-# Command-line and environment values are untrusted transport data.  GNU Make
-# otherwise exports command-line variables to recipe shells, where command
-# substitution inside values such as PATHS would execute before the checker can
-# validate it.  Preserve caller-owned values literally, while still expanding
-# repository defaults such as $(CURDIR) and $(VERSION).
-lockstep_transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
-unexport PATHS PHASE SCRIPTS_ONLY
 GATE_REGISTRY ?= $(MAKEFILE_ROOT)scripts/gate_registry.json
 # Keep the fast check aggregation aligned with the registry.  The helper uses
 # the parity checker's strict JSON/schema validator (including duplicate-key
@@ -166,10 +156,10 @@ PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(
 #
 # Both are caller-owned transport data.  ``transport_value`` reads command-line
 # and environment values literally so GNU Make cannot expand hostile syntax
-# such as ``$(shell ...)`` while preparing the recipe, mirroring the treatment
-# already applied to the lockstep inputs.  ``K`` is additionally shell-quoted; the
-# ``ARGS`` words are intentionally left unquoted because splitting them into
-# separate pytest flags is the entire point, so ARGS is trusted developer input.
+# such as ``$(shell ...)`` while preparing the recipe.  ``K`` is additionally
+# shell-quoted; the ``ARGS`` words are intentionally left unquoted because
+# splitting them into separate pytest flags is the entire point, so ARGS is
+# trusted developer input.
 transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
 FOCUS_K := $(call transport_value,K)
 FOCUS_ARGS := $(call transport_value,ARGS)
@@ -396,24 +386,10 @@ help:
 	@echo "  make check-gate-parity            - Verify every generated gate-wiring file is current (exit 0 = current, 1 = drift)"
 	@echo "  make check-ci-gate-generation     - Verify registry-bound generated wiring is current (workflows, gates.mk, docs table, local arms, Makefile help)"
 	@echo ""
-	@echo "Release-only tooling (maintainers):"
-	@echo "  make help-release         - Version-lockstep scope, publication evidence, and module-apply probes"
-	@echo ""
 	@echo "Version Management:"
 	@echo "  make version-check        - Verify VERSION matches all pyproject.toml files"
 	@echo "  make version-update       - Update all versioned files from VERSION"
 	@echo "  make bump-version X.Y.Z   - Set new version and update all files"
-
-# Maintainer-only help.  The version-lockstep scope, publication-evidence and
-# module-apply probes are run by hand on release day and by nothing else -- no CI
-# workflow, no gate_registry.json entry, and their scripts' only callers are their
-# own tests.  Keeping eleven of them in `make help` gave release ceremony the same
-# visual weight as `make test` for a developer reading the list daily, so they live
-# here instead.  The block itself is still rendered from
-# scripts/version_lockstep_scope.json, which is the strict authority over the help
-# facts; Make owns placement only, and this changes placement alone.
-help-release:
-	@$(PYTHON) scripts/check_version_lockstep_scope.py --render-make-help --profile make
 
 # --- Setup ---
 
@@ -1255,131 +1231,6 @@ check-gate-parity:
 # derivation and every generator validation consume the identical registry.
 check-ci-gate-generation:
 	@$(PYTHON) scripts/sync_ci_gate_jobs.py --check --registry "$(GATE_REGISTRY)"
-
-# --- Version Lockstep / Publication Evidence / Module Apply Gates ---
-
-# Scope-guard worktree check (compare a candidate changed-path set against
-# the baseline allowlist).  PATHS is required — pass the changed file set
-# explicitly as a space-separated list.  Add SCRIPTS_ONLY=1 for Phase 1
-# backward compat.
-lockstep-check:
-	@set -e; \
-	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make worktree \
-		$(if $(value PATHS),--paths "$$paths",) \
-		$(if $(value SCRIPTS_ONLY),--scripts-only,)
-
-# Emit allowlist paths (optionally filtered by PHASE).
-lockstep-emit:
-	@set -e; \
-	phase=$(call shell_quote,$(value PHASE)); \
-	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make emit \
-		$(if $(value PHASE),--phase "$$phase",)
-
-# Lock check: verify candidate paths match allowlist exactly.
-lockstep-lock:
-	@set -e; \
-	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make lock \
-		$(if $(value PATHS),--paths "$$paths",) \
-		$(if $(value SCRIPTS_ONLY),--scripts-only,)
-
-# Lock-drift proof. The candidate is always the supplied repository-root
-# poetry.lock; the checker derives its root from that path and requires it to
-# be the exact Git top-level. Keep the root anchor and every path argument
-# quoted so worktrees with spaces are supported.
-LOCKSTEP_BASELINE_REF ?=
-ifndef LOCKSTEP_CANDIDATE
-LOCKSTEP_CANDIDATE := $(if $(filter command line environment environment override,$(origin CURDIR)),$(value CURDIR),$(CURDIR))/poetry.lock
-endif
-ifndef LOCKSTEP_EXPECTED_VERSION
-LOCKSTEP_EXPECTED_VERSION = $(if $(filter command line environment environment override,$(origin VERSION)),$(value VERSION),$(VERSION))
-endif
-LOCKSTEP_EVIDENCE ?= /tmp/lockstep-evidence.json
-unexport LOCKSTEP_BASELINE_REF LOCKSTEP_CANDIDATE LOCKSTEP_EXPECTED_VERSION LOCKSTEP_EVIDENCE
-
-lockstep-lock-diff:
-	@set -e; \
-	root=$(call shell_quote,$(value CURDIR)); \
-	baseline_ref=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_BASELINE_REF)); \
-	candidate=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_CANDIDATE)); \
-	expected_version=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_EXPECTED_VERSION)); \
-	evidence=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_EVIDENCE)); \
-	"$$root/scripts/build_core_wheel.sh" --materialize-only --root "$$root"; \
-	cd "$$root"; \
-	$(PYTHON) "$$root/scripts/check_version_lockstep_scope.py" --profile make lock-diff \
-		$(if $(value LOCKSTEP_BASELINE_REF),--baseline-ref "$$baseline_ref",) \
-		--candidate "$$candidate" \
-		$(if $(value LOCKSTEP_EXPECTED_VERSION),--expected-version "$$expected_version",) \
-		--output "$$evidence"
-
-# Capture publication evidence.
-publication-capture:
-	@if [ -z "$(VERSION)" ] || [ -z "$(PHASE)" ]; then \
-		echo "Error: VERSION and PHASE are required (e.g. make publication-capture VERSION=0.87.0 PHASE=final)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_publication_evidence.py capture --version $(VERSION) --phase $(PHASE)
-
-# Verify publication evidence.
-publication-verify:
-	@if [ -z "$(EVIDENCE)" ]; then \
-		echo "Error: EVIDENCE path is required (e.g. make publication-verify EVIDENCE=/path/to/evidence.json)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_publication_evidence.py verify --evidence $(EVIDENCE)
-
-# Authorize a publication.
-publication-authorize:
-	@if [ -z "$(VERSION)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: VERSION and DIGEST are required (e.g. make publication-authorize VERSION=0.87.0 DIGEST=abc123)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_publication_evidence.py authorize --version $(VERSION) --evidence-digest $(DIGEST)
-
-# Rollback a prior authorization.
-publication-rollback:
-	@if [ -z "$(TOKEN)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: TOKEN and DIGEST are required (e.g. make publication-rollback TOKEN=publication_auth_xxx DIGEST=abc123)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_publication_evidence.py rollback --auth-token $(TOKEN) --evidence-digest $(DIGEST)
-
-# Execute and verify a module apply.
-module-apply-probe:
-	@if [ -z "$(MODULE)" ] || [ -z "$(TARGET)" ] || [ -z "$(EXEC)" ] || [ -z "$(ARGV)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
-		echo "Error: MODULE, TARGET, EXEC, ARGV, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make module-apply-probe MODULE=auth TARGET=/tmp/test EXEC=/usr/bin/git ARGV='git clone repo' DECLARED=url1 EXPECTED=url2"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py apply \
-		--module $(MODULE) \
-		--target $(TARGET) \
-		--executable $(EXEC) \
-		--argv $(ARGV) \
-		--version $(VERSION) \
-		--declared-origin $(DECLARED) \
-		--expected-origin $(EXPECTED)
-
-# Check origin map consistency.
-module-origin-check:
-	@if [ -z "$(MODULE)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
-		echo "Error: MODULE, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make module-origin-check MODULE=auth DECLARED=url1 EXPECTED=url2"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py check-origin \
-		--module $(MODULE) \
-		--declared-origin $(DECLARED) \
-		--expected-origin $(EXPECTED)
-
-# Check for zero container/volume configuration.
-module-container-check:
-	@if [ -z "$(TARGET)" ]; then \
-		echo "Error: TARGET is required (e.g. make module-container-check TARGET=/tmp/test)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py check-containers --target $(TARGET)
 
 # --- Combined Checks ---
 

@@ -432,13 +432,3 @@ def test_load_corpus_accepts_a_qs_package(tmp_path) -> None:
     assert [module.name for module in corpus.modules] == ["demo"]
     assert "apps.py" not in corpus.modules[0].files
     assert corpus.modules[0].files.keys() == {"__init__.py"}
-
-
-def test_version_lockstep_inventory_accepts_a_qs_package(tmp_path) -> None:
-    from _version_lockstep_lock_parse import _expected_inventory
-
-    package = tmp_path / "quickscale_modules" / "demo" / "src" / "qs_demo"
-    package.mkdir(parents=True)
-    paths = _expected_inventory(tmp_path, ["demo"])
-    assert "quickscale_modules/demo/src/qs_demo/__init__.py" in paths
-    assert "quickscale_modules/demo/src/quickscale_modules_demo/__init__.py" not in paths

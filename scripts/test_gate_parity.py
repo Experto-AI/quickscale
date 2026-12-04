@@ -109,12 +109,6 @@ CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PUBLISH_YML = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 E2E_YML = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 
-#: The one hand pin on the count (the shared core-build step): the gate oracles read their sets
-#: from ``gate_registry.json``, so a registry resize would otherwise flow
-#: through every derived expectation unnoticed.  Adding or removing a gate
-#: fails here until this literal is re-pinned deliberately.
-EXPECTED_GATE_COUNT = 26
-
 # These service-backed workflow stations are the only callers allowed to
 # provision hosted PostgreSQL.  This mapping is the test-owned station
 # contract; profile facts themselves come from provision_ci_postgres.sh.
@@ -345,9 +339,63 @@ class TestCurrentRepositoryState:
         result = _run_checker()
         assert result.returncode == 0, f"Expected exit 0, got {result.returncode}: {result.stderr}"
 
-    def test_registry_gate_count_is_pinned(self) -> None:
-        """The registry's size is the one hand pin the gate oracles keep."""
-        assert len(_parse_registry(DEFAULT_REGISTRY)) == EXPECTED_GATE_COUNT
+    def test_registered_gates_match_actual_make_and_ci_consumers(self) -> None:
+        """Every registered gate declares a Make recipe and its consumers."""
+        gates = _parse_registry(DEFAULT_REGISTRY)
+        make_text = (
+            DEFAULT_MAKE_INCLUDE.read_text(encoding="utf-8")
+            + "\n"
+            + DEFAULT_MAKEFILE.read_text(encoding="utf-8")
+        )
+        workflow = _parse_workflow(
+            DEFAULT_WORKFLOW.read_text(encoding="utf-8"), str(DEFAULT_WORKFLOW)
+        )
+        jobs = workflow["jobs"]
+        assert isinstance(jobs, dict)
+        for gate in gates:
+            target = gate["bindings"]["make_target"]
+            assert isinstance(target, str)
+            assert re.search(rf"^{re.escape(target)}:\n\t", make_text, re.MULTILINE), (
+                f"{gate['id']} has no actionable Make target {target}"
+            )
+            if "hosted" not in gate["required_contexts"]:
+                continue
+            ci_job = gate["bindings"]["ci_job"]
+            assert isinstance(ci_job, str) and ci_job in jobs, (
+                f"{gate['id']} has no hosted CI consumer {ci_job}"
+            )
+            run_lines = {
+                line.strip()
+                for step in jobs[ci_job].get("steps", [])
+                if isinstance(step, dict) and isinstance(step.get("run"), str)
+                for line in step["run"].splitlines()
+            }
+            assert f"make {target}" in run_lines, f"hosted job {ci_job} does not run make {target}"
+
+        # The generated include and hosted job universe stay closed over the
+        # registry: no gate station exists without a registered row.
+        generated_targets = {
+            gate["bindings"]["make_target"]
+            for gate in gates
+            if gate["bindings"]["make_target"] and gate["id"] not in HAND_OWNED_MAKE_TARGETS
+        }
+        include_targets = set(
+            re.findall(
+                r"^([A-Za-z0-9_-]+):$",
+                DEFAULT_MAKE_INCLUDE.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        )
+        assert include_targets == generated_targets
+        makefile_text = DEFAULT_MAKEFILE.read_text(encoding="utf-8")
+        hand_owned = {
+            gate["bindings"]["make_target"]
+            for gate in gates
+            if gate["id"] in HAND_OWNED_MAKE_TARGETS
+        }
+        for target in sorted(hand_owned):
+            assert f"\n{target}:\n" in makefile_text, f"{target} is not defined in the Makefile"
+        assert set(jobs) == _expected_ci_job_ids()
 
     def test_real_checker_stdout_is_empty(self) -> None:
         """A green checker emits no JSONL diagnostics on stdout."""
