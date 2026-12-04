@@ -2,6 +2,8 @@
 
 Status: working draft for discussion. It collects evidence and options so we can make decisions. The roadmap ticket comes after the v90 release, once the open decisions below are settled.
 
+Updated 2026-12-04 with the results after P0 and P1b (§9) and an effort and split plan for the pending work (§10).
+
 Evidence date: 2026-12-03. Branch `v90` at `b338803ad`, which includes the SA597 simplified Poetry isolation. Machine: 24 cores, Linux, home network.
 
 ## 1. Summary
@@ -244,6 +246,13 @@ Add one script that fills the per-worker Poetry caches and pulls the base images
   - Fold P1 (warm isolated cache) into SA597 as the measured follow-up its plan allows.
   - Accept network-caused red with an explicit rerun policy.
 
+Update 2026-12-04, after runs 3 to 6:
+
+- Runs 3 and 5 are both green on `7a3010c74`. It is the same code as the current tip, because `5a7d09bca` changed only this doc.
+- Run 4, between them, is red in the static stage on an unrelated flaky unit test: `scripts/test_provision_ci_postgres.py::test_immediate_children_preserve_status_and_cleanup[success]` ("cannot verify the process group of a live child"). Acceptance counts as met only if run 4 is set aside as an unrelated flake.
+- Run 6 does not count, because the machine suspended in the middle of it (see §9).
+- Run 7 started 2026-12-04 08:05. If it is green, it is a clean second green after run 5.
+
 ## 7. Open decisions
 
 - **D1.** Is the target a faster run, a more reliable run, or both? Most options help both. P3 trades speed for more failures on short blips.
@@ -255,6 +264,7 @@ Add one script that fills the per-worker Poetry caches and pulls the base images
 - **D7.** Should the run include a pre-flight network check (P5)?
 - **D8.** Are local mirrors (P9) acceptable as a local-only dependency of the E2E lanes, with a fallback to direct network access?
 - **D9.** Should the release gate accept a GitHub or cloud E2E run instead of a home-network run, or should routine `ci-e2e` run a smoke tier (P15)?
+- **D10.** Should network-dependent tests fail instead of skip in release runs? Today an npm probe timeout skips the test, so a degraded network can produce a green run with tests that never ran (§9).
 
 ## 8. Suggested order
 
@@ -271,6 +281,103 @@ Revised after P0 and P1b landed (`69f74b165`). Earlier items keep their place un
 3. P9 (local mirrors), or P10 and P11 if mirrors are rejected (D8).
 4. P15 is a policy decision that can be taken at any point (D9).
 
+Superseded by the tracks in §10.
+
+## 9. Results after P0 and P1b (runs 3 to 6, 2026-12-03/04)
+
+### Run 6 is not valid evidence
+
+- The system suspended at 22:04:47 and resumed at 07:55:59 (`journalctl`). The heartbeat jumps from `12m00s` to `10h04m`.
+- Suspend takes the network down. Every problem in run 6 is a network problem:
+  - 3 CLI failures: two on the Docker Hub IPv6 `network is unreachable` lookup of `docker/dockerfile:1`, and one frontend container exit during pnpm install.
+  - 11 skipped tests (5 core, 6 CLI), all `npm registry probe timed out` (`test_e2e_full_workflow.py:1539`, `test_react_theme_e2e.py:440`).
+- The core lane's 769 s looks faster than it was: 5 tests skipped, and pytest's monotonic clock probably does not count the time asleep.
+- Keep the machine awake during gated runs, for example with `systemd-inhibit`.
+
+### Core lane: C2 is fixed
+
+Lane time:
+
+- Run 1 (before P1b, concurrent with CLI): 837 s.
+- Run 3 (after, caches filling for the first time, `-n 3`): 1335 s.
+- Run 5 (after, warm caches, `-n 4`): **1065 s, 42 passed.**
+
+The four ~550 s tests named in the brainstorm:
+
+- Run 3: 550 to 575 s each.
+- Run 5: the two `test_complete_project_lifecycle` tests 41 s and 39 s, `test_embedded_auth_module_boots_and_serves_login` 31 s. About 14× faster.
+- `test_backend_image_reuse_and_warm_build` got slower, **964 s**, and is now the core lane's long pole. That is a Docker build cost (C3), not Poetry.
+
+### CLI lane: unchanged
+
+- Run 1: 1527 s (1 failed). Run 3: 1884 s. Run 5: 1841 s.
+- Run 5 confirms C5: the `TestDevelopmentCommandsE2E` tests add up to about 1,800 s on one worker, which is roughly the whole lane.
+- The other long tests are Docker builds (C3): `test_installed_wheel_plan_apply_up_all_modules` 917 s and `test_apply_with_docker_runs_migrations_in_container` 543 s.
+
+### Whole run
+
+Runs 3 and 5 each took about 48 minutes from start to end, with about 31 minutes in the E2E stage. The E2E stage is still bounded by the CLI lane.
+
+### Status per cause
+
+- **C1** (one project and install per test): open.
+- **C2** (cold Poetry cache): fixed by P1b.
+- **C3** (Dockerfile caching, `# syntax=` lookup): open, and now the main per-test cost. The Docker Hub frontend lookup failed again in run 6, the third run where it failed.
+- **C4** (stacked retries): open.
+- **C5** (`loadscope` imbalance): open, confirmed by measurement.
+- **C6** (shared resources): unchanged.
+- **C7** (measurement): partly fixed. `--durations` runs (P0). Lane output is still buffered (P14).
+- **New: network-dependent tests skip silently.** The npm probe turns a network outage into a pass with skips. In a release gate, a green run can hide tests that never ran (D10).
+
+## 10. Effort and split of the pending work
+
+Sizes: XS under an hour, S half a day, M one to two days, L more. Each item also needs one or two full `ci-e2e` runs (about 50 minutes each) to check it.
+
+### Effort per item
+
+Quick wins:
+
+- **P12, per-test ceiling (XS).** `pytest-timeout` is already a dependency (`pyproject.toml:40`). Add `--timeout=900` to the lane command (`scripts/test_e2e.sh:824`).
+- **P13, prefer IPv4 (XS, no code).** `/etc/gai.conf` or Docker's `daemon.json`. Needs sudo.
+- **P8, split the long scopes (S).** Cheaper than first assumed: `TestDevelopmentCommandsE2E` already gives each test its own Docker namespace (`per_node_docker_namespace`, `test_e2e_development_workflow.py:780`), not one per class. Switching `--dist loadscope` to `load` or `worksteal` may be enough. The core lane's class-scoped fixtures still need checking.
+- **D10, npm skip policy (XS code, needs a decision).**
+
+Small:
+
+- **P14, stream lane output (S).** Reworks the buffering in `test_e2e.sh`.
+- **P5, pre-flight check and image pre-pull (S).** Also `test_e2e.sh`.
+- **P16, warm-up script (S).**
+
+Medium:
+
+- **P2a, P2b, P2d, Dockerfile changes (S to M, product change).** Remove `# syntax=`, add BuildKit cache mounts, build pnpm into the image. All in `Dockerfile.j2` (242 lines), plus the template tests (`test_templates.py`, `test_generated_production_contract.py`) and a release note.
+- **P4 and P10, share read-only projects and installs (M).** Touches three large test files (about 900 to 2,600 lines each), and moves the mocked tests out of the E2E lanes.
+- **P9, local mirrors (M).** Mostly local service setup, plus a small hook in `test_e2e.sh`.
+
+Large:
+
+- **P2c, install dependencies before `COPY . .` (M to L).** Embedded-module path dependencies make it tricky. It is the real fix for the 964 s and 917 s Docker tests.
+
+Drop or defer:
+
+- **P3:** mostly covered by P12.
+- **P11:** not needed if P2 lands.
+- **P6:** replaced by P8.
+
+### Split by files touched
+
+1. **Track A, test runner (`scripts/test_e2e.sh`):** P8, P12, P14, P5. One ticket, because they edit the same file. Do it first: it is the largest measured gain and makes later measurements clearer.
+2. **Track B, generated Dockerfile (product):** P2a, P2b, P2d as one ticket. P2c as a later ticket of its own.
+3. **Track C, test fixtures:** P4, P10, moving the mocked tests out, and the D10 policy.
+4. **Host, now:** P13, and keeping the machine awake during runs.
+5. **Policy, no code:** P15 and P9 (D8, D9).
+
+### Parallelism
+
+- The code can be written in parallel: tracks A, B and C in separate worktrees.
+- The full check runs should not overlap. They share one Docker daemon, disk and network (C6), so parallel runs slow each other down and muddy the timings. Check and merge one at a time, in the order A, C, B.
+- Estimate: about 3 to 5 working days of implementation. Most of the calendar time goes to about 6 to 8 full runs. Track A alone should take the CLI lane from about 31 minutes to roughly 15 to 20.
+
 ## Appendix: raw evidence
 
 - Run logs (outside the repo): `~/qs-evidence/sa597/ci-e2e-1.log`, `ci-e2e-2.log`, `diag-base{1..3}.log`, `diag-simp{1..6}.log`.
@@ -280,3 +387,9 @@ Revised after P0 and P1b landed (`69f74b165`). Earlier items keep their place un
   - Core: `poetry install timed out after 600 s` (TestFullE2EWorkflow lifecycle, TestModuleEmbedE2E lifecycle, embedded auth smoke); frontend container `exited (1)` after repeated pnpm install attempts (no-cleanup probe); `No such container` (image reuse).
   - CLI: `failed to resolve source metadata for docker.io/docker/dockerfile:1 … i/o timeout` (`test_up_down_lifecycle`, `test_up_with_build_flag`, `test_up_reconciles_own_running_backend`).
 - Host state during the CLI lane: load average 1.14 on 24 cores. `~/.cache/pypoetry` 6.5 GB. Docker build cache 7.4 GB.
+- Runs 3 to 7: `ci-e2e-{3..7}.log`, each with a `.sha` file holding the commit it ran.
+  - Run 3 (`7a3010c74`): green. Core `42 passed in 1335.37s` (`-n 3`). CLI `57 passed in 1883.91s`.
+  - Run 4 (`7a3010c74`): red in the static stage, `1 failed, 3272 passed` (flaky `test_provision_ci_postgres.py` process-group test). The E2E stage did not run.
+  - Run 5 (`7a3010c74`): green. Core `42 passed in 1065.49s`. CLI `57 passed in 1840.91s`.
+  - Run 6 (`5a7d09bca`): suspended mid-run. Core `37 passed, 5 skipped in 768.87s`. CLI `3 failed, 48 passed, 6 skipped in 1282.56s`.
+  - Run 7 (`5a7d09bca`): in progress at the time of writing.
