@@ -246,14 +246,14 @@ Next ready work: SA448 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d)'s release tier closed on `ed98fbd28`; the seal, (e) and (f) stay operator-gated | — |
+| 1 | SA448 | yes: no open dependency | the live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (e)-(f) are recorded | into `v90` after each reviewed slice; (d) sealed `0.90.0` on `ed98fbd28`; (e) and (f) stay operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed; (d)'s local re-gate on `ed98fbd28` closed the release tier and restamped `0.90.0`, leaving the operator-only seal, the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed; (d) closed on 2026-12-04: the release tier passed on `ed98fbd28`, all twelve split tags are sealed, and a fresh all-module project applied with no override. The live cross-database rehearsal (e) and the SA395 handoff (f) remain.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -402,17 +402,23 @@ deletion is operator-gated.
     deleted (`railway status`: project is deleted). The only stop was the documented vendor-credential gap at first pre-deploy
     (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
     Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
-  - [ ] (d) Phase 5 seal. Local release-tier re-gate passed on the `v90` tip `ed98fbd28`
-    (2026-12-04): SA597 run 5's unscoped `make ci-e2e` on `7a3010c74`
-    (`~/qs-evidence/sa597/ci-e2e-5.log`, exit 0) covers the tip because the diff is docs-only,
-    and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` exited 0 on that tip
-    (`~/qs-evidence/sa448d/release-gate.log`). Local `0.90.0` is restamped to `ed98fbd28`, and
-    `make publish-module-status` reports every split branch up to date. Remaining, operator-only
-    per [Phase 5](publish_procedure.md#phase-5--seal-the-split-tags): seal from a clean checkout
-    at the `0.90.0` tag (`ed98fbd28`; the delivery commit advances `v90`, so do not move the tag
-    onto it or re-gate that commit), run `make seal-modules VERSION=0.90.0` and
-    `make seal-status VERSION=0.90.0`, then prove the override-free, clean installed all-module
-    apply in a fresh project.
+  - [x] (d) Phase 5 seal (2026-12-04). Local release-tier re-gate passed on the `v90` tip
+    `ed98fbd28`: SA597 run 5's unscoped `make ci-e2e` on `7a3010c74`
+    (`~/qs-evidence/sa597/ci-e2e-5.log`, exit 0) covers it because the diff is docs-only, and
+    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` exited 0 on it
+    (`~/qs-evidence/sa448d/release-gate.log`). The operator ran `make seal-modules VERSION=0.90.0`:
+    12 of 12 sealed and pushed, and its trailing status reported every module
+    `sealed@0.90.0 up to date` (the same inspection as `make seal-status`). The local `0.90.0` tag
+    had been moved onto the docs-only `cd79b4a64` for the seal run; it was re-pointed to
+    `ed98fbd28` afterwards (module trees identical; the core tag is not on the remote). The
+    override-free apply ran from a clean `0.90.0` checkout installed with `make install`: a fresh
+    all-module project (`/tmp/opencode/sa448d/work/m5dapp`) completed `quickscale apply --yes` with
+    no split-ref flag (`~/qs-evidence/sa448d/apply-fresh.log`, exit 0), each embedded commit equals
+    its remote peeled seal tag (`~/qs-evidence/sa448d/seal-vs-embed.txt`, 12/12), and
+    `/healthcheck/`, `/ready/`, `/`, `/blog/`, `/listings/` and `/social/` returned 200. A first
+    attempt failed at Docker startup while the frontend container was still installing npm
+    packages over a slow link; it left a stale `state.lock` and Compose `.pending` marker, and its
+    retry refused re-attachment, so that project was torn down and regenerated (lead below).
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
   **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
@@ -528,6 +534,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
+- A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
