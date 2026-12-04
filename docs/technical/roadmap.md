@@ -245,7 +245,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: user triage of the open findings (a2 closure criteria in the task body) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: triage recorded 2026-12-04; deliver the kept (a2) closure criteria (1), (3), (4) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -377,14 +377,20 @@ deletion is operator-gated.
   (a2) **progress 2026-12-04** — the local port is implemented on the site branch
   `migrate/v0.90.0` at `ecf793e` (checkpoint; not merged) with the salvage note
   `9897fcc62` on `wt-track1`; the local site gates are green, but the independent review
-  has not reached a clean round. **Closure criteria:** (1) Playwright's Django child uses
-  the disposable `*_e2e` database even when a retained `QS_RUNTIME_DB_URL` is set;
-  (2) `QS_DB_HOST_PORT` resolves to one endpoint for Compose and every fixture phase;
-  (3) the hosted CI Playwright step receives `_QS_E2E_FIXTURE=1`; (4) the four scoped
-  `make test-e2e-*` targets run through the safe fixture setup. Then re-review
-  `5154d6d..HEAD` as one delta and rerun the site's Gate. Two delivery cycles ended
-  without a clean round, so the next dispatch is the user's keep/defer/drop triage before
-  another review cycle. **Resume:** read `git log -1 9897fcc62` first. (b) the maintainer
+  has not reached a clean round. **Triage 2026-12-04 (user):** keep (1), (3) and (4); defer
+  (2) `QS_DB_HOST_PORT` single-endpoint resolution as a pending lead under Deferred and
+  monitored. **Closure criteria:** (1) Playwright's Django child uses the disposable `*_e2e`
+  database even when a retained `QS_RUNTIME_DB_URL` is set, including the one the site's
+  `.env` supplies; (3) the hosted CI Playwright step receives `_QS_E2E_FIXTURE=1` (today the
+  config guard refuses it, so the e2e job fails every run); (4) the four scoped
+  `make test-e2e-*` targets run through the same fixture setup as `make test-e2e` (today the
+  guard refuses them). **Threat model** for this cycle: interruption then a re-run of any
+  fixture phase; actors are `make test-e2e`, the four scoped targets, the hosted CI e2e job and
+  a direct Playwright run that passes the config guard; out of scope are a shell-exported
+  `QS_DB_HOST_PORT` that differs from `.env` (deferred) and any other invocation. Then
+  re-review `5154d6d..HEAD` as one delta against the kept criteria and rerun the site's Gate.
+  This is the one post-triage cycle; if it ends unclean, stop for triage again.
+  **Resume:** read `git log -1 9897fcc62` first. (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
   the non-null Config File path with the verified project/environment/service IDs before
@@ -409,16 +415,24 @@ deletion is operator-gated.
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
   D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
-  and bap-web's row of its site-owned edits. (a) confirm the donor revision first: production runs
+  and bap-web's row of its site-owned edits. (a1) confirm the donor revision first: production runs
   `86ba951b`, and local `main` `2735f0ac` adds notifications module changes. The tool refuses the
-  donor until its preflight passes, so adopt these steps in the donor before running it: the Tailwind 4
+  donor until its preflight passes, so adopt these steps in the donor: the Tailwind 4
   design layer (port search, gallery, contact questionnaire and logged-in screens), package-owned
   settings reads, and the four retired environment names in `settings/production.py` and
-  `predeploy.sh`. Then run the tool against a fresh candidate recipient, replacing the local 0.89.0
-  wheel and the seven develop path dependencies with the candidate pins and seal refs.
+  `predeploy.sh`. (a1) closes when the tool's preflight accepts the donor and the donor's own
+  checks pass; merge it then. (a2) run the tool against a fresh candidate recipient, replacing
+  the local 0.89.0 wheel and the seven develop path dependencies with the candidate pins and seal refs.
   `properties` stays project-owned on the kit partials, with `client_extensions/` and the
   forms/admin/social/shell/error overrides preserved. Drop the static `/properties/` sitemap
-  entry in this local slice and remove the site's `railway.json`. (b) the maintainer records the
+  entry in this local slice and remove the site's `railway.json`. Keep the site's existing
+  browser checks (`frontend/e2e`) as they are: a disposable-database browser fixture like
+  experto's is not part of this ticket; if the local proof needs one, copy the SA395 (a2) shape
+  once it reviews clean, as its own slice. **Threat model:** interruption at any step, then a
+  re-run of the slice (the tool restarts from a fresh recipient); actors are the slice's own
+  commands, the site's make targets and hosted CI; the maintainer's live actions in (b) and (c)
+  follow their runbooks; out of scope are concurrent local runs and caller shells that override
+  `.env`. (b) the maintainer records the
   gated deploy and tested revert, deploying with the API-applied settings and cutover as in SA395
   before 2027-01-01.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
@@ -433,7 +447,9 @@ deletion is operator-gated.
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
-  **Dependencies:** SA395; each slice after the previous. **Sizing:** deletion isolated in (c).
+  **Dependencies:** SA395; each slice after the previous. **Sizing:** donor adoption (a1), the
+  tool run and local proof (a2), the deploy (b) and the deletion (c) are separate slices; each
+  merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
 
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
@@ -519,6 +535,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
+- experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
