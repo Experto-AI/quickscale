@@ -64,6 +64,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
+| QST15 | Speed up module seal and status checks | 2 | QST7, SA397 | Optional |
 | QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | QST7, SA397 | Optional |
 
@@ -84,14 +85,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 |
+| 2 | — | — | QST7 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
-Track 2: — ► — ► QST7 → SA490 … SA536
+Track 2: — ► — ► QST7 → SA490 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
 Next ready work: none ready
@@ -302,6 +303,27 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   navigation. **Decision** D7.
   **Audit** `public-page-seo-head`. **Dependencies** SA568, SA397.
   Enumerate sign-in, sign-up and each supported recovery route from the effective SA568 resolver.
+
+#### Release tooling
+
+- [ ] **QST15 — Speed up module seal and status checks. Tier 2-full, Track 2.**
+  After release. **Problem** Each module's `git subtree split --ignore-joins` takes about 70s
+  (measured 2026-12-04 on the `0.90.0` candidate). `make seal-modules` splits all twelve modules
+  serially to seal, then splits them again for its trailing status (about 28 minutes), and a later
+  `make seal-status` repeats the pass. **Scope** (1) Run the per-module splits in parallel; the
+  modules are independent. (2) Cache split SHAs keyed by source commit and module prefix, so the
+  status pass inside `seal-modules` and later `seal-status`/`publish-module-status` runs on the
+  same commit reuse them. (3) Read the split branches and seal tags with one `ls-remote` instead
+  of two calls per module (small gain). Keep sealing fail-closed: a cached or batched value must
+  never replace the post-push verification, and output stays in module order. **Files**
+  `scripts/_publish_module_git.py`, `_publish_module_seal.py`, `_publish_module_status.py`, their
+  tests (`scripts/test_publish_module*.py`) and the publish procedure if the commands change.
+  **Acceptance** Split SHAs and seal states equal the serial uncached results; a cache entry for a
+  different commit is not reused; `seal-modules` plus `seal-status` on an unchanged commit runs in a
+  few minutes; the publish-module tests pass. **Dependencies** QST7 (it renames scripts these
+  files touch), SA397. **Sizing** Release tooling only. **Gate** Release tier (release-build
+  tooling).
+  why → Phase 5 seal took about 28 minutes on 0.90.0
 
 #### Roadmap tooling and ticket-ID sweep
 
