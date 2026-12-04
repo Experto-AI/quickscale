@@ -95,7 +95,7 @@ Rule 33 does not list CSS classes. Module stylesheets use generic names such as 
 
 ### G7. Ticket numbers in names (low)
 
-`QS_SA142_TIMING_ACCEPTANCE` and the `make sa117-*` targets. The conventions ban ticket numbers in module test names, but that does not cover these.
+`QS_SA142_TIMING_ACCEPTANCE`. The conventions ban ticket numbers in module test names, but that does not cover env-var names.
 
 ### To check: core reads a module-named variable (resolved 2026-11-17)
 

@@ -1449,7 +1449,7 @@ class TestExactManifestParity:
     """Durable exact-manifest parity: every generated file's path, SHA-256
     content hash, and executable mode is pinned against a checked-in fixture.
 
-    The fixture (``sa90_emission_manifests.json``) is built independently from
+    The fixture (``emission_manifests.json``) is built independently from
     current template generation, **not** derived from
     ``get_generator_emission_mapping`` or production output at test runtime.
     This means an omitted mapping entry will cause a test failure (the
@@ -1463,9 +1463,7 @@ class TestExactManifestParity:
     files are pinned.
     """
 
-    _FIXTURE_PATH = (
-        Path(__file__).parents[1] / "fixtures" / "sa90_emission_manifests.json"
-    )
+    _FIXTURE_PATH = Path(__file__).parents[1] / "fixtures" / "emission_manifests.json"
 
     _VARIANTS: dict[str, dict] = {
         "react_default": {

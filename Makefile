@@ -83,9 +83,9 @@
         check-gate-suites isolation-conformance \
         security-negative-probes refresh-action-pins \
         check-gate-parity check-ci-gate-generation \
-        sa117-check sa117-emit sa117-lock sa117-lock-diff \
-        sa117-capture sa117-verify sa117-authorize sa117-rollback \
-        sa117-apply sa117-check-origin sa117-check-containers \
+        lockstep-check lockstep-emit lockstep-lock lockstep-lock-diff \
+        publication-capture publication-verify publication-authorize publication-rollback \
+        module-apply-probe module-origin-check module-container-check \
         help help-release
 
 # Default Python command (uses root Poetry environment)
@@ -106,7 +106,7 @@ shell_quote = '$(subst $(single_quote),$(single_quote)\$(single_quote)$(single_q
 # substitution inside values such as PATHS would execute before the checker can
 # validate it.  Preserve caller-owned values literally, while still expanding
 # repository defaults such as $(CURDIR) and $(VERSION).
-sa117_transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
+lockstep_transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
 unexport PATHS PHASE SCRIPTS_ONLY
 GATE_REGISTRY ?= $(MAKEFILE_ROOT)scripts/gate_registry.json
 # Keep the fast check aggregation aligned with the registry.  The helper uses
@@ -167,7 +167,7 @@ PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(
 # Both are caller-owned transport data.  ``transport_value`` reads command-line
 # and environment values literally so GNU Make cannot expand hostile syntax
 # such as ``$(shell ...)`` while preparing the recipe, mirroring the treatment
-# already applied to the sa117 inputs.  ``K`` is additionally shell-quoted; the
+# already applied to the lockstep inputs.  ``K`` is additionally shell-quoted; the
 # ``ARGS`` words are intentionally left unquoted because splitting them into
 # separate pytest flags is the entire point, so ARGS is trusted developer input.
 transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
@@ -352,7 +352,7 @@ help:
 	@echo "  make publish-modules      - Publish every outdated module, each against its own freshly observed remote SHA"
 	@echo "  make publish-module-status - Show split-branch status for all modules"
 	@echo "  make check-module-seals   - Fail when a module changed after its split tag was sealed"
-	@echo "  make publish-modules-outdated - [DISABLED SA117 Phase 4] Check status; publish observed outdated branches or recover confirmed absent branches"
+	@echo "  make publish-modules-outdated - [DISABLED legacy mode] Check status; publish observed outdated branches or recover confirmed absent branches"
 	@echo "  make seal-module          - Seal one split-branch tag (MODULE=<name> VERSION=<version> [PREVIOUS_VERSION=<version>])"
 	@echo "  make seal-modules         - Seal all split-branch tags (VERSION=<version> [PREVIOUS_VERSION=<version>])"
 	@echo "                             Requires repo-local credential.helper, user.name, and user.email; global/system Git config is ignored"
@@ -380,7 +380,7 @@ help:
 	@echo "  make check-workflow-security      - Blocking zizmor scan: action pinning and top-level workflow permissions"
 	@echo "  make check-secret-scanning        - Blocking gitleaks tree and history scan with expiring suppressions"
 	@echo "  make check-module-conventions     - Module Conventions rule 40 conformance check over every manifest and module source"
-	@echo "  make check-split-facade-imports   - Reject a private module importing a facade in its distribution (SA234)"
+	@echo "  make check-split-facade-imports   - Reject a private module importing a facade in its distribution"
 	@echo "  make check-gate-suites            - Run all registered scripts test suites without cache or product coverage"
 	@echo "  make check-migration-freeze      - Frozen module migrations keep their recorded content identity"
 	@echo "  make check-security-negative-probes - Prove the security gates fail closed on known-bad inputs (alias: make security-negative-probes)"
@@ -393,26 +393,27 @@ help:
 	@echo "  make security-negative-probes     - Verify scanner finding exit contracts and the known-bad Dockerfile gate control"
 	@echo "  make refresh-action-pins          - Operator: refresh SHA-pinned actions to their latest releases (CHECK=1 reports only)"
 	@echo "  make isolation-conformance         - Run the PostgreSQL isolation-conformance suite"
-	@echo "  make check-gate-parity            - SA259: verify every generated gate-wiring file is current (exit 0 = current, 1 = drift)"
-	@echo "  make check-ci-gate-generation     - SA122b: verify registry-bound generated wiring is current (workflows, gates.mk, docs table, local arms, Makefile help)"
+	@echo "  make check-gate-parity            - Verify every generated gate-wiring file is current (exit 0 = current, 1 = drift)"
+	@echo "  make check-ci-gate-generation     - Verify registry-bound generated wiring is current (workflows, gates.mk, docs table, local arms, Makefile help)"
 	@echo ""
 	@echo "Release-only tooling (maintainers):"
-	@echo "  make help-release         - SA117 scope, publication, and module-apply gates"
+	@echo "  make help-release         - Version-lockstep scope, publication evidence, and module-apply probes"
 	@echo ""
 	@echo "Version Management:"
 	@echo "  make version-check        - Verify VERSION matches all pyproject.toml files"
 	@echo "  make version-update       - Update all versioned files from VERSION"
 	@echo "  make bump-version X.Y.Z   - Set new version and update all files"
 
-# Maintainer-only help.  The SA117 scope/publication/apply targets are run by hand
-# on release day and by nothing else -- no CI workflow, no gate_registry.json entry,
-# and their scripts' only callers are their own tests.  Keeping eleven of them in
-# `make help` gave release ceremony the same visual weight as `make test` for a
-# developer reading the list daily, so they live here instead.  The block itself is
-# still rendered from scripts/sa117_scope.json, which SA124 made the strict authority
-# over the help facts; Make owns placement only, and this changes placement alone.
+# Maintainer-only help.  The version-lockstep scope, publication-evidence and
+# module-apply probes are run by hand on release day and by nothing else -- no CI
+# workflow, no gate_registry.json entry, and their scripts' only callers are their
+# own tests.  Keeping eleven of them in `make help` gave release ceremony the same
+# visual weight as `make test` for a developer reading the list daily, so they live
+# here instead.  The block itself is still rendered from
+# scripts/version_lockstep_scope.json, which is the strict authority over the help
+# facts; Make owns placement only, and this changes placement alone.
 help-release:
-	@$(PYTHON) scripts/check_sa117_scope.py --render-make-help --profile make
+	@$(PYTHON) scripts/check_version_lockstep_scope.py --render-make-help --profile make
 
 # --- Setup ---
 
@@ -593,8 +594,8 @@ test-unit:
 
 # Run integration tests (module suites — requires PostgreSQL 18 with a
 # LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QS_ALLOW_BYPASSRLS=0
-# by default so the SA58 boot guard stays active against the restricted role.
-# Override explicitly per-suite (SA14.4 hatch) for tests that need BYPASSRLS.
+# by default so the boot guard stays active against the restricted role.
+# Override explicitly per-suite (the explicit BYPASSRLS hatch) for tests that need BYPASSRLS.
 # A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
 # check is as meaningless on a narrowed selection as the unit lane's gate is.
 # MODULE=<name> scopes the run to quickscale_modules/<name> (validated the same
@@ -1096,9 +1097,9 @@ format:
 # scripts/gates.mk (included near the top) from scripts/gate_registry.json, so
 # each recipe is authored once in the registry and a new gate needs no Makefile
 # edit.  The hand-written targets that remain here are the ones a registry
-# projection cannot express: manifest-sync (SA280 (b): it materializes the
-# bundled module manifests for a build; SA285 (b) routes it and every shipped
-# build entrypoint through the one shared core-build step,
+# projection cannot express: manifest-sync (it materializes the
+# bundled module manifests for a build; the shared core-build step routes it and
+# every shipped build entrypoint through the one shared core-build step,
 # scripts/build_core_wheel.sh) and check-gate-suites below.
 
 manifest-sync:
@@ -1107,7 +1108,7 @@ manifest-sync:
 # Manual alias for the registry-bound negative-probes gate.
 security-negative-probes: check-security-negative-probes
 
-# Release-time operator tool (SA212).  It resolves every SHA-pinned action's
+# Release-time operator tool.  It resolves every SHA-pinned action's
 # latest release and rewrites the pins; catalog-owned refs move through the
 # scripts/sync_ci_gate_jobs.py constants and its regeneration.  It is not a
 # registered gate and no CI context runs it, because it needs network access.
@@ -1223,7 +1224,7 @@ isolation-conformance:
 		scripts/provision_ci_postgres.sh run --profile isolation -- scripts/test_isolation_conformance.sh; \
 	fi
 
-# --- Gate Wiring Currency Check (SA259) ---
+# --- Gate Wiring Currency Check ---
 
 # Verify that every file generated from scripts/gate_registry.json is current:
 # the generated gates.mk include, the hosted-job/E2E/publish workflow regions,
@@ -1244,7 +1245,7 @@ check-gate-parity:
 	fi; \
 	echo "$$output"
 
-# --- Hosted CI Gate Generation (SA122b) ---
+# --- Hosted CI Gate Generation ---
 
 # Verify that registry-bound hosted jobs and their consumer needs lists match
 # deterministic generator output against the Make-selected registry.  Use
@@ -1255,100 +1256,100 @@ check-gate-parity:
 check-ci-gate-generation:
 	@$(PYTHON) scripts/sync_ci_gate_jobs.py --check --registry "$(GATE_REGISTRY)"
 
-# --- SA117 Scope / Publication / Apply Gates ---
+# --- Version Lockstep / Publication Evidence / Module Apply Gates ---
 
 # Scope-guard worktree check (compare a candidate changed-path set against
 # the baseline allowlist).  PATHS is required — pass the changed file set
 # explicitly as a space-separated list.  Add SCRIPTS_ONLY=1 for Phase 1
 # backward compat.
-sa117-check:
+lockstep-check:
 	@set -e; \
 	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make worktree \
+	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make worktree \
 		$(if $(value PATHS),--paths "$$paths",) \
 		$(if $(value SCRIPTS_ONLY),--scripts-only,)
 
 # Emit allowlist paths (optionally filtered by PHASE).
-sa117-emit:
+lockstep-emit:
 	@set -e; \
 	phase=$(call shell_quote,$(value PHASE)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make emit \
+	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make emit \
 		$(if $(value PHASE),--phase "$$phase",)
 
 # Lock check: verify candidate paths match allowlist exactly.
-sa117-lock:
+lockstep-lock:
 	@set -e; \
 	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make lock \
+	$(PYTHON) scripts/check_version_lockstep_scope.py --profile make lock \
 		$(if $(value PATHS),--paths "$$paths",) \
 		$(if $(value SCRIPTS_ONLY),--scripts-only,)
 
-# SA117c lock-drift proof. The candidate is always the supplied repository-root
+# Lock-drift proof. The candidate is always the supplied repository-root
 # poetry.lock; the checker derives its root from that path and requires it to
 # be the exact Git top-level. Keep the root anchor and every path argument
 # quoted so worktrees with spaces are supported.
-SA117_BASELINE_REF ?=
-ifndef SA117_CANDIDATE
-SA117_CANDIDATE := $(if $(filter command line environment environment override,$(origin CURDIR)),$(value CURDIR),$(CURDIR))/poetry.lock
+LOCKSTEP_BASELINE_REF ?=
+ifndef LOCKSTEP_CANDIDATE
+LOCKSTEP_CANDIDATE := $(if $(filter command line environment environment override,$(origin CURDIR)),$(value CURDIR),$(CURDIR))/poetry.lock
 endif
-ifndef SA117_EXPECTED_VERSION
-SA117_EXPECTED_VERSION = $(if $(filter command line environment environment override,$(origin VERSION)),$(value VERSION),$(VERSION))
+ifndef LOCKSTEP_EXPECTED_VERSION
+LOCKSTEP_EXPECTED_VERSION = $(if $(filter command line environment environment override,$(origin VERSION)),$(value VERSION),$(VERSION))
 endif
-SA117_EVIDENCE ?= /tmp/sa117-lock-diff-evidence.json
-unexport SA117_BASELINE_REF SA117_CANDIDATE SA117_EXPECTED_VERSION SA117_EVIDENCE
+LOCKSTEP_EVIDENCE ?= /tmp/lockstep-evidence.json
+unexport LOCKSTEP_BASELINE_REF LOCKSTEP_CANDIDATE LOCKSTEP_EXPECTED_VERSION LOCKSTEP_EVIDENCE
 
-sa117-lock-diff:
+lockstep-lock-diff:
 	@set -e; \
 	root=$(call shell_quote,$(value CURDIR)); \
-	baseline_ref=$(call shell_quote,$(call sa117_transport_value,SA117_BASELINE_REF)); \
-	candidate=$(call shell_quote,$(call sa117_transport_value,SA117_CANDIDATE)); \
-	expected_version=$(call shell_quote,$(call sa117_transport_value,SA117_EXPECTED_VERSION)); \
-	evidence=$(call shell_quote,$(call sa117_transport_value,SA117_EVIDENCE)); \
+	baseline_ref=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_BASELINE_REF)); \
+	candidate=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_CANDIDATE)); \
+	expected_version=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_EXPECTED_VERSION)); \
+	evidence=$(call shell_quote,$(call lockstep_transport_value,LOCKSTEP_EVIDENCE)); \
 	"$$root/scripts/build_core_wheel.sh" --materialize-only --root "$$root"; \
 	cd "$$root"; \
-	$(PYTHON) "$$root/scripts/check_sa117_scope.py" --profile make lock-diff \
-		$(if $(value SA117_BASELINE_REF),--baseline-ref "$$baseline_ref",) \
+	$(PYTHON) "$$root/scripts/check_version_lockstep_scope.py" --profile make lock-diff \
+		$(if $(value LOCKSTEP_BASELINE_REF),--baseline-ref "$$baseline_ref",) \
 		--candidate "$$candidate" \
-		$(if $(value SA117_EXPECTED_VERSION),--expected-version "$$expected_version",) \
+		$(if $(value LOCKSTEP_EXPECTED_VERSION),--expected-version "$$expected_version",) \
 		--output "$$evidence"
 
 # Capture publication evidence.
-sa117-capture:
+publication-capture:
 	@if [ -z "$(VERSION)" ] || [ -z "$(PHASE)" ]; then \
-		echo "Error: VERSION and PHASE are required (e.g. make sa117-capture VERSION=0.87.0 PHASE=final)"; \
+		echo "Error: VERSION and PHASE are required (e.g. make publication-capture VERSION=0.87.0 PHASE=final)"; \
 		exit 1; \
 	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py capture --version $(VERSION) --phase $(PHASE)
+	@$(PYTHON) scripts/verify_publication_evidence.py capture --version $(VERSION) --phase $(PHASE)
 
 # Verify publication evidence.
-sa117-verify:
+publication-verify:
 	@if [ -z "$(EVIDENCE)" ]; then \
-		echo "Error: EVIDENCE path is required (e.g. make sa117-verify EVIDENCE=/path/to/evidence.json)"; \
+		echo "Error: EVIDENCE path is required (e.g. make publication-verify EVIDENCE=/path/to/evidence.json)"; \
 		exit 1; \
 	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py verify --evidence $(EVIDENCE)
+	@$(PYTHON) scripts/verify_publication_evidence.py verify --evidence $(EVIDENCE)
 
 # Authorize a publication.
-sa117-authorize:
+publication-authorize:
 	@if [ -z "$(VERSION)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: VERSION and DIGEST are required (e.g. make sa117-authorize VERSION=0.87.0 DIGEST=abc123)"; \
+		echo "Error: VERSION and DIGEST are required (e.g. make publication-authorize VERSION=0.87.0 DIGEST=abc123)"; \
 		exit 1; \
 	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py authorize --version $(VERSION) --evidence-digest $(DIGEST)
+	@$(PYTHON) scripts/verify_publication_evidence.py authorize --version $(VERSION) --evidence-digest $(DIGEST)
 
 # Rollback a prior authorization.
-sa117-rollback:
+publication-rollback:
 	@if [ -z "$(TOKEN)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: TOKEN and DIGEST are required (e.g. make sa117-rollback TOKEN=sa117_auth_xxx DIGEST=abc123)"; \
+		echo "Error: TOKEN and DIGEST are required (e.g. make publication-rollback TOKEN=publication_auth_xxx DIGEST=abc123)"; \
 		exit 1; \
 	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py rollback --auth-token $(TOKEN) --evidence-digest $(DIGEST)
+	@$(PYTHON) scripts/verify_publication_evidence.py rollback --auth-token $(TOKEN) --evidence-digest $(DIGEST)
 
 # Execute and verify a module apply.
-sa117-apply:
+module-apply-probe:
 	@if [ -z "$(MODULE)" ] || [ -z "$(TARGET)" ] || [ -z "$(EXEC)" ] || [ -z "$(ARGV)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
 		echo "Error: MODULE, TARGET, EXEC, ARGV, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make sa117-apply MODULE=auth TARGET=/tmp/test EXEC=/usr/bin/git ARGV='git clone repo' DECLARED=url1 EXPECTED=url2"; \
+		echo "  e.g. make module-apply-probe MODULE=auth TARGET=/tmp/test EXEC=/usr/bin/git ARGV='git clone repo' DECLARED=url1 EXPECTED=url2"; \
 		exit 1; \
 	fi
 	@$(PYTHON) scripts/verify_public_module_apply.py apply \
@@ -1361,10 +1362,10 @@ sa117-apply:
 		--expected-origin $(EXPECTED)
 
 # Check origin map consistency.
-sa117-check-origin:
+module-origin-check:
 	@if [ -z "$(MODULE)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
 		echo "Error: MODULE, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make sa117-check-origin MODULE=auth DECLARED=url1 EXPECTED=url2"; \
+		echo "  e.g. make module-origin-check MODULE=auth DECLARED=url1 EXPECTED=url2"; \
 		exit 1; \
 	fi
 	@$(PYTHON) scripts/verify_public_module_apply.py check-origin \
@@ -1373,9 +1374,9 @@ sa117-check-origin:
 		--expected-origin $(EXPECTED)
 
 # Check for zero container/volume configuration.
-sa117-check-containers:
+module-container-check:
 	@if [ -z "$(TARGET)" ]; then \
-		echo "Error: TARGET is required (e.g. make sa117-check-containers TARGET=/tmp/test)"; \
+		echo "Error: TARGET is required (e.g. make module-container-check TARGET=/tmp/test)"; \
 		exit 1; \
 	fi
 	@$(PYTHON) scripts/verify_public_module_apply.py check-containers --target $(TARGET)
@@ -1481,11 +1482,11 @@ check:
 		fi; \
 	fi; \
 	$(MAKE) $(CHECK_GATE_TARGETS)
-	@# SA425: the workspace-package roster and its generated Make include must be current.
+	@# The workspace-package roster and its generated Make include must be current.
 	$(PYTHON) "$(MAKEFILE_ROOT)scripts/workspace_packages.py" --check \
 		--registry "$(GATE_REGISTRY)" \
 		--make-include "$(MAKEFILE_ROOT)scripts/workspace_packages.mk"
-	@# SA259: generated-wiring currency is a direct, non-recursive mandatory check using the selected registry.
+	@# Generated-wiring currency is a direct, non-recursive mandatory check using the selected registry.
 	$(PYTHON) scripts/check_gate_parity.py --registry "$(GATE_REGISTRY)"
 	@# F-006: registry-bound hosted CI generation drift must fail the mandatory gate.
 	@# Non-recursive by design: the direct Python --check (same command as the
@@ -1581,7 +1582,7 @@ docs:
 # --- Build & Publish ---
 
 # Build the quickscale_core wheel through the one shared core-build step
-# (SA285 (b)): the step materializes the bundled module manifests and runs the
+# The shared core-build step materializes the bundled module manifests and runs the
 # only core `poetry build`; scripts/check_core_build_routing.py fails when a
 # script, this Makefile, or a workflow builds the core wheel outside it.
 build-core:
@@ -1625,7 +1626,7 @@ publish-prod:
 publish-full:
 	@scripts/publish.sh full
 
-# Publish module changes to its split branch using force-with-lease safety (SA117 Phase 4).
+# Publish module changes to its split branch using force-with-lease safety.
 # Usage: make publish-module MODULE=auth EXPECTED_REMOTE_SHA=<40-hex-remote-sha>
 #   EXPECTED_REMOTE_SHA is required: the exact 40-hex SHA currently expected on
 #   the remote split branch. An absent remote branch is not authorization.
@@ -1655,9 +1656,9 @@ publish-module-status:
 # Manual alias for the publish-bound seal freshness check.
 check-module-seals: release-check-module-seals
 
-# Disabled in SA117 Phase 4: inspect status before choosing publication or recovery.
+# Disabled legacy mode: inspect status before choosing publication or recovery.
 publish-modules-outdated:
-	@echo "Error: publish-modules-outdated is disabled in SA117 Phase 4; run make publish-module-status, publish only observed outdated branches, and recover confirmed absent branches."; exit 1
+	@echo "Error: publish-modules-outdated is disabled; run make publish-module-status, publish only observed outdated branches, and recover confirmed absent branches."; exit 1
 
 # Seal tags are deliberately narrower than a broad ``git push --tags``: that
 # unsafe command could push the local core tag and trigger PyPI publication.

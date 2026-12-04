@@ -15,7 +15,7 @@ jobs:
     uses: ./.github/workflows/nightly-bypassrls.yml
 
   lint-frontend:
-    name: Lint Rendered Frontend (SA103)
+    name: Lint Rendered Frontend
     runs-on: ubuntu-latest
 
     steps:
@@ -195,7 +195,7 @@ jobs:
         make check-module-core-imports
 
   module-app-declaration-gate:
-    name: Module App Declaration Gate (SA167c)
+    name: Module App Declaration Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -223,7 +223,7 @@ jobs:
         make check-module-app-declaration
 
   org-context-primitives-gate:
-    name: Org-Context Primitives Gate (SA13.4)
+    name: Org-Context Primitives Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -251,7 +251,7 @@ jobs:
         make check-org-context-primitives
 
   csrf-exempt-gate:
-    name: CSRF-Exempt Gate (SA46)
+    name: CSRF-Exempt Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -279,7 +279,7 @@ jobs:
         make check-csrf-exempt
 
   commit-testimony-gate:
-    name: Behavioural Commit Testimony Gate (SA166)
+    name: Behavioural Commit Testimony Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -309,7 +309,7 @@ jobs:
         make check-commit-testimony
 
   project-contract-vintage-gate:
-    name: Project Contract Vintage Gate (SA207)
+    name: Project Contract Vintage Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -367,7 +367,7 @@ jobs:
         make check-gate-suites
 
   dependency-vulnerabilities-gate:
-    name: Dependency Vulnerability Gate (SA123)
+    name: Dependency Vulnerability Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -395,7 +395,7 @@ jobs:
         make check-dependency-vulnerabilities
 
   security-static-analysis-gate:
-    name: Security Static Analysis Gate (SA123)
+    name: Security Static Analysis Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -423,7 +423,7 @@ jobs:
         make check-security-static-analysis
 
   website-migration-smoke-gate:
-    name: Website Migration Smoke Gate (SA152)
+    name: Website Migration Smoke Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -453,7 +453,7 @@ jobs:
         make check-website-migration-smoke
 
   generated-deploy-posture-gate:
-    name: Generated Deploy Posture Gate (SA200)
+    name: Generated Deploy Posture Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -481,7 +481,7 @@ jobs:
         make check-generated-deploy-posture
 
   workflow-security-gate:
-    name: Workflow Security Gate (SA202)
+    name: Workflow Security Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -509,7 +509,7 @@ jobs:
         make check-workflow-security
 
   secret-scanning-gate:
-    name: Secret Scanning Gate (SA202)
+    name: Secret Scanning Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -567,7 +567,7 @@ jobs:
         make check-module-conventions
 
   split-facade-gate:
-    name: Split-Facade Import Gate (SA234)
+    name: Split-Facade Import Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -595,7 +595,7 @@ jobs:
         make check-split-facade-imports
 
   migration-freeze-gate:
-    name: Migration Freeze Gate (SA204)
+    name: Migration Freeze Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -623,7 +623,7 @@ jobs:
         make check-migration-freeze
 
   security-negative-probes-gate:
-    name: Security Negative-Probes Gate (SA326)
+    name: Security Negative-Probes Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -651,7 +651,7 @@ jobs:
         make check-security-negative-probes
 
   generated-workflow-lint-gate:
-    name: Generated Workflow Lint Gate (SA326)
+    name: Generated Workflow Lint Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -679,7 +679,7 @@ jobs:
         make check-generated-workflow-lint
 
   migration-hashes-gate:
-    name: Migration Hash Manifest Gate (SA326)
+    name: Migration Hash Manifest Gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -707,7 +707,7 @@ jobs:
         make check-migration-hashes
 
   generated-project-automation-gate:
-    name: Generated-Project Automation Gate (SA337)
+    name: Generated-Project Automation Gate
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -891,7 +891,7 @@ jobs:
       continue-on-error: true
 
   isolation-conformance:
-    name: Isolation Conformance (AF10)
+    name: Isolation Conformance
     # BEGIN GENERATED: needs-isolation-conformance
     needs: [backups-validation, module-manifest-contract, org-context-primitives-gate, csrf-exempt-gate, check-gate-suites]
     # END GENERATED: needs-isolation-conformance

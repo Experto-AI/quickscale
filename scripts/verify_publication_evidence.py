@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""
-SA117 — Publication verification helper.
+Publication evidence verification helper.
 
-Provides four operations that form the SA117 publication gate:
+Provides four operations that form the publication-evidence gate:
 
 * ``capture`` — snapshot the current version state and scope into evidence.
 * ``verify`` — confirm that evidence is internally consistent and matches
@@ -15,7 +15,7 @@ Provides four operations that form the SA117 publication gate:
   evidence digest.
 
 All operations are read-only with respect to the production environment.
-Evidence is written to a configurable path (default: ``/tmp/opencode/sa117-evidence/``).
+Evidence is written to a configurable path (default: ``/tmp/opencode/publication-evidence/``).
 No network, Docker, PostgreSQL, or outward credentials are accessed.
 
 Exit codes
@@ -27,17 +27,18 @@ Exit codes
 Examples
 --------
     # Capture current evidence
-    poetry run python scripts/verify_sa117_publication.py capture
+    poetry run python scripts/verify_publication_evidence.py capture
 
     # Verify evidence against a specific file
-    poetry run python scripts/verify_sa117_publication.py verify --evidence /path/to/evidence.json
+    poetry run python scripts/verify_publication_evidence.py verify \\
+        --evidence /path/to/evidence.json
 
     # Authorize a publication
-    poetry run python scripts/verify_sa117_publication.py authorize \\
+    poetry run python scripts/verify_publication_evidence.py authorize \\
         --version 0.87.0 --evidence-digest abc123
 
     # Rollback a prior authorization
-    poetry run python scripts/verify_sa117_publication.py rollback \\
+    poetry run python scripts/verify_publication_evidence.py rollback \\
         --auth-token tok_xxx --evidence-digest abc123
 
 """
@@ -54,7 +55,12 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
-from scripts.check_sa117_scope import load_scope
+# ruff: noqa: E402 — the repository-root bootstrap must precede the package import.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.check_version_lockstep_scope import load_scope
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -62,8 +68,8 @@ from scripts.check_sa117_scope import load_scope
 
 EVIDENCE_DIR: Final[Path] = Path(
     os.environ.get(
-        "SA117_EVIDENCE_DIR",
-        "/tmp/opencode/sa117-evidence",
+        "PUBLICATION_EVIDENCE_DIR",
+        "/tmp/opencode/publication-evidence",
     )
 )
 
@@ -83,7 +89,7 @@ def _make_evidence(
     Build an evidence dict with required fields.
 
     *version* — the repository VERSION string.
-    *phase* — the SA117 phase that was verified.
+    *phase* — the lockstep phase that was verified.
     *paths_count* — the number of paths in the scope allowlist.
     *scope_digest* — a hex digest of the scope JSON for integrity.
     """
@@ -190,7 +196,7 @@ def _read_evidence(path: Path) -> dict[str, Any]:
 
 def _generate_auth_token() -> str:
     """Generate a cryptographically random authorisation token."""
-    return "sa117_auth_" + secrets.token_hex(32)
+    return "publication_auth_" + secrets.token_hex(32)
 
 
 # ---------------------------------------------------------------------------
@@ -227,7 +233,7 @@ def op_capture(
     )
 
     timestamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-    evidence_path = evidence_dir / f"sa117_evidence_{timestamp}.json"
+    evidence_path = evidence_dir / f"publication_evidence_{timestamp}.json"
 
     try:
         _write_evidence(evidence, evidence_path)
@@ -351,7 +357,7 @@ def op_authorize(
         "schema_version": "1",
     }
 
-    auth_path = auth_dir / f"sa117_auth_{token[-16:]}.json"
+    auth_path = auth_dir / f"publication_auth_{token[-16:]}.json"
     try:
         _write_evidence(auth_record, auth_path)
     except OSError as exc:
@@ -381,12 +387,12 @@ def op_rollback(
     Returns 0 on success, 1 on mismatch, 2 on error.
     """
     # Search for the auth record
-    auth_path = auth_dir / f"sa117_auth_{auth_token[-16:]}.json"
+    auth_path = auth_dir / f"publication_auth_{auth_token[-16:]}.json"
     if not auth_path.is_file():
         # Try scanning all auth files for the token
         found = False
         revoked_digest = None
-        for f in sorted(auth_dir.glob("sa117_auth_*.json")):
+        for f in sorted(auth_dir.glob("publication_auth_*.json")):
             try:
                 record = json.loads(f.read_bytes())
                 if record.get("token") == auth_token:
@@ -458,14 +464,14 @@ def op_rollback(
 def _build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the publication verification helper."""
     parser = argparse.ArgumentParser(
-        prog="verify_sa117_publication.py",
-        description="SA117 publication gate — capture/verify/authorize/rollback.",
+        prog="verify_publication_evidence.py",
+        description="Publication evidence gate — capture/verify/authorize/rollback.",
     )
     parser.add_argument(
         "--scope",
         type=Path,
-        default=Path("scripts/sa117_scope.json"),
-        help="Path to sa117_scope.json (default: scripts/sa117_scope.json).",
+        default=Path("scripts/version_lockstep_scope.json"),
+        help="Path to version_lockstep_scope.json (default: scripts/version_lockstep_scope.json).",
     )
     parser.add_argument(
         "--evidence-dir",
@@ -479,7 +485,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # capture
     cap = subparsers.add_parser("capture", help="Capture current evidence.")
     cap.add_argument("--version", required=True, help="Repository version string.")
-    cap.add_argument("--phase", required=True, help="SA117 phase label.")
+    cap.add_argument("--phase", required=True, help="Lockstep phase label.")
 
     # verify
     ver = subparsers.add_parser("verify", help="Verify evidence file.")

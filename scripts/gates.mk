@@ -23,8 +23,8 @@ check-module-app-declaration:
 	@$(PYTHON) scripts/check_module_app_declaration.py
 
 # Hard-fail lint gate for direct external use of the three privatized
-# org-context primitives.  Exits 1 on any violation — all SA13.2/SA13.3
-# migrations are complete.  AF9 None-path hardening deferred;
+# org-context primitives.  Exits 1 on any violation — all migrations
+# are complete.  The None-path hardening remains deferred;
 # compatibility aliases remain but trigger the gate.
 check-org-context-primitives:
 	@$(PYTHON) scripts/check_org_context_primitives.py
@@ -64,7 +64,7 @@ frontend-proof:
 	@scripts/lint_frontend.sh
 	@scripts/frontend_proof.sh
 
-# Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).
+# Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.
 # Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.
 smoke-install:
 	@scripts/smoke_install.sh
@@ -117,7 +117,7 @@ check-secret-scanning:
 check-module-conventions:
 	@$(PYTHON) scripts/check_module_conventions.py
 
-# Reject a private module importing a facade in its distribution (SA234).
+# Reject a private module importing a facade in its distribution.
 check-split-facade-imports:
 	@$(PYTHON) scripts/check_split_facade_imports.py
 

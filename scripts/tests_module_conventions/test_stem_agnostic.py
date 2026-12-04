@@ -1,5 +1,5 @@
 """
-Stem-agnostic control cases for the naming migration (SA371).
+Stem-agnostic control cases for the naming migration.
 
 Every detector accepts a module spelled with today's ``quickscale_`` stems and
 the migration target's ``qs_`` stems, while the existing reject controls still
@@ -434,8 +434,8 @@ def test_load_corpus_accepts_a_qs_package(tmp_path) -> None:
     assert corpus.modules[0].files.keys() == {"__init__.py"}
 
 
-def test_sa117_inventory_accepts_a_qs_package(tmp_path) -> None:
-    from _sa117_lock_parse import _expected_inventory
+def test_version_lockstep_inventory_accepts_a_qs_package(tmp_path) -> None:
+    from _version_lockstep_lock_parse import _expected_inventory
 
     package = tmp_path / "quickscale_modules" / "demo" / "src" / "qs_demo"
     package.mkdir(parents=True)

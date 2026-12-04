@@ -1,5 +1,5 @@
 """
-Lock normalisation, structural diffing, and evidence writing for the SA267(d) split.
+Lock normalisation, structural diffing, and evidence writing for the script split.
 
 Only the twelve approved module ``package.version`` leaves are normalised; the
 rest of the lock structure is compared exactly and the deterministic evidence
@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from _sa117_lock_parse import _LOCK_VERSION_SENTINEL, LockDiffError
+from _version_lockstep_lock_parse import _LOCK_VERSION_SENTINEL, LockDiffError
 
 
 def _normalise_lock(
