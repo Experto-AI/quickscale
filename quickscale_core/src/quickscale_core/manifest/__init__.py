@@ -105,6 +105,7 @@ from quickscale_core.manifest.schema import (
     ModuleOperations,
     ProjectContractStep,
     ProjectContractVintage,
+    RailwayServiceSettings,
     parse_version_tuple,
 )
 
@@ -135,6 +136,7 @@ __all__ = [
     "PROJECT_CONTRACT_DECLARATION_PATH",
     "ProjectContractStep",
     "ProjectContractVintage",
+    "RailwayServiceSettings",
     "parse_required_module_entry",
     "parse_version_tuple",
     "PostResolutionHook",

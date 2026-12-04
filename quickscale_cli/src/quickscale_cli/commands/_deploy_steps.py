@@ -42,13 +42,17 @@ def _check_uncommitted_changes_step() -> None:
 
 
 def _verify_railway_files_step() -> None:
-    """Verify railway.json and Dockerfile exist."""
-    is_valid, error_msg = _railway_project.verify_railway_json()
+    """Refuse a legacy Railway config file and verify the Dockerfile exists."""
+    is_valid, error_msg = _railway_project.verify_no_railway_config_file()
     if not is_valid:
         click.secho(f"❌ Error: {error_msg}", fg="red", err=True)
-        click.echo("💡 Railway needs railway.json to configure deployment", err=True)
+        click.echo(
+            "💡 The service settings now come from the project contract through "
+            "'quickscale deploy railway'; see docs/deployment/railway.md.",
+            err=True,
+        )
         sys.exit(1)
-    click.secho("✅ railway.json is valid", fg="green")
+    click.secho("✅ No legacy Railway config file", fg="green")
 
     dockerfile_exists, error_msg = _railway_project.verify_dockerfile()
     if not dockerfile_exists:
@@ -188,47 +192,55 @@ def _ensure_railway_cli_step() -> None:
 
         click.echo("📦 Installing Railway CLI via npm...")
         click.echo("   This may take a minute...")
-        if _railway_cli.install_railway_cli():
-            click.secho("✅ Railway CLI installed successfully", fg="green")
-        else:
+        if not _railway_cli.install_railway_cli():
             click.secho("❌ Error: Failed to install Railway CLI", fg="red", err=True)
             click.echo("\n💡 Try installing manually:", err=True)
             click.echo("   npm install -g @railway/cli", err=True)
             click.echo("📖 See: https://docs.railway.app/develop/cli", err=True)
             sys.exit(1)
+        click.secho("✅ Railway CLI installed successfully", fg="green")
     else:
         click.secho("✅ Railway CLI is installed", fg="green")
-        _check_and_upgrade_railway_cli()
+
+    _check_and_upgrade_railway_cli()
 
 
 def _check_and_upgrade_railway_cli() -> None:
-    """Check Railway CLI version and upgrade if needed."""
+    """Check Railway CLI version, upgrade if needed, and refuse an unsupported CLI.
+
+    The deploy's settings step needs ``railway api``, so an unverifiable or
+    older CLI is refused before any remote setup rather than continuing with a
+    confirmation prompt.  The version is rechecked after an install or upgrade.
+    """
     current_version = _railway_cli.get_railway_cli_version()
     if current_version:
         click.echo(f"   Current version: {current_version}")
 
-        if not _railway_cli.check_railway_cli_version("4.0.0"):
-            click.secho(
-                f"⚠️  Railway CLI version {current_version} is outdated (need 4.0.0+)",
-                fg="yellow",
-            )
-            click.echo("📦 Upgrading Railway CLI via npm...")
-            click.echo("   This may take a minute...")
+    if _railway_cli.check_railway_cli_version():
+        click.secho("✅ Railway CLI version is up to date", fg="green")
+        return
 
-            if _railway_cli.upgrade_railway_cli():
-                new_version = _railway_cli.get_railway_cli_version()
-                click.secho(f"✅ Railway CLI upgraded to {new_version}", fg="green")
-            else:
-                click.secho("⚠️  Warning: Failed to upgrade Railway CLI", fg="yellow")
-                click.echo("💡 Try upgrading manually:", err=True)
-                click.echo("   npm update -g @railway/cli", err=True)
-                _interaction.confirm_or_cancel(
-                    "Continue with current version?",
-                    default=False,
-                    cancelled_message="Deployment cancelled",
-                )
-        else:
-            click.secho("✅ Railway CLI version is up to date", fg="green")
+    click.secho(
+        f"⚠️  Railway CLI version {current_version or 'unknown'} is unsupported "
+        f"(need {_railway_cli.MINIMUM_RAILWAY_CLI_VERSION}+)",
+        fg="yellow",
+    )
+    click.echo("📦 Upgrading Railway CLI via npm...")
+    click.echo("   This may take a minute...")
+    if not _railway_cli.upgrade_railway_cli():
+        raise click.ClickException(
+            "Failed to upgrade the Railway CLI. Install @railway/cli "
+            f"{_railway_cli.MINIMUM_RAILWAY_CLI_VERSION} or newer and re-run "
+            "the deploy."
+        )
+    new_version = _railway_cli.get_railway_cli_version()
+    if not _railway_cli.check_railway_cli_version():
+        raise click.ClickException(
+            f"Railway CLI {new_version or 'version'} is still below "
+            f"{_railway_cli.MINIMUM_RAILWAY_CLI_VERSION}. Install a supported "
+            "CLI and re-run the deploy."
+        )
+    click.secho(f"✅ Railway CLI upgraded to {new_version}", fg="green")
 
 
 def _ensure_railway_auth_step(

@@ -1,6 +1,6 @@
 # Railway Operations
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## PostgreSQL 18 Backups Contract On Railway
 

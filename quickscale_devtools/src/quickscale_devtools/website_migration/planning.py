@@ -13,7 +13,11 @@ from .constants import (
     FRESH_FIRST_UTILITY_DIRS,
     PHASE_BOUNDARY_REASON,
 )
-from .design_layer import _design_port_sources, _validate_design_port_targets
+from .deployment_contract import _deployment_contract_action
+from .design_layer import (
+    _design_port_sources,
+    _validate_design_port_targets,
+)
 from .identity import _validate_identity_reconciliation
 from .model import (
     WebsiteMigrationInput,
@@ -52,7 +56,6 @@ from .toml_editing import _validate_fresh_first_path_dependency_targets
 from ..handoff_prompt import HANDOFF_PROMPT_FILENAME
 from pathlib import Path
 from typing import Literal
-import json
 import re
 
 
@@ -326,79 +329,6 @@ def _pre_port_failure_excerpt(result: VerificationCommandResult) -> str:
     return output[-300:] if len(output) > 300 else output
 
 
-def _deployment_contract_action(
-    report: WebsiteMigrationReport,
-) -> PendingManualAction | None:
-    """Name the production-deployment adoption a migrated project still needs.
-
-    The fresh scaffold's ``railway.json`` is recipient-managed and keeps the
-    SA321 pre-deploy/readiness contract, while fresh-first copies the donor's
-    ``settings/production.py`` and router unchanged. A donor that predates the
-    contract therefore leaves the deployment artifact pointing at a readiness
-    route (and a media guard) the copied code does not provide.
-    """
-    if report.recipient is None:
-        return None
-
-    railway_path = report.recipient.path / "railway.json"
-    try:
-        config = json.loads(railway_path.read_text())
-    except OSError, ValueError:
-        return None
-    deploy = config.get("deploy") if isinstance(config, dict) else None
-    if not isinstance(deploy, dict):
-        return None
-
-    pre_deploy = deploy.get("preDeployCommand")
-    references_predeploy = pre_deploy == "./predeploy.sh" or (
-        isinstance(pre_deploy, list) and "./predeploy.sh" in pre_deploy
-    )
-    uses_readiness = deploy.get("healthcheckPath") == "/ready/"
-    if not (references_predeploy or uses_readiness):
-        return None
-
-    package_dir = report.recipient.package_dir
-    production_path = package_dir / "settings" / "production.py"
-    urls_path = package_dir / "urls.py"
-    try:
-        production_text = production_path.read_text()
-    except OSError:
-        production_text = ""
-    try:
-        urls_text = urls_path.read_text()
-    except OSError:
-        urls_text = ""
-
-    missing: list[str] = []
-    if uses_readiness and "readiness" not in urls_text:
-        missing.append("the /ready/ route in urls.py")
-    if uses_readiness and not (
-        "SECURE_REDIRECT_EXEMPT" in production_text and "ready" in production_text
-    ):
-        missing.append("the /ready/ HTTPS-redirect exemption in settings/production.py")
-    if "require_production_media_backend" not in production_text:
-        missing.append("the production media refusal in settings/production.py")
-    if not missing:
-        return None
-
-    return PendingManualAction(
-        action="adopt-production-deployment-contract",
-        detail=(
-            "Adopt the generated production deployment contract before deploying: "
-            + "; ".join(missing)
-            + ". Copy the current /ready/ view and SECURE_REDIRECT_EXEMPT entry from "
-            "the fresh scaffold, and add require_production_media_backend(...) to the "
-            "donor production settings (or configure the storage module with S3)."
-        ),
-        paths=["railway.json", "settings/production.py", "urls.py"],
-        rule=(
-            "The generated Railway config runs predeploy.sh and gates on /ready/; a "
-            "migrated donor whose router or production settings predate that contract "
-            "must adopt the bounded readiness/media guard before deployment."
-        ),
-    )
-
-
 def _build_pending_manual_actions(
     report: WebsiteMigrationReport,
 ) -> list[PendingManualAction]:
@@ -544,11 +474,12 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="create-pr-and-merge",
-                detail="Commit in the real repository, open a PR, review the diff, and merge after approval.",
+                detail="Commit in the real repository, open a PR, review the diff, disable the service's auto-deploy, and merge after approval.",
                 paths=["."],
                 rule=(
-                    "Merge exactly the reviewed and verified recipient; do not hand-edit past "
-                    "the reviewed tip."
+                    "Merge exactly the reviewed and verified recipient with the service "
+                    "auto-deploy disabled; a merge must not trigger the first migrated "
+                    "deployment."
                 ),
             ),
             PendingManualAction(
@@ -562,11 +493,13 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="deploy-and-verify",
-                detail="Deploy through the existing repo workflow, confirm migrations in logs, and run production smoke checks.",
+                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. It applies the contract's settings, reads them back, prints the pre-clear Config File path with the verified project, environment, service and instance IDs, and asks for authorization; retain that evidence before authorizing the clear, then retain the matching final readback and settings. Confirm migrations in logs and run production smoke checks.",
                 paths=["."],
                 rule=(
-                    "Confirm the deployment logs show the migrations applying before running "
-                    "production smoke checks."
+                    "A merge must not trigger the first migrated deployment: Railway "
+                    "watches the repository, and an auto-deploy does not apply the API "
+                    "service settings. The first deploy runs through "
+                    "`quickscale deploy railway` and proves the same-instance clear."
                 ),
             ),
             PendingManualAction(

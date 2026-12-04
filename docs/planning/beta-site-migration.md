@@ -431,9 +431,9 @@ matching commands are `make test-integration MODULE=backups K=maintenance_drill 
 `K=empty_target ARGS='-s'`, and the run logs were retained at
 `/tmp/opencode/m5-verification/restore-maintenance-s.log` and
 `/tmp/opencode/m5-verification/restore-empty-s.log`. The review corrections `37ca5699d`,
-`ea400aeab`, `bf8945856` and the post-triage fixes follow; at this record the local `0.90.0` tag
-remains at the `577bd443f` pre-dispatch checkpoint. The reviewed revision is restamped to that tag
-before the release gate runs on the restamped bytes, ahead of the merge. Commands ran in
+`ea400aeab`, `bf8945856` and the post-triage fixes follow. At this record the local `0.90.0` tag
+was at the `577bd443f` pre-dispatch checkpoint; that tag and its pending restamp were superseded
+on 2026-12-02 (see the Phase 3 + Phase 4a record below). Commands ran in
 `quickscale-wt-track1` with Docker 29.1.3, Docker Compose v2, Python 3.14.6, Poetry 2.4.1,
 PostgreSQL 18.6 clients, Node 24.22.1 and pnpm 11.18.0.
 
@@ -447,7 +447,8 @@ package creates `data/manifests/__pycache__`, which `discover_module_presence` r
 incomplete module, so generation failed. The scan now ignores the runtime `__pycache__` directory,
 with a regression test in `quickscale_core/tests/test_module_discovery.py`.
 
-**Generated-project lane.** The operator-gated Phase 3 split-branch push was not run. The lane used
+**Generated-project lane.** The operator-gated Phase 3 split-branch push was not run at this
+record (it ran on 2026-12-02; see the Phase 3 + Phase 4a record below). The lane used
 the installed-wheel E2E's local artifact-remote technique: the twelve current module trees were
 staged under `e2e/current/<module>` in a local Git repository and the canonical remote was
 redirected to it. `quickscale plan` selected all twelve shipped modules; `quickscale apply
@@ -556,25 +557,117 @@ source-lost restore completed with the restored-capture window and restored the 
 Expected policy, not re-observed: account data restores as captured and post-capture deletions are
 not replayed; organization purges replay from the target, artifact, retained-report and
 reachable-source histories. The live artifact/target/digest for the operator rehearsal, the live
-cross-database rehearsal, the Phase 4b Railway deploy and the Phase 5 seal remain operator-gated.
+cross-database rehearsal and the Phase 5 seal remain operator-gated.
 
-**Operator-gated remainder.** Phase 3's split-branch publication, Phase 4b's Railway deploy and
-Phase 5's seal push were not run. The local artifact remote proves the candidate's module bytes,
-not the published split branches; the release tag is local and still at the `577bd443f`
-pre-dispatch checkpoint, and the split refs still need their seal push. SA448 stays open for
-those steps and for the live cross-database rehearsal. The reviewed revision is restamped to the
-local tag, the release gate commands (`make ci-e2e`;
-`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
-merge, and the merge commit records the actual revision and results.
+**Operator-gated remainder.** Phase 5's seal and override-free apply, and the live cross-database
+rehearsal remain; the sealed-ref SA395 handoff follows them. Phase 4b passed after the
+service-settings environment correction; its automated IaC path is SA596. The split branches are
+published but mutable until Phase 5 seals them.
+
+**Phase 3 + Phase 4a rerun (2026-12-02).** The reviewed 0.90.0 candidate was restamped to the
+local tag at `f8a332724`, merged into `v90` as `429afe187`, and `make ci-e2e` plus
+`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` passed on those bytes. Phase 3 then published
+all twelve split branches from rejoin HEAD `feeeb6212`: the local `0.90.0` tag was re-pointed to
+it, `make publish-module-status` reports every branch up to date (unsealed), and the remote tips
+are analytics `265904c953eb`, auth `f2a9796f602e`, backups `75943d83780b`, billing `73690598fad6`,
+blog `853b0d630f20`, crm `22e328aeb5e5`, forms `f4e8b4e93184`, listings `77a3cd2a5f40`,
+notifications `1974c79f2d62`, orgs `7f6d23533ba6`, social `e65356cca808` and storage
+`553622115530`. Phase 4a reran against those refs: `quickscale apply --split-refs-from-branches
+--yes` embedded all twelve modules (the applied state records each published split SHA), the
+Compose stack reported healthy, `/healthcheck/` and `/ready/` returned 200, the generated
+Playwright suite passed 67 with 6 skips and 0 failures, the supplemental role walk passed 4, and
+the route/role probe matched every shared matrix cell above and added owner `/healthcheck/` 200,
+`/ready/` 200, `/billing/api/plans/` 200 and `/notifications/webhooks/resend/` 405 (the Markdownx
+GET path keeps its vendor `AttributeError`). Phase 4b was the next operator-gated step; Phase 5
+and the live cross-database rehearsal remain operator-gated.
+
+**Phase 4b deploy (2026-12-02).** The Phase 4a project at `/tmp/opencode/sa448b/work/m5bapp`
+(all twelve modules; split refs from `feeeb6212`) was deployed to Railway project `m5bapp`
+(`d69fb963-9175-4866-926c-4bdd78fb3fc8`) at `https://m5bapp-production.up.railway.app`. The first
+deployment crashed: the new service carried no `preDeployCommand`, `healthcheckPath` or
+`startCommand`, so `predeploy.sh` never ran, the `quickscale_runtime` role was absent, and the app
+logged `password authentication failed for user "quickscale_runtime"`; the edge answered 502 and
+the healthcheck was not a gate. Railway's public API refused `railwayConfigFile` on the new service
+with "Config as Code (railway.json / railway.toml) is deprecated. Use Infrastructure as Code
+(.railway/railway.ts) instead." The environment was corrected by setting the service instance's
+`startCommand` to `./start.sh`, `preDeployCommand` to `["./predeploy.sh"]`, `healthcheckPath` to
+`/ready/`, `healthcheckTimeout` to `100` and the restart policy through the Railway public API
+(`serviceInstanceUpdate`); a fresh `railway up` recorded that manifest (`89b949e1`). The pre-deploy
+then created `quickscale_runtime` (NOSUPERUSER/NOBYPASSRLS), ran the migrations and the cache table,
+and Gunicorn booted. `/healthcheck/` and `/ready/` returned 200; anonymous `/`, `/blog/`,
+`/listings/`, `/social/`, `/social/embeds/`, `/accounts/login/` and `/billing/pricing/` returned
+200; `/forms/` and `/orgs/` returned 404 (no slug / solo mode); `/admin/` returned 302 to login. With
+the test superuser, `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, `/crm/dashboard/`,
+`/billing/dashboard/`, `/analytics/` and `/settings/` returned 200. Test-only variables were
+`QS_ALLOW_LOCAL_MEDIA=1`, the Phase 4a vendor placeholders and `DJANGO_SUPERUSER_*`. The HTTP
+matrix above is the session's probe output, not a retained log; the retained deployment log
+(`/tmp/opencode/sa448c-deploy-logs4.txt`) records the Gunicorn boot and the pre-deploy, and the
+service answered 404 after the deletion request. SA596 now applies these settings through the
+Railway API before the upload; the retry was SA448 (c2), operator-gated (recorded below). The
+project deletion was requested (scheduled) the same day.
+
+<a id="phase-4b-api-settings-retry"></a>
+**Phase 4b API-settings retry (2026-12-03).** SA448 (c2) reran the release gates on the
+`c34c186a7` `v90` tip after the SA596 merge `f0d922c00` (the local `0.90.0` tag was restamped to
+it), then ran the initial deploy of a fresh all-module Phase 4a project with `quickscale deploy
+railway` alone, with no service setting applied by hand. The aggregate `_QS_E2E_INTEGRATION_REF=v90
+make ci-e2e` exited nonzero: its static, unit, integration, coverage and CLI lanes passed, but
+three core E2E tests failed on concurrent `poetry lock`/`install` inside generated projects
+(`test_complete_project_lifecycle` in both workflow classes and
+`test_all_module_initial_migrations_apply_from_embedded_sources`); the same node ids passed
+serially (`3 passed in 91.00s`), so the red is recorded as a flaky harness failure, not a
+candidate defect. Because that aggregate exited before its dedicated lane, `make test-bypassrls`
+did not run inside it; the lane was run separately under `setsid -w` after its direct invocation
+was refused by the provision script's process-group guard, and it exited 0. The `make release-gate
+SKIP_STEPS_COVERED_BY_CI_E2E=1` invocation was then interrupted during its UI-snapshot step (the
+Playwright base-image pull exceeded that run's time limit); its module-seal, 43
+migration-topology and generated-project-smoke checks passed in that run, and the UI-snapshot
+step re-ran green separately, matching 52 kit and 14 generated-page references plus 24 guard
+tests. The aggregate is not recorded as a green release-tier run: every check is green across the
+named runs, with the flaky trio and the separate BYPASSRLS and snapshot runs called out.
+
+The fresh project at `/tmp/opencode/sa448c2/work/m5c2app` embedded all twelve published split
+branches and pinned core/UI from the local 0.90.0 wheelhouse; `quickscale apply
+--split-refs-from-branches --yes` completed, and the local probe
+(`/tmp/opencode/sa448c2-local-probes.txt`) recorded a healthy Compose stack with `/healthcheck/`,
+`/ready/`, `/`, `/blog/`, `/listings/`, `/social/` and `/social/embeds/` 200. The initial deploy
+created Railway project `gleaming-perfection` (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), environment
+`production` (`b0b9cf0c-ae3a-4ae9-bcc8-01e4526d0559`), service `m5c2app`
+(`6e88a53e-f598-486d-a000-261b51d04bb9`) and instance
+`12d9c985-d30e-44a3-89c4-c9d51ce8c679`, serving
+`https://m5c2app-production.up.railway.app`. The API settings write and readback recorded
+`ConfigFile=None · healthcheckType=HTTP · startCommand='./start.sh' ·
+preDeployCommand=['./predeploy.sh'] · healthcheckPath='/ready/' · healthcheckTimeout=100 ·
+restartPolicyType='ON_FAILURE' · restartPolicyMaxRetries=10`, with builder `RAILPACK` and root
+`Dockerfile` detection; no service setting was applied by hand.
+
+The first pre-deploy stopped on the documented vendor-credential gap
+(`quickscale_analytics.E003: POSTHOG_API_KEY … is empty`), not on the SA596 deploy path. The
+session then set the Phase 4a test-only variables, `QS_ALLOW_LOCAL_MEDIA=1` and the
+`DJANGO_SUPERUSER_*` values and ran `railway redeploy --service m5c2app --yes`; those recovery
+commands are session-reported, while the retained run log records the resulting boot. The
+pre-deploy created/updated `quickscale_runtime` (NOSUPERUSER/NOBYPASSRLS), applied the migrations
+and the cache table, then Gunicorn booted and `/ready/` returned 200. The live probe returned
+`/healthcheck/` 200, `/ready/` 200, anonymous `/`, `/blog/`, `/listings/`, `/social/`,
+`/social/embeds/`, `/billing/pricing/`, `/accounts/login/`, `/accounts/signup/`, `/settings/` and
+`/billing/api/plans/` 200, `/forms/` and `/orgs/` 404, `/admin/`, `/accounts/profile/` and the
+other login-required pages 302, and `/notifications/webhooks/resend/` 405; the signed-in
+superuser saw `/admin/`, `/accounts/profile/`, `/accounts/profile/edit/`, `/crm/dashboard/`,
+`/billing/dashboard/`, `/analytics/` and `/settings/` 200; the vendor `/markdownx/upload/` GET
+surface returned 500 (it is not a page, and no traceback was retained for this deploy). Logs are
+retained at `/tmp/opencode/sa448c2-{ci-e2e,retry1,release-gate,ui-snapshots}.log` and
+`/tmp/opencode/sa448c2-{deploy,build-logs,run-logs,http-probes,local-probes,bypassrls2,delete,delete-status}.{log,txt}`.
+The `railway delete --project a6f0eb89-24f3-4851-b7db-6afbdfa460d4 --yes` request exited 0, and
+`railway status` in the project directory then reported `Project is deleted`.
 
 **Review state (2026-11-30, post-triage).** The user triage kept closure criteria (3)–(5) and
 deferred (1) and (2) to v91 as pending leads. One post-triage Adaptive-mini cycle fixed (3)–(5)
-and reviewed the whole delivery as one delta; the review stopped clean. Pending closeout: the
-reviewed revision is restamped to the local `0.90.0` tag, the release gate commands (`make ci-e2e`;
-`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) run on that restamped candidate before the
-merge, and the merge commit records the actual revision and results. After that pending restamp,
-a successful gate on the restamped revision and the merge, only the operator-gated Phase 3,
-Phase 4b, Phase 5 and the live cross-database rehearsal remain.
+and reviewed the whole delivery as one delta; the review stopped clean. Closeout completed on
+2026-12-02: the reviewed revision was restamped to the local `0.90.0` tag, the release gate
+commands (`make ci-e2e`; `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`) ran on that restamped
+candidate before the merge, and the merge commit records the actual revision and results. Phase 3
+published the split branches the same day; Phase 4b passed after the service-settings correction
+(SA596 owns the automated IaC path); Phase 5 and the live cross-database rehearsal remain.
 
 ---
 
@@ -807,9 +900,14 @@ poetry lock
 git add -A
 git commit -m "chore: rebuild on fresh qs scaffold ($(basename $RECIPIENT))"
 
-# Push and deploy
+# Push and open the PR. Do not let the merge trigger the first migrated
+# deployment: Railway watches this repo, and an auto-deploy does not apply the
+# API service settings. Disable the service's auto-deploy (or keep the merged
+# commit un-deployed), then run the operator-gated
+# `quickscale deploy railway` from the merged checkout. It applies the
+# contract's settings, reads them back, clears any legacy Config File path,
+# and only then deploys.
 git push origin migrate/fresh-scaffold
-# Open PR → merge to main → Railway auto-deploys
 ```
 
 ---
@@ -840,7 +938,7 @@ SPA seam. Preserve custom content and follow `sa390-spa-retirement` when adoptin
 | `.quickscale/state.yml` | keep RECIPIENT's authoritative state; reconcile project identity and package-prefixed managed-file keys under the state lock |
 | `<pkg>/settings/modules.py` | auto-generated — keep RECIPIENT's |
 | `<pkg>/urls_modules.py` | auto-generated — keep RECIPIENT's |
-| `railway.json` | auto-generated — keep RECIPIENT's |
+| `railway.json` / `railway.toml` | delete from RECIPIENT — Railway no longer reads Config as Code; `quickscale deploy railway` applies the contract's settings through the API and clears the Config File path |
 | `modules/` | already embedded in RECIPIENT — keep |
 | `frontend/src/App.tsx` | legacy SPA donor: carry custom routing for review and port to Django routes; not emitted by a fresh current recipient |
 | `frontend/src/pages/` (custom) | copy pages only in DONOR (Home, About, etc.) |
@@ -946,9 +1044,10 @@ that check with the site's pass/fail evidence, and do not move any slice before 
 
 The local port records the exact validation commands, results, ownership changes, required
 environment variable names, release candidate identity, and rollback drill. Keep live evidence
-in the site maintainer's `CUTOVER.md`. The maintainer executes the gated deployment, confirms
-the running revision, verifies the agreed anonymous and authenticated journeys, and records
-the revert rehearsal and data recovery point. Record that owner-only administration and
+in the site maintainer's `CUTOVER.md`. The maintainer executes the gated deployment, records the deploy's pre-clear output (the non-null
+Config File path and verified project/environment/service IDs) before authorizing the clear,
+confirms the same-instance cleared path and settings after the readback, confirms the running revision, verifies the agreed
+anonymous and authenticated journeys, and records the revert rehearsal and data recovery point. Record that owner-only administration and
 public-assets policy hold. Give the release operator the resulting revision and pass/fail
 record for each site. If the candidate code, runtime artifacts, or seals change, repeat the
 affected checks on both shapes before authorizing publication.
@@ -969,7 +1068,9 @@ listing IDs remain after the deletion. Record the served sitemap check with the 
 [ ] Local smoke-test completed — existing pages intact and new module pages work
 [ ] Result committed or staged in the target repo
 [ ] Module env vars set in Railway (storage, notifications if added)
-[ ] Merged to main and Railway deployment confirmed
+[ ] Recorded the deploy's pre-clear output (the non-null Config File path and verified project/environment/service IDs) before authorizing the clear
+[ ] Merged to main with auto-deploy disabled; the first migrated deployment ran through the operator-gated `quickscale deploy railway` and was confirmed
+[ ] Recorded the same-instance cleared path and verified settings after the deploy readback
 [ ] Migrations visible in Railway logs
 [ ] Production smoke-test passed
 ```

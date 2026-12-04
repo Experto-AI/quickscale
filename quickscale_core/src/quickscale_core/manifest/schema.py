@@ -221,6 +221,51 @@ class ContractContentCheck:
     requires_modules: tuple[str, ...] = ()
 
 
+#: The restart policies Railway's ``ServiceInstanceUpdateInput`` accepts.
+RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
+
+
+@dataclass(frozen=True)
+class RailwayServiceSettings:
+    """The generated project's Railway service-instance settings.
+
+    Declared once in the packaged generated-project contract.  ``quickscale
+    deploy railway`` applies these values through Railway's public API before
+    it uploads, so the project contract is their single source and the retired
+    ``railway.json`` template no longer carries a copy.  The keys ``builder``
+    and ``dockerfilePath`` are deliberately absent: Railway detects the root
+    Dockerfile, and the deploy reads them back for its operator evidence.
+
+    Attributes:
+        start_command: The service's start command (``./start.sh``).
+        pre_deploy_command: The pre-deploy command argv
+            (``("./predeploy.sh",)``), applied as Railway's ``[String!]``.
+        healthcheck_path: The readiness path Railway gates promotion on
+            (``/ready/``).
+        healthcheck_timeout: The readiness timeout in seconds.
+        restart_policy_type: One of :data:`RAILWAY_RESTART_POLICY_TYPES`.
+        restart_policy_max_retries: The restart retry budget.
+    """
+
+    start_command: str
+    pre_deploy_command: tuple[str, ...]
+    healthcheck_path: str
+    healthcheck_timeout: int
+    restart_policy_type: str
+    restart_policy_max_retries: int
+
+    def api_input(self) -> dict[str, object]:
+        """Return the settings under Railway's API input field names."""
+        return {
+            "startCommand": self.start_command,
+            "preDeployCommand": list(self.pre_deploy_command),
+            "healthcheckPath": self.healthcheck_path,
+            "healthcheckTimeout": self.healthcheck_timeout,
+            "restartPolicyType": self.restart_policy_type,
+            "restartPolicyMaxRetries": self.restart_policy_max_retries,
+        }
+
+
 @dataclass
 class ProjectContractStep:
     """One generated-project contract change and its adoption steps.
@@ -270,9 +315,14 @@ class ProjectContractVintage:
 
     Attributes:
         steps: Ordered declared contract steps.
+        railway: The Railway service-instance settings ``deploy railway``
+            applies through the public API, or ``None`` for a declaration
+            that predates the typed block.  The deploy refuses to mutate a
+            service without it.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
+    railway: RailwayServiceSettings | None = None
 
 
 @dataclass

@@ -35,6 +35,7 @@ on:
       - 'quickscale_core/tests/fixtures/sa90_emission_manifests.json'
       - 'quickscale_core/tests/test_e2e_xdist_fixtures.py'
       - 'quickscale_core/tests/conftest.py'
+      - 'quickscale_core/tests/e2e_poetry.py'
       - 'Makefile'
       - 'scripts/check_ci_locally.sh'
       - 'scripts/provision_ci_postgres.sh'

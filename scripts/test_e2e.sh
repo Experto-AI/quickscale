@@ -7,6 +7,8 @@
 # - Starts PostgreSQL containers
 # - Installs Playwright browsers
 # - Runs comprehensive Core and CLI E2E tests
+# - Gives the core lane's generated-project Poetry calls a persistent,
+#   flock-guarded cache per checkout, lane and worker
 # - Cleans up each lane's containers afterward
 #
 # Usage:
@@ -584,6 +586,19 @@ RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
 export _QS_E2E_RUN_SCOPE="$RUN_SCOPE"
 
+# The core lane's generated-project Poetry calls must not share one HTTP/artifact
+# cache across its xdist workers, nor start cold on every run.  The core conftest
+# derives one persistent cache per checkout, lane and worker under this root,
+# holds its flock for the test session (a second run from the same checkout
+# waits) and removes caches unused for 14 days; the CLI lane does not read it
+# and keeps the ambient Poetry cache.  A relative XDG_CACHE_HOME is ignored, as
+# the XDG base-directory specification requires.
+E2E_CACHE_HOME="${XDG_CACHE_HOME:-}"
+if [[ "$E2E_CACHE_HOME" != /* ]]; then
+    E2E_CACHE_HOME="$HOME/.cache"
+fi
+export _QS_E2E_POETRY_CACHE_BASE="$E2E_CACHE_HOME/quickscale-e2e"
+
 # Allocate lane ports in the parent before concurrent workers are launched.
 # Asking the kernel for a free port independently inside each worker can return
 # the same just-released ephemeral port to both lanes, making otherwise
@@ -711,6 +726,16 @@ run_e2e_lane() {
     export _QS_E2E_APP_PORT="$lane_app_port"
     export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
     export COMPOSE_PROJECT_NAME="$lane_compose_project"
+    # A generated-project install must not depend on the caller's keyring
+    # backend.  The request settings raise Poetry's per-request timeout from its
+    # 15 s default and add three bounded download retries (the default is none).
+    # POETRY_CACHE_DIR stays as the lane's prepared repository value so
+    # `poetry run pytest` selects the environment the install stage prepared;
+    # the core conftest derives the generated-project caches from
+    # _QS_E2E_POETRY_CACHE_BASE.
+    export POETRY_KEYRING_ENABLED="false"
+    export POETRY_REQUESTS_TIMEOUT="60"
+    export POETRY_REQUESTS_MAX_RETRIES="3"
 
     lane_exact_scopes() {
         local worker_index
@@ -780,7 +805,10 @@ run_e2e_lane() {
     echo -e "${YELLOW}[$lane_label] pytest-docker will automatically start PostgreSQL${NC}"
     echo ""
 
-    pytest_cmd=(poetry run pytest "$lane_tests" -m e2e "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra)
+    # Per-test durations (the slowest 30 at 5 s and up) make each lane's cost
+    # measurable from its log.
+    pytest_cmd=(poetry run pytest "$lane_tests" -m e2e "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra
+        --durations=30 --durations-min=5)
     if [ "$SHOW_FULL_OUTPUT" = false ]; then
         pytest_cmd+=(-q)
     fi

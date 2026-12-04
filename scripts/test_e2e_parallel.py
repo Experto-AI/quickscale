@@ -50,7 +50,12 @@ with event_log.open("a", encoding="utf-8") as stream:
         "ENV|"
         f"{lane}|{os.environ['_QS_E2E_RESOURCE_SCOPE']}|"
         f"{os.environ['_QS_E2E_COMPOSE_PROJECT_NAME']}|"
-        f"{os.environ['COMPOSE_PROJECT_NAME']}\n"
+        f"{os.environ['COMPOSE_PROJECT_NAME']}|"
+        f"{os.environ.get('_QS_E2E_POETRY_CACHE_BASE', '')}|"
+        f"{os.environ.get('POETRY_KEYRING_ENABLED', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_TIMEOUT', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_MAX_RETRIES', '')}|"
+        f"{os.environ.get('POETRY_CACHE_DIR', '')}\n"
     )
     stream.write(f"START|{lane}|{os.getpid()}\n")
     stream.flush()
@@ -277,9 +282,58 @@ def test_pytest_compose_project_is_disjoint_from_resource_scope(tmp_path: Path) 
     assert result.returncode == 0, result.stdout + result.stderr
     environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
     assert len(environments) == 2
-    for _event, _lane, resource_scope, pytest_compose_project, compose_project in environments:
+    for _event, _lane, resource_scope, pytest_compose_project, compose_project, *_ in environments:
         assert pytest_compose_project != resource_scope
         assert compose_project == pytest_compose_project
+
+
+def test_lane_environment_bounds_poetry_and_roots_its_persistent_cache(
+    tmp_path: Path,
+) -> None:
+    """Both lanes get the Poetry env and the persistent XDG cache root."""
+    ambient_cache = "/tmp/ambient-poetry-cache"
+    cache_home = tmp_path / "xdg-cache"
+    result = _run(tmp_path, POETRY_CACHE_DIR=ambient_cache, XDG_CACHE_HOME=str(cache_home))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert {fields[1] for fields in environments} == {"core", "cli"}
+    assert {fields[5] for fields in environments} == {str(cache_home / "quickscale-e2e")}
+    # The root outlives the run: the runner neither creates nor removes it;
+    # the core conftest owns the caches, their locks and their age cleanup.
+    assert not cache_home.exists()
+    for fields in environments:
+        assert fields[6] == "false"
+        assert fields[7] == "60"
+        assert fields[8] == "3"
+        # The lane keeps the cache its `poetry run pytest` environment was
+        # prepared with; the core conftest derives generated-project caches
+        # from the persistent root instead.
+        assert fields[9] == ambient_cache
+
+
+@pytest.mark.parametrize("xdg_cache_home", ["", "relative/cache"], ids=["unset", "relative"])
+def test_cache_root_falls_back_to_home_without_an_absolute_xdg_cache_home(
+    tmp_path: Path, xdg_cache_home: str
+) -> None:
+    """An empty or relative XDG_CACHE_HOME roots the caches under ~/.cache."""
+    home = tmp_path / "home"
+    result = _run(tmp_path, HOME=str(home), XDG_CACHE_HOME=xdg_cache_home)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert len(environments) == 2
+    assert {fields[5] for fields in environments} == {str(home / ".cache" / "quickscale-e2e")}
+
+
+def test_lane_command_reports_slow_test_durations(tmp_path: Path) -> None:
+    """Every lane's pytest command reports the slowest tests at 5 s and up."""
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [event for event in _events(tmp_path) if event.startswith("CALL|")]
+    assert {call.split("|", 2)[1] for call in calls} == {"core", "cli"}
+    assert all("--durations=30 --durations-min=5" in call for call in calls)
 
 
 def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path) -> None:

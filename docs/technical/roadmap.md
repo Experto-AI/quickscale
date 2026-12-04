@@ -246,14 +246,14 @@ Next ready work: SA448 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | yes: (b) and (c) as normal tasks with push and Railway approvals | after (f) records the stamped revision and sealed refs | each slice merges when green; the ticket closes after (f) | — |
+| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA448 runs the M5 gates next.
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -350,6 +350,8 @@ fixed in QuickScale with its test, never by a site-only workaround; the site cha
 code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, deploy, restore and
 deletion is operator-gated.
 
+- [x] **SA596 — Apply generated Railway service settings through the API. Tier 2-full, Track 1. Plan first.**
+
 - [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
   **Scope:** prepare publish
   Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
@@ -376,37 +378,73 @@ deletion is operator-gated.
   - [x] (a) Local closeout (2026-12-02): `0.90.0` restamped to `f8a332724`, merged into `v90` as
     `429afe187`; serial `make ci-e2e` and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`
     passed on those bytes. Leads (1) and (2) stay under Deferred and monitored.
-  - [ ] (b) Phase 3 publishes the split branches (`make publish-modules`, re-tag,
-    `make publish-module-status`), then Phase 4a reruns against them with
-    `--split-refs-from-branches`. Assistant-run; the human approves each push.
-  - [ ] (c) Phase 4b Railway deploy of the Phase 4a project, then project cleanup. Assistant-run;
-    the human approves each Railway change.
-  - [ ] (d) Phase 5 seal: `make seal-modules`, `make seal-status`, override-free
+  - [x] (b) Phase 3 published all twelve split branches from rejoin HEAD `feeeb6212`
+    (2026-12-02), re-pointed the local `0.90.0` tag, and `make publish-module-status`
+    reports every branch up to date; Phase 4a reran against them with
+    `--split-refs-from-branches` and passed. Assistant-run; each push human-approved.
+  - [x] (c) Phase 4b deployed `m5bapp` from the Phase 4a project (2026-12-02). The new service's
+    Config-as-Code deploy settings were null, so the pre-deploy role was missing; after applying
+    them via the Railway API the fresh deployment ran the pre-deploy (role, migrations, cache
+    table), served `/healthcheck/` and `/ready/` 200 and passed the route walk. The automated gap
+    is SA596 (API settings, decided 2026-12-02); the project deletion was requested (scheduled).
+  - [x] (c2) Retry Phase 4b on the API-settings path (2026-12-03): the `0.90.0` candidate was
+    restamped to `c34c186a7`; the aggregate `make ci-e2e` stopped on three flaky parallel core
+    E2E tests that passed serially, so the dedicated BYPASSRLS lane it skipped was run
+    separately and passed; the release-gate steps passed (its UI-snapshot step re-ran green
+    after the first run's image-pull limit). Because the aggregate was not green, the
+    `SKIP_STEPS_COVERED_BY_CI_E2E=1` release gate it ran does not count as the release tier;
+    (d) re-gates first. The initial deploy used `quickscale deploy railway`
+    alone, with no manual service settings, to Railway project `gleaming-perfection`
+    (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), service `m5c2app`
+    (`6e88a53e-f598-486d-a000-261b51d04bb9`). The API applied and read back the contract's
+    service settings with no Config File path; the pre-deploy role, migrations and cache
+    table, `/healthcheck/`, `/ready/` and the route walk passed; project deletion was
+    deleted (`railway status`: project is deleted). The only stop was the documented vendor-credential gap at first pre-deploy
+    (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
+    Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
+  - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
+    `make ci-e2e` must exit 0 (if the lock/install flake recurs, fix it under SA448 with tests; a
+    serial rerun does not substitute). SA597's run 5 (`7a3010c74`, `~/qs-evidence/sa597/ci-e2e-5.log`,
+    exit 0) counts for any `v90` tip whose diff from `7a3010c74` touches only docs (check with
+    `git diff --stat 7a3010c74`); otherwise rerun it. Then
+    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the tip, then restamp `0.90.0`
+    to that tip with no commit in between. No module file changed since the (b) split publish
+    (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
+    only modules it reports outdated. Then `make seal-modules`, `make seal-status`, override-free
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
-  **Dependencies:** —. **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
+  `v90` code, met by SA597 run 5 on `7a3010c74`; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
   **Scope:** step 15, smallest site first. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port pages, logged-in screens and tokens to Tailwind 4
   locally using the [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
   Prove the environment cutover and run the site's tests against the exact candidate pins and
-  seal refs. (b) the maintainer
-  executes the gated deploy after rehearsing code and data rollback. **Files:** the site port,
+  seal refs. Remove the site's `railway.json`. (b) the maintainer
+  executes the gated deploy after rehearsing code and data rollback, using the contract's
+  API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
+  the non-null Config File path with the verified project/environment/service IDs before
+  authorizing the clear, then the same-instance cleared settings and path after the readback.
+  This must land before 2027-01-01. **Files:** the site port,
   handoff record, and any QuickScale fixes with their tests. **Acceptance:** local checks are green
-  and the maintainer records served pages, login, and the tested revert result for the candidate. **Dependencies:** SA448; (b) after (a).
+  and the maintainer records served pages, login, the tested revert result and the verified Railway settings for the candidate. **Dependencies:** SA448; (b) after (a).
   **Sizing:** the deploy is its own slice. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
   **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port search, gallery, contact questionnaire and logged-in screens locally;
   `properties` stays project-owned on the kit partials. Drop the static `/properties/` sitemap
-  entry in this local slice. (b) the maintainer records the gated deploy and tested revert.
+  entry in this local slice and remove the site's `railway.json`. (b) the maintainer records the
+  gated deploy and tested revert, deploying with the API-applied settings and cutover as in SA395
+  before 2027-01-01.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
   effects, proves recovery from the named artifact on a disposable target, and deletes the
   approved records. **Files:** the site port, handoff record, and any QuickScale fix with its
-  tests. **Acceptance:** local proof as in SA395, including the sitemap. The maintainer's
+  tests. **Acceptance:** local proof as in SA395, including the sitemap and the verified Railway settings;
+  the handoff records the pre-clear Config File path with the verified IDs and the same-instance
+  cleared path after the readback. The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
@@ -447,6 +485,8 @@ deletion is operator-gated.
 
 - [x] **SA594 — Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor. Tier 2-full, Track 2.**
 
+- [x] **SA597 — Fix the parallel core E2E lock/install flake. Tier 2-full, Track 2.**
+
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 #### Migration-bound audit work
@@ -485,6 +525,10 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
+- On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
+
+- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
