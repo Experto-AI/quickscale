@@ -246,14 +246,14 @@ Next ready work: SA448 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (e)-(f) are recorded | into `v90` after each reviewed slice; (d) sealed `0.90.0` on `ed98fbd28`; (e) and (f) stay operator-gated | — |
+| 1 | SA448 | yes: no open dependency | the SA395 handoff (f) | when slice (f) is recorded | into `v90` after each reviewed slice; (d) sealed `0.90.0` on `ed98fbd28`; (e) passed on 2026-12-04 | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed; (d) closed on 2026-12-04: the release tier passed on `ed98fbd28`, all twelve split tags are sealed, and a fresh all-module project applied with no override. The live cross-database rehearsal (e) and the SA395 handoff (f) remain.
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed; (d) closed on 2026-12-04: the release tier passed on `ed98fbd28`, all twelve split tags are sealed, and a fresh all-module project applied with no override. The live cross-database rehearsal (e) passed on 2026-12-04 on the sealed project's local databases; only the SA395 handoff (f) remains.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -419,7 +419,26 @@ deletion is operator-gated.
     attempt failed at Docker startup while the frontend container was still installing npm
     packages over a slow link; it left a stale `state.lock` and Compose `.pending` marker, and its
     retry refused re-attachment, so that project was torn down and regenerated (lead below).
-  - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
+  - [x] (e) Live cross-database rehearsal (2026-12-04), on the sealed all-module project from (d)
+    (`/tmp/opencode/sa448d/work/m5dapp`, local Compose PostgreSQL). Operator-created data on the
+    source `m5dapp` (accounts `admin` and `yo`, listing `test` in org `yo`) plus a throwaway org
+    `purge-test` with one listing; snapshot `e5d86a773ef84a2fa6a90ceaadb0b850` (artifact 1,
+    `db-app-local-20261204T111107Z-eceea603.dump`, SHA-256
+    `8970e7995b1302147b8cbe7198d80afbaa34bbb75c0417e34358c4c166c8ce7e`) was captured, then
+    `purge-test` was purged on the source after the capture. Target: a fresh `m5dapp_xdb` on the same
+    server, migrated and granted by `predeploy.sh` (with `QS_RUNTIME_DB_PASSWORD` set, since
+    `db/init.sql` grants only the original database). The DR adapter's `build_database_plan`
+    reported `ready` with `purge_history_replay_planned`; after the operator approved the restore,
+    `execute_database_restore` (the `quickscale dr execute --database` path, source history read via
+    `QS_BACKUPS_SOURCE_DB_URL`) returned `completed` with `purge_history_reapplied` for
+    `830657d2-1042-4fac-a4fa-0fa4b3b26568`, post-restore forward migration and system check passed.
+    Target state: users `admin,yo`, orgs `__system__,admin,yo` (`purge-test` absent), listings `test`
+    (the purged org's listing and the post-capture listing `twest` absent), purge history row with
+    `replay_pending=false`; `quickscale_orgs_reconcile_restore` reports no replay marker, no
+    attempts, no commit probe and no live purged organizations; the source kept serving `/ready/`
+    200. Same-server only: a restore between separate servers or on Railway is not covered here.
+    Evidence: `~/qs-evidence/sa448e/` (`backup-create.json`, `purge.log`, `plan.json`,
+    `restore.json`, `post-restore-state.txt`, `post-restore-check.txt`).
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
   **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
   `v90` code, met by SA597 run 5 on `7a3010c74`; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
@@ -535,6 +554,9 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
+- The orgs admin add form refuses an unselected Organization (`---------`) with a 403 "You cannot add records for the selected organization." instead of a field error; `_explicit_org_selection` treats an empty POST value as a malformed selection, contrary to `_explicit_org_from_request`'s docstring ("empty sources are skipped"). (found in SA448)
+- `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
+- `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
