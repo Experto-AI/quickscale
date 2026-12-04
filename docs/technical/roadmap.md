@@ -496,7 +496,14 @@ deletion is operator-gated.
   checks pass; merge it then. (a2) run the tool against a fresh candidate recipient, replacing
   the local 0.89.0 wheel and the seven develop path dependencies with the candidate pins and seal refs.
   `properties` stays project-owned on the kit partials, with `client_extensions/` and the
-  forms/admin/social/shell/error overrides preserved. Drop the static `/properties/` sitemap
+  forms/admin/social/shell/error overrides preserved. **No SPA** (design-system step 15, as
+  SA599 does for experto): every public and logged-in page (home, properties with search and
+  gallery, property detail, about, contact questionnaire, privacy, social pages, dashboard,
+  profile, settings, orgs and the module pages) becomes a Django template on the kit partials
+  under the one `base.html` header and footer, with Alpine or islands for interaction; the React
+  Router shell, the SPA catch-all in `bap_web/urls.py` and the SPA page tests retire, the tests
+  moving to Django view tests and Playwright checks. This is a planned slice of its own inside
+  (a2), with its Plan block written before the code. Drop the static `/properties/` sitemap
   entry in this local slice and remove the site's `railway.json`. Keep the site's existing
   browser checks (`frontend/e2e`) as they are: a disposable-database browser fixture like
   experto's is not part of this ticket; if the local proof needs one, copy the SA395 (a2) shape
@@ -513,7 +520,9 @@ deletion is operator-gated.
   tests. **Acceptance:** local proof as in SA395 (with the managed drift and module migration identities
   checked before updating in place of the recovery reconciliation), including the sitemap, the
   effective form definitions and reserved names after `forms_seed_presets`, the Analytics
-  exclusions, the nested-allauth Auth routes, the project apps and overrides, and the verified Railway settings;
+  exclusions, the nested-allauth Auth routes, the project apps and overrides, every page served
+  as a Django template with its content in the HTML under one header and footer, and the
+  verified Railway settings;
   the handoff records the pre-clear Config File path with the verified IDs and the same-instance
   cleared path after the readback. The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
