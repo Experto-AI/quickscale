@@ -210,7 +210,7 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | — | Required |
-| SA598 | Move the v0.90 migration records and retire the playbook | 1 | SA395 | Required |
+| SA598 | Move the v0.90 migration records and retire the playbook | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA598 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
@@ -230,23 +230,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA395 → SA598 → SA396 | SA397 | — |
+| 1 | SA598 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA395 → SA598 … SA396 ► SA397 ► —
+Track 1: SA598 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA598 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | in progress in `quickscale-wt-track1` (dirty tree) | yes: (a2) delivered in this cycle; (b) maintainer-gated | when (b) is recorded | after a clean review of the a2 delta; serialized queue | — |
+| 1 | SA598 | yes: no open dependency | yes: documentation move; the (a2) records merged 2026-12-04 | when the v0.90 records move and every link resolves | after a clean review; serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -424,7 +424,7 @@ deletion is operator-gated.
   paths. **Files:** the playbook, the two new records, the procedure, and the linking docs.
   **Acceptance:** no link or anchor points at the deleted file; every moved record is
   byte-identical apart from headings and link paths; `roadmap_tool.py check`, `sync --check` and
-  `check-audits` pass.   **Dependencies:** SA395 (a2), whose records merge with this delivery; (b) is operator-gated and
+  `check-audits` pass. **Dependencies:** SA395 (a2) landed 2026-12-04; (b) is operator-gated and
   does not edit these records. **Sizing:** documentation move only.
   **Gate:** the roadmap tool checks. why → procedure §7
 
