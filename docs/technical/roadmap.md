@@ -245,7 +245,7 @@ Next ready work: SA395 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | yes: SA448 closed on 2026-12-04 | the deploy (b) is maintainer-gated and must land before 2027-01-01 | when (a) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 (a1) | yes: SA448 closed on 2026-12-04 | the deploy (b) is maintainer-gated and must land before 2027-01-01 | when (a1), (a2) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
@@ -355,30 +355,63 @@ deletion is operator-gated.
   Closed 2026-12-04; the candidate, seals and evidence are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record).
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
-  **Scope:** step 15, smallest site first. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port pages, logged-in screens and tokens to Tailwind 4
-  locally using the [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
-  Prove the environment cutover and run the site's tests against the exact candidate pins and
-  seal refs. Remove the site's `railway.json`. (b) the maintainer
+  **Scope:** step 15. experto goes first because it carries the least risk (four selected modules, no
+  project apps, no data cleanup), but it has the widest version gap. It predates the supported
+  `>=0.88.0` source window (no `quickscale-core`/UI pin, Python `^3.12`, Tailwind 3, no
+  `predeploy.sh`, old Forms route), so the route is the **prompt-driven port**, not the migration
+  tool. Apply the confirmed D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  and experto's row of its site-owned edits.
+  (a1) reconcile and re-apply locally: reconcile the intent-less legacy `apply-recovery.yml` through
+  the reviewed `--discard-recovery` path (keep a copy as evidence; never delete it), expand the
+  desired state with the required orgs, notifications and storage (three applied modules become
+  seven), regenerate the module wiring from the candidate pins and seal refs, and verify the new
+  modules' routes and migrations on the migrated fixture before any port work.
+  (a2) port locally on the a1 result using the
+  [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff):
+  pages, logged-in screens and tokens to Tailwind 4; the contact client to
+  `/forms/api/contact/submit/`; the `predeploy.sh`/`start.sh` split, `/ready/` and
+  `gunicorn.conf.py`; then prove the environment cutover. Run the site's tests against the exact
+  candidate pins and seal refs. Remove the site's `railway.json`. (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
   the non-null Config File path with the verified project/environment/service IDs before
   authorizing the clear, then the same-instance cleared settings and path after the readback.
   This must land before 2027-01-01. **Files:** the site port,
-  handoff record, and any QuickScale fixes with their tests. **Acceptance:** local checks are green
-  and the maintainer records served pages, login, the tested revert result and the verified Railway settings for the candidate. **Dependencies:** SA448; (b) after (a).
-  **Sizing:** the deploy is its own slice. **Gate:** the site's own checks; any QuickScale fix
+  handoff record, and any QuickScale fixes with their tests. **Acceptance:** (a1) the apply
+  completes with the seven-module applied state; `quickscale apply` (not `status`) shows no pending
+  recovery. The new modules' routes and migrations pass on the fixture, and the handoff records the
+  recovery reconciliation, donor revision and route, and verified installed versions, wheel hashes
+  and seal refs. (a2) local checks are green on the migrated fixture, including the contact POST,
+  the Analytics exclusion check with tracking off (and with it on, if PostHog is enabled) and the
+  effective Auth routes. (b) the maintainer records served pages, login, the tested revert result
+  and the verified Railway settings for the candidate. **Dependencies:** SA448; (a2) after (a1);
+  (b) after (a2). **Sizing:** state reconciliation (a1), the port (a2) and the deploy (b) are
+  separate slices. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
-  **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port search, gallery, contact questionnaire and logged-in screens locally;
-  `properties` stays project-owned on the kit partials. Drop the static `/properties/` sitemap
+  **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
+  **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
+  D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  and bap-web's row of its site-owned edits. (a) confirm the donor revision first: production runs
+  `86ba951b`, and local `main` `2735f0ac` adds notifications module changes. The tool refuses the
+  donor until its preflight passes, so adopt these steps in the donor before running it: the Tailwind 4
+  design layer (port search, gallery, contact questionnaire and logged-in screens), package-owned
+  settings reads, and the four retired environment names in `settings/production.py` and
+  `predeploy.sh`. Then run the tool against a fresh candidate recipient, replacing the local 0.89.0
+  wheel and the seven develop path dependencies with the candidate pins and seal refs.
+  `properties` stays project-owned on the kit partials, with `client_extensions/` and the
+  forms/admin/social/shell/error overrides preserved. Drop the static `/properties/` sitemap
   entry in this local slice and remove the site's `railway.json`. (b) the maintainer records the
   gated deploy and tested revert, deploying with the API-applied settings and cutover as in SA395
   before 2027-01-01.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
   effects, proves recovery from the named artifact on a disposable target, and deletes the
   approved records. **Files:** the site port, handoff record, and any QuickScale fix with its
-  tests. **Acceptance:** local proof as in SA395, including the sitemap and the verified Railway settings;
+  tests. **Acceptance:** local proof as in SA395 (with the managed drift and module migration identities
+  checked before updating in place of the recovery reconciliation), including the sitemap, the
+  effective form definitions and reserved names after `forms_seed_presets`, the Analytics
+  exclusions, the nested-allauth Auth routes, the project apps and overrides, and the verified Railway settings;
   the handoff records the pre-clear Config File path with the verified IDs and the same-instance
   cleared path after the readback. The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
