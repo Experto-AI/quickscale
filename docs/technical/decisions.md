@@ -428,7 +428,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | repository_layout.md | maintainer-repo layout, naming/import matrix | **A** |
 | module-extension.md | module extension contract, module-authoring checklist | **A** |
 | generated_file_ownership.md | website-migration generated-file ownership rules and `INTENTIONALLY_UNMANAGED` inventory | **A** |
-| migration_upgrade_path.md | website-migration two-stage upgrade path, boundary rule, revocation triggers, step count | **A** |
+| project_migration_procedure.md | project migration procedure: two-stage path, boundary rule, revocation trigger, route choice, phases, slicing and review, edge cases, lessons learned, step count | **A** |
 | publish_procedure.md | pre-publish gate, ordered release phases, release-note format, closeout attestation | **A** |
 | ai_hydration_topology.md | `adaptive.rules.md` include graph and its change rules | **A** |
 | GLOSSARY.md | terminology | **A** |
@@ -857,7 +857,7 @@ Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#r
 ### Website Migration Upgrade Path {#website-migration-upgrade-path}
 
 **Decision:** One upgrade path in two stages; the boundary rule, revocation trigger and step count
-are binding in [migration_upgrade_path.md](migration_upgrade_path.md).
+are binding in the [project migration procedure](project_migration_procedure.md#1-binding-rules).
 
 ---
 
@@ -870,7 +870,7 @@ tooling and any coding-agent session inside it.** A locally available site check
 inspected read-only for migration planning; this does not authorize site edits or access to
 the live deployment. This boundary belongs to the two-repo maintainer workflow
 (`quickscale_devtools/website_migration/`,
-[beta-site-migration.md](../planning/beta-site-migration.md)).
+[project migration procedure](project_migration_procedure.md)).
 
 **Why:** the sites are maintainer-operated; a local checkout is not evidence of deployed state.
 
@@ -880,11 +880,11 @@ contract's correctness in the templates it emits. Live inspection and patching r
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is
 closed on discovery with a pointer to this section. Record the manual-verification ask as a
-maintainer to-do in [beta-site-migration.md](../planning/beta-site-migration.md); the roadmap
+maintainer to-do in the project's migration record (see [§ Migration records](project_migration_procedure.md#7-migration-records)); the roadmap
 tracks repo-local implementation work, not manual maintainer operations against external
 infrastructure.
 
-**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [beta-site-migration.md](../planning/beta-site-migration.md)
+**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [project_migration_procedure.md](project_migration_procedure.md)
 
 ---
 

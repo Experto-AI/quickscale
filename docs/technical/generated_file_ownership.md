@@ -1,6 +1,6 @@
 # Generated-File Ownership Categories (Website-Migration Taxonomy)
 
-> **Related docs**: [Generated Project Structure](generated_project_structure.md) | [Beta-site migration](../planning/beta-site-migration.md)
+> **Related docs**: [Generated Project Structure](generated_project_structure.md) | [Project migration procedure](project_migration_procedure.md)
 
 **Purpose:** Rules for generated-file ownership during website migration, and the inventory of the `INTENTIONALLY_UNMANAGED` categories carried by `quickscale_devtools/website_migration/`. Existing files in these categories are never structurally replaced or merged; a path may still take part in copy-if-missing adoption or the fresh scaffold's one-time identity reconciliation, neither of which overwrites user-owned contents.
 

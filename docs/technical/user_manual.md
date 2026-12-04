@@ -32,7 +32,7 @@ contract.
 
 **Theme Selection**:
 
-QuickScale's sole theme, `showcase_react`, renders pages as Django templates and uses React only for declared islands. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.
+QuickScale uses the `showcase_react` React + TypeScript SPA as its sole theme. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.
 
 ```bash
 # Create configuration - theme is always showcase_react
@@ -98,12 +98,6 @@ quickscale manage createsuperuser
 quickscale manage collectstatic
 # Equivalent to: docker exec <container> python manage.py <command>
 ```
-
-`quickscale shell` and `quickscale manage` report a failed command inside the
-container as a command failure with the child's original status in the redacted
-diagnostic, keep QuickScale usage errors distinct, and show captured child
-output once. The [CLI command contract](implementation_contract.md#cli-command-matrix)
-owns the full exit behavior.
 
 **Typical Development Workflow**:
 ```bash
@@ -197,33 +191,20 @@ update before any module is touched, so a fixed version label cannot silently ch
 the pulls, it refreshes `poetry.lock` once for the whole updated set.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
-the pre-update commit, every module's target, the transaction's phase (`prepared`, `mutating`,
-`finishing`, `committed`), the intended image of each tracking file and module tree before that
-replacement publishes, and the state writer's exact published state bytes as its state intent
-before the atomic rename; after it publishes, the output digest is recorded too. The update writes
-`.quickscale/state.yml` once and commits the set once, then clears the journal only after that
-commit, a no-op finalize or a resumed complete proof. If the process is killed mid-set, the next
-`quickscale update` restores the transaction's tracking files to the recorded baseline, keeps any
-module already at its target, pulls the rest, and finalizes the set; it never re-pulls an already
-merged split commit. The resume refuses a commit, a `committed` record whose proof fails, a foreign
-staging entry or an unrecorded change to a file it would restore, so later operator work is never
-overwritten. Pre-publication stages live under `.quickscale/update-staging/<transaction id>/`; the
-next update removes only its own recorded root and refuses another transaction's entry or
-ambiguous bytes. A journal from an older QuickScale (versions 1 and 2) stays readable with no phase
-or intended images, and an older QuickScale reader refuses a version 3 journal rather than guess.
-When a resume refuses, reconcile the named paths and then remove the journal only after you have
-verified the tree; no automatic restore touches ambiguous bytes. Clear a stale
-`.quickscale/state.lock` first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
+the pre-update commit, every module's target and the digest of each tracking file and module tree
+the update writes, while the update writes `.quickscale/state.yml` once and commits the set once. If the
+process is killed mid-set, the next `quickscale update` restores the transaction's tracking files
+to the recorded baseline, keeps any module already at its target, pulls the rest, and finalizes
+the set; it never re-pulls an already merged split commit. The resume refuses a commit or an
+unrecorded change to a file it would restore, so later operator work is never overwritten. A crash
+that lands between a tracking-file write and its recorded digest makes the next resume refuse that
+path rather than guess; reconcile or revert it manually. Clear a stale `.quickscale/state.lock`
+first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
 `quickscale deploy railway` and `quickscale remove` refuse and ask you to update first. `quickscale
 apply` and `quickscale deploy railway` repeat that check under the project lock before any write or
 remote dispatch, and deploy also refuses a pending apply recovery ledger there. A pending apply
 recovery ledger similarly makes `quickscale update` refuse until `quickscale apply` resumes or clears
-it. A pending removal record
-(`.quickscale/remove-recovery/record.yml`) makes `quickscale apply`, `quickscale update` and
-`quickscale deploy railway` refuse until the recorded removal finishes, rolls back or is reconciled;
-`quickscale remove` refuses a pending update journal or apply recovery ledger, and another module's
-record. The generated `.dockerignore` excludes the removal store; if an older project lacks the
-`.quickscale/remove-recovery/` line, remove refuses before staging a preimage and names the line to add.
+it.
 
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
@@ -231,7 +212,7 @@ record. The generated `.dockerignore` excludes the removal store; if an older pr
 | Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
 | Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
 | `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
-| `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
+| `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
 
@@ -296,15 +277,12 @@ regenerates the wiring, and records the adoption; a no-delta `quickscale apply` 
 regenerates the wiring when a managed, region, informational, or verified manual step is pending,
 or a present managed region's body drifted, with no flag.
 
-For older projects adopting the shared-design step alongside the templates-first transition
-(prepared v0.90.0 candidate, 2026-11-11), follow `sa390-spa-retirement` for the retired SPA
-and adopt all of the following
+For the shared-design step declared in the project-level contract, adopt all of the following
 project-owned generated-file changes before recording adoption or using
 `--acknowledge-contract-vintage`:
 
-1. Compare and adopt the current `templates/base.html` and generated
-   `templates/social/*.html` files. The retired SPA's `templates/index.html` is not part of this
-   templates-first path; follow the SPA-retirement step for legacy project-owned content. These templates select the live DEBUG Vite token source or the
+1. Compare and adopt the current `templates/base.html`, `templates/index.html`, and generated
+   `templates/social/*.html` files. Together they select the live DEBUG Vite token source or the
    production `frontend/assets/index.css` build without letting a child host override the shell's
    choice; `base.html` also restores the persisted theme before paint.
 2. Compare and adopt the current `frontend/vite.config.ts` static proxy and exact-Host rules. Vite
@@ -314,7 +292,7 @@ project-owned generated-file changes before recording adoption or using
    normal localhost and IP exceptions.
 3. Compare and adopt the current `<package>/settings/local.py` definitions of
    `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN`. Django uses the full
-    browser-visible Vite origin when it renders the DEBUG stylesheet URL for both theme and module
+   browser-visible Vite origin when it renders the DEBUG stylesheet URL for both React and module
    pages, and rejects a non-canonical value instead of rendering a broken URL.
 4. Compare and adopt the current `docker-compose.yml` frontend workflow. It runs `pnpm build`
    before `pnpm dev`, publishes `${QS_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
@@ -347,7 +325,7 @@ following project-owned changes before recording adoption or using
    dropping a design resource.
 5. Keep future color, radius, font, and brand changes in `frontend/design/`: nothing overwrites
    that folder on an upgrade or `quickscale apply` run, so it is the one design source for the
-    Django-rendered shell and declared islands.
+   React host and the Django-rendered shell.
 6. Do not edit `frontend/src/quickscaleSources.css` or `frontend/src/quickscaleUi.css` by hand.
    `quickscale apply` and `quickscale update` regenerate them from the embedded module set and
    the installed QuickScale version. The kit classes are compiled into the theme entry, and the
@@ -380,9 +358,18 @@ deploy to coordinate, and it does not remove the dependency on module APIs.
 (see [module-extension.md](./module-extension.md)). When you do need a template override, copy the
 module template into the project's `templates/` directory at the same relative path — for example,
 `modules/auth/.../templates/account/login.html` becomes `templates/account/login.html`. Django
-searches `templates/` before module templates, so your copy wins. The cost is drift: your copy no
+searches `templates/` before module templates, so your copy wins. The path is the one under the
+module's own `templates/` folder, which starts with the module's app label, not its Python package
+name: the blog's post list is `templates/quickscale_blog/post_list.html`, not
+`templates/quickscale_modules_blog/...`. A copy at the wrong path changes nothing and raises no
+error, so after adding one, load the page and confirm your edit shows. The cost is drift: your copy no
 longer receives the module's fixes to that template, including security and accessibility fixes,
-and nothing warns you. Override as few templates as possible, keep a list of them, and do not
+and nothing warns you. Only the copied file freezes: the kit tags it calls (`{% qs_header %}` and
+the other `qs_ui` partials) and any module template it includes (such as the blog's
+`_post_card.html`) still come from the module and the installed QuickScale version, so they keep
+changing on upgrade unless you copy them too. To undo an override, delete your copy; the module's
+current template serves the page from the next restart or deploy, and your edits survive only in
+Git history. Override as few templates as possible, keep a list of them, and do not
 override a template only to restyle it. Module pages extend your `base.html`, so change shared
 colors and radii in `frontend/design/tokens.css`, change shell structure in `base.html`, run `pnpm dev`
 for DEBUG development or rebuild for deployment, and leave each page's own styling to the module
@@ -397,7 +384,8 @@ and renders nothing.
 **After every update:**
 
 1. Run the project's test suite, including frontend tests.
-2. Exercise the Django and module pages and any project-owned clients that call module APIs.
+2. Exercise the pages that use the updated modules, including any project page or island that
+   calls a module API (orgs, forms, CRM, and any project API).
 3. For each overridden template, compare your copy with the updated module version
    (`git diff <commit-before-update> -- modules/<name>/templates/` shows what changed) and port
    relevant changes.
@@ -431,7 +419,7 @@ cancels instead of overwriting the file.
 
 The wizard guides you through:
 1. **Theme selection**: The sole theme is `showcase_react` (the former `showcase_html` option has been removed). Fresh `showcase_react` generations scaffold Django-owned public `/social` and `/social/embeds` pages.
-2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing participates in `quickscale plan`, `quickscale.yml`, and `quickscale apply`, and supplies Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (active organization owner only) pages. Fresh starter navigation does not link them: add desired links to your project-owned navigation. `quickscale apply` requires `auth` whenever billing is selected.
+2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
 3. **Docker configuration**: Configure Docker build/start options and optional first-start superuser creation
 
 **Generated `quickscale.yml` example**:
@@ -727,9 +715,9 @@ quickscale apply
 
 **Database note**:
 - `quickscale remove <module>` accepts only a bare module slug whose directory resolves inside `modules/`; `.`, `..`, path separators, and symlinks escaping that directory are rejected before any state read or deletion.
-- `quickscale remove` removes the module code, state references and regenerated managed wiring (the settings and URL registries no longer load the module), but it never runs database migrations or drops module tables. The module's tables, their rows and its migration records remain, and removal deletes the module's migration files with its code, so, if the module has Django migrations, run its reverse migrations before removing it when you need the data gone: `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate quickscale_<module> zero`. Inspect the full plan first by appending `--plan` to that command: Django also reverses migrations in other apps that depend on the module, so confirm the target database and every affected app, and take a backup before executing. Re-adding the module later reuses the retained tables and data.
-- `--keep-data` only hides the retained-data warning and next-step reminder; it does not change what removal does.
-- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock` in an isolated copy. Before its first write, removal stages verified preimages under `.quickscale/remove-recovery/` and records its phase; an ordinary failure or Ctrl-C restores every preimage (Ctrl-C exits 130), and a later `quickscale remove <module>` continues a safe interrupted removal or refuses for manual reconciliation when a path holds unrecorded bytes. A pending removal record blocks `apply`, `update`, `deploy` and another module's removal. Add `.quickscale/remove-recovery/` to the project's `.dockerignore` if it is missing; removal refuses to stage preimages without it. A same-named user replacement that points somewhere else is left untouched.
+- `quickscale remove` removes module code and state references, but does not automatically drop module tables.
+- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`; if the lock refresh fails, the removal rolls back the module tree and project files. A same-named user replacement that points somewhere else is left untouched.
+- If you need full data removal, run reverse migrations before/after removal as appropriate for your module.
 
 **Quick decision guide**:
 - Change mutable options only → `quickscale plan --reconfigure` + `quickscale apply`
@@ -787,7 +775,7 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 **CLI Commands (Modules)**:
 - Update installed modules: `quickscale update`; `--yes` accepts the continue prompt's declared default
 - Push module changes: `quickscale push --module <name>`
-- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation and `--keep-data` hides the retained-data reminder (removal never drops tables)
+- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation
 - Project status: `quickscale status`
 
 **CLI Commands (Disaster Recovery & Promotion)**:
