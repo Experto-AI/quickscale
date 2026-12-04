@@ -240,19 +240,19 @@ Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA395 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 (a1) | yes: SA448 closed on 2026-12-04 | the deploy (b) is maintainer-gated and must land before 2027-01-01 | when (a1), (a2) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 | in progress in `quickscale-wt-track1` (dirty tree) | the deploy (b) is maintainer-gated and must land before 2027-01-01; (a1) recorded 2026-12-04 | when (a2) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 is next.
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 (a1) applied the seven-module candidate state on 2026-12-04; SA395 (a2) is next.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -361,7 +361,9 @@ deletion is operator-gated.
   `predeploy.sh`, old Forms route), so the route is the **prompt-driven port**, not the migration
   tool. Apply the confirmed D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
   and experto's row of its site-owned edits.
-  (a1) reconcile and re-apply locally: reconcile the intent-less legacy `apply-recovery.yml` through
+  (a1) **delivered 2026-12-04** — seven-module applied state from the sealed refs, migrations and
+  new-module routes verified on the local fixture; see the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record).
+  Reconcile and re-apply locally: reconcile the intent-less legacy `apply-recovery.yml` through
   the reviewed `--discard-recovery` path (keep a copy as evidence; never delete it), expand the
   desired state with the required orgs, notifications and storage (three applied modules become
   seven), regenerate the module wiring from the candidate pins and seal refs, and verify the new
@@ -378,10 +380,13 @@ deletion is operator-gated.
   authorizing the clear, then the same-instance cleared settings and path after the readback.
   This must land before 2027-01-01. **Files:** the site port,
   handoff record, and any QuickScale fixes with their tests. **Acceptance:** (a1) the apply
-  completes with the seven-module applied state; `quickscale apply` (not `status`) shows no pending
-  recovery. The new modules' routes and migrations pass on the fixture, and the handoff records the
-  recovery reconciliation, donor revision and route, and verified installed versions, wheel hashes
-  and seal refs. (a2) local checks are green on the migrated fixture, including the contact POST,
+  completes with the seven-module applied state; an apply without recovery flags (the legacy
+  generated-project contract acknowledgement is held until (a2) closes the adoption steps) shows no
+  pending recovery, while an unflagged apply refuses at that contract-vintage gate before any
+  mutation, not at a recovery refusal. The new modules' routes and migrations pass on the fixture,
+  and the handoff records the recovery reconciliation, donor revision and route, and verified
+  installed versions, wheel hashes and seal refs. (a2) local checks are green on the migrated
+  fixture, including the contact POST,
   the Analytics exclusion check with tracking off (and with it on, if PostHog is enabled) and the
   effective Auth routes. (b) the maintainer records served pages, login, the tested revert result
   and the verified Railway settings for the candidate. **Dependencies:** SA448; (a2) after (a1);
@@ -502,6 +507,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
+- The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
