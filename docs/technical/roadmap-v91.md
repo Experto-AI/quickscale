@@ -21,7 +21,7 @@ and pass `--base v91` to `ready` and `sync`.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA489 | Gate live serving on unfinished restore evidence | 3 | SA397 | Optional |
+| SA489 | Gate live serving on unfinished restore evidence | 3 | SA397, SA573 | Optional |
 | SA490 | Retire redundant gate literals and expired tooling | 2 | QST7 | Optional |
 | SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | SA490 | Optional |
 | SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
@@ -65,7 +65,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | QST7, SA397 | Optional |
-| QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | SA397 | Optional |
+| QST7 | Remove ticket IDs from scripts, Make, CI and gate data | 2 | — | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | QST7, SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -95,18 +95,18 @@ Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST7 → SA490 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: none ready
+Next ready work: QST7 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (368 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST7 | no: SA397 | no: idle until SA397 (QST13 runs on `v90` first) | release tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA489 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST7 | yes: no open dependency | yes: idle `quickscale-wt-track2`; merge `v91` in first | release tier | into `v91` after review, serialized queue | — |
+| 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 3 waits for SA397; Track 4 waits for SA397 and SA573.
-Track 1 and Track 2 start here after publication closeout. SA564 and SA557 wait for SA581 because
+Track 2 runs QST7 → SA490 → SA503 → SA504 → SA581 in the early lane; QST9 and later wait for SA397.
+Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
 ### Audit integration and sizing
@@ -328,7 +328,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 #### Roadmap tooling and ticket-ID sweep
 
 The board carries these tickets in Track 2's queues. Track 2 runs these `Optional` tickets in its
-slack. Emitted ticket-ID cleanup is deferred to N11 without changing the vintage gate or adding an adoption step for comment-only changes. QST7 and QST9 wait for SA397. The optional sweep
+slack. Emitted ticket-ID cleanup is deferred to N11 without changing the vintage gate or adding an adoption step for comment-only changes. QST9 waits for SA397. QST7 runs in the early lane: it lands on `v91` only, so the release candidate on `v90` is untouched. The optional sweep
 does not gate publication. Track 2 also owns
 `scripts/roadmap_tool.py`, its test and the roadmap's structure (not its task content). New tickets
 use the `QST` prefix; `SA` tickets keep theirs until they close. QST7 preserves behavior
@@ -343,8 +343,11 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   `scripts/secret_scan_suppressions.json` after reading their validators. Record a purpose-based inventory for SA490 and SA581 before removing the old discovery
   markers. Update generated CI, every job-name consumer, affected callers and validator inputs
   with their renames. **Acceptance** The assigned files pass the ticket-ID rule, gate parity
-  and CI generation checks. **Dependencies** SA397. **Gate** Release tier (shared CI and build
-  infrastructure).
+  and CI generation checks. **Dependencies** none: the `v90`/`v91` split keeps these renames out
+  of the release candidate, and `main` has no required status checks that a job rename would break.
+  Every `v90` merge into `v91` after QST7 lands must map `v90` changes to `scripts/`, the Makefile
+  and `.github/workflows/` onto the renamed paths and job names, and rerun the gate parity and CI
+  generation checks on `v91`. **Gate** Release tier (shared CI and build infrastructure).
 
 - [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
   After release. **Scope** Sweep the files QST4–QST8 skipped. Add
@@ -370,7 +373,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
   (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
   admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Pages and readiness return 503 while the marker is set and recover after
-  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** SA397. Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
+  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** SA397, SA573 (the middleware reaches both migrated sites by module update; reuse SA573's fixtures for the D1 delivery claim). Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
   Return 503 from `/ready/` while restore evidence blocks serving, and keep `/healthcheck/`
   independent under D8. Explicitly list middleware bypass paths and distinguish an absent
