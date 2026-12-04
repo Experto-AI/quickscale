@@ -246,14 +246,14 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: triage recorded 2026-12-04; deliver the kept (a2) closure criteria (1), (3), (4) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 | in progress in `quickscale-wt-track1` (dirty tree) | yes: (a2) delivered in this cycle; (b) maintainer-gated | when (b) is recorded | after a clean review of the a2 delta; serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 (a1) applied the seven-module candidate state on 2026-12-04; SA395 (a2) is next.
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 (a1) applied the seven-module candidate state on 2026-12-04 and SA395 (a2) is delivered on the site branch `migrate/v0.90.0`; slice (b) remains the maintainer deploy.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -375,23 +375,18 @@ deletion is operator-gated.
   `/forms/api/contact/submit/`; the `predeploy.sh`/`start.sh` split, `/ready/` and
   `gunicorn.conf.py`; then prove the environment cutover. Run the site's tests against the exact
   candidate pins and seal refs. Remove the site's `railway.json`.
-  (a2) **progress 2026-12-04** — the local port is implemented on the site branch
-  `migrate/v0.90.0` at `ecf793e` (checkpoint; not merged) with the salvage note
-  `9897fcc62` on `wt-track1`; the local site gates are green, but the independent review
-  has not reached a clean round. **Triage 2026-12-04 (user):** keep (1), (3) and (4); defer
-  (2) `QS_DB_HOST_PORT` single-endpoint resolution as a pending lead under Deferred and
-  monitored. **Closure criteria:** (1) Playwright's Django child uses the disposable `*_e2e`
-  database even when a retained `QS_RUNTIME_DB_URL` is set, including the one the site's
-  `.env` supplies; (3) the hosted CI Playwright step receives `_QS_E2E_FIXTURE=1` (today the
-  config guard refuses it, so the e2e job fails every run); (4) the four scoped
-  `make test-e2e-*` targets run through the same fixture setup as `make test-e2e` (today the
-  guard refuses them). **Threat model** for this cycle: interruption then a re-run of any
-  fixture phase; actors are `make test-e2e`, the four scoped targets, the hosted CI e2e job and
-  a direct Playwright run that passes the config guard; out of scope are a shell-exported
-  `QS_DB_HOST_PORT` that differs from `.env` (deferred) and any other invocation. Then
-  re-review `5154d6d..HEAD` as one delta against the kept criteria and rerun the site's Gate.
-  This is the one post-triage cycle; if it ends unclean, stop for triage again.
-  **Resume:** read `git log -1 9897fcc62` first. (b) the maintainer
+  (a2) **delivered 2026-12-04** — the local port is on the site branch `migrate/v0.90.0` at
+  `5534542`. The post-triage cycle closed the kept criteria: Playwright's Django child blanks an
+  inherited `QS_RUNTIME_DB_URL` and uses the verified `*_e2e` database, the hosted CI Playwright
+  step sets `_QS_E2E_FIXTURE=1`, and `make test-e2e` plus the four scoped `make test-e2e-*`
+  targets share one disposable-fixture target and run environment. The whole site delta
+  `5154d6d..5534542` re-reviewed clean and the site Gate is green; see the
+  [a2 record](../planning/beta-site-migration.md#sa395-a2-local-port).
+  (2) `QS_DB_HOST_PORT` stays the deferred lead below. **Threat model:** interruption then a
+  re-run of any fixture phase; actors are `make test-e2e`, the four scoped targets, the hosted CI
+  e2e job and a direct Playwright run that passes the config guard; out of scope is a shell-exported
+  `QS_DB_HOST_PORT` that differs from `.env` (deferred).
+  (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
   the non-null Config File path with the verified project/environment/service IDs before
@@ -415,7 +410,7 @@ deletion is operator-gated.
 - [ ] **SA598 — Move the v0.90 migration records and retire the playbook. Tier 2-fast, Track 1.**
   **Scope:** the generic [project migration procedure](project_migration_procedure.md) is the
   guide every migration follows; `docs/planning/beta-site-migration.md` still mixes a bap-web
-  guide with the v0.90 records. After SA395 merges (it edits that file), move the candidate-level
+  guide with the v0.90 records. After SA395 (a2) merges (it edits that file), move the candidate-level
   records (M5 intake, workflow preflight, deferred seams, candidate fixture rehearsal,
   merged-candidate verification, quality check and fix iteration, the SA395 handoff record and
   the M5 candidate and operator handoff) to `docs/planning/migrations/v0.90-candidate.md`, and the
@@ -429,7 +424,8 @@ deletion is operator-gated.
   paths. **Files:** the playbook, the two new records, the procedure, and the linking docs.
   **Acceptance:** no link or anchor points at the deleted file; every moved record is
   byte-identical apart from headings and link paths; `roadmap_tool.py check`, `sync --check` and
-  `check-audits` pass. **Dependencies:** SA395. **Sizing:** documentation move only.
+  `check-audits` pass.   **Dependencies:** SA395 (a2), whose records merge with this delivery; (b) is operator-gated and
+  does not edit these records. **Sizing:** documentation move only.
   **Gate:** the roadmap tool checks. why → procedure §7
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
