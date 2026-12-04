@@ -241,19 +241,19 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
+| 1 | SA448 | in progress in `quickscale-wt-track1` (dirty tree) | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d)'s release tier closed on `ed98fbd28`; the seal, (e) and (f) stay operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed; (d)'s local re-gate on `ed98fbd28` closed the release tier and restamped `0.90.0`, leaving the operator-only seal, the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -393,7 +393,7 @@ deletion is operator-gated.
     separately and passed; the release-gate steps passed (its UI-snapshot step re-ran green
     after the first run's image-pull limit). Because the aggregate was not green, the
     `SKIP_STEPS_COVERED_BY_CI_E2E=1` release gate it ran does not count as the release tier;
-    (d) re-gates first. The initial deploy used `quickscale deploy railway`
+    (d)'s re-gate on `ed98fbd28` closes it. The initial deploy used `quickscale deploy railway`
     alone, with no manual service settings, to Railway project `gleaming-perfection`
     (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), service `m5c2app`
     (`6e88a53e-f598-486d-a000-261b51d04bb9`). The API applied and read back the contract's
@@ -402,16 +402,17 @@ deletion is operator-gated.
     deleted (`railway status`: project is deleted). The only stop was the documented vendor-credential gap at first pre-deploy
     (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
     Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
-  - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
-    `make ci-e2e` must exit 0 (if the lock/install flake recurs, fix it under SA448 with tests; a
-    serial rerun does not substitute). SA597's run 5 (`7a3010c74`, `~/qs-evidence/sa597/ci-e2e-5.log`,
-    exit 0) counts for any `v90` tip whose diff from `7a3010c74` touches only docs (check with
-    `git diff --stat 7a3010c74`); otherwise rerun it. Then
-    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the tip, then restamp `0.90.0`
-    to that tip with no commit in between. No module file changed since the (b) split publish
-    (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
-    only modules it reports outdated. Then `make seal-modules`, `make seal-status`, override-free
-    `quickscale apply`. Operator-only per the publish procedure's automation boundary.
+  - [ ] (d) Phase 5 seal. Local release-tier re-gate passed on the `v90` tip `ed98fbd28`
+    (2026-12-04): SA597 run 5's unscoped `make ci-e2e` on `7a3010c74`
+    (`~/qs-evidence/sa597/ci-e2e-5.log`, exit 0) covers the tip because the diff is docs-only,
+    and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` exited 0 on that tip
+    (`~/qs-evidence/sa448d/release-gate.log`). Local `0.90.0` is restamped to `ed98fbd28`, and
+    `make publish-module-status` reports every split branch up to date. Remaining, operator-only
+    per [Phase 5](publish_procedure.md#phase-5--seal-the-split-tags): seal from a clean checkout
+    at the `0.90.0` tag (`ed98fbd28`; the delivery commit advances `v90`, so do not move the tag
+    onto it or re-gate that commit), run `make seal-modules VERSION=0.90.0` and
+    `make seal-status VERSION=0.90.0`, then prove the override-free, clean installed all-module
+    apply in a fresh project.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
   **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
