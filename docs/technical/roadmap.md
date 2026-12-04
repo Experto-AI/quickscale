@@ -209,7 +209,6 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA597 | Fix the parallel core E2E lock/install flake | 2 | — | Required |
 | SA448 | M5 quality check and fix iteration | 1 | — | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
@@ -232,29 +231,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA448 → SA395 → SA396 | SA397 | — |
-| 2 | SA597 | — | — |
+| 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA448 → SA395 … SA396 ► SA397 ► —
-Track 2: SA597 ► — ► —
+Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1), SA597 (Track 2)
+Next ready work: SA448 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
-| 2 | SA597 | yes: no open dependency | yes: second triage recorded; follow-up scope in the SA597 body | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after one clean review of the follow-up, serialized queue | — |
+| 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA597's simplified harness is merged (`b338803ad`) but both aggregate runs were red on network failures, so SA597 now restores a warm isolated Poetry cache before re-gating; SA448's dependency on SA597 was narrowed (2026-12-04) to one green unscoped `make ci-e2e`, met by run 5 on `7a3010c74`; SA597 keeps its own two-run closure. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -486,125 +485,7 @@ deletion is operator-gated.
 
 - [x] **SA594 — Name the Tailwind 4 adoption step on a pre-Tailwind-4 donor. Tier 2-full, Track 2.**
 
-- [ ] **SA597 — Fix the parallel core E2E lock/install flake. Tier 2-full, Track 2.**
-  **Scope:** the aggregate `make ci-e2e` on `c34c186a7` (2026-12-03, SA448 c2) failed three core
-  E2E tests on concurrent `poetry lock`/`install` inside generated projects
-  (`test_complete_project_lifecycle` in both workflow classes and
-  `test_all_module_initial_migrations_apply_from_embedded_sources`); the same node ids passed
-  serially. Reproduce the race under the aggregate's parallelism, find the shared state the
-  concurrent generated-project installs contend on (Poetry cache, wheelhouse, virtualenv or
-  lock paths), and isolate or serialize it in the E2E harness. Product code changes only if the
-  cause is in a generated-project or CLI install path, with its test. **Files:** the core E2E
-  harness and fixtures, the `ci-e2e` target if its parallelism changes, and their tests.
-  **Acceptance:** a test or harness guard pins the isolation; the unscoped
-  `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` exits 0 on the merged tip, twice in a row, with no
-  serial rerun. Merge into `v90` (then `v90` into `v91`). **Dependencies:** —.
-  **Sizing:** harness fix only; a product-side cause past Tier 2 splits out. **Gate:** release
-  tier (touches shared test infrastructure). why → SA448 (d) needs a green unscoped release tier
-  **Progress:** checkpoint `28437927f` on `wt-track2` (16 files, about +2,200 lines), not merged,
-  red: repo-source-interpreter (bare `python3` at `scripts/test_e2e.sh:383,626`). Two cycles
-  ended unclean on edge cases of the checkpoint's own admission/teardown machinery; the plan's
-  baseline diagnostic was never recorded, so the cause is still a hypothesis.
-  **Measured (2026-12-03, on `ebf9cbfe9`; plan steps 1–4):** (2) baseline on a detached
-  `484dfa482`, three diagnostic runs: 3 passed each (35 s, 31 s, 31 s), none of the recorded
-  error strings, so the race does not reproduce in the focused diagnostic alone; (3) simplified
-  harness, three runs: 3 passed each (115 s, 125 s, 124 s, slower from cold per-run caches), no
-  Poetry error and no cache directory left behind; the full core E2E lane under `-n 4` with the
-  core lane env: 42 passed (586 s), no cache directory left behind; (4) the plain lock is not
-  added. A first
-  three runs that invoked the venv interpreter directly failed the all-module provenance check on
-  the harness's own `_` variable (the plan's `poetry run pytest` does not), not on Poetry.
-  **Triage (user, 2026-12-03):** (0) bare-python3 hook red — keep (cleared by the removals
-  below); (1) run-directory teardown live-contender test — drop: it covers a Poetry process that
-  survives an interrupted run, and the re-run is isolated by its own run-scoped directory;
-  (2) admission budget with xdist disabled — drop: the runner already floors callers at
-  `max(1, workers)` and serial mode is not the release path; (3) and (4) — keep as acceptance.
-  **Plan (2026-12-03; simplified after triage, approved).** **Threat model:** interruption at any
-  step then a re-run; in scope: the core E2E pytest-xdist workers and the Core/CLI lanes of one
-  `make ci-e2e` run; out of scope: a second concurrent aggregate, a Poetry process surviving an
-  interrupted run, serial (xdist-off) mode, non-E2E Poetry users and private-index credentials.
-  **Recorded symptoms:** the `c34c186a7` aggregate failed the three node ids under `-n 4` with
-  `Item does not exist!` (keyring) and `Cannot install django.` (network), and a 180 s cap hit
-  an install still emitting progress.
-  **Keep from the checkpoint:** the lane env in `scripts/test_e2e.sh`
-  (`POETRY_KEYRING_ENABLED=false`, `POETRY_REQUESTS_TIMEOUT=60`,
-  `POETRY_REQUESTS_MAX_RETRIES=3`); the run/lane/worker Poetry cache session fixture in
-  `quickscale_core/tests/conftest.py`, with a plain `rmtree` at session end; the
-  `run_poetry_lock`/`run_poetry_install` helpers in `quickscale_core/tests/e2e_poetry.py` with
-  300/600 s timeouts and stdout+stderr in failures. **Remove:** `scripts/e2e_poetry_wrapper.py`,
-  `scripts/e2e_poetry_cleanup_wait.py`, the PATH `poetry` shim, the queue/admission budgets, the
-  guard process and `poetry_adapter_call` in `e2e_poetry.py`, `_poetry_caller_timeout` in
-  `quickscale_cli/tests/conftest.py`, and their tests, workflow triggers and gate-registry rows.
-  **Lock only if measured:** add a plain run-scoped `flock` around the core helpers only when
-  step 3 still fails on Poetry with the env and cache in place; no queue deadline, guard process
-  or teardown coordination.
-  **Files**: `scripts/test_e2e.sh`, `quickscale_core/tests/conftest.py`,
-  `quickscale_core/tests/e2e_poetry.py`, `quickscale_core/tests/test_e2e_full_workflow.py`,
-  `quickscale_core/tests/test_generated_project_runtime.py`, `quickscale_cli/tests/conftest.py`,
-  `scripts/test_e2e_parallel.py`, `quickscale_core/tests/test_e2e_xdist_fixtures.py`,
-  `.github/workflows/e2e.yml`, `scripts/gate_registry.json`.
-  **Steps:** (1) merge `v90` into `wt-track2`, keeping this SA597 body; (2) baseline: run the core
-  diagnostic below three times on a detached worktree at `484dfa482` (pre-checkpoint harness) and
-  record pass/fail, error strings and timings here; (3) simplify the checkpoint as above, then run
-  the diagnostic three times and the full core lane; (4) add the plain lock only if step 3 fails
-  on Poetry; (5) one Adaptive-mini review of `484dfa482..HEAD` under this threat model; (6) merge
-  into `v90`, run `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` twice on the merged tip, then
-  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`, then merge `v90` into `v91` and close.
-  **Tests:** a guard test pins the lane env and the checkout/lane/worker cache, lock and age cleanup
-  (`scripts/test_e2e_parallel.py`, `quickscale_core/tests/test_e2e_xdist_fixtures.py`); core
-  diagnostic `PYTHONPATH=$PWD:$PWD/quickscale_core:$PWD/quickscale_core/src poetry run pytest
-  quickscale_core/tests/test_e2e_full_workflow.py::TestFullE2EWorkflow::test_complete_project_lifecycle
-  quickscale_core/tests/test_e2e_full_workflow.py::TestModuleEmbedE2E::test_complete_project_lifecycle
-  quickscale_core/tests/test_generated_project_runtime.py::TestGeneratedProjectRuntimeSmoke::test_all_module_initial_migrations_apply_from_embedded_sources
-  -m e2e --rootdir=quickscale_core -o addopts= --tb=long -ra -q -n 4 --dist loadscope` with the
-  core lane's `_QS_E2E_*`/port env, no skips.
-  **Closure criteria:** (0) commit hooks green; (3) two unscoped
-  `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs exit 0 with no serial rerun, each log showing
-  concurrent Core/CLI lanes with four workers per lane; (4) `make release-gate
-  SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes.
-  **Stop conditions:** the simplified harness plus the plain lock still fails a focused run
-  (record full traces here; do not rebuild the wrapper/admission machinery); an aggregate needs a
-  serial rerun or `make retry`; the keyring must stay enabled for a private index. Per review
-  convergence this is the one post-triage cycle: if it ends unclean, stop for triage again.
-  **Delivered (2026-12-03):** steps 1–5 done; delivery `520568f60`, merged into `v90` as
-  `b338803ad`; one review round, no blocking findings, five advisories fixed as comment/doc edits
-  (unreviewed). `v90` not yet merged into `v91`.
-  **Release check (step 6), both red, all on network:** logs in `~/qs-evidence/sa597/`
-  (`ci-e2e-1.log`, `ci-e2e-2.log`). Run 1: exit 2; Core 42 passed (837 s); CLI 1 failed
-  (`test_installed_wheel…` at `quickscale up`: Docker Hub `connect: network is unreachable` over
-  IPv6; this host has no IPv6 default route, IPv4 reachable). Run 2: exit 2; Core 5 failed
-  (2360 s): both `test_complete_project_lifecycle` and
-  `test_embedded_auth_module_boots_and_serves_login` on `poetry install timed out after 600 s`
-  (rc 124, still downloading), both `TestDockerIntegration` tests on the frontend container
-  `exited (1)` after npm `GET … error (23)` retries; CLI 3 failed (3655 s):
-  `test_up_down_lifecycle`, `test_up_with_build_flag`, `test_up_reconciles_own_running_backend` on
-  `failed to resolve source metadata for docker.io/docker/dockerfile:1 … dial tcp 52.6.192.2:443:
-  i/o timeout` (IPv4). None shows the recorded contention symptom (`Item does not exist!`). The
-  cold per-run cache (diagnostic 31–35 s → 115–125 s) multiplies PyPI downloads, which made the
-  600 s stalls likelier. Analysis: `docs/others/e2e-performance-analysis.md` (§4 C2, §5 P1, §6).
-  **Triage 2 (user, 2026-12-03):** keep `b338803ad` on `v90` (no revert); this authorizes one new
-  delivery cycle for the follow-up below, under the same convergence rule.
-  **Follow-up scope (approved):** (P1) replace the cold per-run core-lane Poetry cache with a
-  persistent cache keyed by checkout, lane and worker (for example
-  `~/.cache/quickscale-e2e/<checkout-hash>/core-gw<N>`), guarded by a plain `flock` on the
-  directory so two runs from one checkout wait rather than share; age-based cleanup instead of
-  per-run `rmtree`; update the guard test for the new scope. (P0) add `--durations=30
-  --durations-min=5` to the lane pytest command in `scripts/test_e2e.sh`. Measure the core
-  diagnostic three times before and after (target: near the pre-SA597 31–35 s on a warm cache).
-  Then one Adaptive-mini review, merge into `v90`, and resume step 6.
-  **Stop rule for step 6 (amended):** stop for triage on a contention symptom (`Item does not
-  exist!`, a corrupt or partial cache artifact, a hash mismatch, or `Cannot install X.` without a
-  network cause). Network failures (a `poetry install` timeout while still downloading, Docker
-  Hub, npm or PyPI connect/timeout errors) are recorded here with their error text and the
-  aggregate is rerun unscoped; a serial rerun or `make retry` is still not allowed.
-  **Follow-up delivered (2026-12-03):** persistent core Poetry cache per checkout, lane and worker
-  under `$XDG_CACHE_HOME/quickscale-e2e/`, `flock`-held per session, unlocked caches unused 14 days
-  removed; lane pytest adds `--durations=30 --durations-min=5`. Core diagnostic, 3 passed each:
-  before (cold per-run cache) 107 s, 134 s, 101 s; after, cold first run 105 s, warm 31 s, 32 s,
-  31 s; no recorded error string. Full core lane under `-n 4` (warm): 42 passed (352 s; before,
-  cold per-run cache: 586 s). Delivery: the follow-up commit on `wt-track2` (sha at merge).
-  **Resume:** read this body, then `git log -1 28437927f` for what the checkpoint built and
-  rejected.
+- [x] **SA597 — Fix the parallel core E2E lock/install flake. Tier 2-full, Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
@@ -644,7 +525,8 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
-- Three core E2E tests fail on Poetry lock/install under the aggregate parallel `make ci-e2e` and pass serially (2026-12-03, on `c34c186a7`). A recurrence blocks the release tier and needs a harness fix, not a serial rerun; scheduled as SA597. (found in SA448)
+- `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
+- On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
