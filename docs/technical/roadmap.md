@@ -209,8 +209,7 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA448 | M5 quality check and fix iteration | 1 | — | Required |
-| SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
+| SA395 | Migrate experto-ai-web | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
@@ -230,30 +229,30 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA448 → SA395 → SA396 | SA397 | — |
+| 1 | SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA448 → SA395 … SA396 ► SA397 ► —
+Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA448 (Track 1)
+Next ready work: SA395 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
+| 1 | SA395 (a1) | yes: SA448 closed on 2026-12-04 | the deploy (b) is maintainer-gated and must land before 2027-01-01 | when (a1), (a2) and (b) are recorded | into `v90` after review; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`; SA597 closed on two consecutive green unscoped `make ci-e2e` runs and a green release gate on `3e72527e8`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup and SA597 (warm per-worker E2E Poetry cache) have landed on `v90`. SA448 closed on 2026-12-04: release tier green on `ed98fbd28`, all twelve split tags sealed, override-free all-module apply and live cross-database rehearsal passed; the candidate, wheels and seals are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record). SA395 is next.
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -352,97 +351,67 @@ deletion is operator-gated.
 
 - [x] **SA596 — Apply generated Railway service settings through the API. Tier 2-full, Track 1. Plan first.**
 
-- [ ] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
-  **Scope:** prepare publish
-  Phases 1–5 in their documented order. The session runs Phases 1–4a; the Phase 4b Railway
-  deploy and Phase 5 seal push are operator-gated. On the stamped candidate run `make ci-e2e`, then
-  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes. Generate a project from the candidate with every module and walk its public and logged-in
-  pages JS-off and JS-on. Drill in-place, cross-database and source-lost restores; the source-lost
-  success drill uses a fresh no-data target with a prepared app catalog, and a genuinely schema-empty
-  target is exercised as a safe refusal (the 2026-11-30 user decision). Fix migration blockers in QuickScale with their tests and rerun until both the gates and the base project pass (a fix past Tier 2 splits into
-  its own ticket first). **Files:** publish version and pin inputs, the generated-project and
-  restore evidence records, and the scoped files named by any reproduced failure. Put each
-  blocker outside the approved write set in its own task before continuing.
-  **Acceptance:** gates green on one commit. Record a route and role matrix from the fresh
-  project's URL configuration and module manifests. Include anonymous, member and owner pages
-  with JS off and on, expected redirects and denials, and the readiness and liveness results.
-  For each D3–D5 restore drill record the artifact and target, migration state, expected account
-  and organization-purge outcomes, and rollback evidence. Prepare the unpublished site
-  candidate on `v90` and follow the [M5 handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
-  Record the stamped revision and sealed module refs before handing it to SA395.
-  **Slices.** Run in order; each runs as a normal task. On a failure in any slice, fix under SA448 with
-  tests (a fix past Tier 2 splits into its own ticket first), rerun `make ci-e2e` and
-  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`, restamp `0.90.0`, merge into `v90`, then
-  follow the publish [re-entry loop](publish_procedure.md#re-entry-loop-for-phase-4a4b-defects)
-  and retry the failed slice. The same defect surviving two passes stops for triage.
-  - [x] (a) Local closeout (2026-12-02): `0.90.0` restamped to `f8a332724`, merged into `v90` as
-    `429afe187`; serial `make ci-e2e` and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`
-    passed on those bytes. Leads (1) and (2) stay under Deferred and monitored.
-  - [x] (b) Phase 3 published all twelve split branches from rejoin HEAD `feeeb6212`
-    (2026-12-02), re-pointed the local `0.90.0` tag, and `make publish-module-status`
-    reports every branch up to date; Phase 4a reran against them with
-    `--split-refs-from-branches` and passed. Assistant-run; each push human-approved.
-  - [x] (c) Phase 4b deployed `m5bapp` from the Phase 4a project (2026-12-02). The new service's
-    Config-as-Code deploy settings were null, so the pre-deploy role was missing; after applying
-    them via the Railway API the fresh deployment ran the pre-deploy (role, migrations, cache
-    table), served `/healthcheck/` and `/ready/` 200 and passed the route walk. The automated gap
-    is SA596 (API settings, decided 2026-12-02); the project deletion was requested (scheduled).
-  - [x] (c2) Retry Phase 4b on the API-settings path (2026-12-03): the `0.90.0` candidate was
-    restamped to `c34c186a7`; the aggregate `make ci-e2e` stopped on three flaky parallel core
-    E2E tests that passed serially, so the dedicated BYPASSRLS lane it skipped was run
-    separately and passed; the release-gate steps passed (its UI-snapshot step re-ran green
-    after the first run's image-pull limit). Because the aggregate was not green, the
-    `SKIP_STEPS_COVERED_BY_CI_E2E=1` release gate it ran does not count as the release tier;
-    (d) re-gates first. The initial deploy used `quickscale deploy railway`
-    alone, with no manual service settings, to Railway project `gleaming-perfection`
-    (`a6f0eb89-24f3-4851-b7db-6afbdfa460d4`), service `m5c2app`
-    (`6e88a53e-f598-486d-a000-261b51d04bb9`). The API applied and read back the contract's
-    service settings with no Config File path; the pre-deploy role, migrations and cache
-    table, `/healthcheck/`, `/ready/` and the route walk passed; project deletion was
-    deleted (`railway status`: project is deleted). The only stop was the documented vendor-credential gap at first pre-deploy
-    (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
-    Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
-  - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
-    `make ci-e2e` must exit 0 (if the lock/install flake recurs, fix it under SA448 with tests; a
-    serial rerun does not substitute). SA597's run 5 (`7a3010c74`, `~/qs-evidence/sa597/ci-e2e-5.log`,
-    exit 0) counts for any `v90` tip whose diff from `7a3010c74` touches only docs (check with
-    `git diff --stat 7a3010c74`); otherwise rerun it. Then
-    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the tip, then restamp `0.90.0`
-    to that tip with no commit in between. No module file changed since the (b) split publish
-    (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
-    only modules it reports outdated. Then `make seal-modules`, `make seal-status`, override-free
-    `quickscale apply`. Operator-only per the publish procedure's automation boundary.
-  - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
-  - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
-  **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
-  `v90` code, met by SA597 run 5 on `7a3010c74`; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
-  why → M5 entry gate on the integrated migration candidate
+- [x] **SA448 — Run the general quality check and fix iteration on the migration candidate. Tier 2-full, Track 1.**
+  Closed 2026-12-04; the candidate, seals and evidence are in the [SA395 handoff record](../planning/beta-site-migration.md#sa395-handoff-record).
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
-  **Scope:** step 15, smallest site first. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port pages, logged-in screens and tokens to Tailwind 4
-  locally using the [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff).
-  Prove the environment cutover and run the site's tests against the exact candidate pins and
-  seal refs. Remove the site's `railway.json`. (b) the maintainer
+  **Scope:** step 15. experto goes first because it carries the least risk (four selected modules, no
+  project apps, no data cleanup), but it has the widest version gap. It predates the supported
+  `>=0.88.0` source window (no `quickscale-core`/UI pin, Python `^3.12`, Tailwind 3, no
+  `predeploy.sh`, old Forms route), so the route is the **prompt-driven port**, not the migration
+  tool. Apply the confirmed D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  and experto's row of its site-owned edits.
+  (a1) reconcile and re-apply locally: reconcile the intent-less legacy `apply-recovery.yml` through
+  the reviewed `--discard-recovery` path (keep a copy as evidence; never delete it), expand the
+  desired state with the required orgs, notifications and storage (three applied modules become
+  seven), regenerate the module wiring from the candidate pins and seal refs, and verify the new
+  modules' routes and migrations on the migrated fixture before any port work.
+  (a2) port locally on the a1 result using the
+  [M5 candidate handoff](../planning/beta-site-migration.md#m5-candidate-and-operator-handoff):
+  pages, logged-in screens and tokens to Tailwind 4; the contact client to
+  `/forms/api/contact/submit/`; the `predeploy.sh`/`start.sh` split, `/ready/` and
+  `gunicorn.conf.py`; then prove the environment cutover. Run the site's tests against the exact
+  candidate pins and seal refs. Remove the site's `railway.json`. (b) the maintainer
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code; record
   the non-null Config File path with the verified project/environment/service IDs before
   authorizing the clear, then the same-instance cleared settings and path after the readback.
   This must land before 2027-01-01. **Files:** the site port,
-  handoff record, and any QuickScale fixes with their tests. **Acceptance:** local checks are green
-  and the maintainer records served pages, login, the tested revert result and the verified Railway settings for the candidate. **Dependencies:** SA448; (b) after (a).
-  **Sizing:** the deploy is its own slice. **Gate:** the site's own checks; any QuickScale fix
+  handoff record, and any QuickScale fixes with their tests. **Acceptance:** (a1) the apply
+  completes with the seven-module applied state; `quickscale apply` (not `status`) shows no pending
+  recovery. The new modules' routes and migrations pass on the fixture, and the handoff records the
+  recovery reconciliation, donor revision and route, and verified installed versions, wheel hashes
+  and seal refs. (a2) local checks are green on the migrated fixture, including the contact POST,
+  the Analytics exclusion check with tracking off (and with it on, if PostHog is enabled) and the
+  effective Auth routes. (b) the maintainer records served pages, login, the tested revert result
+  and the verified Railway settings for the candidate. **Dependencies:** SA448; (a2) after (a1);
+  (b) after (a2). **Sizing:** state reconciliation (a1), the port (a2) and the deploy (b) are
+  separate slices. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
-  **Scope:** step 15. Apply the confirmed D10 site policy and the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090). (a) port search, gallery, contact questionnaire and logged-in screens locally;
-  `properties` stays project-owned on the kit partials. Drop the static `/properties/` sitemap
+  **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
+  **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
+  D10 site policy, the generated ownership inventory in the [M5 intake rehearsal](../planning/beta-site-migration.md#candidate-fixture-rehearsal-v090)
+  and bap-web's row of its site-owned edits. (a) confirm the donor revision first: production runs
+  `86ba951b`, and local `main` `2735f0ac` adds notifications module changes. The tool refuses the
+  donor until its preflight passes, so adopt these steps in the donor before running it: the Tailwind 4
+  design layer (port search, gallery, contact questionnaire and logged-in screens), package-owned
+  settings reads, and the four retired environment names in `settings/production.py` and
+  `predeploy.sh`. Then run the tool against a fresh candidate recipient, replacing the local 0.89.0
+  wheel and the seven develop path dependencies with the candidate pins and seal refs.
+  `properties` stays project-owned on the kit partials, with `client_extensions/` and the
+  forms/admin/social/shell/error overrides preserved. Drop the static `/properties/` sitemap
   entry in this local slice and remove the site's `railway.json`. (b) the maintainer records the
   gated deploy and tested revert, deploying with the API-applied settings and cutover as in SA395
   before 2027-01-01.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
   effects, proves recovery from the named artifact on a disposable target, and deletes the
   approved records. **Files:** the site port, handoff record, and any QuickScale fix with its
-  tests. **Acceptance:** local proof as in SA395, including the sitemap and the verified Railway settings;
+  tests. **Acceptance:** local proof as in SA395 (with the managed drift and module migration identities
+  checked before updating in place of the recovery reconciliation), including the sitemap, the
+  effective form definitions and reserved names after `forms_seed_presets`, the Analytics
+  exclusions, the nested-allauth Auth routes, the project apps and overrides, and the verified Railway settings;
   the handoff records the pre-clear Config File path with the verified IDs and the same-instance
   cleared path after the readback. The maintainer's
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
@@ -527,6 +496,10 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
+- A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
+- The orgs admin add form refuses an unselected Organization (`---------`) with a 403 "You cannot add records for the selected organization." instead of a field error; `_explicit_org_selection` treats an empty POST value as a malformed selection, contrary to `_explicit_org_from_request`'s docstring ("empty sources are skipped"). (found in SA448)
+- `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
+- `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 
