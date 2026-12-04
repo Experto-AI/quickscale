@@ -210,7 +210,7 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA597 | Fix the parallel core E2E lock/install flake | 2 | — | Required |
-| SA448 | M5 quality check and fix iteration | 1 | SA597 | Required |
+| SA448 | M5 quality check and fix iteration | 1 | — | Required |
 | SA395 | Migrate experto-ai-web | 1 | SA448 | Required |
 | SA396 | Migrate bap-web | 1 | SA395 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
@@ -242,19 +242,19 @@ Track 1: SA448 → SA395 … SA396 ► SA397 ► —
 Track 2: SA597 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA597 (Track 2)
+Next ready work: SA448 (Track 1), SA597 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA448 | no: SA597 | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | SA597 |
+| 1 | SA448 | yes: no open dependency | the Phase 5 seal (d), live cross-database rehearsal (e) and SA395 handoff (f) are operator-gated | when slices (d)-(f) are recorded | into `v90` after each reviewed slice; (d) re-gates the `v90` tip (unscoped `make ci-e2e` green) before sealing | — |
 | 2 | SA597 | yes: no open dependency | yes: second triage recorded; follow-up scope in the SA597 body | release tier: two unscoped `_QS_E2E_INTEGRATION_REF=v90 make ci-e2e` runs + release gate | after one clean review of the follow-up, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 SA585 recorded all seven hazard placements, keeping every deferred protection after release.
 SA476 recorded the integrated-candidate verification and its findings placement.
-Track 2's release-red cleanup has landed on `v90`; SA597's simplified harness is merged (`b338803ad`) but both aggregate runs were red on network failures, so SA597 now restores a warm isolated Poetry cache before re-gating; SA448 (d) still waits on an unscoped green `make ci-e2e`. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
+Track 2's release-red cleanup has landed on `v90`; SA597's simplified harness is merged (`b338803ad`) but both aggregate runs were red on network failures, so SA597 now restores a warm isolated Poetry cache before re-gating; SA448's dependency on SA597 was narrowed (2026-12-04) to one green unscoped `make ci-e2e`, met by run 5 on `7a3010c74`; SA597 keeps its own two-run closure. SA448's Phase 4b API-settings retry (c2) passed, and the Phase 5 seal (d) is next (it opens with a green unscoped release tier on the `v90` tip), followed by the live cross-database rehearsal (e) and the SA395 handoff (f).
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
 
@@ -404,16 +404,19 @@ deletion is operator-gated.
     (fixed with the Phase 4a test-only variables and a redeploy), not an SA596 defect.
     Evidence: [Phase 4b API-settings retry](../planning/beta-site-migration.md#phase-4b-api-settings-retry).
   - [ ] (d) Phase 5 seal. First close the release tier on the current `v90` tip: an unscoped
-    `make ci-e2e` must exit 0 (SA597 fixes the parallel core E2E lock/install flake first; if
-    it still recurs, fix it under SA448 with tests; a serial rerun does not substitute), then
-    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the same bytes, then restamp `0.90.0`
+    `make ci-e2e` must exit 0 (if the lock/install flake recurs, fix it under SA448 with tests; a
+    serial rerun does not substitute). SA597's run 5 (`7a3010c74`, `~/qs-evidence/sa597/ci-e2e-5.log`,
+    exit 0) counts for any `v90` tip whose diff from `7a3010c74` touches only docs (check with
+    `git diff --stat 7a3010c74`); otherwise rerun it. Then
+    `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on the tip, then restamp `0.90.0`
     to that tip with no commit in between. No module file changed since the (b) split publish
     (`feeeb6212`), so `make publish-module-status` should report every branch up to date; publish
     only modules it reports outdated. Then `make seal-modules`, `make seal-status`, override-free
     `quickscale apply`. Operator-only per the publish procedure's automation boundary.
   - [ ] (e) Live cross-database rehearsal. The human approves each restore and its target.
   - [ ] (f) Record the stamped revision and sealed module refs, and hand off to SA395.
-  **Dependencies:** SA597 (gates (d) onward; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
+  **Dependencies:** — (narrowed 2026-12-04 from SA597 to one green unscoped `make ci-e2e` on the
+  `v90` code, met by SA597 run 5 on `7a3010c74`; (a)–(c2) are recorded). **Sizing:** fixes past Tier 2 split out. **Gate:** release tier.
   why → M5 entry gate on the integrated migration candidate
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
