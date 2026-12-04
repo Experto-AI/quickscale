@@ -791,9 +791,10 @@ floors), the apply's seven `Add module:` checkpoints, and `5154d6d` (applied sta
   `.quickscale/*.lock` ignore, and user-owned `settings/base.py` imports `MODULE_SETTINGS_SCHEMA`
   (read by the managed module settings check).
 
+<a id="sa395-a2-local-port"></a>
 **SA395 (a2) local port (2026-12-04).** The prompt-driven port ran in the `experto-ai-web`
 checkout on `migrate/v0.90.0` from the a1 state (`5154d6d`), donor `develop`
-`fec3fac2973b2123cdd37bb01355262bb0a1bdae`; the port commits are `de836e5`, `e0076a6`, `2e43c60`, `6ad630b`, `4db2ac8`, `4780bf0`, `37969fd`, `60962ec`, `e4041fc`, `dcb1983`, `764e9ab` and ecf793e.
+`fec3fac2973b2123cdd37bb01355262bb0a1bdae`; the port commits are `de836e5`, `e0076a6`, `2e43c60`, `6ad630b`, `4db2ac8`, `4780bf0`, `37969fd`, `60962ec`, `e4041fc`, `dcb1983`, `764e9ab`, `ecf793e`, `4653887` and `5534542`.
 
 - **Generated-project contract.** `.quickscale/state.yml` records 186/186 steps and `quickscale
   status` reports no managed-file, region or module drift. On a fresh `experto_ai_web_a2` PostgreSQL
@@ -860,14 +861,18 @@ checkout on `migrate/v0.90.0` from the a1 state (`5154d6d`), donor `develop`
   `QUICKSCALE_*` names, and apply the service settings through `quickscale deploy railway`; the live
   form definitions are operator-verified then. No QuickScale product-code change was needed.
 
-**Review state (2026-12-04, salvage; blocked).** The independent review has not reached a clean
-round. The site checkpoint is `migrate/v0.90.0` at `ecf793e`; the review range is
-`5154d6d..ecf793e`. Open closure criteria: (1) Playwright's Django child must use the disposable
-`*_e2e` database even when a retained `QS_RUNTIME_DB_URL` is present; (2) `QS_DB_HOST_PORT` must
-resolve to one endpoint for Compose and every fixture phase; (3) the hosted CI Playwright step must
-receive `_QS_E2E_FIXTURE=1`; (4) the four scoped `make test-e2e-*` targets must run through the safe
-fixture setup. Two delivery cycles ended without a clean round, so the next dispatch is the user's
-keep/defer/drop triage before another review cycle.
+**Review state (2026-12-04, post-triage; clean).** The user triage kept (1), (3) and (4) and
+deferred (2) to v91 as the pending lead recorded in the roadmap. The post-triage cycle fixed the
+three kept criteria on the site branch: Playwright's Django child blanks an inherited
+`QS_RUNTIME_DB_URL`, uses the verified `*_e2e` `DATABASE_URL` and pins the fixture's non-serving
+bypass allowance; the hosted CI Playwright step sets `_QS_E2E_FIXTURE=1`; and one shared
+`e2e-fixture` target plus run environment backs `make test-e2e` and the four scoped
+`make test-e2e-*` targets, including recovery from an interrupted first database initialization
+and from an interrupted migration schema commit. The site delta `5154d6d..5534542` re-reviewed
+clean; the site Gate is green on the delivered tree: `make check` (63 backend/35 frontend),
+`make test-e2e` (55 Chromium) and the four scoped targets (5 links, 10 journeys, 20 forms,
+9 responsive) all ran through the shared fixture. The 63 backend/35 frontend and 55 Chromium
+results above were the `ecf793e` checkpoint. Slice (b) stays with the maintainer.
 
 ---
 
