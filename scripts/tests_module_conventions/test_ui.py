@@ -1,4 +1,4 @@
-"""Control cases for rule 51's module UI contract checks (SA393 (b))."""
+"""Control cases for rule 51's module UI contract checks."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 Private sibling: validate the workspace-package roster in ``gate_registry.json``.
 
 The roster is the one distribution list every gate derives its package roots
-from (SA425).  This module owns its structural contract; ``workspace_packages``
+from.  This module owns its structural contract; ``workspace_packages``
 owns the gate semantics, version surfaces and generated Make include.  Keeping
 the schema check here leaves the registry facade inside the file-size limit and
 follows the split-facade seams used by the rest of the registry tooling.

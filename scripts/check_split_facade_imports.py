@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA234/SA259 — Split-facade import gate.
+Split-facade import gate.
 
 Each split package publishes its public surface through facade modules that
 re-export names their private siblings (``_*.py``) define.  A private module

@@ -1,5 +1,5 @@
 """
-Focused tests for ``scripts/check_core_build_routing.py`` (SA285 (b)).
+Focused tests for ``scripts/check_core_build_routing.py`` .
 
 The checker proves that every ``quickscale_core`` wheel build in the shell
 build surfaces routes through the one shared core-build step.  These tests

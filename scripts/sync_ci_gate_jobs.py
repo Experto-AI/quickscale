@@ -422,7 +422,7 @@ def _validate_workflow_projection(
     ``strict=True`` (post-generation) requires the registry's exact hosted job
     IDs, ``needs`` lists, and check commands.  ``strict=False`` (pre-edit)
     locates the hosted jobs by their registry-owned display names so a registry
-    ``ci_job`` (F-005) or Make-target edit can be projected by ``--write``;
+    ``ci_job`` or Make-target edit can be projected by ``--write``;
     static display and step metadata is validated identically in both modes
     except that a stale action pin is tolerated pre-edit, exactly like a stale
     ``needs`` list or check command, so ``--write`` can project a catalog

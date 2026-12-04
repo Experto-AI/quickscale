@@ -1,7 +1,7 @@
 """
-Behavioral controls for the SA267(d) ``check_project_contract_vintage`` script split.
+Behavioral controls for the gate-script split ``check_project_contract_vintage`` script split.
 
-SA267 has closed, so SA278 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the split's structural invariants and the exact gate diagnostics
 captured from the pre-split module as behavioral tests, so a later change
 cannot silently drop, reorder, or reword them.
@@ -103,7 +103,7 @@ def test_manifest_path_classification_is_exact() -> None:
 
 
 def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> None:
-    """The failure report keeps its pre-split text byte for byte."""
+    """The failure report pins the current diagnostic exactly."""
     violation = vintage.Violation(
         "a" * 40,
         "subject line",
@@ -120,5 +120,6 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         f"Declare the change in {vintage.DECLARATION_PATH} under a new adoption step id "
         "in the same commit, give the changed module manifest step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
-        "(see the SA207/SA211 declaration blocks).\n"
+        "(see an existing manual step with a content-check target under "
+        "modules/<module>/ for an example).\n"
     )

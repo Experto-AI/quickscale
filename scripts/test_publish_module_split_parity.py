@@ -1,7 +1,7 @@
 """
-Behavioral controls for the SA267(b) ``publish_module`` script split.
+Behavioral controls for the gate-script split ``publish_module`` script split.
 
-SA267 has closed, so SA278 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the split's structural invariants and the exact CLI and seal diagnostics
 captured from the pre-split module as behavioral tests, so a later change
 cannot silently drop, reorder, or reword them.
@@ -184,7 +184,7 @@ def test_seal_version_mismatch_keeps_its_exact_message(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The F-007 version binding keeps its pre-split diagnostic."""
+    """The version binding keeps its pre-split diagnostic."""
     monkeypatch.setattr(core_module, "_read_repository_version", lambda: "0.87.0")
     with pytest.raises(SystemExit) as excinfo:
         _ROOT._validate_seal_version(VERSION)
@@ -198,7 +198,7 @@ def test_authoritative_module_rejection_keeps_its_exact_diagnostic(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The F-002 inventory rejection keeps its pre-split wording and order."""
+    """The inventory rejection keeps its pre-split wording and order."""
     monkeypatch.setattr(
         core_module, "_list_modules", lambda: [f"module_{index:02d}" for index in range(3)]
     )

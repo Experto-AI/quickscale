@@ -514,7 +514,7 @@ build_package() {
     # Clean dist directory
     clean_dist "$pkg_dir"
 
-    # SA285 (b): quickscale_core builds through the one shared core-build
+    # The shared core-build step: quickscale_core builds through the one shared core-build
     # step, which materializes the bundled module manifests (build artifacts
     # derived from quickscale_modules/) before the wheel build; every other
     # package builds in place.

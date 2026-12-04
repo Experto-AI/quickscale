@@ -24,12 +24,12 @@ from scripts.module_conventions.core import (
     module_packages,
 )
 
-#: Rule 9's one session authentication class (SA262), shipped in the
+#: Rule 9's one session authentication class, shipped in the
 #: ``quickscale_core.runtime`` facade.  A module-defined subclass or a direct
 #: DRF spelling fails the closed world.
 CORE_SESSION_AUTHENTICATION = "QuickscaleSessionAuthentication"
 
-#: Rule 9's one list paginator (SA262), shipped in the
+#: Rule 9's one list paginator, shipped in the
 #: ``quickscale_core.runtime`` facade.  A module paginator subclasses it and
 #: declares the ``<THING>_PER_PAGE`` setting it reads; a
 #: ``PageNumberPagination`` subclass outside that world and a literal

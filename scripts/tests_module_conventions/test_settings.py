@@ -232,7 +232,7 @@ def test_settings_reads_control() -> None:
 
 
 def test_derived_setting_read_control() -> None:
-    """SA263: a read of a manifest-declared derived setting is declared surface."""
+    """A read of a manifest-declared derived setting is declared surface."""
     module = _golden_module()
     derived = copy.deepcopy(module.manifest)
     derivation = derived["derivation"]
@@ -547,7 +547,7 @@ def test_derived_setting_consumer_control() -> None:
 
 
 def test_env_var_default_vendor_vocabulary_controls() -> None:
-    """SA263: a credential reference keeps a vendor's name or the module's stem."""
+    """A credential reference keeps a vendor's name or the module's stem."""
     module = _credential_module()
     assert _violations(checker.rule_1_settings_names, module) == []
     unlisted = _with_option(
@@ -614,7 +614,7 @@ def test_env_var_default_vendor_vocabulary_controls() -> None:
 
 
 def test_quickscale_credential_default_exception_controls() -> None:
-    """SA263: a QuickScale-defined credential default is approved per option."""
+    """A QuickScale-defined credential default is approved per option."""
     module = _with_option(
         _golden_module(),
         "webhook_secret_env_var",
@@ -653,7 +653,7 @@ def test_quickscale_credential_default_exception_controls() -> None:
 
 
 def test_recorded_credential_exceptions_are_reasoned() -> None:
-    """SA263: every recorded QuickScale exception states its reason."""
+    """Every recorded QuickScale exception states its reason."""
     for module_name, options in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.items():
         for option_key, entry in options.items():
             assert entry["why"].strip(), f"{module_name}.{option_key} needs a reason"
@@ -1099,7 +1099,7 @@ def test_malformed_manifest_is_authority_failure(tmp_path: Path) -> None:
 
 
 def test_url_option_normalization_controls() -> None:
-    """SA263: a URL-family option declares its normalizer, never a wrong kind."""
+    """A URL-family option declares its normalizer, never a wrong kind."""
     module = _golden_module()
     assert _violations(checker.rule_12_manifest_options, module) == []
 
@@ -1142,7 +1142,7 @@ def test_url_option_normalization_controls() -> None:
 
 
 def test_media_path_pattern_admits_historical_outputs() -> None:
-    """SA263: a path_or_absolute_url pattern never constrains media to an absolute host."""
+    """A path_or_absolute_url pattern never constrains media to an absolute host."""
     module = _golden_module()
     media = copy.deepcopy(module.manifest)
     media["config"]["mutable"]["cdn_url"]["validation"] = {  # type: ignore[index]
@@ -1170,7 +1170,7 @@ def test_media_path_pattern_admits_historical_outputs() -> None:
 
 
 def test_rule_30_core_template_settings_control() -> None:
-    """A core template reading a module setting fails rule 30 (SA320 (c))."""
+    """A core template reading a module setting fails rule 30."""
     corpus = _corpus(_golden_module())
     leaked = replace(
         corpus,

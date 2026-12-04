@@ -17,7 +17,7 @@ from collections.abc import Mapping
 
 from scripts.module_conventions.core import Module, module_packages
 
-# Rule 18's one pyproject template (SA293 (c)).  Every module's
+# Rule 18's one pyproject template.  Every module's
 # ``pyproject.toml`` carries these tables in this order, and every shared value
 # below is diffed literally, so the stale "centralized in root" comment, orgs'
 # ``>=`` dev floors, and the one-off ``pythonpath`` variants cannot return.
@@ -99,7 +99,7 @@ PYPROJECT_TEMPLATE_MARKERS = (
     "isolation: cross-tenant isolation tests (roadmap Finding 14 / F11 rollout)",
 )
 
-#: The same block after the core env-var rename (SA372) reaches the pyprojects.
+#: The same block after the core env-var rename reaches the pyprojects.
 PYPROJECT_RENAMED_MARKERS = tuple(
     marker.replace("QS_ALLOW_BYPASSRLS", "QS_ALLOW_BYPASSRLS")
     for marker in PYPROJECT_TEMPLATE_MARKERS

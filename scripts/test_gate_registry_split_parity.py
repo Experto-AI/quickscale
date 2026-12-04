@@ -1,14 +1,14 @@
 """
-Behavioral controls for the SA267(a) gate-registry script split.
+Behavioral controls for the gate-script split gate-registry script split.
 
 ``check_gate_parity`` and ``sync_ci_gate_jobs`` keep their pre-split behavior
-through private ``_``-prefixed siblings.  SA267 has closed, so SA278 retired
-the pre-split surface pins; these controls keep the split's structural
+through private ``_``-prefixed siblings. The split has closed, so the pre-split surface pins are
+retired; these controls keep the split's structural
 invariants and the exact diagnostics and generated texts captured from the
 pre-split modules as behavioral tests, so a later change cannot silently
 drop, reorder, or reword them.
 
-SA275(a) deleted the gate-order tuples, the hosted/publish/help catalogs, and
+The gate-generation projection removed the gate-order tuples, the hosted/publish/help catalogs, and
 the copy-equality refusals they fed; the registry metadata fields that
 replaced them are validated through the schema diagnostics exercised here.
 """

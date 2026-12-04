@@ -5,7 +5,7 @@ Implementation detail of :mod:`scripts.module_conventions.rules_package`; that
 module re-exports every public name defined here, so existing import paths
 keep working.
 
-The harness keeps no capability literal of its own (SA296 (d)): the closed
+The harness keeps no capability literal of its own: the closed
 name set is parsed out of core's ``runtime/conventions.py``, so a capability
 added to core is accepted and a name core does not list is refused without a
 second entry to maintain.  An ``AppConfig`` declares capabilities by defining

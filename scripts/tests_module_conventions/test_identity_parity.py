@@ -1,11 +1,11 @@
 """
-Behavioral controls for the ``rules_identity`` split (SA267).
+Behavioral controls for the ``rules_identity`` split.
 
 The identity detectors' mechanics live in private siblings
 (``_identity_names``, ``_identity_conventions``, ``_identity_tests``,
 ``_identity_stems``, ``_identity_references``, ``_identity_files``,
-``_identity_module_lists``) behind the ``rules_identity`` facade.  SA267 has
-closed, so SA279 retired the pre-split surface pins; these controls keep the
+``_identity_module_lists``) behind the ``rules_identity`` facade.  The gate-script split has
+closed, so the pre-split surface pins are retired; these controls keep the
 split's structural invariants and the exact ordered findings of representative
 corpora captured from the pre-split module, so a later change cannot silently
 drop, reorder, or reword them.

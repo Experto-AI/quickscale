@@ -1,11 +1,11 @@
 """
-Behavioral controls for the ``core`` split (SA268).
+Behavioral controls for the ``core`` split.
 
 The corpus loader, its authority errors, and the manifest readers moved to the
 private sibling ``_core_corpus``; the shared AST helpers moved to
 ``_core_ast``.  The ``core`` facade keeps the module-name tables rule 37
-exempts and re-exports every moved name.  SA268 has closed, so SA279 retired the
-pre-split surface pins; these controls keep the split's structural invariants
+exempts and re-exports every moved name. The split has closed, so the pre-split surface pins are
+retired; these controls keep the split's structural invariants
 and the exact authority findings captured from the pre-split module, so a later
 change cannot silently drop, reorder, or reword them.
 """

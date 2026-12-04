@@ -64,7 +64,7 @@ def _require_authoritative_module(module_name: str) -> None:
     """
     Fail closed unless *module_name* is in the authoritative shipped-module inventory.
 
-    This is the direct single-module selector guard (F-002): it consults
+    This is the direct single-module selector guard: it consults
     :func:`_list_modules` (backed by ``authoritative_module_names()``)
     before any release-authority check, origin prompt, subtree split, or
     push.  An unapproved inventory addition (count drift) therefore fails

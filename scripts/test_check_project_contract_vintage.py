@@ -1,4 +1,4 @@
-"""Hermetic contracts for the project-contract vintage gate (SA207)."""
+"""Hermetic contracts for the project-contract vintage gate."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ _MANIFEST_DECLARED = (
     "name: billing\n"
     "version: '0.89.0'\n"
     "contract_vintage:\n"
-    "  id: sa209-stripe-webhook-version\n"
+    "  id: example-stripe-webhook-version\n"
     "  minimum: '0.89.0'\n"
     "  manual_adoption_steps:\n"
     "    - Recreate the webhook endpoint at the current API version.\n"
@@ -38,7 +38,7 @@ _MANIFEST_REWORDED = (
     "name: billing\n"
     "version: '0.89.0'\n"
     "contract_vintage:\n"
-    "  id: sa209-stripe-webhook-version\n"
+    "  id: example-stripe-webhook-version\n"
     "  minimum: '0.89.0'\n"
     "  manual_adoption_steps:\n"
     "    - Recreate the webhook endpoint at the new API version.\n"
@@ -47,7 +47,7 @@ _MANIFEST_RENEWED = (
     "name: billing\n"
     "version: '0.89.0'\n"
     "contract_vintage:\n"
-    "  id: sa209-stripe-webhook-version-v2\n"
+    "  id: example-stripe-webhook-version-v2\n"
     "  minimum: '0.89.0'\n"
     "  manual_adoption_steps:\n"
     "    - Recreate the webhook endpoint at the new API version.\n"
@@ -64,7 +64,7 @@ _MANIFEST_THIRD_TEXT = (
     "name: billing\n"
     "version: '0.89.0'\n"
     "contract_vintage:\n"
-    "  id: sa209-stripe-webhook-version\n"
+    "  id: example-stripe-webhook-version\n"
     "  minimum: '0.89.0'\n"
     "  manual_adoption_steps:\n"
     "    - Recreate the webhook endpoint at a third API version.\n"
@@ -73,14 +73,14 @@ _ORGS_MANIFEST = (
     "name: orgs\n"
     "version: '0.89.0'\n"
     "contract_vintage:\n"
-    "  id: sa208-provider-id-classification\n"
+    "  id: example-provider-id-classification\n"
     "  minimum: '0.89.0'\n"
     "  manual_adoption_steps:\n"
     "    - Classify provider-ID fields.\n"
 )
 _ORGS_MANIFEST_PATH = "quickscale_modules/orgs/module.yml"
 _MANIFEST_COLLIDING_ID = _MANIFEST_REWORDED.replace(
-    "sa209-stripe-webhook-version", "sa208-provider-id-classification"
+    "example-stripe-webhook-version", "example-provider-id-classification"
 )
 _EMITTED_NEW_TEMPLATE = (
     "quickscale_core/src/quickscale_core/generator/templates/common/widget.html.j2"
@@ -130,7 +130,7 @@ _GENERATOR_REROUTES_A_TEMPLATE = {
     ),
 }
 _DECLARATION_WITH_COLLIDING_STEP = (
-    "steps:\n  - id: sa208-provider-id-classification\n    minimum: '0.89.0'\n"
+    "steps:\n  - id: example-provider-id-classification\n    minimum: '0.89.0'\n"
 )
 _MANIFEST_SHARED_NEW_ID = (
     "name: billing\n"
@@ -165,7 +165,7 @@ _RUNTIME_DEFAULTS_AFTER = (
 _RUNTIME_DEFAULTS_MAIN = "COMPOSED_DEFAULTS = {'main': True}\n"
 _RUNTIME_DEFAULTS_FEATURE = "COMPOSED_DEFAULTS = {'feature': True}\n"
 _RUNTIME_DEFAULTS_RESOLVED = "COMPOSED_DEFAULTS = {'resolved': True}\n"
-_RUNTIME_STEP_DECLARATION = "steps:\n  - id: sa316-runtime-defaults\n    minimum: '0.89.0'\n"
+_RUNTIME_STEP_DECLARATION = "steps:\n  - id: example-runtime-defaults\n    minimum: '0.89.0'\n"
 _RUNTIME_WATCH_FIELD = "runtime_watch_since: '0.89.0'\n"
 _DECLARATION_WITH_RUNTIME_WATCH = _RUNTIME_WATCH_FIELD + "steps: []\n"
 
@@ -305,7 +305,7 @@ def test_template_change_with_declaration_passes(
         "declare the template contract change",
         {
             template_path: "changed\n",
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -336,7 +336,7 @@ def test_introducing_commit_may_change_template_with_declaration(
         "introduce the declaration",
         {
             SETTINGS_TEMPLATE: "new\n",
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -379,7 +379,7 @@ def test_template_change_with_unchanged_step_id_fails(
 def test_emission_manifest_watched_template_change_fails(
     repository: tuple[Path, str], template_path: str
 ) -> None:
-    """The watched set follows the generator's emission mapping (SA211)."""
+    """The watched set follows the generator's emission mapping."""
     repo, base = repository
     commit = _commit(repo, "tweak a generated root file", {template_path: "changed\n"})
 
@@ -404,7 +404,7 @@ def test_emission_manifest_watched_template_change_with_new_step_passes(
         "declare the generated-root contract change",
         {
             template_path: "changed\n",
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -445,7 +445,7 @@ def test_deleted_unemitted_template_tree_file_passes(
 def test_generator_code_change_without_a_step_fails(
     repository: tuple[Path, str],
 ) -> None:
-    """A revision that stops emitting a file is a contract change (SA211)."""
+    """A revision that stops emitting a file is a contract change."""
     repo, _ = repository
     base = _commit(
         repo,
@@ -474,7 +474,7 @@ def test_generator_code_change_with_a_new_step_passes(
         "stop emitting it and declare the change",
         {
             **_GENERATOR_EMPTIES_THE_MAPPING,
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -517,7 +517,7 @@ def test_template_edit_before_a_later_mapping_removal_fails(
         "stop emitting it and declare the change",
         {
             **_GENERATOR_EMPTIES_THE_MAPPING,
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -540,7 +540,7 @@ def test_template_added_before_a_later_mapping_addition_passes(
         "start emitting it and declare the change",
         {
             **_GENERATOR_PACKAGE,
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -569,7 +569,7 @@ def test_template_added_while_the_generator_emits_nothing_passes(
         "start emitting templates and declare the change",
         {
             **_GENERATOR_PACKAGE,
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -581,7 +581,7 @@ def test_template_added_while_the_generator_emits_nothing_passes(
 def test_runtime_public_module_change_without_step_fails(
     repository: tuple[Path, str],
 ) -> None:
-    """A change shaped like 936b8d0b needs an adoption step (SA316)."""
+    """A change shaped like 936b8d0b needs an adoption step."""
     repo, _ = repository
     base = _commit(
         repo, "add the runtime settings module", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_BEFORE}
@@ -697,7 +697,7 @@ def test_runtime_change_after_the_watch_boundary_fails(
 def test_release_range_with_historical_runtime_change_passes(
     unwatched_runtime_repository: tuple[Path, str],
 ) -> None:
-    """A release range carrying pre-SA316 runtime commits still passes (SA316)."""
+    """A release range carrying runtime commits before the runtime watch still passes."""
     repo, base = unwatched_runtime_repository
     _commit(repo, "historical runtime change", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_BEFORE})
     _commit(repo, "activate the runtime watch", {DECLARATION: _DECLARATION_WITH_RUNTIME_WATCH})
@@ -707,7 +707,7 @@ def test_release_range_with_historical_runtime_change_passes(
         {
             RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_AFTER,
             DECLARATION: _DECLARATION_WITH_RUNTIME_WATCH
-            + "steps:\n  - id: sa316-runtime-defaults\n    minimum: '0.89.0'\n",
+            + "steps:\n  - id: example-runtime-defaults\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -719,7 +719,7 @@ def test_release_range_with_historical_runtime_change_passes(
 def test_runtime_private_module_refactor_passes(
     repository: tuple[Path, str],
 ) -> None:
-    """An internal refactor stays outside the contract boundary (SA316)."""
+    """An internal refactor stays outside the contract boundary."""
     repo, _ = repository
     base = _commit(
         repo,
@@ -759,7 +759,7 @@ def test_deleted_runtime_public_module_still_fails(
 def test_staged_runtime_change_without_step_fails(
     repository: tuple[Path, str],
 ) -> None:
-    """The pre-commit path watches public runtime modules too (SA316)."""
+    """The pre-commit path watches public runtime modules too."""
     repo, _ = repository
     _commit(repo, "add the runtime settings module", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_BEFORE})
     _stage(repo, {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_AFTER})
@@ -915,7 +915,7 @@ def test_merge_resolution_reworded_manifest_step_fails(
 def test_clean_merge_combining_one_id_across_branches_fails(
     repository: tuple[Path, str],
 ) -> None:
-    """A clean merge must not combine one adopted id into two sources (SA211)."""
+    """A clean merge must not combine one adopted id into two sources."""
     repo, base = repository
     _git(repo, "checkout", "-q", "-b", "feature")
     _commit(repo, "feature declares a billing step", {SOURCE_MANIFEST: _CLEAN_MERGE_MANIFEST})
@@ -1072,7 +1072,7 @@ def test_merge_resolution_keeping_an_inherited_step_passes(
 
 
 def test_pre_commit_hook_selects_the_expanded_watched_paths() -> None:
-    """The authorship-time hook triggers for everything the gate watches (SA211)."""
+    """The authorship-time hook triggers for everything the gate watches."""
     config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     hooks = {
         hook["id"]: hook
@@ -1186,7 +1186,7 @@ def test_staged_module_manifest_step_text_change_fails(
 
 
 def test_local_ci_success_label_describes_the_expanded_gate() -> None:
-    """The local gate output must not claim only template coupling (SA211)."""
+    """The local gate output must not claim only template coupling."""
     script = (REPO_ROOT / "scripts" / "check_ci_locally.sh").read_text(encoding="utf-8")
 
     assert "Generated-project contract changes declare an adoption step id" in script
@@ -1302,7 +1302,7 @@ def test_declaration_only_change_passes(repository: tuple[Path, str]) -> None:
     _commit(
         repo,
         "clarify adoption prose",
-        {DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n"},
+        {DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n"},
     )
 
     result = _run(repo, "--base-ref", base)
@@ -1357,7 +1357,7 @@ def test_staged_template_change_with_declaration_passes(
         repo,
         {
             SETTINGS_TEMPLATE: "staged\n",
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -1535,7 +1535,7 @@ def test_repository_head_range_is_clean() -> None:
 
 
 # ---------------------------------------------------------------------------
-# SA336a: step classes and the manual content/hash check
+# Step classes and the manual content/hash check
 # ---------------------------------------------------------------------------
 
 LOCK_TEMPLATE = (
@@ -1625,7 +1625,7 @@ def _module_check_block(*modules: str) -> str:
 
 @pytest.fixture
 def classed_repository(tmp_path: Path) -> tuple[Path, str]:
-    """Build a repository whose declaration activates the step-class rule (SA336a)."""
+    """Build a repository whose declaration activates the step-class rule."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -1671,7 +1671,7 @@ def test_new_manual_step_without_a_check_fails(
             SETTINGS_TEMPLATE: "settings v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+            + _classed_step(step_id="example-new-manual", step_class="manual"),
         },
     )
 
@@ -1679,7 +1679,7 @@ def test_new_manual_step_without_a_check_fails(
 
     assert result.returncode == 1
     assert commit[:12] in result.stderr
-    assert "sa336-new-manual" in result.stderr
+    assert "example-new-manual" in result.stderr
     assert "declares no content/hash check" in result.stderr
 
 
@@ -1696,7 +1696,7 @@ def test_new_manual_step_with_a_check_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=_check_block(),
             ),
@@ -1711,7 +1711,7 @@ def test_new_manual_step_with_a_check_passes(
 def test_new_manual_step_with_a_multi_target_check_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """A check may declare one target per file a lane spans (SA336c1)."""
+    """A check may declare one target per file a lane spans (the step-class rule)."""
     repo, base = classed_repository
     _commit(
         repo,
@@ -1721,7 +1721,7 @@ def test_new_manual_step_with_a_multi_target_check_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -1753,7 +1753,7 @@ def test_new_manual_step_with_a_logging_handler_check_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -1783,7 +1783,7 @@ def test_new_manual_step_with_a_mixed_logging_handler_check_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -1815,7 +1815,7 @@ def test_new_manual_step_with_a_mixed_check_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -1848,7 +1848,7 @@ def test_new_manual_step_with_a_malformed_requires_modules_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -1878,7 +1878,7 @@ def test_lock_only_step_is_informational(
             LOCK_TEMPLATE: "lock v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+            + _classed_step(step_id="example-lock-only", step_class="informational"),
         },
     )
 
@@ -1899,7 +1899,7 @@ def test_informational_class_cannot_carry_a_user_owned_change(
             SETTINGS_TEMPLATE: "settings v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-wrong-class", step_class="informational"),
+            + _classed_step(step_id="example-wrong-class", step_class="informational"),
         },
     )
 
@@ -1912,7 +1912,7 @@ def test_informational_class_cannot_carry_a_user_owned_change(
 def test_runtime_only_package_step_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """A runtime-only change may declare the package-only class (SA336c2)."""
+    """A runtime-only change may declare the package-only class (the step-class rule)."""
     repo, base = classed_repository
     _commit(
         repo,
@@ -1922,7 +1922,7 @@ def test_runtime_only_package_step_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-package",
+                step_id="example-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -1937,7 +1937,7 @@ def test_runtime_only_package_step_passes(
 def test_runtime_only_informational_step_fails(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """The old sa373b shape: a runtime change cannot claim no runtime behavior."""
+    """The old the earlier shape: a runtime change cannot claim no runtime behavior."""
     repo, base = classed_repository
     _commit(
         repo,
@@ -1946,14 +1946,14 @@ def test_runtime_only_informational_step_fails(
             _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa463-runtime-informational", step_class="informational"),
+            + _classed_step(step_id="example-runtime-informational", step_class="informational"),
         },
     )
 
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "sa463-runtime-informational" in result.stderr
+    assert "example-runtime-informational" in result.stderr
     assert "the changed files require manual or package" in result.stderr
 
 
@@ -1970,7 +1970,7 @@ def test_runtime_only_manual_step_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-runtime-manual",
+                step_id="example-runtime-manual",
                 step_class="manual",
                 content_check=_check_block(),
             ),
@@ -1994,7 +1994,7 @@ def test_module_runtime_informational_step_fails(
             _MODULE_RUNTIME: "def view():\n    return None\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa463-module-informational", step_class="informational"),
+            + _classed_step(step_id="example-module-informational", step_class="informational"),
         },
     )
 
@@ -2017,7 +2017,7 @@ def test_module_runtime_package_step_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-package",
+                step_id="example-module-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -2043,7 +2043,7 @@ def test_module_runtime_manual_step_without_module_evidence_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-unbound",
+                step_id="example-module-unbound",
                 step_class="manual",
                 content_check=_check_block(),
             ),
@@ -2069,7 +2069,7 @@ def test_module_runtime_manual_step_with_optional_evidence_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-optional",
+                step_id="example-module-optional",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -2101,7 +2101,7 @@ def test_module_runtime_manual_step_with_extra_module_scope_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-extra-scope",
+                step_id="example-module-extra-scope",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -2132,7 +2132,7 @@ def test_module_runtime_manual_step_must_apply_to_the_module(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-scoped",
+                step_id="example-module-scoped",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -2191,7 +2191,7 @@ def _core_runtime_repository(tmp_path: Path, content: str) -> tuple[Path, str]:
 def test_core_runtime_comment_only_change_with_informational_passes(
     tmp_path: Path,
 ) -> None:
-    """A prose-only public runtime edit keeps the informational control (SA463)."""
+    """A prose-only public runtime edit keeps the informational control."""
     repo, base = _core_runtime_repository(
         tmp_path,
         '"""Old docstring."""\n\n# old comment\ndef view():\n    return None\n',
@@ -2205,7 +2205,7 @@ def test_core_runtime_comment_only_change_with_informational_passes(
             ),
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa463-core-prose", step_class="informational"),
+            + _classed_step(step_id="example-core-prose", step_class="informational"),
         },
     )
 
@@ -2226,7 +2226,7 @@ def test_core_runtime_executable_change_with_informational_fails(
             RUNTIME_SETTINGS: "def view():\n    return 1\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa463-core-executable", step_class="informational"),
+            + _classed_step(step_id="example-core-executable", step_class="informational"),
         },
     )
 
@@ -2247,7 +2247,7 @@ def test_staged_core_runtime_prose_change_with_informational_passes(
             RUNTIME_SETTINGS: "# new comment\ndef view():\n    return None\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa463-core-prose", step_class="informational"),
+            + _classed_step(step_id="example-core-prose", step_class="informational"),
         },
     )
 
@@ -2257,7 +2257,7 @@ def test_staged_core_runtime_prose_change_with_informational_passes(
 
 
 def test_module_comment_or_docstring_only_change_passes(tmp_path: Path) -> None:
-    """A prose-only Python edit changes no runtime behavior (SA463)."""
+    """A prose-only Python edit changes no runtime behavior."""
     repo, base = _module_python_repository(
         tmp_path,
         '"""Old module docstring."""\n\n# old comment\ndef view():\n    return None\n',
@@ -2278,7 +2278,7 @@ def test_module_comment_or_docstring_only_change_passes(tmp_path: Path) -> None:
 
 
 def test_module_executable_change_stays_watched(tmp_path: Path) -> None:
-    """A changed function body is not a prose edit (SA463)."""
+    """A changed function body is not a prose edit."""
     repo, base = _module_python_repository(
         tmp_path,
         '"""Old module docstring."""\n\ndef view():\n    return None\n',
@@ -2297,7 +2297,7 @@ def test_module_executable_change_stays_watched(tmp_path: Path) -> None:
 
 
 def test_docstring_only_module_file_passes(tmp_path: Path) -> None:
-    """Removing a sole docstring leaves an equivalent module (SA463)."""
+    """Removing a sole docstring leaves an equivalent module."""
     repo, base = _module_python_repository(tmp_path, '"""Only a docstring."""\n')
     _commit(repo, "remove the module docstring", {_MODULE_RUNTIME: ""})
 
@@ -2307,7 +2307,7 @@ def test_docstring_only_module_file_passes(tmp_path: Path) -> None:
 
 
 def test_local_version_assignment_stays_watched(tmp_path: Path) -> None:
-    """A local ``__version__`` is not the top-level release stamp (SA463)."""
+    """A local ``__version__`` is not the top-level release stamp."""
     repo, base = _version_stamp_repository(tmp_path)
     _commit(
         repo,
@@ -2342,7 +2342,7 @@ def test_local_version_assignment_stays_watched(tmp_path: Path) -> None:
 
 
 def test_comment_on_an_empty_tracked_file_passes(tmp_path: Path) -> None:
-    """An empty retained file is not an absent one (SA463)."""
+    """An empty retained file is not an absent one."""
     repo, base = _module_python_repository(tmp_path, "")
     _commit(repo, "add a comment to the empty file", {_MODULE_RUNTIME: "# prose\n"})
 
@@ -2352,7 +2352,7 @@ def test_comment_on_an_empty_tracked_file_passes(tmp_path: Path) -> None:
 
 
 def test_chained_version_assignment_stays_watched(tmp_path: Path) -> None:
-    """A chained assignment changes a second name and stays watched (SA463)."""
+    """A chained assignment changes a second name and stays watched."""
     repo, base = _version_stamp_repository(tmp_path)
     _commit(
         repo,
@@ -2373,7 +2373,7 @@ def test_chained_version_assignment_stays_watched(tmp_path: Path) -> None:
 
 
 def test_computed_version_assignment_stays_watched(tmp_path: Path) -> None:
-    """Only a standalone literal stamp is mechanical (SA463)."""
+    """Only a standalone literal stamp is mechanical."""
     repo, base = _version_stamp_repository(tmp_path)
     _commit(
         repo,
@@ -2418,7 +2418,7 @@ def test_merge_delete_modify_region_resolution_does_not_crash(
         _CLASSIFIED_DECLARATION
         + "steps:\n"
         + _classed_step(
-            step_id="sa463-feature-delete",
+            step_id="example-feature-delete",
             step_class="manual",
             content_check=_check_block(),
         ),
@@ -2437,7 +2437,7 @@ def test_merge_delete_modify_region_resolution_does_not_crash(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-main-inside",
+                step_id="example-main-inside",
                 step_class="manual",
                 content_check=_check_block(),
             ),
@@ -2461,7 +2461,7 @@ def test_merge_delete_modify_region_resolution_does_not_crash(
         _CLASSIFIED_DECLARATION
         + "steps:\n"
         + _classed_step(
-            step_id="sa463-merge-region",
+            step_id="example-merge-region",
             step_class="manual",
             content_check=_check_block(),
         ),
@@ -2501,7 +2501,7 @@ def test_single_target_manifest_enabled_setting_step_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-single-target",
+                step_id="example-single-target",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -2531,7 +2531,7 @@ def test_mixed_manifest_enabled_setting_check_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-mixed-target",
+                step_id="example-mixed-target",
                 step_class="manual",
                 content_check=(
                     "    content_check:\n"
@@ -2563,7 +2563,7 @@ def test_module_runtime_manual_step_with_module_evidence_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-bound",
+                step_id="example-module-bound",
                 step_class="manual",
                 content_check=_module_check_block("forms"),
             ),
@@ -2589,7 +2589,7 @@ def test_module_runtime_manual_step_binds_every_changed_module(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-partial",
+                step_id="example-module-partial",
                 step_class="manual",
                 content_check=_module_check_block("forms"),
             ),
@@ -2605,7 +2605,7 @@ def test_module_runtime_manual_step_binds_every_changed_module(
 def test_module_runtime_change_allows_an_independent_project_step(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """A project-wide manual step is not forced into a module scope (SA463)."""
+    """A project-wide manual step is not forced into a module scope."""
     repo, base = classed_repository
     _commit(
         repo,
@@ -2615,12 +2615,12 @@ def test_module_runtime_change_allows_an_independent_project_step(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-project-step",
+                step_id="example-project-step",
                 step_class="manual",
                 content_check=_check_block(),
             )
             + _classed_step(
-                step_id="sa463-forms-step",
+                step_id="example-forms-step",
                 step_class="manual",
                 content_check=_module_check_block("forms"),
             ),
@@ -2646,12 +2646,12 @@ def test_mixed_core_and_module_change_package_plus_manual_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-core-package",
+                step_id="example-core-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             )
             + _classed_step(
-                step_id="sa463-forms-manual",
+                step_id="example-forms-manual",
                 step_class="manual",
                 content_check=_module_check_block("forms"),
             ),
@@ -2677,7 +2677,7 @@ def test_mixed_core_and_module_change_package_only_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-core-only",
+                step_id="example-core-only",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -2693,7 +2693,7 @@ def test_mixed_core_and_module_change_package_only_fails(
 def test_two_module_change_with_two_scoped_steps_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
-    """Each changed module may carry its own scoped manual step (SA463)."""
+    """Each changed module may carry its own scoped manual step."""
     repo, base = classed_repository
     _commit(
         repo,
@@ -2704,12 +2704,12 @@ def test_two_module_change_with_two_scoped_steps_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-forms-step",
+                step_id="example-forms-step",
                 step_class="manual",
                 content_check=_module_check_block("forms"),
             )
             + _classed_step(
-                step_id="sa463-analytics-step",
+                step_id="example-analytics-step",
                 step_class="manual",
                 content_check=_module_check_block("analytics"),
             ),
@@ -2733,7 +2733,7 @@ def test_staged_module_runtime_package_step_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa463-module-package",
+                step_id="example-module-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -2766,7 +2766,7 @@ def _version_stamp_repository(tmp_path: Path) -> tuple[Path, str]:
 
 
 def test_module_version_stamp_only_change_passes(tmp_path: Path) -> None:
-    """A mechanical release stamp is metadata, not a runtime change (SA463)."""
+    """A mechanical release stamp is metadata, not a runtime change."""
     repo, base = _version_stamp_repository(tmp_path)
     _commit(
         repo,
@@ -2780,7 +2780,7 @@ def test_module_version_stamp_only_change_passes(tmp_path: Path) -> None:
 
 
 def test_module_version_stamp_with_a_behavior_change_fails(tmp_path: Path) -> None:
-    """A behavior edit in the same file stays watched (SA463)."""
+    """A behavior edit in the same file stays watched."""
     repo, base = _version_stamp_repository(tmp_path)
     _commit(
         repo,
@@ -2819,7 +2819,7 @@ def test_runtime_adoption_activation_commit_is_checked(tmp_path: Path) -> None:
                 "step_classes_since: '0.90.0'\n"
                 "steps:\n"
                 + _classed_step(
-                    step_id="sa463-activation",
+                    step_id="example-activation",
                     step_class="package",
                     package_minimum="    package_minimum: '0.90.0'\n",
                 )
@@ -2941,7 +2941,7 @@ def test_staged_activation_commit_is_checked(tmp_path: Path) -> None:
                 "step_classes_since: '0.90.0'\n"
                 "steps:\n"
                 + _classed_step(
-                    step_id="sa463-staged-activation",
+                    step_id="example-staged-activation",
                     step_class="package",
                     package_minimum="    package_minimum: '0.90.0'\n",
                 )
@@ -3006,7 +3006,7 @@ def test_staged_merge_checks_the_boundary_from_the_other_parent(
                 "step_classes_since: '0.90.0'\n"
                 "steps:\n"
                 + _classed_step(
-                    step_id="sa463-staged-merge",
+                    step_id="example-staged-merge",
                     step_class="package",
                     package_minimum="    package_minimum: '0.90.0'\n",
                 )
@@ -3050,7 +3050,7 @@ def test_runtime_adoption_rule_is_not_retroactive(
                 "runtime_watch_since: '0.90.0'\n"
                 "step_classes_since: '0.90.0'\n"
                 "steps:\n"
-                + _classed_step(step_id="sa463-legacy-runtime", step_class="informational")
+                + _classed_step(step_id="example-legacy-runtime", step_class="informational")
             ),
         },
     )
@@ -3072,7 +3072,7 @@ def test_package_step_without_package_minimum_fails(
             _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-package", step_class="package"),
+            + _classed_step(step_id="example-package", step_class="package"),
         },
     )
 
@@ -3095,7 +3095,7 @@ def test_project_file_change_cannot_declare_package(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-package",
+                step_id="example-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -3121,7 +3121,7 @@ def test_package_step_with_a_content_check_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-package",
+                step_id="example-package",
                 step_class="package",
                 package_minimum="    package_minimum: '0.90.0'\n",
                 content_check=_check_block(),
@@ -3148,7 +3148,7 @@ def test_non_package_step_with_package_minimum_fails(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-lock-only",
+                step_id="example-lock-only",
                 step_class="informational",
                 package_minimum="    package_minimum: '0.90.0'\n",
             ),
@@ -3173,7 +3173,7 @@ def test_new_step_without_a_class_fails(
             SETTINGS_TEMPLATE: "settings v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + "  - id: sa336-no-class\n"
+            + "  - id: example-no-class\n"
             + "    minimum: '0.90.0'\n"
             + "    title: t\n"
             + "    adoption_steps: [s]\n",
@@ -3183,7 +3183,7 @@ def test_new_step_without_a_class_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "sa336-no-class" in result.stderr
+    assert "example-no-class" in result.stderr
     assert "declares no valid class" in result.stderr
 
 
@@ -3197,7 +3197,7 @@ def test_step_class_rule_is_not_retroactive(
         "declare a classless step before the boundary",
         {
             SETTINGS_TEMPLATE: "settings v2\n",
-            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+            DECLARATION: "steps:\n  - id: example-new-step\n    minimum: '0.89.0'\n",
         },
     )
 
@@ -3217,7 +3217,7 @@ def test_staged_manual_step_without_a_check_fails(
             SETTINGS_TEMPLATE: "settings v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+            + _classed_step(step_id="example-new-manual", step_class="manual"),
         },
     )
 
@@ -3238,7 +3238,7 @@ def test_staged_manual_step_with_a_check_passes(
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
             + _classed_step(
-                step_id="sa336-new-manual",
+                step_id="example-new-manual",
                 step_class="manual",
                 content_check=_check_block(),
             ),
@@ -3260,7 +3260,7 @@ def test_staged_lock_only_step_is_informational(
             LOCK_TEMPLATE: "lock v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+            + _classed_step(step_id="example-lock-only", step_class="informational"),
         },
     )
 
@@ -3325,7 +3325,7 @@ def test_region_class_requires_a_marker_confined_change(
             ),
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-compose", step_class="region"),
+            + _classed_step(step_id="example-compose", step_class="region"),
         },
     )
 
@@ -3349,7 +3349,7 @@ def test_user_owned_region_file_change_with_a_manual_check_passes(
             ),
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + "  - id: sa336-compose\n"
+            + "  - id: example-compose\n"
             + "    class: manual\n"
             + "    minimum: '0.90.0'\n"
             + "    title: Adopt the Compose frontend command\n"
@@ -3380,7 +3380,7 @@ def test_marker_confined_change_may_declare_region(
             ),
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-compose-region", step_class="region"),
+            + _classed_step(step_id="example-compose-region", step_class="region"),
         },
     )
 
@@ -3401,7 +3401,7 @@ def test_lock_only_step_cannot_declare_managed(
             LOCK_TEMPLATE: "lock v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-lock-only", step_class="managed"),
+            + _classed_step(step_id="example-lock-only", step_class="managed"),
         },
     )
 
@@ -3423,7 +3423,7 @@ def test_informational_step_with_a_malformed_check_fails(
             LOCK_TEMPLATE: "lock v2\n",
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + "  - id: sa336-lock-only\n"
+            + "  - id: example-lock-only\n"
             + "    class: informational\n"
             + "    minimum: '0.90.0'\n"
             + "    title: Refresh the lockfile\n"
@@ -3451,7 +3451,7 @@ def test_staged_outside_region_change_with_region_class_fails(
             ),
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-compose", step_class="region"),
+            + _classed_step(step_id="example-compose", step_class="region"),
         },
     )
 
@@ -3480,7 +3480,7 @@ def test_renamed_region_markers_require_manual_ownership(
             COMPOSE_TEMPLATE: renamed,
             DECLARATION: _CLASSIFIED_DECLARATION
             + "steps:\n"
-            + _classed_step(step_id="sa336-compose-markers", step_class="region"),
+            + _classed_step(step_id="example-compose-markers", step_class="region"),
         },
     )
 
@@ -3491,11 +3491,11 @@ def test_renamed_region_markers_require_manual_ownership(
 
 
 # ---------------------------------------------------------------------------
-# SA412: per-step identity for the project declaration
+# per-step identity for the project declaration
 # ---------------------------------------------------------------------------
 
 _IDENTITY_STEP = (
-    "  - id: sa412-existing\n"
+    "  - id: example-existing\n"
     "    class: manual\n"
     "    content_check:\n"
     '      path: "<package>/settings/base.py"\n'
@@ -3517,7 +3517,7 @@ def _identity_rewrite(step: str, contains: str) -> str:
 
 @pytest.fixture
 def identity_repository(tmp_path: Path) -> tuple[Path, str]:
-    """Build a repository whose declaration activates the identity rule (SA412)."""
+    """Build a repository whose declaration activates the identity rule."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -3533,7 +3533,7 @@ def identity_repository(tmp_path: Path) -> tuple[Path, str]:
 
 @pytest.fixture
 def pre_identity_repository(tmp_path: Path) -> tuple[Path, str]:
-    """Build a repository whose declaration predates the identity rule (SA412)."""
+    """Build a repository whose declaration predates the identity rule."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -3550,7 +3550,7 @@ def pre_identity_repository(tmp_path: Path) -> tuple[Path, str]:
 def test_declaration_only_semantic_rewrite_fails(
     identity_repository: tuple[Path, str],
 ) -> None:
-    """Rewriting an adopted check under its old id is the SA412 defect."""
+    """Rewriting an adopted check under its old id is the step-identity rule defect."""
     repo, base = identity_repository
     commit = _commit(
         repo,
@@ -3566,7 +3566,7 @@ def test_declaration_only_semantic_rewrite_fails(
 
     assert result.returncode == 1
     assert commit[:12] in result.stderr
-    assert "sa412-existing" in result.stderr
+    assert "example-existing" in result.stderr
     assert "changed its class, check, targets, or optionality" in result.stderr
 
 
@@ -3614,7 +3614,7 @@ def test_prose_only_edit_without_the_marker_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "sa412-existing" in result.stderr
+    assert "example-existing" in result.stderr
     assert "prose_only marker" in result.stderr
 
 
@@ -3643,7 +3643,7 @@ def test_reissuing_a_step_id_passes(identity_repository: tuple[Path, str]) -> No
         "reissue the changed step",
         {
             DECLARATION: _identity_declaration(
-                _IDENTITY_STEP.replace("sa412-existing", "sa412-existing-v2")
+                _IDENTITY_STEP.replace("example-existing", "example-existing-v2")
             )
         },
     )
@@ -3716,14 +3716,14 @@ def test_staged_semantic_rewrite_fails(identity_repository: tuple[Path, str]) ->
     result = _run(repo, "--staged")
 
     assert result.returncode == 1
-    assert "sa412-existing" in result.stderr
+    assert "example-existing" in result.stderr
     assert "changed its class, check, targets, or optionality" in result.stderr
 
 
 def test_staged_merge_identity_boundary_from_merge_head_fails(
     pre_identity_repository: tuple[Path, str],
 ) -> None:
-    """A staged merge carries the boundary when only MERGE_HEAD has it (SA412)."""
+    """A staged merge carries the boundary when only MERGE_HEAD has it."""
     repo, _ = pre_identity_repository
     feature_declaration = _identity_declaration(
         _IDENTITY_STEP.replace(
@@ -3763,7 +3763,7 @@ def test_staged_merge_identity_boundary_from_merge_head_fails(
     result = _run(repo, "--staged")
 
     assert result.returncode == 1
-    assert "sa412-existing" in result.stderr
+    assert "example-existing" in result.stderr
     assert "changed its class, check, targets, or optionality" in result.stderr
 
 

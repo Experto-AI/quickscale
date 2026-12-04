@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Run Django's deployment checks against a freshly generated project (SA200).
+Run Django's deployment checks against a freshly generated project.
 
 The station renders one fresh ``showcase_react`` project and runs the real
 ``manage.py check --deploy`` in both forwarding cells the generated production

@@ -1,7 +1,7 @@
 """
 Redaction and replacement-value rules: the anonymization handlers' matchers.
 
-Rules 47 and 48 (Module Conventions, SA245) scope to the five
+Rules 47 and 48 (Module Conventions, the redaction scope) scope to the five
 ``_anonymization.py`` handler files.  Rule 47 rejects a module-local identity
 matcher — a substring substitution and a module-level complete-address
 pattern — and rule 48 rejects a locally spelled replacement sentinel and a

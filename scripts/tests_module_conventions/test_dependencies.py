@@ -22,7 +22,7 @@ def test_module_dependency_control() -> None:
 
 
 def test_dependency_manifest_surface_controls() -> None:
-    """Presence, bare names, quickscale-core, and the pyproject spec (SA260)."""
+    """Presence, bare names, quickscale-core, and the pyproject spec."""
     module = _golden_module()
     assert _violations(checker.rule_39_module_dependencies, module) == []
 
@@ -563,7 +563,7 @@ def _unreadable(corpus: checker.Corpus, document: str) -> list[str]:
 
 
 def test_layer_table_controls() -> None:
-    """Shipped modules, the layer table, and module_conventions.md agree (SA296 (c))."""
+    """Shipped modules, the layer table, and module_conventions.md agree."""
     corpus = _layer_corpus(checker.MODULE_LAYERS)
     assert checker.layer_table_findings(corpus) == []
 

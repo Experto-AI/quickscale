@@ -16,10 +16,10 @@ or an external gate are listed in ``DELEGATED_RULES``.  The test suite keeps
 covered, open, and delegated a partition of the rule headings module_conventions.md
 declares, so no rule can be silently omitted.
 
-Each covered rule is enforced over the statically checkable clauses of the
-rule; SA215 extends the harness to the rules and clauses still open.
+Each covered rule is enforced over its statically checkable clauses; the
+remaining rules are recorded as open.
 
-The check also runs the ENV-naming guard (SA372 (c)): every environment read in
+The check also runs the ENV-naming guard: every environment read in
 shipped ``src/`` and in repo tooling follows the decided ``QS_`` product /
 ``_QS_`` tooling split, retired ``QUICKSCALE_``, ``RUNTIME_*`` and
 ``_DATABASE_`` names are refused outside refusal declarations, and

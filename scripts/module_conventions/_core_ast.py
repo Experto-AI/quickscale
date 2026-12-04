@@ -432,7 +432,7 @@ def _static_truth(node: ast.expr) -> bool | None:
 
 def _import_package_parts(node: ast.ImportFrom, module_name: str) -> tuple[str, ...] | None:
     """
-    Map an own-package ``ImportFrom`` target to its package path (SA239).
+    Map an own-package ``ImportFrom`` target to its package path.
 
     Both the level-1 relative form (``from ._uploads import …``) and the
     absolute form (``from quickscale_modules_<module>._uploads import …`` or

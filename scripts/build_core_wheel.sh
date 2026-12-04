@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SA285 (b) — the one shared quickscale_core wheel build step.
+# The one shared quickscale_core wheel build step.
 #
 # Materializes the bundled module manifests (scripts/sync_module_manifests.py)
 # and builds the quickscale_core wheel with Poetry.  Every build entrypoint

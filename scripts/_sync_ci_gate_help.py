@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Private sibling: the local-CI arm and Makefile gate-help projections (SA275b).
+Private sibling: the local-CI arm and Makefile gate-help projections.
 
 ``scripts/check_ci_locally.sh``'s display arms and the marked gate-help region
 of the ``Makefile`` help block are rendered from each gate's registry-owned

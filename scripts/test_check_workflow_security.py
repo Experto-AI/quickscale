@@ -1,5 +1,5 @@
 """
-Hermetic contracts for the workflow-security gate (SA202).
+Hermetic contracts for the workflow-security gate.
 
 The gate's contract is exercised with a fake ``zizmor`` on ``PATH`` so the
 suite needs no network access.  The acceptance-critical half -- that the gate
@@ -268,7 +268,7 @@ def test_missing_directory_exits_two(tmp_path: Path) -> None:
 
 
 def test_generated_template_flag_scans_the_rendered_workflow(tmp_path: Path) -> None:
-    """SA253: the flag renders ci.yml.j2 offline and scans the rendered workflow."""
+    """The flag renders ci.yml.j2 offline and scans the rendered workflow."""
     record_dir = tmp_path / "record"
     bin_dir = _recording_zizmor(tmp_path, record_dir, finding=False)
     completed = _run(["--generated-template"], str(bin_dir))
@@ -298,7 +298,7 @@ def test_default_scan_does_not_render_the_template(tmp_path: Path) -> None:
 
 
 def test_generated_template_findings_fail_the_gate(tmp_path: Path) -> None:
-    """SA253: findings in the rendered template fail the gate with their location."""
+    """Findings in the rendered template fail the gate with their location."""
     record_dir = tmp_path / "record"
     bin_dir = _recording_zizmor(tmp_path, record_dir, finding=True)
     completed = _run(["--generated-template"], str(bin_dir))
@@ -309,7 +309,7 @@ def test_generated_template_findings_fail_the_gate(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(REAL_ZIZMOR is None, reason="zizmor is not installed")
 def test_real_zizmor_fails_on_unpinned_uses(tmp_path: Path) -> None:
-    """SA202: the gate fails on an unpinned ``uses:`` reference."""
+    """The gate fails on an unpinned ``uses:`` reference."""
     directory = _workflow(
         tmp_path,
         "name: Fixture\non: push\npermissions:\n  contents: read\n"
@@ -323,7 +323,7 @@ def test_real_zizmor_fails_on_unpinned_uses(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(REAL_ZIZMOR is None, reason="zizmor is not installed")
 def test_real_zizmor_fails_on_missing_top_level_permissions(tmp_path: Path) -> None:
-    """SA202: the gate fails on a workflow with no top-level ``permissions:``."""
+    """The gate fails on a workflow with no top-level ``permissions:``."""
     directory = _workflow(
         tmp_path,
         f"name: Fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
@@ -336,7 +336,7 @@ def test_real_zizmor_fails_on_missing_top_level_permissions(tmp_path: Path) -> N
 
 @pytest.mark.skipif(REAL_ZIZMOR is None, reason="zizmor is not installed")
 def test_real_zizmor_fails_on_job_level_only_permissions(tmp_path: Path) -> None:
-    """SA202: a job-level block does not satisfy the workflow-level requirement."""
+    """A job-level block does not satisfy the workflow-level requirement."""
     directory = _workflow(
         tmp_path,
         f"name: Fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
@@ -349,7 +349,7 @@ def test_real_zizmor_fails_on_job_level_only_permissions(tmp_path: Path) -> None
 
 @pytest.mark.skipif(REAL_ZIZMOR is None, reason="zizmor is not installed")
 def test_real_zizmor_fails_on_inline_ignore_of_unpinned_uses(tmp_path: Path) -> None:
-    """SA202: an inline zizmor ignore comment cannot suppress the pinning rule."""
+    """An inline zizmor ignore comment cannot suppress the pinning rule."""
     directory = _workflow(
         tmp_path,
         "name: Fixture\non: push\npermissions:\n  contents: read\n"

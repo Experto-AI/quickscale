@@ -1,8 +1,9 @@
 """
-Behavioral controls for the ``rules_docs`` split (SA267).
+Behavioral controls for the ``rules_docs`` split.
 
 Rule 38's README mechanics live in the private sibling (``_docs_readme``)
-behind the ``rules_docs`` facade.  SA267 has closed, so SA279 retired the
+behind the ``rules_docs`` facade. The gate-script split has closed, so the harness surface-pin
+retirement removed the
 pre-split surface pins; these controls keep the split's structural invariants
 and the exact ordered findings of representative corpora captured from the
 pre-split module, so a later change cannot silently drop, reorder, or reword

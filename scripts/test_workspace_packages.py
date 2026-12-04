@@ -1,4 +1,4 @@
-"""Tests for the one workspace-package roster (SA425, SA429)."""
+"""Tests for the one workspace-package roster."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ RELEASE_STATIONS: tuple[str, ...] = (
     ".github/workflows/e2e.yml",
     "scripts/install_global.sh",
 )
-# Stations still to move onto the roster.  SA430 emptied this tuple.
+# Stations still to move onto the roster.  The roster migration emptied this tuple.
 PENDING_STATIONS: tuple[str, ...] = ()
 # The Make full build is a membership-bearing station, but only its membership
 # recipes carry a package set: the per-package lint, typecheck and test lanes
@@ -564,7 +564,7 @@ def test_developer_wheel_stations_use_the_shared_preparation() -> None:
 
 
 def test_no_release_station_is_left_pending() -> None:
-    """SA430 emptied the pending list; every known station is guarded."""
+    """The roster migration emptied the pending list; every known station is guarded."""
     assert PENDING_STATIONS == ()
     for station in RELEASE_STATIONS:
         assert (roster.ROOT / station).is_file(), station

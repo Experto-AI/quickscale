@@ -380,7 +380,7 @@ def _qs_corpus(*modules: Module, extra_dirs: tuple[str, ...] = ()) -> Corpus:
 
 
 #: The capability vocabulary the synthetic corpora carry.  The rule 4
-#: detectors parse it in place of a harness literal (SA296 (d)); a corpus that
+#: detectors parse it in place of a harness literal; a corpus that
 #: needs a different vocabulary replaces ``core_conventions_text``, and the
 #: live-tree control pins the parse against core's shipped declaration.
 CORE_CONVENTIONS = """\

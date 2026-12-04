@@ -1,5 +1,5 @@
 """
-Shipped-module runtime-path derivation for the SA463 vintage rule.
+Shipped-module runtime-path derivation for the runtime-adoption rule.
 
 A change under ``quickscale_modules/<name>/src/`` reaches an existing project
 through its embedded module, so the gate watches that tree separately from the

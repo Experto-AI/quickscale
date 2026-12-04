@@ -1,5 +1,5 @@
 """
-Rule 30's core-template settings scan (SA320).
+Rule 30's core-template settings scan.
 
 Rule 30 says a module's wiring writes its own settings and the Django or
 third-party settings it needs; core's ``collect_wiring`` enforces the merge and

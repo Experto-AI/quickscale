@@ -1,5 +1,5 @@
 """
-Step-class derivation for the SA336a project-contract vintage gate.
+Step-class derivation for the project-contract vintage gate.
 
 A generated-project contract step declares how an existing project adopts the
 change.  The gate derives the acceptable class from the generator's emission
@@ -13,7 +13,7 @@ emits, and the destination's ownership decides what the operator must do.
 because the installed pin carries it; every other destination is user-owned
 and therefore ``manual``.
 
-SA463 also watches the shipped modules' runtime trees.  A change under
+The runtime-adoption rule also watches the shipped modules' runtime trees.  A change under
 ``quickscale_modules/<name>/src/`` reaches an existing project through the
 embedded module, not the core pin, so it is never ``informational`` or
 ``package``: the new step is ``manual`` and binds that module's update evidence
@@ -128,7 +128,7 @@ _MANUAL_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL})
 #: dependency, so ``package`` is its canonical proof and a user-owned edit
 #: (``manual``) also satisfies the evidence.  ``informational`` claims no
 #: generated-project runtime behavior changed, which the runtime watch
-#: contradicts (SA463).  A commit that also changes an emitted destination is
+#: contradicts.  A commit that also changes an emitted destination is
 #: not package-only, because the pin cannot prove that destination.
 _RUNTIME_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL})
 _RUNTIME_ONLY_ACCEPTABLE = frozenset({STEP_CLASS_MANUAL, STEP_CLASS_PACKAGE})
@@ -285,9 +285,9 @@ def acceptable_step_classes(
     change is therefore informational and a user-owned change is manual, while
     a manual declaration is still accepted for a managed change.  A core
     runtime change is package-only or manual; a shipped module runtime change
-    is manual only, because the embedded module update is its evidence
-    (SA463).  ``None`` means the emission mapping was unavailable, so the class
-    cannot be derived; the caller still validates the declared shape.  Before
+    is manual only, because the embedded module update is its evidence.
+    ``None`` means the emission mapping was unavailable, so the class cannot be
+    derived; the caller still validates the declared shape.  Before
     ``runtime_adoption_since`` the prior acceptance is kept.
     """
     destinations = [*template_destinations, *mapping_destinations]
@@ -419,7 +419,7 @@ def content_check_problem(raw_check: object) -> str | None:
     either one target with ``path`` plus exactly one of ``contains``,
     ``sha256``, ``logging_handlers_require_filter``,
     ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair,
-    or a non-empty ``targets`` list of such targets (SA336c1).
+    or a non-empty ``targets`` list of such targets (the step-class rule).
     """
     if raw_check is None:
         return "declares no content/hash check"
@@ -473,7 +473,7 @@ def _step_class_violations(
     runtime_adoption_checked: bool = True,
 ) -> list[Violation]:
     """
-    Validate the class and content check of every newly declared step (SA336a).
+    Validate the class and content check of every newly declared step.
 
     The class a change may carry is derived from the generator's emission
     mapping: a changed template source names the destination it emits, and
@@ -483,13 +483,13 @@ def _step_class_violations(
     adoption is only verifiable against the user-owned file; any other
     supplied check must at least be well shaped.  A new package step must
     declare the ``quickscale-core`` release that carries it and no check, and
-    only a runtime-only change may declare it (SA336c2); any other class must
+    only a runtime-only change may declare it (the step-class rule); any other class must
     not carry ``package_minimum``.  When the mapping is unavailable the class
     cannot be derived, so only the declared shape is checked rather than
     guessing.
 
     A changed shipped module runtime tree is evidence the core pin does not
-    carry (SA463): its new step is manual, and each changed module needs a
+    carry: its new step is manual, and each changed module needs a
     content-check target under ``modules/<module>/`` so the embedded update is
     bound.  The clause applies from ``runtime_adoption_since`` onward.
     """

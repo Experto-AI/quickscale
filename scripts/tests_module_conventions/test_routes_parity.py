@@ -1,10 +1,11 @@
 """
-Behavioral controls for the ``rules_routes`` split (SA267).
+Behavioral controls for the ``rules_routes`` split.
 
 The route detectors' mechanics live in private siblings (``_routes_urls``,
 ``_routes_templates``, ``_routes_http_api_rules``, ``_routes_http_apis``, ``_routes_view_index``,
 ``_routes_authorization``, ``_routes_throttles``)
-behind the ``rules_routes`` facade.  SA267 has closed, so SA279 retired the
+behind the ``rules_routes`` facade. The gate-script split has closed, so the harness surface-pin
+retirement removed the
 pre-split surface pins; these controls keep the split's structural invariants
 and the exact ordered findings of representative corpora captured from the
 pre-split module, so a later change cannot silently drop, reorder, or reword

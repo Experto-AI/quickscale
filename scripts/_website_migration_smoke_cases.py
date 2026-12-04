@@ -1,5 +1,5 @@
 """
-Smoke cases for the SA267(d) ``check_website_migration_smoke`` split.
+Smoke cases for the gate-script split ``check_website_migration_smoke`` split.
 
 The cases exercise fresh-first compatibility, iterate regeneration,
 project-owned app carry, pre-port build-surface recording, and the
@@ -224,7 +224,7 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
     Prove each declared source version: current succeeds, older adopts first.
 
     The website-migration port requires a Tailwind 4 design entry.  Donors from
-    releases before SA365 carry a Tailwind 3 entry, so the tool must refuse them
+    releases before the Tailwind 4 step carry a Tailwind 3 entry, so the tool must refuse them
     before mutation with the contract step that upgrades the donor.  The
     0.88.0 donor also predates the runtime settings facade, and that earlier
     blocker must stay visible beside the design refusal.  The running release

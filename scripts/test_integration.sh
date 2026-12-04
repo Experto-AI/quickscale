@@ -31,7 +31,7 @@ COVERAGE_MEAN_THRESHOLD=90
 FILE_COVERAGE_THRESHOLD=80
 
 # ---------------------------------------------------------------------------
-# SA76 — Ticketed quarantine for known integration-gate failures
+# Known-failure quarantine for known integration-gate failures
 # ---------------------------------------------------------------------------
 # Each entry maps a module name to its owning ticket. When a module is
 # quarantined, its test failures are excluded from the exit code and its
@@ -64,7 +64,7 @@ cleanup_temp_files() {
 
 trap cleanup_temp_files EXIT
 
-# SA91 — INT/TERM/HUP signal cleanup: terminate worker subprocess trees,
+# INT/TERM/HUP signal cleanup: terminate worker subprocess trees,
 # reap workers, then clean temp files.  The EXIT trap handles the common
 # cleanup path; these signal traps add worker-tree termination before exit.
 trap '_handle_worker_signal TERM 143' TERM
@@ -449,7 +449,7 @@ EXIT_CODE=0
 
 # Print quarantine banner if any modules are quarantined
 if [ ${#QUARANTINE_TICKETS[@]} -gt 0 ]; then
-  echo "🔒 SA76 quarantine active — known failures excluded from gate."
+  echo "🔒 Known-failure quarantine active — known failures excluded from gate."
   for mod_name in "${!QUARANTINE_TICKETS[@]}"; do
     echo "     ${mod_name}: ${QUARANTINE_TICKETS[$mod_name]}"
   done
@@ -462,11 +462,11 @@ echo "📦 Testing quickscale_modules..."
 # PYTHONPATH keeps the current module root first and adds sibling module src dirs
 # so cross-module imports like notifications -> forms resolve during bootstrap.
 #
-# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
-# stays active against the NOBYPASSRLS role.  Set the SA14.4 hatch explicitly
+# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the boot guard
+# stays active against the NOBYPASSRLS role.  Set the bypass hatch explicitly
 # per-suite when BYPASSRLS-dependent tests need to run.
 if [ -d "quickscale_modules" ]; then
-  # Parse _QS_INTEGRATION_JOBS concurrency setting (SA91).
+  # Parse _QS_INTEGRATION_JOBS concurrency setting.
   #   0 or unset = unlimited (all eligible modules run concurrently)
   #   positive N = bound to N concurrent workers
   #   1 = effectively serial, still through the same worker subshell path
@@ -478,7 +478,7 @@ if [ -d "quickscale_modules" ]; then
     exit 1
   }
 
-  # Create temp directory for per-worker state (SA91 — parallel execution)
+  # Create temp directory for per-worker state (parallel execution)
   WORKER_TEMP_DIR="$(mktemp -d)"
   declare -a WORKER_PIDS=()
   declare -a WORKER_NAMES=()

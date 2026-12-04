@@ -168,7 +168,7 @@ def _setting_relist_findings(module: Module) -> list[str]:
 
 
 #: The core projection reader a module check would call to re-test a
-#: projected setting's presence (SA291).
+#: projected setting's presence.
 PROJECTED_SETTING_NAMES = "projected_setting_names"
 
 #: The import paths that publish the projection reader.

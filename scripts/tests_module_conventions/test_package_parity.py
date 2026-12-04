@@ -1,12 +1,12 @@
 """
-Behavioral controls for the ``rules_package`` split (SA267).
+Behavioral controls for the ``rules_package`` split.
 
 The public-surface scan, the legacy-name checks, the management-command
 analysis, the service-surface scan, and rules 11/15/16/18 live in private
 siblings (``_package_surfaces``, ``_package_legacy``, ``_package_commands``,
 ``_package_services``, ``_package_files``, ``_package_tenant_evidence``) behind the
 ``rules_package`` facade.
-SA267 has closed, so SA279 retired the pre-split surface pins; these controls
+The split has closed, so the pre-split surface pins are retired; these controls
 keep the split's structural invariants and the exact ordered findings of
 representative corpora captured from the pre-split module, so a later change
 cannot silently drop, reorder, or reword them.

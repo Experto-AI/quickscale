@@ -1,10 +1,10 @@
 """
-Behavioral controls for the ``rules_models`` split (SA267).
+Behavioral controls for the ``rules_models`` split.
 
 Rule 13's tenancy scan, rule 14's model-basics clauses, and rule 25's
 constraint-name mechanics live in private siblings (``_models_tenancy``,
 ``_models_basics``, ``_models_constraints``) behind the ``rules_models``
-facade.  SA267 has closed, so SA279 retired the pre-split surface pins; these
+facade.  The split has closed, so the pre-split surface pins are retired; these
 controls keep the split's structural invariants and the exact ordered findings
 of representative corpora captured from the pre-split module, so a later change
 cannot silently drop, reorder, or reword them.

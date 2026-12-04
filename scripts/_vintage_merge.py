@@ -4,9 +4,9 @@ Merge-resolution walkers for the project-contract vintage gate.
 A merge resolution can introduce contract bytes that no non-merge commit
 carries, so it is compared against every parent: a template or runtime change
 needs a new adoption step, a reintroduced or shared id collides, a manifest
-step keeps its identity, and an existing project step's evidence keeps its id
-(SA412).  The facade imports these names from this defining sibling, never
-through the facade (decisions.md, Split-Facade Seams).
+step keeps its identity, and an existing project step's evidence keeps its id.
+The facade imports these names from this defining sibling, never through the
+facade (decisions.md, Split-Facade Seams).
 """
 
 from __future__ import annotations

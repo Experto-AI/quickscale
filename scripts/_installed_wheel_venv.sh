@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# QuickScale installed-wheel venv provisioner (SA112a)
+# QuickScale installed-wheel venv provisioner
 #
-# Sourceable helper extracted from scripts/smoke_install.sh (SA110/SA111a).
+# Sourceable helper extracted from scripts/smoke_install.sh.
 # Builds every coordinated-release wheel from the workspace roster
 # (scripts/gate_registry.json entries with a release_order) from per-run staged
 # copies (never touches source pyproject.toml bytes), installs them into a
@@ -30,7 +30,7 @@
 # component after dot-component resolution.  A `..` that cancels a
 # nonexistent tail recomputes probe state on the popped-to prefix, so
 # probing resumes iff that prefix exists and a later existing directory
-# symlink reached through such a cancellation is re-checked (F-005).
+# Symlink reached through such a cancellation is re-checked.
 # Emptiness is checked only on a real directory (the helper never
 # deletes pre-existing caller data, and a pre-existing empty directory
 # becomes helper-owned once validation accepts it).  On success the helper
@@ -58,7 +58,7 @@
 # (see _qs_iv_cleanup / _qs_iv_restore_caller_traps / _qs_iv_trap_exit /
 # _qs_iv_trap_signal).
 #
-# _QS_SMOKE_REGRESSION_CORE (SA109): when set, quickscale_core is staged from
+# _QS_SMOKE_REGRESSION_CORE: when set, quickscale_core is staged from
 # that disposable copy instead of REPO_ROOT/quickscale_core.
 
 if [[ -n "${_QS_INSTALLED_WHEEL_VENV_LOADED:-}" ]]; then
@@ -352,7 +352,7 @@ _qs_iv_stage_package() {
     local version="$2"
     local repo_root="$3"
 
-    # Allow a disposable modified core source for SA109 regression testing.
+    # Allow a disposable modified core source for installed-artifact regression testing.
     # Normal production use omits this env var entirely.
     local src_dir
     if [[ "$pkg_name" == "quickscale_core" && -n "${_QS_SMOKE_REGRESSION_CORE:-}" ]]; then
@@ -491,7 +491,7 @@ _qs_iv_build_with_poetry() {
 }
 
 # Build the staged quickscale_core package through the one shared core-build
-# step (SA285 (b)), which owns the only core `poetry build`.  It runs with
+# step, which owns the only core `poetry build`.  It runs with
 # --build-only: the repository tree was materialized before staging, so the
 # staged copy is built exactly as staged (a _QS_SMOKE_REGRESSION_CORE input
 # keeps its deliberately removed manifests, and the probes still fail closed).
@@ -602,7 +602,7 @@ quickscale_provision_installed_venv() {
         echo "ERROR: pyproject.toml not found at $repo_root/pyproject.toml" >&2
         exit 2
     fi
-    # F-005: enforce the OUTPUT_DIR argument-shape invariant before any trap
+    # Enforce the OUTPUT_DIR argument-shape invariant before any trap
     # is armed, so a regular file, symlink (including broken or
     # directory-targeting links), or other non-directory node (FIFO, socket,
     # device) is rejected with argument-error status 2 and an empty stdout
@@ -623,7 +623,7 @@ quickscale_provision_installed_venv() {
     # the pop probe state is recomputed: a `..` that cancels a nonexistent
     # tail resumes probing iff the popped-to prefix exists, so a later
     # existing directory symlink reached through such a cancellation is
-    # re-checked (F-005).
+    # Re-checked.
     # Symlinks earlier in the path are traversed like any other parent
     # directory, matching the "empty real directory" contract.  On acceptance
     # the canonical resolved path replaces the argument, so the later
@@ -659,7 +659,7 @@ quickscale_provision_installed_venv() {
                 _qs_iv_real="${_qs_iv_real%/*}"
                 [[ -z "$_qs_iv_real" ]] && _qs_iv_real="/"
             fi
-            # F-005: a `..` that cancels a nonexistent tail can land back on an
+            # A `..` that cancels a nonexistent tail can land back on an
             # existing prefix.  The pop above is the canonical %/* trimming
             # (mkdir -p resolves `..` through symlink targets, so no saved
             # parent is restored), but probe state must be recomputed: resume
@@ -706,11 +706,11 @@ quickscale_provision_installed_venv() {
     # the walk is still probing.  A leaf reached only through `..`
     # cancellation of a nonexistent tail is re-checked too: the pop recomputes
     # probe state on the popped-to prefix, so a later existing directory
-    # symlink cannot receive output (F-005).  An empty walk — a root spelling
+    # Symlink cannot receive output.  An empty walk — a root spelling
     # (`/`, `//`, `/.`, `/./`) or a `..` cancellation that pops all the way
     # back to the root — has no leaf to test; it falls through to the root
     # checks below, which reject `/` (never empty) with the emptiness
-    # diagnostic instead of dereferencing an empty stack (F-005).
+    # Diagnostic instead of dereferencing an empty stack.
     if [[ "${#_qs_iv_named_link[@]}" -gt 0 ]] && [[ "${_qs_iv_named_link[-1]}" == "1" ]]; then
         echo "ERROR: OUTPUT_DIR must not be a symlink: $output_dir" >&2
         exit 2
@@ -740,7 +740,7 @@ quickscale_provision_installed_venv() {
     trap '_qs_iv_trap_signal 15' TERM
 
     # ---- Adopt the output class before any post-validation work ----
-    # F-003: a pre-existing empty OUTPUT_DIR becomes helper-owned as soon as
+    # A pre-existing empty OUTPUT_DIR becomes helper-owned as soon as
     # argument validation has accepted it, so a failure or signal before the
     # internal classes are allocated still cleans the output class instead of
     # leaving the accepted directory behind.
@@ -759,11 +759,11 @@ quickscale_provision_installed_venv() {
     _QS_IV_WHEEL_COLLECT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-iv-wheels-XXXXXX")"
 
     # ---- Materialize the core package's bundled manifests ----
-    # SA285 (b): data/manifests is a build artifact materialized from the
+    # The shared core-build step: data/manifests is a build artifact materialized from the
     # module manifests through the one shared core-build step.  Materialize
     # the repository tree before staging so every staged wheel carries it; a
     # _QS_SMOKE_REGRESSION_CORE input keeps its deliberately removed manifests,
-    # so the SA109 negative probe still fails closed.  Harness fixtures build
+    # so the installed-artifact regression probe still fails closed.  Harness fixtures build
     # from a layout without the module workspace; there the materializer is
     # not present and the staged copy is used as-is (and the probes below
     # fail closed when its manifests are missing).

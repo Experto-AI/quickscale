@@ -1,12 +1,12 @@
 """
-Behavioral controls for the ``rules_dependencies`` split (SA267).
+Behavioral controls for the ``rules_dependencies`` split.
 
 The layer-direction mechanics, the environment-reference scan, the
 manifest-dependency checks, and the type-check configuration analysis live in
 private siblings (``_dependencies_layers``, ``_dependencies_secrets``,
 ``_dependencies_manifests``, ``_dependencies_typecheck``) behind the
-``rules_dependencies`` facade.  SA267 has closed, so SA279 retired the pre-split
-surface pins; these controls keep the split's structural invariants and the
+``rules_dependencies`` facade. The split has closed, so the pre-split surface pins are retired;
+these controls keep the split's structural invariants and the
 exact ordered findings of representative corpora captured from the pre-split
 module, so a later change cannot silently drop, reorder, or reword them.
 """

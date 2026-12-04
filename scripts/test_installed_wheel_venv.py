@@ -1,7 +1,7 @@
 """
-Focused behavioural tests for the SA112a installed-wheel provisioner.
+Focused behavioural tests for the installed-wheel provisioner.
 
-These tests exercise the four-file SA112a scope (``scripts/smoke_install.sh``,
+These tests exercise the four-file installed-wheel provisioner scope (``scripts/smoke_install.sh``,
 ``scripts/_installed_wheel_venv.sh``, ``scripts/provision_installed_venv.sh``)
 against a fake repository and a fake Poetry toolchain, so the full pipeline
 (stage -> build -> venv -> install -> retain wheels -> workdir) is exercised service-free in
@@ -67,7 +67,7 @@ EXPECTED_SUBCOMMANDS = (
 )
 
 FAKE_POETRY = r'''#!/usr/bin/env python3
-"""Fake poetry used by test_installed_wheel_venv.py (SA112a focused tests).
+"""Fake poetry used by test_installed_wheel_venv.py (focused tests).
 
 Implements just enough of the Poetry surface the provisioner calls (env use,
 env info -p, build, --version) to drive the full staged-build pipeline.  The
@@ -204,7 +204,7 @@ sys.exit(0)
 '''
 
 SLOW_PYTHON_SHIM = r'''#!/usr/bin/env python3
-"""Spec-check python shim for the F-003 early-signal tests.
+"""Spec-check python shim for the early-signal tests.
 
 Identical to VERSION_SHIM except that a ``-c`` invocation first writes a
 synchronization marker file and sleeps before answering, so a test can signal
@@ -459,7 +459,7 @@ def test_seam_rejects_non_repo_and_non_empty_output(tmp_path: Path) -> None:
 def test_output_dir_shape_rejected_before_trap_arming(
     tmp_path: Path, kind: str, needle: str
 ) -> None:
-    """F-005: non-directory / disallowed-symlink OUTPUT_DIR shapes exit 2 before trap arming."""
+    """Non-directory / disallowed-symlink OUTPUT_DIR shapes exit 2 before trap arming."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     target: Path | None = None
@@ -507,7 +507,7 @@ def test_output_dir_shape_rejected_before_trap_arming(
 def test_output_dir_shape_rejection_direct_source_preserves_caller_traps(
     tmp_path: Path,
 ) -> None:
-    """F-005: a shape rejection precedes trap arming, so the caller's traps fire natively."""
+    """A shape rejection precedes trap arming, so the caller's traps fire natively."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output-file"
     output.write_text("caller data\n", encoding="utf-8")
@@ -543,7 +543,7 @@ quickscale_provision_installed_venv '{repo}' '{output}'
     ids=["regular-file", "symlink-to-dir", "non-empty-dir"],
 )
 def test_output_dir_trailing_slash_shape_rejected(tmp_path: Path, kind: str, needle: str) -> None:
-    """F-005: a trailing slash cannot smuggle a bad OUTPUT_DIR shape past validation."""
+    """A trailing slash cannot smuggle a bad OUTPUT_DIR shape past validation."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     if kind == "regular-file":
@@ -571,7 +571,7 @@ def test_output_dir_trailing_slash_shape_rejected(tmp_path: Path, kind: str, nee
 
 
 def test_output_dir_trailing_slash_empty_dir_accepted(tmp_path: Path) -> None:
-    """F-005: a trailing slash on a real empty directory is normalized and accepted."""
+    """A trailing slash on a real empty directory is normalized and accepted."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     output.mkdir()
@@ -616,11 +616,11 @@ def test_output_dir_dot_component_alias_rejected(
     tmp_path: Path, spelling: str, needle: str
 ) -> None:
     """
-    F-005: the tested dot-component spellings cannot re-select a symlink
+    The tested dot-component spellings cannot re-select a symlink
 
     target past the leaf checks; a `..` that cancels a nonexistent tail
     resumes probing on the popped-to prefix, so a later existing directory
-    symlink reached through such a cancellation is re-checked (F-005).
+    symlink reached through such a cancellation is re-checked.
     """
     repo, env = _fake_environment(tmp_path)
     target = tmp_path / "symlink-target"
@@ -652,7 +652,7 @@ def test_output_dir_dot_component_alias_rejected(
 )
 def test_output_dir_dotdot_resume_probes_later_symlink(tmp_path: Path, spelling: str) -> None:
     """
-    F-005: a `..` that cancels a nonexistent tail resumes probing on the
+    A `..` that cancels a nonexistent tail resumes probing on the
 
     popped-to prefix, so a later existing directory symlink is re-checked
     and cannot receive output — even when its target is empty (the pre-fix
@@ -690,7 +690,7 @@ def test_output_dir_dotdot_resume_rejects_with_symlink_diagnostic(
     tmp_path: Path,
 ) -> None:
     """
-    F-005: a non-empty symlink target behind `..` cancellation gets the
+    A non-empty symlink target behind `..` cancellation gets the
 
     symlink diagnostic, not the emptiness diagnostic (which is what the
     pre-fix walk reported for `missing/../link/.`).
@@ -725,7 +725,7 @@ def test_output_dir_dotdot_resume_repeated_and_reverse_rejects_symlink(
     tmp_path: Path, spelling: str
 ) -> None:
     """
-    F-005: repeated and reverse-order `..` cancellation resumes probing on the
+    Repeated and reverse-order `..` cancellation resumes probing on the
 
     popped-to prefix every time it lands on an existing path.  A later
     existing directory symlink is re-checked regardless of how many pops
@@ -759,7 +759,7 @@ def test_output_dir_dotdot_resume_repeated_and_reverse_rejects_symlink(
 )
 def test_output_dir_dotdot_cancellation_to_root_rejected(tmp_path: Path, spelling: str) -> None:
     """
-    F-005: a `..` that cancels a nonexistent tail all the way back to an
+    A `..` that cancels a nonexistent tail all the way back to an
 
     existing prefix — the root included — resumes probing there and never
     adopts it: the landing prefix fails the emptiness check and exits 2
@@ -786,7 +786,7 @@ def test_output_dir_dotdot_cancellation_to_root_rejected(tmp_path: Path, spellin
 )
 def test_output_dir_root_spellings_rejected(tmp_path: Path, spelling: str) -> None:
     """
-    F-005: root spellings of OUTPUT_DIR resolve to the root itself, which is
+    Root spellings of OUTPUT_DIR resolve to the root itself, which is
 
     never empty, so every spelling exits 2 with the emptiness diagnostic —
     with an empty stdout, no provisioning markers, and no component-walk
@@ -807,7 +807,7 @@ def test_output_dir_link_dotdot_sibling_accepted_at_canonical_location(
     tmp_path: Path,
 ) -> None:
     """
-    F-005: `link/../sibling` stays filesystem-correct — the walk resolves the
+    `link/../sibling` stays filesystem-correct — the walk resolves the
 
     link, pops `..` through the link target (canonical %/* trimming, no saved
     lexical parent), and provisions the sibling at the canonical location a
@@ -843,7 +843,7 @@ def test_output_dir_dotdot_resume_rejection_direct_source_preserves_caller_traps
     tmp_path: Path,
 ) -> None:
     """
-    F-005: a `missing/../link` rejection precedes trap arming, so the
+    A `missing/../link` rejection precedes trap arming, so the
 
     caller's traps fire natively.
     """
@@ -882,7 +882,7 @@ quickscale_provision_installed_venv '{repo}' '{tmp_path / "missing" / ".." / "li
 )
 def test_output_dir_dotdot_resume_accepts_real_targets(tmp_path: Path, spelling: str) -> None:
     """
-    F-005: resuming probing after `..` cancellation is not overbroad — a
+    Resuming probing after `..` cancellation is not overbroad — a
 
     real empty directory or a nonexistent leaf behind the cancellation is
     still accepted.  Acceptance is proven by reaching the post-validation
@@ -925,7 +925,7 @@ FAKE_POETRY_VERSION_EXIT=1 quickscale_provision_installed_venv '{repo}' '{tmp_pa
 )
 def test_output_dir_dot_component_alias_on_real_dir_accepted(tmp_path: Path, spelling: str) -> None:
     """
-    F-005: dot-component aliases on a real empty directory (all components
+    Dot-component aliases on a real empty directory (all components
 
     existing) are normalized, not overbroad.
     """
@@ -955,7 +955,7 @@ FAKE_POETRY_VERSION_EXIT=1 quickscale_provision_installed_venv '{repo}' '{tmp_pa
 
 
 def test_output_dir_dot_component_alias_success_stdout_canonical(tmp_path: Path) -> None:
-    """F-005: a `/.` spelling on a real empty dir succeeds with the canonical stdout."""
+    """A `/.` spelling on a real empty dir succeeds with the canonical stdout."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     output.mkdir()
@@ -978,7 +978,7 @@ def test_output_dir_dot_component_alias_success_stdout_canonical(tmp_path: Path)
 def test_dot_component_alias_rejection_direct_source_preserves_caller_traps(
     tmp_path: Path,
 ) -> None:
-    """F-005: an alias rejection precedes trap arming, so the caller's traps fire natively."""
+    """An alias rejection precedes trap arming, so the caller's traps fire natively."""
     repo, env = _fake_environment(tmp_path)
     target = tmp_path / "symlink-target"
     target.mkdir()
@@ -1055,7 +1055,7 @@ def test_injected_exit_37_cleans_every_class(tmp_path: Path) -> None:
 
 
 def test_early_toolchain_failure_cleans_preexisting_empty_output(tmp_path: Path) -> None:
-    """F-003: a pre-allocation toolchain failure cleans an adopted empty output."""
+    """A pre-allocation toolchain failure cleans an adopted empty output."""
     repo, env = _fake_environment(tmp_path)
     # The fake poetry reports failure for --version, so the toolchain check
     # fails before any internal class is allocated.
@@ -1075,7 +1075,7 @@ def test_early_toolchain_failure_cleans_preexisting_empty_output(tmp_path: Path)
 def test_early_toolchain_failure_direct_source_dispatches_caller_trap(
     tmp_path: Path,
 ) -> None:
-    """F-003: an early failure restores/dispatches traps and cleans the adopted empty output."""
+    """An early failure restores/dispatches traps and cleans the adopted empty output."""
     repo, env = _fake_environment(tmp_path)
     env["FAKE_POETRY_VERSION_EXIT"] = "1"
     output = tmp_path / "output"
@@ -1103,7 +1103,7 @@ quickscale_provision_installed_venv '{repo}' '{output}'
 
 
 def test_success_with_preexisting_empty_output_survives(tmp_path: Path) -> None:
-    """F-003: adopting a pre-existing empty OUTPUT_DIR does not disturb the success transfer."""
+    """Adopting a pre-existing empty OUTPUT_DIR does not disturb the success transfer."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     output.mkdir()
@@ -1173,7 +1173,7 @@ def test_synchronized_signal_cleanup_and_status(
 def test_synchronized_early_signal_cleans_preexisting_empty_output(
     tmp_path: Path, signum: signal.Signals, expected: int
 ) -> None:
-    """F-003: a signal in the pre-allocation window cleans an adopted pre-existing empty output."""
+    """A signal in the pre-allocation window cleans an adopted pre-existing empty output."""
     marker = tmp_path / "slow-python.marker"
     repo, env = _slow_python_environment(tmp_path, marker)
     output = tmp_path / "output"
@@ -1201,7 +1201,7 @@ def test_synchronized_early_signal_cleans_preexisting_empty_output(
 def test_synchronized_early_signal_direct_source_dispatches_caller_trap(
     tmp_path: Path, signum: signal.Signals, expected: int
 ) -> None:
-    """F-003: an early signal restores/dispatches traps and cleans the adopted empty output."""
+    """An early signal restores/dispatches traps and cleans the adopted empty output."""
     marker = tmp_path / "slow-python.marker"
     repo, env = _slow_python_environment(tmp_path, marker)
     output = tmp_path / "output"
@@ -1274,7 +1274,7 @@ echo 'PARITY OK'
 def test_repeated_invocation_success_then_failure_cleans_second_output(
     tmp_path: Path,
 ) -> None:
-    """F-001: a failed run after a successful one in the same shell must not leak."""
+    """A failed run after a successful one in the same shell must not leak."""
     repo, env = _fake_environment(tmp_path)
     output_ok = tmp_path / "output-ok"
     output_fail = tmp_path / "output-fail"
@@ -1308,7 +1308,7 @@ FAKE_POETRY_BUILD_EXIT=37 quickscale_provision_installed_venv '{repo}' '{output_
 def test_repeated_invocation_success_then_signal_cleans_second_output(
     tmp_path: Path,
 ) -> None:
-    """F-001: a signaled run after a successful one in the same shell must not leak."""
+    """A signaled run after a successful one in the same shell must not leak."""
     repo, env = _fake_environment(tmp_path)
     output_ok = tmp_path / "output-ok"
     output_sig = tmp_path / "output-signaled"
@@ -1351,7 +1351,7 @@ FAKE_POETRY_BUILD_SLEEP=2 FAKE_POETRY_LOG='{sig_log}' \\
 
 
 def test_caller_trap_dispatched_on_failure(tmp_path: Path) -> None:
-    """F-002: direct-source failure restores and dispatches the caller's traps."""
+    """Direct-source failure restores and dispatches the caller's traps."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     probe = tmp_path / "traps.probe"
@@ -1394,7 +1394,7 @@ FAKE_POETRY_BUILD_EXIT=37 quickscale_provision_installed_venv '{repo}' '{output}
 def test_caller_trap_dispatched_on_signal(
     tmp_path: Path, signum: signal.Signals, expected: int
 ) -> None:
-    """F-002: direct-source signal restores the caller's traps and dispatches its EXIT trap."""
+    """Direct-source signal restores the caller's traps and dispatches its EXIT trap."""
     repo, env = _fake_environment(tmp_path)
     env["FAKE_POETRY_BUILD_SLEEP"] = "2"
     output = tmp_path / "output"

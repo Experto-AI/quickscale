@@ -1,5 +1,5 @@
 """
-Focused tests for the SA259 gate-wiring currency checker.
+Focused tests for the gate-wiring currency checker.
 
 Test matrix
 -----------
@@ -109,7 +109,7 @@ CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PUBLISH_YML = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 E2E_YML = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 
-#: The one hand pin on the count (SA285 (a)): the gate oracles read their sets
+#: The one hand pin on the count (the shared core-build step): the gate oracles read their sets
 #: from ``gate_registry.json``, so a registry resize would otherwise flow
 #: through every derived expectation unnoticed.  Adding or removing a gate
 #: fails here until this literal is re-pinned deliberately.
@@ -718,7 +718,7 @@ class TestSchemaValidationDirect:
             _validate_registry(data)
 
     def test_validate_bindings_make_target_string_or_null(self) -> None:
-        """bindings.make_target must be a string or null."""
+        """The bindings.make_target field must be a string or null."""
         gate = dict(_MINIMAL_VALID_GATE)
         gate["bindings"] = {"make_target": 42}
         data = dict(_MINIMAL_REGISTRY)
@@ -1819,7 +1819,7 @@ class TestCanonicalPathBoundary:
 
 
 # =========================================================================
-# SA122b — hybrid hosted CI gate generation
+# the hosted-CI gate generation — hybrid hosted CI gate generation
 # =========================================================================
 
 
@@ -1972,7 +1972,7 @@ class TestHostedCiGateGeneration:
         )
 
     def test_registry_ci_job_rename_generates_new_hosted_job_ids(self, tmp_path: Path) -> None:
-        """A supported ci_job rename is not rejected before generation (F-005)."""
+        """A supported ci_job rename is not rejected before generation."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         registry_data["gates"][0]["bindings"]["ci_job"] = "module-core-compat-renamed"
         registry_path = tmp_path / "registry.json"
@@ -2832,7 +2832,7 @@ class TestE2eWorkflowGeneration:
 
 
 # =========================================================================
-# SA259 — generated Makefile gate targets
+# the gate-wiring rule — generated Makefile gate targets
 # =========================================================================
 
 
@@ -3041,7 +3041,7 @@ class TestMakeIncludeGeneration:
 
 
 # =========================================================================
-# SA275b — generated local-CI arms and Makefile gate help
+# the local-CI arm projection — generated local-CI arms and Makefile gate help
 # =========================================================================
 
 
@@ -3313,7 +3313,7 @@ class TestOneStationFixtureProjection:
 
 
 # =========================================================================
-# SA259 — generated publish workflow gate steps
+# the gate-wiring rule — generated publish workflow gate steps
 # =========================================================================
 
 
@@ -3870,12 +3870,12 @@ class TestPublishWorkflowGeneration:
 
 
 # =========================================================================
-# F-006 — mandatory generation drift gate
+# Mandatory generation drift gate
 # =========================================================================
 
 
 class TestMandatoryGenerationGate:
-    """CI workflow generation drift fails mandatory ``make check`` (F-006)."""
+    """CI workflow generation drift fails mandatory ``make check``."""
 
     def test_mandatory_check_plans_generation_drift_gate(
         self, make_check_plan: subprocess.CompletedProcess
@@ -3884,7 +3884,7 @@ class TestMandatoryGenerationGate:
         result = make_check_plan
         assert result.returncode == 0, result.stderr
         assert "scripts/sync_ci_gate_jobs.py --check" in result.stdout, (
-            "make check must plan the direct generation drift gate (F-006)"
+            "make check must plan the direct generation drift gate"
         )
 
     def test_generation_drift_fails_mandatory_gate_command(self, tmp_path: Path) -> None:
@@ -3945,7 +3945,7 @@ class TestMandatoryGenerationGate:
 
 
 # =========================================================================
-# F-006 caller parity — Make generator checks use the selected registry
+# Caller parity — Make generator checks use the selected registry
 # =========================================================================
 
 

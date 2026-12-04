@@ -1,5 +1,5 @@
 """
-Install/import probe for the SA267(d) split.
+Install/import probe for the gate-script split.
 
 The runtime check creates an isolated temporary virtual environment, installs
 the oldest claimed ``quickscale-core`` release plus the module's non-core

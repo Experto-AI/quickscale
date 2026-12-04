@@ -1,9 +1,9 @@
 """
-Behavioral controls for the ``rules_redaction`` split (SA268).
+Behavioral controls for the ``rules_redaction`` split.
 
 Rules 47 and 48's anonymization-handler mechanics live in the private sibling
-(``_redaction_handlers``) behind the ``rules_redaction`` facade.  SA268 has
-closed, so SA279 retired the pre-split surface pins; these controls keep the
+(``_redaction_handlers``) behind the ``rules_redaction`` facade.  The harness split has
+closed, so the pre-split surface pins are retired; these controls keep the
 split's structural invariants and the exact ordered findings of representative
 corpora captured from the pre-split module, so a later change cannot silently
 drop, reorder, or reword them.

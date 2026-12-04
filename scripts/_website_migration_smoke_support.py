@@ -1,5 +1,5 @@
 """
-Support machinery for the SA267(d) ``check_website_migration_smoke`` split.
+Support machinery for the gate-script split ``check_website_migration_smoke`` split.
 
 Fixture generation, verification shims, migration execution, and the shared
 assertion helpers live here; the case functions and the facade import them

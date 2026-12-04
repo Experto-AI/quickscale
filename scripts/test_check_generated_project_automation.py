@@ -1,5 +1,5 @@
 """
-Hermetic contracts for the generated-project automation station (SA253).
+Hermetic contracts for the generated-project automation station.
 
 The station's parse, translation, and environment helpers are exercised
 directly on synthetic rendered files.  The full render-execute cycle belongs to

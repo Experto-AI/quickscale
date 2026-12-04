@@ -65,8 +65,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA581 | Retire the closed SA267 split-parity controls | 2 | SA490 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
-| QST16 | Sweep remaining ticket-ID prose under scripts | 2 | — | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 2 | QST16, SA397 | Optional |
+| QST9 | Enforce ticket-ID placement across the tree | 2 | SA397 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -85,27 +84,27 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | QST16 → SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
+| 2 | — | — | SA490 → SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
-Track 2: — ► — ► QST16 → SA490 … QST15
+Track 2: — ► — ► SA490 → SA503 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: QST16 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | QST16 | yes: no open dependency | yes: idle `quickscale-wt-track2`; merge `v91` in first | release tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | SA490 | in progress in `quickscale-wt-track2` (dirty tree) | yes: idle `quickscale-wt-track2`; merge `v91` in first | release tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 2 runs QST16 → SA490 → SA503 → SA504 → SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
+Track 2 runs SA490 → SA503 → SA504 → SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
 Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -330,24 +329,17 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Roadmap tooling and ticket-ID sweep
 
-The board carries these tickets in Track 2's queues. Track 2 runs these `Optional` tickets in its
-slack. Emitted ticket-ID cleanup is deferred to N11 without changing the vintage gate or adding an adoption step for comment-only changes. QST9 waits for SA397. QST16 finishes the sweep in the early lane: it lands on `v91` only, so the release candidate on `v90` is untouched. The optional sweep
+The board carries QST9 in Track 2's queue. Track 2 runs this `Optional` ticket in its
+slack. Emitted ticket-ID cleanup is deferred to N11 without changing the vintage gate or adding an adoption step for comment-only changes. QST9 waits for SA397. The optional sweep
 does not gate publication. Track 2 also owns
 `scripts/roadmap_tool.py`, its test and the roadmap's structure (not its task content). New tickets
-use the `QST` prefix; `SA` tickets keep theirs until they close. QST16 preserves behavior
-and updates references required by file renames. Skip files another active delivery is changing, checking each track against its
-integration branch and inspecting its working tree. QST9 sweeps the skipped files.
+use the `QST` prefix; `SA` tickets keep theirs until they close. QST9 adds the placement check
+and sweeps the files another delivery skipped, checking each track against its
+integration branch and inspecting its working tree.
 
 - [x] **QST7 — Remove ticket IDs from scripts, Make, CI and gate data. Tier 2-full, Track 2.**
 
-- [ ] **QST16 — Sweep remaining ticket-ID prose under scripts. Tier 2-fast, Track 2.**
-  After release. **Ownership** the historical ticket citations left in script docstrings,
-  comments and diagnostics after QST7's structural sweep. **Scope and acceptance** Replace them
-  with behavior names while keeping the rule-allowed self-test detection examples, immutable
-  contract IDs and their fixtures, `qs-sa117b-`, `sa365-tailwind4-theme`, and historical
-  fingerprint paths. Update expected-string controls in lockstep. A case-insensitive scan of
-  `scripts/` finds only the recorded exceptions and `make check-gate-suites` passes.
-  **Dependencies** —. **Gate** Task tier.
+- [x] **QST16 — Sweep remaining ticket-ID prose under scripts. Tier 2-fast, Track 2.**
 
 - [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
   After release. **Scope** Sweep the files QST4–QST8 skipped. Add
@@ -359,7 +351,7 @@ integration branch and inspecting its working tree. QST9 sweeps the skipped file
   `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`;
   emitted template and renderer text stays unchanged until N11. **Acceptance** The check passes on the tree and rejects an added
   uppercase, lowercase, or underscore-embedded ID. Accept a preserved adoption identity and
-  reject the same spelling in unrelated prose. **Dependencies** QST16, SA397. **Gate** Task tier.
+  reject the same spelling in unrelated prose. **Dependencies** SA397. **Gate** Task tier.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 

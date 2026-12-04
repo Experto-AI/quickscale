@@ -27,7 +27,7 @@ def _check_release_authoritative(runner: GitRunner) -> None:
     not release-authoritative.  This gate applies to mutating flows only
     (single-module publish); --status remains read-only
     and must not fail closed just because HEAD is untagged.
-    (--publish-outdated was disabled in SA117 Phase 4.)
+    (--publish-outdated was disabled in the publish contract.)
     """
     is_auth, version, tag, reason = _git.is_release_authoritative(_core._REPO_ROOT, runner=runner)
     if is_auth:
@@ -94,13 +94,13 @@ def _publish_module(
     """
     Split and push a single module using the provenance-aware helpers.
 
-    *expected_remote_sha* is required (SA117 Phase 4): a freshly observed
+    *expected_remote_sha* is required (the publish contract): a freshly observed
     exact 40-hex SHA for force-with-lease pinning.  The bare ``--force``
     fallback has been removed.
     """
     # Defense-in-depth: validate name shape before any path/branch resolution
     # so callers that bypass main() still get a clean GitError, not a
-    # traceback (CR-M5-P1-001).
+    # traceback.
     try:
         module_path = _git.resolve_module_path(module_name)
         split_branch = _git.resolve_split_branch(module_name)
